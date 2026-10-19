@@ -1,0 +1,158 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.0</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
+<style>
+/* Layout: single reading column, recipe tables as checklists, one sticky progress bar */
+:root{
+  --bg:#f6f7f5; --panel:#ffffff; --fg:#1d2321; --muted:#5b6662; --line:#d9dfdb;
+  --accent:#1f6f5c; --accent-soft:#e2efe9; --warn:#8a5a00; --warn-soft:#fbf1dc;
+  --display:"Archivo",system-ui,sans-serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);font-size:15.5px;line-height:1.55}
+.wrap{max-width:860px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 64px}
+h1{font-family:var(--display);font-weight:800;font-size:2.1rem;line-height:1.1;margin:0 0 6px;text-wrap:balance}
+h2{font-family:var(--display);font-weight:600;font-size:1.35rem;margin:40px 0 8px;text-wrap:balance}
+h3{font-size:1rem;font-weight:600;margin:24px 0 6px;color:var(--accent);letter-spacing:.02em}
+p{max-width:68ch;margin:8px 0}
+.lede{color:var(--muted);font-size:1.05rem}
+code,.mono{font-family:var(--mono);font-size:.9em}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:3px 12px;font-size:.85rem}
+.note{background:var(--warn-soft);border-left:3px solid var(--warn);padding:10px 14px;margin:14px 0;max-width:68ch}
+.rules{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:12px 0}
+.rule{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.rule b{display:block;margin-bottom:2px}
+.tbl{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+table{border-collapse:collapse;width:100%;min-width:620px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:500}
+tr:last-child td{border-bottom:0}
+td.id{font-family:var(--mono);white-space:nowrap;font-weight:500}
+td.chk{width:28px}
+td.twin{color:var(--muted)}
+tr.done td{opacity:.55}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent)}
+input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;white-space:pre-wrap;font-family:var(--mono);font-size:.88rem;overflow-x:auto}
+button{font:inherit;background:var(--accent);color:var(--panel);border:0;border-radius:6px;padding:7px 14px;cursor:pointer;margin-top:8px}
+.bar{position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line);z-index:5;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:.9rem}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.meter{flex:1;min-width:140px;height:8px;background:var(--line);border-radius:4px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--accent)}
+.tabs{display:flex;gap:6px}
+.tabs a{color:var(--accent);text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:3px 10px;background:var(--panel)}
+@media (prefers-reduced-motion:no-preference){.meter i{transition:width .3s}}
+@page{size:Letter;margin:14mm 13mm}
+html,body{background:#fff}
+:root{--bg:#fff}
+.rules{grid-template-columns:repeat(2,1fr)}
+.tbl{break-before:auto}
+.wrap{padding:0;max-width:none}
+.box{display:inline-block;width:13px;height:13px;border:1.5px solid var(--muted);border-radius:3px}
+.ver{font-family:var(--mono);font-size:.8rem;color:var(--muted);margin-bottom:4px}
+table{min-width:0}
+tr{break-inside:avoid}
+h2,h3{break-after:avoid}
+.card{white-space:pre-wrap}
+body::before{display:none}
+</style>
+
+<div class="wrap">
+<div class="ver">Version 1.0 · 2026-10-19</div>
+<h1>CAD Fixture Recipes</h1>
+<p class="lede">Tiny Inventor and Fusion files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
+<div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
+
+
+<h2>How to make them</h2>
+<div class="rules">
+  <div class="rule"><b>By hand, from blank</b>Start every part from the default metric (mm) template. No plugins, scripts, iLogic or AI driving the app.</div>
+  <div class="rule"><b>One change per twin</b>Make <span class="mono">a</span>, save. Change only what the "twin" column says, then <i>Save As</i> <span class="mono">b</span>, <span class="mono">c</span>…</div>
+  <div class="rule"><b>Exact names</b>Use the IDs below as file names: <span class="mono">P01a.ipt</span>, <span class="mono">S03c.ipt</span>, <span class="mono">A02b.iam</span>, <span class="mono">F09b.f3d</span>.</div>
+  <div class="rule"><b>Your own work</b>No downloaded, Content Center or library parts unless the recipe asks for one.</div>
+</div>
+<div class="note">Distinct values matter. Sheet-metal recipes use thickness 2, bend radius 1 and corner gap 0.5 on purpose: when values are equal, the bytes can't show which setting is which.</div>
+
+<h2 id="inventor">Inventor</h2>
+<p>Use one folder for everything and the default project. For assemblies, place the part files from the same folder. Plain <i>Save</i> / <i>Save As</i>, not <i>Save Copy As</i>.</p>
+
+<h3>Parts</h3>
+<div class="tbl"><table><thead><tr><th></th><th>ID</th><th>Make</th><th>Twins</th></tr></thead><tbody>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P01</td><td>Sketch on XY: rectangle 20×30 centred on the origin, dimensioned. Extrude 10.</td><td class="twin">b: extrude 12</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P02</td><td>Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40. Revolve 360° about Z.</td><td class="twin">b: angle 270°</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P03</td><td>Copy of P01a. Simple hole Ø5 through all, at the centre of the top face.</td><td class="twin">b: counterbore Ø9, depth 3</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P04</td><td>Copy of P01a. Fillet one vertical edge, R2.</td><td class="twin">b: R3 · c: add a second edge to the same fillet</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P05</td><td>Copy of P01a. Chamfer one top edge, distance 1.</td><td class="twin">b: 1.5</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P06</td><td>Copy of P01a. Shell, remove the top face, thickness 1.5.</td><td class="twin">b: 2</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P07</td><td>Plate 60×40×5. One Ø4 hole near a corner. Rectangular pattern 3 × 2, spacing 10.</td><td class="twin">b: 4 × 2</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P08</td><td>Disc Ø60 × 5. One Ø6 hole at radius 20. Circular pattern of 6.</td><td class="twin">b: 8</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P09</td><td>Copy of P01a. Boss 5×5×5 on one end face. Mirror it across the YZ plane.</td><td class="twin">b: boss 6×5×5</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P10</td><td>Path on XY: L-shaped line, 40 and 30 long, R10 at the corner. Circle Ø4 on a plane normal to its start. Sweep.</td><td class="twin">b: circle Ø5</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P11</td><td>Square 20 on XY. Circle Ø10 on a work plane offset 30. Loft.</td><td class="twin">b: offset 40</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P12</td><td>User parameter <span class="mono">W = 20 mm</span>. Rectangle W × 30, extrude <span class="mono">W/2</span>.</td><td class="twin">b: W = 25</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P13</td><td>Work plane offset 15 from XY. Circle Ø10 on it, extrude 5.</td><td class="twin">b: offset 20</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P14</td><td>3D sketch: polyline (0,0,0) → (20,0,0) → (20,20,10). Sweep a Ø3 circle along it.</td><td class="twin">b: last point z = 15</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P15</td><td>Copy of P01a. Set the part appearance to the built-in red.</td><td class="twin">b: also make the top face blue</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P16</td><td>Pin: cylinder Ø5 × 20 (for the assembly recipes).</td><td class="twin">none</td></tr>
+</tbody></table></div>
+
+<h3>Sheet metal</h3>
+<p>Sheet Metal Defaults: thickness <b>2</b>, bend radius <b>1</b>, K-factor 0.44, corner relief round, relief size 4, corner gap <b>0.5</b>.</p>
+<div class="tbl"><table><thead><tr><th></th><th>ID</th><th>Make</th><th>Twins</th></tr></thead><tbody>
+<tr><td class="chk"><span class="box"></span></td><td class="id">S01</td><td>Face from a 100×60 rectangle.</td><td class="twin">b: thickness 2.5</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">S02</td><td>S01a + Flange on one long edge, height 20, angle 90°.</td><td class="twin">b: height 25 · c: angle 60° · d: change the height datum · e: change the bend position</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">S03</td><td>S01a + one Flange feature on two adjacent edges, height 20, so they meet at a corner.</td><td class="twin">b: relief shape square · c: tear · d: relief size 5 · e: corner gap 0.8</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">S04</td><td>S02a + single Hem on the flange's top edge, gap 1.</td><td class="twin">b: gap 1.5</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">S05</td><td>S03a + Create Flat Pattern, then Go To Folded Part, save.</td><td class="twin">none</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">S06</td><td>S02a with bend relief shape round, relief width 3.</td><td class="twin">b: straight</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">S07</td><td>S01a + Corner Round R3 on one face corner.</td><td class="twin">b: R5</td></tr>
+</tbody></table></div>
+
+<h3>Assemblies</h3>
+<p>Place P01a first, then P02a (and P03a / P16 where named). Inventor grounds the first part by default; leave it unless the twin says otherwise.</p>
+<div class="tbl"><table><thead><tr><th></th><th>ID</th><th>Make</th><th>Twins</th></tr></thead><tbody>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A01</td><td>Place P01a and P02a, no constraints.</td><td class="twin">b: unground P01a · c: ground both · d: hide P02a (visibility off) · e: suppress P02a</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A02</td><td>A01a + one Mate, face to face, offset 0.</td><td class="twin">b: offset 5</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A03</td><td>A01a + one Flush, offset 0.</td><td class="twin">b: offset 5</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A04</td><td>A01a + one Angle constraint between two faces, 30°.</td><td class="twin">b: 45°</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A05</td><td>P03a + P16. Insert the pin into the hole.</td><td class="twin">b: offset 2</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A06</td><td>P01a + P16. Tangent: pin's side to the top face.</td><td class="twin">b: outside ↔ inside</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A07</td><td>A01a + rectangular component pattern of P02a, 3 × 1, spacing 70.</td><td class="twin">b: 4 × 1</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A08</td><td>A01a + a second model state where P02a is suppressed. Save with the master active.</td><td class="twin">b: save with the second state active</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A09</td><td>A01a + a View Representation "View1" where P02a is hidden. Save with Default active.</td><td class="twin">b: save with View1 active</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">A10</td><td>A01a + colour override in the assembly: P01a blue.</td><td class="twin">b: green</td></tr>
+</tbody></table></div>
+
+<h2 id="fusion">Fusion</h2>
+<p>New design for each part, units mm. Export each with <i>File → Export → .f3d</i>; assemblies also as <i>.f3z</i>.</p>
+<div class="tbl"><table><thead><tr><th></th><th>ID</th><th>Make</th><th>Twins</th></tr></thead><tbody>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F01</td><td>Sketch on XY: rectangle 20×30, dimensioned. Extrude 10.</td><td class="twin">b: 12</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F02</td><td>User parameter <span class="mono">W = 20 mm</span>; rectangle W × 30, extrude <span class="mono">W/2</span>.</td><td class="twin">b: W = 25</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F03</td><td>F01a + fillet one vertical edge R2.</td><td class="twin">b: R3</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F04</td><td>F01a + hole Ø5 through, at the top face centre.</td><td class="twin">b: counterbore Ø9 depth 3</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F05</td><td>Plate 60×40×5 + Ø4 hole, rectangular pattern 3 × 2, spacing 10.</td><td class="twin">b: 4 × 2</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F06</td><td>Revolve: rectangle x 20–30, z 0–40, about Z, 360°.</td><td class="twin">b: 270°</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F07</td><td>Sheet metal rule: thickness 2, bend radius 1, gap 0.5. Flange from a 100×60 rectangle.</td><td class="twin">b: thickness 2.5</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F08</td><td>F07a + edge flange on one long edge, height 20.</td><td class="twin">b: height 25 · c: two adjacent edges meeting at a corner</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F09</td><td>F08c + Create Flat Pattern, finish, save.</td><td class="twin">none</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F10</td><td>Two components (a box and a pin), first one grounded. Rigid joint between them.</td><td class="twin">b: revolute · c: slider · d: unground · e: hide the pin</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F11</td><td>F01a with the body appearance set to a red paint.</td><td class="twin">b: top face blue</td></tr>
+</tbody></table></div>
+
+<h2 id="send">Send them</h2>
+<p>Zip the folder and send it with this card filled in. The CC0 line lets the files go into cadmpeg's public test corpus.</p>
+<div class="note">Before sending, check that your license lets you share files you make. Education, trial and some free licenses restrict sharing outputs. If you're unsure, say so on the card and we'll keep the files out of the public corpus.</div>
+<div class="card" id="cardtext">App and exact version (Help → About):
+Operating system:
+License type (commercial / education / startup / hobby / personal):
+Date made:
+Files included:
+
+I made these files by hand in the app above, starting from blank templates.
+Every feature is my own work; no downloaded or library parts.
+I dedicate these files to the public domain under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/).
+
+Name or handle for credit (optional):</div>
+</div>
+
+
+</body></html>
