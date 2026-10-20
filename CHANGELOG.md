@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.7 — 2026-10-20
+- P12 / F02 / SolidWorks: the user parameter is now `plate_w` (some apps reject `W`, the unit symbol for watts). Same values: 20, b: 25, extrude `plate_w/2`. Files already made with another name are fine; note the name on the card.
+
 ## v1.6 — 2026-10-20
 - Pictures: our own simple drawings for the block orientation (Fig. 1), the ring above XY (Fig. 2), the flange height datum (Fig. 3), the bend position (Fig. 4) and the S03 corner (Fig. 5); recipes point to them.
 - S02d/e: say in plain words what the height datum and bend position change; note the option for both.

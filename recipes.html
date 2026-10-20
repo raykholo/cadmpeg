@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.6</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.7</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
 <style>
 /* Layout: single reading column, recipe tables as checklists, one sticky progress bar */
 :root{
@@ -68,7 +68,7 @@ figcaption b{color:var(--fg)}
 </style>
 
 <div class="wrap">
-<div class="ver">Version 1.6 · 2026-10-20</div>
+<div class="ver">Version 1.7 · 2026-10-20</div>
 <h1>CAD Fixture Recipes</h1>
 <p class="lede">Tiny Inventor, Fusion and SolidWorks files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
 <div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">SolidWorks (any year; note which)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
@@ -140,7 +140,7 @@ figcaption b{color:var(--fg)}
 <tr><td class="chk"><span class="box"></span></td><td class="id">P09</td><td>Copy of P01a. Boss 5×5×5 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0).<span class="how">How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.</span></td><td class="twin">b: boss 6 (along X) × 5 × 5</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">P10</td><td>Path on XY: line (0,0) → (40,0) → (40,30), R10 sketch fillet at (40,0). Circle Ø4 on a plane normal to its start. Sweep.<span class="how">How: 2D sketch path with Line + Fillet in the sketch. Work plane Normal to Curve at Point for the circle sketch. Sweep, Path mode.</span></td><td class="twin">b: circle Ø5</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">P11</td><td>Square 20 × 20 centred on the origin on XY. Circle Ø10 centred on the Z axis on a work plane offset +30. Loft.<span class="how">How: Work Plane offset from XY. Two sketches. Loft between the two profiles.</span></td><td class="twin">b: offset 40</td></tr>
-<tr><td class="chk"><span class="box"></span></td><td class="id">P12</td><td>User parameter <span class="mono">W = 20 mm</span>. Rectangle W × 30, extrude <span class="mono">W/2</span>.<span class="how">How: Parameters dialog, Add Numeric (user parameter). Type the names into the sketch dimension and extrude distance.</span></td><td class="twin">b: W = 25</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P12</td><td>User parameter <span class="mono">plate_w = 20 mm</span>. Rectangle plate_w × 30, extrude <span class="mono">plate_w/2</span>.<span class="how">How: Parameters dialog, Add Numeric (user parameter). Type the names into the sketch dimension and extrude distance.</span></td><td class="twin">b: plate_w = 25</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">P13</td><td>Work plane offset +15 from XY. Circle Ø10 centred on the Z axis, extrude 5 upward.<span class="how">How: Work Plane, Offset from Plane. Sketch on it, Extrude.</span></td><td class="twin">b: offset 20</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">P14</td><td>3D sketch: polyline (0,0,0) → (20,0,0) → (20,20,10). Sweep a Ø3 circle along it.<span class="how">How: Start 3D Sketch, Line through the three points (type coordinates). Sweep with a 2D circle on a plane normal to the start.</span></td><td class="twin">b: last point z = 15</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">P15</td><td>Copy of P01a. Set the part appearance to the built-in red.<span class="how">How: Appearance override on the part (Appearance dropdown), then for b: select the face and set its appearance.</span></td><td class="twin">b: also make the top face blue</td></tr>
@@ -247,7 +247,7 @@ figcaption b{color:var(--fg)}
 <p>New design for each part, units mm. Export each with <i>File → Export → .f3d</i>; assemblies also as <i>.f3z</i>.</p>
 <div class="tbl"><table><thead><tr><th></th><th>ID</th><th>Make</th><th>Twins</th></tr></thead><tbody>
 <tr><td class="chk"><span class="box"></span></td><td class="id">F01</td><td>Sketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z).<span class="how">How: Create Sketch on XY. Center Rectangle tool, centre clicked on the origin. Sketch Dimension 20 and 30: the 30 runs along Y (vertical in the sketch), as in Fig. 1. Finish Sketch. Extrude, One Side, 10, New Body.</span></td><td class="twin">b: 12</td></tr>
-<tr><td class="chk"><span class="box"></span></td><td class="id">F02</td><td>User parameter <span class="mono">W = 20 mm</span>; rectangle W × 30, extrude <span class="mono">W/2</span>.<span class="how">How: Modify → Change Parameters, add a User Parameter. Type the names into the dimension and extrude distance.</span></td><td class="twin">b: W = 25</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">F02</td><td>User parameter <span class="mono">plate_w = 20 mm</span>; rectangle plate_w × 30, extrude <span class="mono">plate_w/2</span>.<span class="how">How: Modify → Change Parameters, add a User Parameter. Type the names into the dimension and extrude distance.</span></td><td class="twin">b: plate_w = 25</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">F03</td><td>F01a + fillet the vertical edge at x = +10, y = +15, R2 (the corner edge, not a top edge; Fig. 1).<span class="how">How: Fillet tool, select one edge, Constant radius.</span></td><td class="twin">b: R3</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">F04</td><td>F01a + hole Ø5 through, at the top face centre (0, 0, 10).<span class="how">How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All.</span></td><td class="twin">b: counterbore Ø9 depth 3</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">F05</td><td>Plate x 0…60, y 0…40, z 0…5 + Ø4 hole at (5, 5), rectangular pattern 3 along +X × 2 along +Y, spacing 10.<span class="how">How: Hole tool for one hole, then Rectangular Pattern, type Features, on that hole.</span></td><td class="twin">b: 4 × 2</td></tr>
@@ -268,7 +268,7 @@ figcaption b{color:var(--fg)}
 <tr><td>Fillet · Chamfer · Shell</td><td>Fillet (Constant size) · Chamfer (Distance) · Shell</td></tr>
 <tr><td>Rectangular / Circular Pattern (features) · Mirror</td><td>Linear Pattern · Circular Pattern (Features and Faces) · Mirror (feature, about the plane the recipe names, mapped as in the first row)</td></tr>
 <tr><td>Work plane offset · normal to curve</td><td>Reference Geometry → Plane: Offset · Normal to curve at a point</td></tr>
-<tr><td>User parameter W (P12)</td><td>Equations → Global Variable <span class="mono">"W" = 20</span>, used in the dimension and the extrude depth</td></tr>
+<tr><td>User parameter plate_w (P12)</td><td>Equations → Global Variable <span class="mono">"plate_w" = 20</span>, used in the dimension and the extrude depth</td></tr>
 <tr><td>3D sketch (P14)</td><td>3D Sketch, Line through the three points</td></tr>
 <tr><td>Appearance (P15, A10)</td><td>Appearances: part red; b: top face blue · in the assembly, component appearance blue</td></tr>
 <tr><td>Sheet Metal Defaults (thickness 2, bend R 1, K 0.44, relief round 4, gap 0.5)</td><td>Base Flange/Tab sheet-metal parameters: thickness 2, bend radius 1, K-Factor 0.44, auto relief Round, relief ratio or size as close to 4 as allowed; note what you set</td></tr>
