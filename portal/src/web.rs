@@ -421,15 +421,40 @@ fn redo_panel(p: &Progress, v: &Volunteer) -> String {
         r#"<div class="panel redo-panel"><h2 style="margin-top:0">We'd like {} again</h2><p>Your first versions stay with us. Redo each one from the recipe on its screen and drop it there; files that start from another wait until that one is redone.</p><ol class="redolist">"#,
         if open.len() == 1 { "one file".to_string() } else { format!("{} files", open.len()) }
     );
+    let link = |s: &Step| format!(r#"<a class="mono" href="{}"><b>{}</b></a>"#, vurl(v, &format!("/step/{}", s.key())), esc(&s.file_id()));
+    // A twin waiting for its own redone 'a' is listed under that 'a'.
+    let waits_on_own_a = |s: &Step| s.variant != 'a' && p.blockers(s).iter().any(|b| b.recipe == s.recipe && b.variant == 'a');
+    // A twin asked for because its 'a' was redone, now that the new 'a' is in.
+    let remade = |s: &Step, r: &Redo| s.variant != 'a' && !waits_on_own_a(s) && r.reason.starts_with(&format!("{}a is being redone", s.recipe));
+    let mut listed: Vec<String> = Vec::new();
     for (s, r) in &open {
+        if waits_on_own_a(s) || listed.contains(&s.key()) {
+            continue;
+        }
+        if remade(s, r) {
+            let set: Vec<&Step> = open.iter().filter(|(t, tr)| t.app == s.app && t.recipe == s.recipe && remade(t, tr)).map(|(t, _)| *t).collect();
+            if set.len() > 1 {
+                listed.extend(set.iter().map(|t| t.key()));
+                h.push_str(&format!(
+                    r#"<li>{} <span class="muted">{}</span><br>Your new {}a is in. Open it, make each twin's one change again, and save it under its name.</li>"#,
+                    set.iter().map(|t| link(t)).collect::<Vec<_>>().join(", "),
+                    s.app.label(),
+                    esc(&s.recipe)
+                ));
+                continue;
+            }
+        }
         let waits = p.blockers(s).first().map(|b| format!(r#" <span class="muted">(after {})</span>"#, esc(&b.file_id()))).unwrap_or_default();
-        h.push_str(&format!(
-            r#"<li><a class="mono" href="{}"><b>{}</b></a> <span class="muted">{}</span>{waits}<br>{}</li>"#,
-            vurl(v, &format!("/step/{}", s.key())),
-            esc(&s.file_id()),
-            s.app.label(),
-            esc(&r.reason)
-        ));
+        h.push_str(&format!(r#"<li>{} <span class="muted">{}</span>{waits}<br>{}"#, link(s), s.app.label(), esc(&r.reason)));
+        let twins: Vec<String> = open.iter().filter(|(t, _)| t.app == s.app && t.recipe == s.recipe && waits_on_own_a(t)).map(|(t, _)| link(t)).collect();
+        if !twins.is_empty() {
+            h.push_str(&format!(
+                r#"<br><span class="muted">Then its twins</span> {}<span class="muted">: open the new {}, make each twin's one change again, and save it under its name.</span>"#,
+                twins.join(", "),
+                esc(&s.file_id())
+            ));
+        }
+        h.push_str("</li>");
     }
     h.push_str("</ol>");
     if let Some((s, _)) = open.iter().find(|(s, _)| p.blockers(s).is_empty()) {
