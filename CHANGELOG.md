@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.5 — 2026-10-20
+- P02 / F06: the ring sits above the XY plane (z 0 to 40); the XZ sketch's vertical can point to −Z, so check before revolving.
+- P09: the How line now names the XZ plane, matching the recipe.
+
 ## v1.4 — 2026-10-20
 - New SolidWorks section: the P, S and A recipes with the SolidWorks tool for each step, saved as .sldprt / .sldasm. Any SolidWorks year; note which on the card.
 
