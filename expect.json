@@ -1,0 +1,1071 @@
+{
+ "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. Assemblies have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean.",
+ "files": {
+  "P01a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P01b": {
+   "volume": 7200,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     12
+    ]
+   ]
+  },
+  "P02a": {
+   "volume": 62831.85,
+   "bbox": [
+    [
+     -30,
+     -30,
+     0
+    ],
+    [
+     30,
+     30,
+     40
+    ]
+   ]
+  },
+  "P02b": {
+   "volume": 47123.89,
+   "bbox": [
+    [
+     null,
+     null,
+     0
+    ],
+    [
+     null,
+     null,
+     40
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       -40
+      ],
+      [
+       null,
+       null,
+       0
+      ]
+     ],
+     "text": "It sits below the XY plane (upside down). Fig. 2 shows how to keep it above."
+    }
+   ]
+  },
+  "P03a": {
+   "volume": 5803.65,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P03b": {
+   "volume": 5671.7,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P04a": {
+   "volume": 5991.42,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P04b": {
+   "volume": 5980.69,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P04c": {
+   "volume": 5982.83,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 5961.36,
+     "text": "Both edges look like R3, so it was probably made from P04b. Open P04a (R2), add the second edge to the same fillet, and Save As P04c."
+    }
+   ]
+  },
+  "P05a": {
+   "volume": 5990,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P05b": {
+   "volume": 5977.5,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P06a": {
+   "volume": 2098.5,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P06b": {
+   "volume": 2672,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P07a": {
+   "volume": 11623.01,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     60,
+     40,
+     5
+    ]
+   ]
+  },
+  "P07b": {
+   "volume": 11497.35,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     60,
+     40,
+     5
+    ]
+   ]
+  },
+  "P08a": {
+   "volume": 13288.94,
+   "bbox": [
+    [
+     -30,
+     -30,
+     0
+    ],
+    [
+     30,
+     30,
+     5
+    ]
+   ]
+  },
+  "P08b": {
+   "volume": 13006.19,
+   "bbox": [
+    [
+     -30,
+     -30,
+     0
+    ],
+    [
+     30,
+     30,
+     5
+    ]
+   ]
+  },
+  "P09a": {
+   "volume": 6250,
+   "bbox": [
+    [
+     -10,
+     -20,
+     0
+    ],
+    [
+     10,
+     20,
+     10
+    ]
+   ]
+  },
+  "P09b": {
+   "volume": 6300,
+   "bbox": [
+    [
+     -10,
+     -20,
+     0
+    ],
+    [
+     10,
+     20,
+     10
+    ]
+   ]
+  },
+  "P10a": {
+   "volume": 825.71
+  },
+  "P10b": {
+   "volume": 1290.17
+  },
+  "P11a": {
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     30
+    ]
+   ]
+  },
+  "P11b": {
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     40
+    ]
+   ]
+  },
+  "P12a": {
+   "volume": 6000,
+   "size": [
+    20,
+    30,
+    10
+   ]
+  },
+  "P12b": {
+   "volume": 9375,
+   "size": [
+    25,
+    30,
+    12.5
+   ]
+  },
+  "P13a": {
+   "volume": 392.7,
+   "bbox": [
+    [
+     -5,
+     -5,
+     15
+    ],
+    [
+     5,
+     5,
+     20
+    ]
+   ]
+  },
+  "P13b": {
+   "volume": 392.7,
+   "bbox": [
+    [
+     -5,
+     -5,
+     20
+    ],
+    [
+     5,
+     5,
+     25
+    ]
+   ]
+  },
+  "P14a": {
+   "volume": 299.43
+  },
+  "P14b": {
+   "volume": 318.09
+  },
+  "P15a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P15b": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "P16a": {
+   "volume": 392.7,
+   "size": [
+    5,
+    5,
+    20
+   ]
+  },
+  "S01a": {
+   "volume": 12000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2
+    ]
+   ]
+  },
+  "S01b": {
+   "volume": 15000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2.5
+    ]
+   ]
+  },
+  "S02a": {
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ]
+  },
+  "S02b": {
+   "volume": 16428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     25
+    ]
+   ]
+  },
+  "S02c": {
+   "manual": "The volume depends on the option you picked; we compare it by hand."
+  },
+  "S02d": {
+   "manual": "The volume depends on the option you picked; we compare it by hand."
+  },
+  "S02e": {
+   "manual": "The volume depends on the option you picked; we compare it by hand."
+  },
+  "S03a": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       25
+      ]
+     ],
+     "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+    }
+   ]
+  },
+  "S03b": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "differs_from": "a",
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       25
+      ]
+     ],
+     "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+    }
+   ]
+  },
+  "S03c": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "differs_from": "a",
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       25
+      ]
+     ],
+     "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+    }
+   ]
+  },
+  "S03d": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "differs_from": "a",
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       25
+      ]
+     ],
+     "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+    }
+   ]
+  },
+  "S03e": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "differs_from": "a",
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       25
+      ]
+     ],
+     "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+    }
+   ]
+  },
+  "S04a": {
+   "volume": 16970.8
+  },
+  "S04b": {
+   "volume": 17027.88
+  },
+  "S05a": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       25
+      ]
+     ],
+     "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+    }
+   ]
+  },
+  "S06a": {
+   "volume": 15428.32
+  },
+  "S06b": {
+   "volume": 15428.32
+  },
+  "S07a": {
+   "volume": 11996.14,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2
+    ]
+   ]
+  },
+  "S07b": {
+   "volume": 11989.27,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2
+    ]
+   ]
+  },
+  "F01a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "F01b": {
+   "volume": 7200,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     12
+    ]
+   ]
+  },
+  "F03a": {
+   "volume": 5991.42,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "F03b": {
+   "volume": 5980.69,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "F04a": {
+   "volume": 5803.65,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "F04b": {
+   "volume": 5671.7,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "F05a": {
+   "volume": 11623.01,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     60,
+     40,
+     5
+    ]
+   ]
+  },
+  "F05b": {
+   "volume": 11497.35,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     60,
+     40,
+     5
+    ]
+   ]
+  },
+  "F06a": {
+   "volume": 62831.85,
+   "bbox": [
+    [
+     -30,
+     -30,
+     0
+    ],
+    [
+     30,
+     30,
+     40
+    ]
+   ]
+  },
+  "F06b": {
+   "volume": 47123.89,
+   "bbox": [
+    [
+     null,
+     null,
+     0
+    ],
+    [
+     null,
+     null,
+     40
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       -40
+      ],
+      [
+       null,
+       null,
+       0
+      ]
+     ],
+     "text": "It sits below the XY plane (upside down). Fig. 2 shows how to keep it above."
+    }
+   ]
+  },
+  "F11a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "F11b": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "F02a": {
+   "volume": 6000,
+   "size": [
+    20,
+    30,
+    10
+   ]
+  },
+  "F02b": {
+   "volume": 9375,
+   "size": [
+    25,
+    30,
+    12.5
+   ]
+  },
+  "F07a": {
+   "volume": 12000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2
+    ]
+   ]
+  },
+  "F07b": {
+   "volume": 15000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2.5
+    ]
+   ]
+  },
+  "F08a": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ]
+  },
+  "F08b": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     25
+    ]
+   ]
+  },
+  "F08c": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       25
+      ]
+     ],
+     "text": "The flange is 25 tall, so it was probably made from F08b. Start from F08a (height 20)."
+    }
+   ]
+  },
+  "F09a": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       25
+      ]
+     ],
+     "text": "The flange is 25 tall, so it was probably made from F08b. Start from F08a (height 20)."
+    }
+   ]
+  }
+ }
+}

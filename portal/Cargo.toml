@@ -1,0 +1,21 @@
+[package]
+name = "fixture-portal"
+version = "0.1.0"
+edition = "2021"
+description = "Guided web flow for volunteers building the CAD fixture recipes"
+publish = false
+
+[dependencies]
+axum = { version = "0.8", features = ["multipart"] }
+base64 = "0.22"
+rand = "0.8"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["full"] }
+
+[profile.release]
+debug = false

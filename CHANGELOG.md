@@ -1,4 +1,33 @@
 # Changelog
 
+## v1.7 — 2026-10-20
+- P12 / F02 / SolidWorks: the user parameter is now `plate_w` (some apps reject `W`, the unit symbol for watts). Same values: 20, b: 25, extrude `plate_w/2`. Files already made with another name are fine; note the name on the card.
+
+## v1.6 — 2026-10-20
+- Pictures: our own simple drawings for the block orientation (Fig. 1), the ring above XY (Fig. 2), the flange height datum (Fig. 3), the bend position (Fig. 4) and the S03 corner (Fig. 5); recipes point to them.
+- S02d/e: say in plain words what the height datum and bend position change; note the option for both.
+- Sheet metal: set bend radius 1 in every S file (a new rule may default it to the thickness); S03 states it.
+- F01: the 30 runs along Y. F03: the fillet edge is the vertical corner edge. F08c starts from a. P09b: the 6 is along X.
+
+## v1.5 — 2026-10-20
+- P02 / F06: the ring sits above the XY plane (z 0 to 40); the XZ sketch's vertical can point to −Z, so check before revolving.
+- P09: the How line now names the XZ plane, matching the recipe.
+
+## v1.4 — 2026-10-20
+- New SolidWorks section: the P, S and A recipes with the SolidWorks tool for each step, saved as .sldprt / .sldasm. Any SolidWorks year; note which on the card.
+
+## v1.3 — 2026-10-20
+- Twins: every twin starts from **a** (open a, change one thing, Save As); not a chain a→b→c. Chained sets already made are still useful; note them on the card.
+- New rule card: fully constrain sketches, including the points holes and features sit on.
+- S02d: change only Height Extents → Measurement, keep height 20 and 90°; note which option.
+
+## v1.2 — 2026-10-19
+- Every edge, face and position is named by coordinates (block x −10…10, y −15…15, z 0…10; sheet x 0…100, y 0…60), so every volunteer picks the same geometry.
+- P09 mirror plane corrected to XZ to match the +Y boss.
+
+## v1.1 — 2026-10-19
+- Every recipe now names the exact tool and steps ("How:"); the method is recorded in the history, so it matters as much as the result.
+- New rule card: use the named tool, note any deviation on the card.
+
 ## v1.0 — 2026-10-19
 - First version: 16 Inventor part recipes, 7 sheet-metal, 10 assembly, 11 Fusion; sending card with CC0 dedication.

@@ -1,0 +1,385 @@
+//! The automatic check: decode an upload, measure it, compare with the recipe.
+//!
+//! Uploads are untrusted. They are decoded inside bubblewrap (no network, read-only system,
+//! only the work folder writable), at low priority and under a time limit.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Expect {
+    pub volume: Option<f64>,
+    pub bbox: Option<[[Option<f64>; 3]; 2]>,
+    pub size: Option<[f64; 3]>,
+    pub differs_from: Option<String>,
+    pub manual: Option<String>,
+    /// Known wrong results and what they usually mean.
+    #[serde(default)]
+    pub hints: Vec<Hint>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Hint {
+    pub volume: Option<f64>,
+    pub bbox: Option<[[Option<f64>; 3]; 2]>,
+    pub text: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ExpectFile {
+    pub files: BTreeMap<String, Expect>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Measured {
+    pub volume: f64,
+    pub bbox: [[f64; 3]; 2],
+    pub bodies: usize,
+    pub faces: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    /// Matches every value we know for this file.
+    Match,
+    /// Read fine, but something differs from the recipe.
+    Mismatch,
+    /// Read fine; nothing automatic to compare (assemblies, by-hand items, SolidWorks).
+    Unchecked,
+    /// We couldn't read it. Usually our decoder's gap, not the volunteer's mistake.
+    Unreadable,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Outcome {
+    pub verdict: Verdict,
+    /// One friendly sentence for the volunteer.
+    pub summary: String,
+    /// Specific differences or hints, for the volunteer.
+    pub notes: Vec<String>,
+    pub measured: Option<Measured>,
+    /// Raw decoder output, for us only.
+    pub internal: String,
+}
+
+pub struct Tools {
+    pub cadmpeg_inventor: PathBuf,
+    pub cadmpeg_f3d: PathBuf,
+    pub solidcraft_cli: PathBuf,
+    pub timeout_secs: u32,
+}
+
+fn run_sandboxed(work: &Path, timeout: u32, prog: &Path, args: &[&str]) -> (bool, String) {
+    let w = work.to_string_lossy().to_string();
+    let mut cmd = Command::new("timeout");
+    cmd.arg(timeout.to_string())
+        .args(["nice", "-n", "19", "bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"])
+        .args(["--tmpfs", "/tmp", "--bind", &w, &w, "--chdir", &w])
+        .args(["--setenv", "HOME", &w, "--setenv", "XDG_DATA_HOME", &w, "--setenv", "XDG_CONFIG_HOME", &w])
+        .args(["--unshare-all", "--die-with-parent", "--new-session"])
+        .arg(prog)
+        .args(args);
+    match cmd.output() {
+        Ok(o) => {
+            let mut text = String::from_utf8_lossy(&o.stdout).to_string();
+            text.push_str(&String::from_utf8_lossy(&o.stderr));
+            if text.len() > 20_000 {
+                let mut cut = 20_000;
+                while !text.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                text.truncate(cut);
+                text.push_str("\n…(cut)");
+            }
+            (o.status.success(), text)
+        }
+        Err(e) => (false, format!("could not start {}: {e}", prog.display())),
+    }
+}
+
+fn measure(eval: &Value) -> Option<Measured> {
+    let bodies = eval.get("bodies")?.as_array()?;
+    if bodies.is_empty() {
+        return None;
+    }
+    let mut m = Measured {
+        volume: 0.0,
+        bbox: [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]],
+        bodies: bodies.len(),
+        faces: 0,
+    };
+    for b in bodies {
+        m.volume += b.get("volume_mm3").and_then(Value::as_f64).unwrap_or(0.0);
+        m.faces += b.get("faces").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let bb = b.get("bbox")?;
+        for (k, key) in ["min", "max"].iter().enumerate() {
+            let arr = bb.get(*key)?.as_array()?;
+            for i in 0..3 {
+                let v = arr.get(i)?.as_f64()?;
+                if !v.is_finite() {
+                    return None;
+                }
+                m.bbox[k][i] = if k == 0 { m.bbox[k][i].min(v) } else { m.bbox[k][i].max(v) };
+            }
+        }
+    }
+    Some(m)
+}
+
+/// Decode and measure. `Err` carries the internal log when nothing could be measured.
+pub fn decode(tools: &Tools, file: &Path, ext: &str, work: &Path) -> Result<(Measured, String), String> {
+    let cadmpeg = match ext {
+        "ipt" | "iam" => &tools.cadmpeg_inventor,
+        "f3d" | "f3z" => &tools.cadmpeg_f3d,
+        _ => return Err(format!("no reader for .{ext} yet")),
+    };
+    std::fs::create_dir_all(work).map_err(|e| format!("work folder: {e}"))?;
+    let input = work.join(format!("input.{ext}"));
+    std::fs::copy(file, &input).map_err(|e| format!("copy: {e}"))?;
+    let mut log = String::new();
+    let (_, check) = run_sandboxed(work, tools.timeout_secs, cadmpeg, &["check", &format!("input.{ext}")]);
+    log.push_str("== cadmpeg check\n");
+    log.push_str(&check);
+    let (ok, conv) = run_sandboxed(work, tools.timeout_secs, cadmpeg, &["convert", &format!("input.{ext}"), "-o", "out.step", "--allow-errors"]);
+    log.push_str("\n== cadmpeg convert\n");
+    log.push_str(&conv);
+    if !ok || !work.join("out.step").exists() {
+        return Err(log);
+    }
+    let (ok, ev) = run_sandboxed(work, tools.timeout_secs, &tools.solidcraft_cli, &["eval", "out.step", "--json-out", "eval.json"]);
+    log.push_str("\n== solidcraft-cli eval\n");
+    log.push_str(&ev);
+    if !ok {
+        return Err(log);
+    }
+    let text = std::fs::read_to_string(work.join("eval.json")).map_err(|e| format!("{log}\neval.json: {e}"))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("{log}\neval.json: {e}"))?;
+    match measure(&v) {
+        Some(m) => Ok((m, log)),
+        None => Err(format!("{log}\nno solid bodies measured")),
+    }
+}
+
+fn close(a: f64, b: f64, tol: f64) -> bool {
+    (a - b).abs() <= tol
+}
+
+fn vol_close(a: f64, b: f64) -> bool {
+    close(a, b, (b.abs() * 1.5e-4).max(0.06))
+}
+
+fn bbox_diffs(m: &Measured, want: &[[Option<f64>; 3]; 2]) -> Vec<String> {
+    const AX: [&str; 3] = ["x", "y", "z"];
+    let mut out = Vec::new();
+    for i in 0..3 {
+        let lo = want[0][i].map(|w| close(m.bbox[0][i], w, 0.02)).unwrap_or(true);
+        let hi = want[1][i].map(|w| close(m.bbox[1][i], w, 0.02)).unwrap_or(true);
+        if !(lo && hi) {
+            let fmt = |v: Option<f64>| v.map(fmt_num).unwrap_or_else(|| "…".into());
+            out.push(format!(
+                "Your part spans {} {} to {}; the recipe has {} to {}.",
+                AX[i],
+                fmt_num(m.bbox[0][i]),
+                fmt_num(m.bbox[1][i]),
+                fmt(want[0][i]),
+                fmt(want[1][i])
+            ));
+        }
+    }
+    out
+}
+
+pub fn fmt_num(v: f64) -> String {
+    let r = (v * 100.0).round() / 100.0;
+    let s = format!("{r:.2}");
+    let s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+    if s == "-0" { "0".into() } else { s }
+}
+
+fn matches(m: &Measured, e: &Expect) -> bool {
+    diffs(m, e).is_empty()
+}
+
+fn diffs(m: &Measured, e: &Expect) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(v) = e.volume {
+        if !vol_close(m.volume, v) {
+            out.push(format!(
+                "The volume is {} mm³; the recipe gives {} mm³.",
+                fmt_num(m.volume),
+                fmt_num(v)
+            ));
+        }
+    }
+    if let Some(b) = &e.bbox {
+        out.extend(bbox_diffs(m, b));
+    }
+    if let Some(s) = e.size {
+        let got = [0, 1, 2].map(|i| m.bbox[1][i] - m.bbox[0][i]);
+        if !(0..3).all(|i| close(got[i], s[i], 0.02)) {
+            out.push(format!(
+                "Your part is {} × {} × {} (X × Y × Z); the recipe gives {} × {} × {}.",
+                fmt_num(got[0]),
+                fmt_num(got[1]),
+                fmt_num(got[2]),
+                fmt_num(s[0]),
+                fmt_num(s[1]),
+                fmt_num(s[2])
+            ));
+        }
+    }
+    out
+}
+
+fn transformed(e: &Expect, f: impl Fn([[Option<f64>; 3]; 2]) -> [[Option<f64>; 3]; 2]) -> Expect {
+    // Shape only: a turned or flipped part may also carry a feature in the wrong place.
+    Expect {
+        volume: None,
+        bbox: e.bbox.map(f),
+        size: e.size,
+        differs_from: None,
+        manual: None,
+        hints: vec![],
+    }
+}
+
+/// Compare a measurement with the recipe and with the volunteer's other files.
+///
+/// `siblings` holds the expected values of the recipe's other variants (file id → values);
+/// `own_base` is this volunteer's measurement of the file named by `differs_from`.
+pub fn judge(
+    file_id: &str,
+    m: &Measured,
+    expect: Option<&Expect>,
+    siblings: &[(String, Expect)],
+    own_base: Option<(&str, &Measured)>,
+) -> (Verdict, String, Vec<String>) {
+    let Some(e) = expect else {
+        return (
+            Verdict::Unchecked,
+            "Got it, and it opens fine. We check this one by hand.".into(),
+            vec![],
+        );
+    };
+    let mut notes = diffs(m, e);
+    if let (Some(_), Some((base_id, base))) = (&e.differs_from, own_base) {
+        if vol_close(base.volume, m.volume) && base.faces == m.faces && bbox_same(base, m) {
+            notes.push(format!(
+                "It looks identical to your {base_id}. Did the change save? Check it shows in the part, then save again."
+            ));
+        }
+    }
+    if notes.is_empty() {
+        if let Some(why) = &e.manual {
+            return (Verdict::Unchecked, format!("Got it, and it opens fine. {why}"), vec![]);
+        }
+        return (Verdict::Match, format!("{file_id} matches the recipe."), vec![]);
+    }
+    for h in &e.hints {
+        let as_expect = Expect { volume: h.volume, bbox: h.bbox, ..Default::default() };
+        if (h.volume.is_some() || h.bbox.is_some()) && matches(m, &as_expect) {
+            notes.push(h.text.clone());
+        }
+    }
+    // Hints: is it a sibling's file, upside down, or turned 90°?
+    for (sid, se) in siblings {
+        if sid != file_id && (se.volume.is_some() || se.bbox.is_some()) && matches(m, se) {
+            notes.push(format!(
+                "These numbers match {sid}, not {file_id}. Did you start from the wrong file, or save over the wrong one? Every twin starts from {}a.",
+                &file_id[..3.min(file_id.len())]
+            ));
+            break;
+        }
+    }
+    let flipped = transformed(e, |b| {
+        [[b[0][0], b[0][1], b[1][2].map(|z| -z)], [b[1][0], b[1][1], b[0][2].map(|z| -z)]]
+    });
+    if e.bbox.is_some() && matches(m, &flipped) {
+        notes.push("It sits below the XY plane (upside down). Fig. 2 shows how to keep it above.".into());
+    }
+    let swapped = transformed(e, |b| [[b[0][1], b[0][0], b[0][2]], [b[1][1], b[1][0], b[1][2]]]);
+    let swapped = Expect { size: e.size.map(|s| [s[1], s[0], s[2]]), ..swapped };
+    if (e.bbox.is_some() || e.size.is_some()) && matches(m, &swapped) {
+        notes.push("It's turned 90° about Z: X and Y are swapped. Fig. 1 shows the block's orientation.".into());
+    }
+    (
+        Verdict::Mismatch,
+        format!("{file_id} opens fine, but it doesn't match the recipe yet."),
+        notes,
+    )
+}
+
+fn bbox_same(a: &Measured, b: &Measured) -> bool {
+    (0..2).all(|k| (0..3).all(|i| close(a.bbox[k][i], b.bbox[k][i], 0.01)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn blk(v: f64, b: [[f64; 3]; 2]) -> Measured {
+        Measured { volume: v, bbox: b, bodies: 1, faces: 8 }
+    }
+
+    fn e(v: f64) -> Expect {
+        Expect {
+            volume: Some(v),
+            bbox: Some([[Some(-10.0), Some(-15.0), Some(0.0)], [Some(10.0), Some(15.0), Some(10.0)]]),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn spots_a_chained_twin() {
+        let m = blk(5961.36, [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]]);
+        let sib = vec![("P04a".to_string(), e(5991.42)), ("P04b".to_string(), e(5980.69))];
+        let mut ex = e(5982.83);
+        ex.hints.push(Hint { volume: Some(5961.36), bbox: None, text: "made from P04b".into() });
+        let (v, _, notes) = judge("P04c", &m, Some(&ex), &sib, None);
+        assert_eq!(v, Verdict::Mismatch);
+        assert!(notes.iter().any(|n| n.contains("5961.36")));
+        assert!(notes.iter().any(|n| n == "made from P04b"));
+        let m = blk(5980.69, [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]]);
+        let (_, _, notes) = judge("P04c", &m, Some(&e(5982.83)), &sib, None);
+        assert!(notes.iter().any(|n| n.contains("match P04b")));
+    }
+
+    #[test]
+    fn tolerance_keeps_close_twins_apart() {
+        // A revolve measures ~0.01 % low; P04b and P04c are 0.036 % apart.
+        assert!(vol_close(62825.68, 62831.85));
+        assert!(!vol_close(5980.69, 5982.83));
+    }
+
+    #[test]
+    fn spots_rotation_and_flip() {
+        let m = blk(6000.0, [[-15.0, -10.0, 0.0], [15.0, 10.0, 10.0]]);
+        let (v, _, notes) = judge("F01a", &m, Some(&e(6000.0)), &[], None);
+        assert_eq!(v, Verdict::Mismatch);
+        assert!(notes.iter().any(|n| n.contains("turned 90°")));
+        let ring = Expect {
+            volume: Some(62831.85),
+            bbox: Some([[Some(-30.0), Some(-30.0), Some(0.0)], [Some(30.0), Some(30.0), Some(40.0)]]),
+            ..Default::default()
+        };
+        let m = blk(62831.85, [[-30.0, -30.0, -40.0], [30.0, 30.0, 0.0]]);
+        let (_, _, notes) = judge("P02a", &m, Some(&ring), &[], None);
+        assert!(notes.iter().any(|n| n.contains("below the XY plane")));
+    }
+
+    #[test]
+    fn match_and_identical_twin() {
+        let m = blk(6000.0, [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]]);
+        assert_eq!(judge("P01a", &m, Some(&e(6000.0)), &[], None).0, Verdict::Match);
+        let mut ex = e(6000.0);
+        ex.differs_from = Some("a".into());
+        let (v, _, notes) = judge("S03b", &m, Some(&ex), &[], Some(("S03a", &m)));
+        assert_eq!(v, Verdict::Mismatch);
+        assert!(notes[0].contains("identical to your S03a"));
+        assert_eq!(judge("A01a", &m, None, &[], None).0, Verdict::Unchecked);
+    }
+}

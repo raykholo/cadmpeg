@@ -1,0 +1,346 @@
+//! SQLite storage: volunteers, uploads, skips and questions.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use std::path::Path;
+
+pub type Res<T> = Result<T, String>;
+
+fn e(x: rusqlite::Error) -> String {
+    format!("database: {x}")
+}
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+pub fn open(path: &Path) -> Res<Connection> {
+    let c = Connection::open(path).map_err(e)?;
+    c.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         PRAGMA foreign_keys=ON;
+         CREATE TABLE IF NOT EXISTS volunteers(
+           id INTEGER PRIMARY KEY, handle TEXT UNIQUE NOT NULL, token TEXT UNIQUE NOT NULL,
+           created INTEGER NOT NULL, card TEXT, apps TEXT NOT NULL DEFAULT '', last_seen INTEGER);
+         CREATE TABLE IF NOT EXISTS uploads(
+           id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+           step TEXT NOT NULL, original_name TEXT NOT NULL, stored_path TEXT NOT NULL,
+           sha256 TEXT NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL,
+           verdict TEXT NOT NULL, outcome TEXT NOT NULL, note TEXT, kept INTEGER NOT NULL DEFAULT 0);
+         CREATE INDEX IF NOT EXISTS uploads_by_step ON uploads(volunteer_id, step);
+         CREATE TABLE IF NOT EXISTS skips(
+           volunteer_id INTEGER NOT NULL, step TEXT NOT NULL, created INTEGER NOT NULL,
+           PRIMARY KEY(volunteer_id, step));
+         CREATE TABLE IF NOT EXISTS questions(
+           id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+           step TEXT NOT NULL, text TEXT NOT NULL, screenshot TEXT, created INTEGER NOT NULL,
+           status TEXT NOT NULL, ai_answer TEXT, answer TEXT, answered_at INTEGER);
+         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+    )
+    .map_err(e)?;
+    Ok(c)
+}
+
+/// A database row; not every column is shown everywhere.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct Volunteer {
+    pub id: i64,
+    pub handle: String,
+    pub token: String,
+    pub created: i64,
+    pub card: Option<String>,
+    pub apps: String,
+    pub last_seen: Option<i64>,
+}
+
+fn vol_row(r: &rusqlite::Row) -> rusqlite::Result<Volunteer> {
+    Ok(Volunteer {
+        id: r.get(0)?,
+        handle: r.get(1)?,
+        token: r.get(2)?,
+        created: r.get(3)?,
+        card: r.get(4)?,
+        apps: r.get(5)?,
+        last_seen: r.get(6)?,
+    })
+}
+
+const VOL_COLS: &str = "id, handle, token, created, card, apps, last_seen";
+
+pub fn volunteer_by_token(c: &Connection, token: &str) -> Res<Option<Volunteer>> {
+    c.query_row(&format!("SELECT {VOL_COLS} FROM volunteers WHERE token=?1"), [token], vol_row)
+        .optional()
+        .map_err(e)
+}
+
+pub fn volunteer_by_handle(c: &Connection, handle: &str) -> Res<Option<Volunteer>> {
+    c.query_row(&format!("SELECT {VOL_COLS} FROM volunteers WHERE handle=?1"), [handle], vol_row)
+        .optional()
+        .map_err(e)
+}
+
+pub fn volunteers(c: &Connection) -> Res<Vec<Volunteer>> {
+    let mut s = c.prepare(&format!("SELECT {VOL_COLS} FROM volunteers ORDER BY handle")).map_err(e)?;
+    let rows = s.query_map([], vol_row).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+pub fn create_volunteer(c: &Connection, handle: &str, token: &str) -> Res<()> {
+    c.execute(
+        "INSERT INTO volunteers(handle, token, created) VALUES(?1, ?2, ?3)",
+        params![handle, token, now()],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+pub fn set_token(c: &Connection, id: i64, token: &str) -> Res<()> {
+    c.execute("UPDATE volunteers SET token=?1 WHERE id=?2", params![token, id]).map_err(e)?;
+    Ok(())
+}
+
+pub fn touch(c: &Connection, id: i64) -> Res<()> {
+    c.execute("UPDATE volunteers SET last_seen=?1 WHERE id=?2", params![now(), id]).map_err(e)?;
+    Ok(())
+}
+
+pub fn set_card(c: &Connection, id: i64, card: &str) -> Res<()> {
+    c.execute("UPDATE volunteers SET card=?1 WHERE id=?2", params![card, id]).map_err(e)?;
+    Ok(())
+}
+
+pub fn set_apps(c: &Connection, id: i64, apps: &str) -> Res<()> {
+    c.execute("UPDATE volunteers SET apps=?1 WHERE id=?2", params![apps, id]).map_err(e)?;
+    Ok(())
+}
+
+/// A database row; not every column is shown everywhere.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct Upload {
+    pub id: i64,
+    pub volunteer_id: i64,
+    pub step: String,
+    pub original_name: String,
+    pub stored_path: String,
+    pub sha256: String,
+    pub size: i64,
+    pub created: i64,
+    pub verdict: String,
+    pub outcome: String,
+    pub note: Option<String>,
+    pub kept: bool,
+}
+
+const UP_COLS: &str =
+    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept";
+
+fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
+    Ok(Upload {
+        id: r.get(0)?,
+        volunteer_id: r.get(1)?,
+        step: r.get(2)?,
+        original_name: r.get(3)?,
+        stored_path: r.get(4)?,
+        sha256: r.get(5)?,
+        size: r.get(6)?,
+        created: r.get(7)?,
+        verdict: r.get(8)?,
+        outcome: r.get(9)?,
+        note: r.get(10)?,
+        kept: r.get::<_, i64>(11)? != 0,
+    })
+}
+
+pub struct NewUpload<'a> {
+    pub volunteer_id: i64,
+    pub step: &'a str,
+    pub original_name: &'a str,
+    pub stored_path: &'a str,
+    pub sha256: &'a str,
+    pub size: i64,
+    pub verdict: &'a str,
+    pub outcome: &'a str,
+    pub note: Option<&'a str>,
+}
+
+pub fn insert_upload(c: &Connection, u: &NewUpload) -> Res<i64> {
+    c.execute(
+        "INSERT INTO uploads(volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![u.volunteer_id, u.step, u.original_name, u.stored_path, u.sha256, u.size, now(), u.verdict, u.outcome, u.note],
+    )
+    .map_err(e)?;
+    c.execute("DELETE FROM skips WHERE volunteer_id=?1 AND step=?2", params![u.volunteer_id, u.step])
+        .map_err(e)?;
+    Ok(c.last_insert_rowid())
+}
+
+pub fn keep_upload(c: &Connection, vid: i64, upload_id: i64, note: &str) -> Res<()> {
+    c.execute(
+        "UPDATE uploads SET kept=1, note=?1 WHERE id=?2 AND volunteer_id=?3",
+        params![note, upload_id, vid],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+pub fn uploads_for(c: &Connection, vid: i64) -> Res<Vec<Upload>> {
+    let mut s = c
+        .prepare(&format!("SELECT {UP_COLS} FROM uploads WHERE volunteer_id=?1 ORDER BY id"))
+        .map_err(e)?;
+    let rows = s.query_map([vid], up_row).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+pub fn upload(c: &Connection, id: i64) -> Res<Option<Upload>> {
+    c.query_row(&format!("SELECT {UP_COLS} FROM uploads WHERE id=?1"), [id], up_row)
+        .optional()
+        .map_err(e)
+}
+
+pub fn recent_uploads(c: &Connection, limit: i64) -> Res<Vec<Upload>> {
+    let mut s = c
+        .prepare(&format!("SELECT {UP_COLS} FROM uploads ORDER BY id DESC LIMIT ?1"))
+        .map_err(e)?;
+    let rows = s.query_map([limit], up_row).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+pub fn skip(c: &Connection, vid: i64, step: &str) -> Res<()> {
+    c.execute(
+        "INSERT OR REPLACE INTO skips(volunteer_id, step, created) VALUES(?1, ?2, ?3)",
+        params![vid, step, now()],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+pub fn skips_for(c: &Connection, vid: i64) -> Res<Vec<String>> {
+    let mut s = c.prepare("SELECT step FROM skips WHERE volunteer_id=?1").map_err(e)?;
+    let rows = s.query_map([vid], |r| r.get(0)).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+/// A database row; not every column is shown everywhere.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct Question {
+    pub id: i64,
+    pub volunteer_id: i64,
+    pub step: String,
+    pub text: String,
+    pub screenshot: Option<String>,
+    pub created: i64,
+    /// "ai_pending", "ai_answered", "open" (waiting for a person) or "answered".
+    pub status: String,
+    pub ai_answer: Option<String>,
+    pub answer: Option<String>,
+    pub answered_at: Option<i64>,
+}
+
+const Q_COLS: &str = "id, volunteer_id, step, text, screenshot, created, status, ai_answer, answer, answered_at";
+
+fn q_row(r: &rusqlite::Row) -> rusqlite::Result<Question> {
+    Ok(Question {
+        id: r.get(0)?,
+        volunteer_id: r.get(1)?,
+        step: r.get(2)?,
+        text: r.get(3)?,
+        screenshot: r.get(4)?,
+        created: r.get(5)?,
+        status: r.get(6)?,
+        ai_answer: r.get(7)?,
+        answer: r.get(8)?,
+        answered_at: r.get(9)?,
+    })
+}
+
+pub fn insert_question(c: &Connection, vid: i64, step: &str, text: &str, shot: Option<&str>, status: &str) -> Res<i64> {
+    c.execute(
+        "INSERT INTO questions(volunteer_id, step, text, screenshot, created, status) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+        params![vid, step, text, shot, now(), status],
+    )
+    .map_err(e)?;
+    Ok(c.last_insert_rowid())
+}
+
+pub fn question(c: &Connection, id: i64) -> Res<Option<Question>> {
+    c.query_row(&format!("SELECT {Q_COLS} FROM questions WHERE id=?1"), [id], q_row)
+        .optional()
+        .map_err(e)
+}
+
+pub fn questions_for(c: &Connection, vid: i64, step: Option<&str>) -> Res<Vec<Question>> {
+    let mut s = c
+        .prepare(&format!(
+            "SELECT {Q_COLS} FROM questions WHERE volunteer_id=?1 AND (?2 IS NULL OR step=?2) ORDER BY id"
+        ))
+        .map_err(e)?;
+    let rows = s.query_map(params![vid, step], q_row).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+/// Questions waiting for a person, oldest first.
+pub fn open_questions(c: &Connection) -> Res<Vec<Question>> {
+    let mut s = c
+        .prepare(&format!("SELECT {Q_COLS} FROM questions WHERE status='open' ORDER BY id"))
+        .map_err(e)?;
+    let rows = s.query_map([], q_row).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+pub fn recent_questions(c: &Connection, limit: i64) -> Res<Vec<Question>> {
+    let mut s = c
+        .prepare(&format!("SELECT {Q_COLS} FROM questions ORDER BY id DESC LIMIT ?1"))
+        .map_err(e)?;
+    let rows = s.query_map([limit], q_row).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+pub fn set_ai_answer(c: &Connection, id: i64, answer: &str, needs_person: bool) -> Res<()> {
+    let status = if needs_person { "open" } else { "ai_answered" };
+    c.execute(
+        "UPDATE questions SET ai_answer=?1, status=?2 WHERE id=?3",
+        params![answer, status, id],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+pub fn escalate(c: &Connection, vid: i64, id: i64) -> Res<()> {
+    c.execute(
+        "UPDATE questions SET status='open' WHERE id=?1 AND volunteer_id=?2 AND status!='answered'",
+        params![id, vid],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+pub fn answer(c: &Connection, id: i64, text: &str) -> Res<bool> {
+    let n = c
+        .execute(
+            "UPDATE questions SET answer=?1, status='answered', answered_at=?2 WHERE id=?3",
+            params![text, now(), id],
+        )
+        .map_err(e)?;
+    Ok(n > 0)
+}
+
+pub fn setting(c: &Connection, key: &str) -> Res<Option<String>> {
+    c.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0))
+        .optional()
+        .map_err(e)
+}
+
+pub fn set_setting(c: &Connection, key: &str, value: &str) -> Res<()> {
+    c.execute(
+        "INSERT OR REPLACE INTO settings(key, value) VALUES(?1, ?2)",
+        params![key, value],
+    )
+    .map_err(e)?;
+    Ok(())
+}

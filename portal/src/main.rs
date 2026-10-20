@@ -1,0 +1,182 @@
+//! fixture-portal: a guided web flow for the CAD fixture recipe volunteers.
+//!
+//! Each volunteer gets a private link, picks their apps, and goes file by file: the recipe,
+//! its figure, an upload that is checked automatically, and a place to ask for help.
+
+mod ai;
+mod booklet;
+mod check;
+mod db;
+mod html;
+mod steps;
+mod web;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+
+const USAGE: &str = "usage: fixture-portal <command>
+  serve [ADDR]            run the site (default 127.0.0.1:8787)
+  invite HANDLE           create a volunteer and print their link
+  relink HANDLE           give a volunteer a new link (the old one stops working)
+  admin-url               print the admin page link
+  questions               list questions waiting for a person
+  answer ID TEXT...       answer a question
+  status                  one line per volunteer
+
+Environment (defaults in brackets):
+  FH_DATA [./data]  FH_BOOKLET [../recipes.html]  FH_EXPECT [../expect.json]
+  FH_BASE_URL [http://127.0.0.1:8787]
+  FH_CADMPEG_INVENTOR, FH_CADMPEG_F3D [cadmpeg]  FH_SOLIDCRAFT_CLI [solidcraft-cli]
+  ANTHROPIC_API_KEY (turns on the AI helper), FH_MODEL [claude-opus-5-5], FH_EFFORT [medium]";
+
+fn env_path(k: &str, d: &str) -> PathBuf {
+    PathBuf::from(std::env::var(k).unwrap_or_else(|_| d.to_string()))
+}
+
+fn base_url() -> String {
+    std::env::var("FH_BASE_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:8787".into())
+        .trim_end_matches('/')
+        .to_string()
+}
+
+fn admin_token(c: &rusqlite::Connection) -> Result<String, String> {
+    if let Some(t) = db::setting(c, "admin_token")? {
+        return Ok(t);
+    }
+    let t = web::new_token();
+    db::set_setting(c, "admin_token", &t)?;
+    Ok(t)
+}
+
+#[tokio::main]
+async fn main() {
+    if let Err(e) = run().await {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let data = env_path("FH_DATA", "data");
+    std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
+    // Absolute, so the decoder sandbox can bind the work folder.
+    let data = std::fs::canonicalize(&data).map_err(|e| format!("{}: {e}", data.display()))?;
+    let conn = db::open(&data.join("portal.db"))?;
+    let cmd = args.first().map(String::as_str).unwrap_or("");
+    match cmd {
+        "serve" => {
+            let addr = args.get(1).cloned().unwrap_or_else(|| "127.0.0.1:8787".into());
+            let booklet_path = env_path("FH_BOOKLET", "../recipes.html");
+            let expect_path = env_path("FH_EXPECT", "../expect.json");
+            let content = web::load_content(&booklet_path, &expect_path)?;
+            let admin = admin_token(&conn)?;
+            let ai = ai::Ai::from_env();
+            let state = Arc::new(web::AppState {
+                db: Mutex::new(conn),
+                booklet_path,
+                expect_path,
+                content: RwLock::new(Arc::new(content)),
+                data_dir: data,
+                tools: check::Tools {
+                    cadmpeg_inventor: env_path("FH_CADMPEG_INVENTOR", "cadmpeg"),
+                    cadmpeg_f3d: env_path("FH_CADMPEG_F3D", "cadmpeg"),
+                    solidcraft_cli: env_path("FH_SOLIDCRAFT_CLI", "solidcraft-cli"),
+                    timeout_secs: 60,
+                },
+                ai,
+                admin_token: admin.clone(),
+            });
+            let listener = tokio::net::TcpListener::bind(&addr)
+                .await
+                .map_err(|e| format!("bind {addr}: {e}"))?;
+            println!("portal on http://{addr}");
+            println!("admin: {}/admin/{admin}", base_url());
+            println!(
+                "AI helper: {}",
+                match &state.ai {
+                    Some(a) => format!("on ({}, effort {})", a.model, a.effort),
+                    None => "off (set ANTHROPIC_API_KEY to turn it on)".into(),
+                }
+            );
+            axum::serve(listener, web::router(state)).await.map_err(|e| format!("server: {e}"))
+        }
+        "invite" | "relink" => {
+            let h = args.get(1).ok_or("give a handle")?;
+            if !web::valid_handle(h) {
+                return Err("handles use letters, digits, - and _ only".into());
+            }
+            let token = web::new_token();
+            match (cmd, db::volunteer_by_handle(&conn, h)?) {
+                ("invite", Some(v)) => {
+                    println!("{} already has a link: {}/v/{}", h, base_url(), v.token);
+                    return Ok(());
+                }
+                ("invite", None) => db::create_volunteer(&conn, h, &token)?,
+                (_, Some(v)) => db::set_token(&conn, v.id, &token)?,
+                (_, None) => return Err(format!("no volunteer {h}")),
+            }
+            println!("{}/v/{token}", base_url());
+            Ok(())
+        }
+        "admin-url" => {
+            println!("{}/admin/{}", base_url(), admin_token(&conn)?);
+            Ok(())
+        }
+        "questions" => {
+            let vols: std::collections::HashMap<i64, String> =
+                db::volunteers(&conn)?.into_iter().map(|v| (v.id, v.handle)).collect();
+            let open = db::open_questions(&conn)?;
+            if open.is_empty() {
+                println!("nothing waiting");
+            }
+            for q in open {
+                println!(
+                    "#{} {} {} ({})\n  Q: {}{}{}",
+                    q.id,
+                    vols.get(&q.volunteer_id).map(String::as_str).unwrap_or("?"),
+                    q.step,
+                    html::ago(q.created),
+                    q.text.replace('\n', "\n     "),
+                    q.screenshot.map(|s| format!("\n  screenshot: {s}")).unwrap_or_default(),
+                    q.ai_answer.map(|a| format!("\n  AI said: {a}")).unwrap_or_default()
+                );
+            }
+            Ok(())
+        }
+        "answer" => {
+            let id: i64 = args.get(1).and_then(|s| s.parse().ok()).ok_or("give a question number")?;
+            let text = args[2.min(args.len())..].join(" ");
+            if text.trim().is_empty() {
+                return Err("give the answer text".into());
+            }
+            if db::answer(&conn, id, text.trim())? {
+                println!("answered #{id}");
+                Ok(())
+            } else {
+                Err(format!("no question #{id}"))
+            }
+        }
+        "status" => {
+            for v in db::volunteers(&conn)? {
+                let ups = db::uploads_for(&conn, v.id)?;
+                let mismatch = ups.iter().filter(|u| u.verdict == "mismatch" && !u.kept).count();
+                println!(
+                    "{:<16} apps={:<26} uploads={:<4} mismatches={:<3} card={} last_seen={}",
+                    v.handle,
+                    v.apps,
+                    ups.len(),
+                    mismatch,
+                    if v.card.is_some() { "yes" } else { "no" },
+                    v.last_seen.map(html::ago).unwrap_or_else(|| "never".into())
+                );
+            }
+            Ok(())
+        }
+        _ => {
+            println!("{USAGE}");
+            Ok(())
+        }
+    }
+}

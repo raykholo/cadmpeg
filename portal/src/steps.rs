@@ -1,0 +1,241 @@
+//! The ordered list of files a volunteer makes, per app.
+
+use crate::booklet::{Booklet, Recipe};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum App {
+    Inventor,
+    Fusion,
+    SolidWorks,
+}
+
+impl App {
+    pub const ALL: [App; 3] = [App::Inventor, App::Fusion, App::SolidWorks];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            App::Inventor => "inventor",
+            App::Fusion => "fusion",
+            App::SolidWorks => "solidworks",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            App::Inventor => "Inventor",
+            App::Fusion => "Fusion",
+            App::SolidWorks => "SolidWorks",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<App> {
+        App::ALL.into_iter().find(|a| a.key() == k)
+    }
+
+    fn groups(self) -> &'static [char] {
+        match self {
+            App::Inventor | App::SolidWorks => &['P', 'S', 'A'],
+            App::Fusion => &['F'],
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Step {
+    pub app: App,
+    /// e.g. "P04"
+    pub recipe: String,
+    /// 'a' for the base file, otherwise the twin letter.
+    pub variant: char,
+}
+
+impl Step {
+    /// The file id, e.g. "P04c".
+    pub fn file_id(&self) -> String {
+        format!("{}{}", self.recipe, self.variant)
+    }
+
+    /// The step key used in URLs and the database, e.g. "inventor:P04c".
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.app.key(), self.file_id())
+    }
+
+    pub fn is_assembly(&self) -> bool {
+        self.recipe.starts_with('A') || self.recipe == "F10"
+    }
+
+    /// Accepted file extensions (lower case), the first one is what we ask for.
+    pub fn extensions(&self) -> &'static [&'static str] {
+        match self.app {
+            App::Inventor if self.is_assembly() => &["iam"],
+            App::Inventor => &["ipt"],
+            App::Fusion if self.is_assembly() => &["f3z", "f3d"],
+            App::Fusion => &["f3d"],
+            App::SolidWorks if self.is_assembly() => &["sldasm"],
+            App::SolidWorks => &["sldprt"],
+        }
+    }
+
+    pub fn file_name(&self) -> String {
+        format!("{}.{}", self.file_id(), self.extensions().first().copied().unwrap_or("bin"))
+    }
+
+    pub fn parse(key: &str) -> Option<Step> {
+        let (app, fid) = key.split_once(':')?;
+        let app = App::from_key(app)?;
+        if fid.len() != 4 || !fid.is_ascii() {
+            return None;
+        }
+        let (recipe, v) = fid.split_at(3);
+        let variant = v.chars().next()?;
+        Some(Step { app, recipe: recipe.to_string(), variant })
+    }
+}
+
+fn steps_for_recipe(app: App, r: &Recipe) -> impl Iterator<Item = Step> + '_ {
+    std::iter::once('a')
+        .chain(r.twins.iter().map(|t| t.letter))
+        .map(move |v| Step { app, recipe: r.id.clone(), variant: v })
+}
+
+pub fn steps_for(b: &Booklet, apps: &[App]) -> Vec<Step> {
+    let mut out = Vec::new();
+    for &app in apps {
+        for g in app.groups() {
+            for r in b.recipes.iter().filter(|r| r.group == *g) {
+                out.extend(steps_for_recipe(app, r));
+            }
+        }
+    }
+    out
+}
+
+/// True if this step exists in the booklet.
+pub fn is_valid(b: &Booklet, s: &Step) -> bool {
+    let Some(r) = b.recipe(&s.recipe) else { return false };
+    if !s.app.groups().contains(&r.group) {
+        return false;
+    }
+    s.variant == 'a' || r.twins.iter().any(|t| t.letter == s.variant)
+}
+
+/// A short name for each recipe set, in our own words, for the table of contents.
+pub fn title(recipe: &str) -> &'static str {
+    match recipe {
+        "P01" => "Block",
+        "P02" => "Revolved ring",
+        "P03" => "Hole",
+        "P04" => "Fillet",
+        "P05" => "Chamfer",
+        "P06" => "Shell",
+        "P07" => "Rectangular pattern",
+        "P08" => "Circular pattern",
+        "P09" => "Mirror",
+        "P10" => "Sweep",
+        "P11" => "Loft",
+        "P12" => "User parameter",
+        "P13" => "Offset work plane",
+        "P14" => "3D sketch sweep",
+        "P15" => "Appearance",
+        "P16" => "Pin",
+        "S01" => "Sheet face",
+        "S02" => "Flange",
+        "S03" => "Two-edge flange corner",
+        "S04" => "Hem",
+        "S05" => "Flat pattern",
+        "S06" => "Bend relief",
+        "S07" => "Corner round",
+        "A01" => "Two parts placed",
+        "A02" => "Mate",
+        "A03" => "Flush",
+        "A04" => "Angle",
+        "A05" => "Insert",
+        "A06" => "Tangent",
+        "A07" => "Component pattern",
+        "A08" => "Model state",
+        "A09" => "View representation",
+        "A10" => "Colour override",
+        "F01" => "Block",
+        "F02" => "User parameter",
+        "F03" => "Fillet",
+        "F04" => "Hole",
+        "F05" => "Rectangular pattern",
+        "F06" => "Revolved ring",
+        "F07" => "Sheet metal flange",
+        "F08" => "Edge flange",
+        "F09" => "Flat pattern",
+        "F10" => "Joints",
+        "F11" => "Appearance",
+        _ => "",
+    }
+}
+
+/// The table-of-contents section a recipe belongs to.
+pub fn section(recipe: &str) -> &'static str {
+    match recipe.chars().next() {
+        Some('S') => "Sheet metal",
+        Some('A') => "Assemblies",
+        Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
+        Some('F') if recipe == "F10" => "Assemblies",
+        _ => "Parts",
+    }
+}
+
+/// The files this one starts from, in the same app: a twin needs its `a`; a recipe that names
+/// another file ("Copy of P01a", "S01a + Flange", "Place P01a and P02a", "P03a + P16") needs those.
+pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {
+    let Some(r) = b.recipe(&s.recipe) else { return vec![] };
+    if s.variant != 'a' {
+        return vec![Step { app: s.app, recipe: s.recipe.clone(), variant: 'a' }];
+    }
+    let Ok(re) = regex::Regex::new(r"\b([PSAF]\d\d)([a-z])?\b") else { return vec![] };
+    let text = crate::html::strip_tags(&r.make_html);
+    let mut out: Vec<Step> = Vec::new();
+    for c in re.captures_iter(&text) {
+        let Some(id) = c.get(1).map(|m| m.as_str().to_string()) else { continue };
+        let variant = c.get(2).and_then(|m| m.as_str().chars().next()).unwrap_or('a');
+        let d = Step { app: s.app, recipe: id, variant };
+        if d.recipe != s.recipe && is_valid(b, &d) && !out.iter().any(|x| x.key() == d.key()) {
+            out.push(d);
+        }
+    }
+    out
+}
+
+pub fn parse_apps(csv: &str) -> Vec<App> {
+    csv.split(',').filter_map(|k| App::from_key(k.trim())).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dependencies_come_from_the_booklet() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../recipes.html");
+        let src = std::fs::read_to_string(path).expect("booklet");
+        let b = crate::booklet::parse(&src).expect("parse");
+        let keys = |k: &str| deps(&b, &Step::parse(k).expect("step")).iter().map(|s| s.key()).collect::<Vec<_>>();
+        assert_eq!(keys("inventor:P01b"), ["inventor:P01a"]);
+        assert_eq!(keys("inventor:P04c"), ["inventor:P04a"]);
+        assert!(keys("inventor:P01a").is_empty());
+        assert!(keys("inventor:P02a").is_empty());
+        assert_eq!(keys("inventor:P03a"), ["inventor:P01a"]);
+        assert_eq!(keys("inventor:S02a"), ["inventor:S01a"]);
+        assert_eq!(keys("inventor:A01a"), ["inventor:P01a", "inventor:P02a"]);
+        assert_eq!(keys("inventor:A05a"), ["inventor:P03a", "inventor:P16a"]);
+        assert_eq!(keys("fusion:F09a"), ["fusion:F08c"]);
+        assert_eq!(keys("solidworks:P09a"), ["solidworks:P01a"]);
+    }
+
+    #[test]
+    fn keys_round_trip() {
+        let s = Step { app: App::Fusion, recipe: "F10".into(), variant: 'e' };
+        assert_eq!(s.key(), "fusion:F10e");
+        let p = Step::parse("fusion:F10e").expect("parse");
+        assert_eq!(p.file_name(), "F10e.f3z");
+        assert!(Step::parse("fusion:F10").is_none());
+        assert!(Step::parse("cad:P01a").is_none());
+        assert!(Step::parse("inventor:P0éa").is_none());
+    }
+}
