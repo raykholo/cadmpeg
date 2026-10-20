@@ -76,8 +76,18 @@ impl Step {
         }
     }
 
-    pub fn file_name(&self) -> String {
-        format!("{}.{}", self.file_id(), self.extensions().first().copied().unwrap_or("bin"))
+    /// The file id with its redo version: "P04c" for the first, "P04c-v2" after one redo.
+    pub fn versioned_id(&self, version: i64) -> String {
+        if version > 1 {
+            format!("{}-v{version}", self.file_id())
+        } else {
+            self.file_id()
+        }
+    }
+
+    /// The file name to save, e.g. "P04c.ipt" or, after a redo, "P04c-v2.ipt".
+    pub fn file_name(&self, version: i64) -> String {
+        format!("{}.{}", self.versioned_id(version), self.extensions().first().copied().unwrap_or("bin"))
     }
 
     pub fn parse(key: &str) -> Option<Step> {
@@ -233,7 +243,8 @@ mod tests {
         let s = Step { app: App::Fusion, recipe: "F10".into(), variant: 'e' };
         assert_eq!(s.key(), "fusion:F10e");
         let p = Step::parse("fusion:F10e").expect("parse");
-        assert_eq!(p.file_name(), "F10e.f3z");
+        assert_eq!(p.file_name(1), "F10e.f3z");
+        assert_eq!(p.file_name(2), "F10e-v2.f3z");
         assert!(Step::parse("fusion:F10").is_none());
         assert!(Step::parse("cad:P01a").is_none());
         assert!(Step::parse("inventor:P0éa").is_none());

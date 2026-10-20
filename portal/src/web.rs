@@ -198,11 +198,33 @@ struct Progress {
     latest: HashMap<String, Upload>,
     /// Open redo requests by step key (the newest one per step).
     redos: HashMap<String, Redo>,
+    /// The version each redone step is on (2 after the first redo), open or answered.
+    versions: HashMap<String, i64>,
 }
 
 impl Progress {
     fn of(&self, s: &Step) -> Status {
         self.status.get(&s.key()).copied().unwrap_or(Status::Todo)
+    }
+
+    /// The file id with its redo version, e.g. "P04c" or "P04c-v2". A redone file never
+    /// shares a name with the one it replaces, in their folder or in assemblies that use it.
+    fn fid(&self, s: &Step) -> String {
+        s.versioned_id(self.version(s))
+    }
+
+    /// The file name to save and drop, e.g. "P04c-v2.ipt".
+    fn name(&self, s: &Step) -> String {
+        s.file_name(self.version(s))
+    }
+
+    /// The name of the version before the current one (what a redo replaces).
+    fn prev_fid(&self, s: &Step) -> String {
+        s.versioned_id(self.version(s) - 1)
+    }
+
+    fn version(&self, s: &Step) -> i64 {
+        self.versions.get(&s.key()).copied().unwrap_or(1)
     }
 
     fn app_steps(&self, app: App) -> Vec<&Step> {
@@ -280,7 +302,10 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
     }
     // A redo is open until a newer file than the one we asked about arrives.
     let mut redos = HashMap::new();
+    let mut versions = HashMap::new();
     for r in db::redos_for(c, v.id)? {
+        let n = versions.entry(r.step.clone()).or_insert(1);
+        *n = (*n).max(r.version);
         let newer = latest.get(&r.step).is_some_and(|u| r.after_upload.is_none_or(|a| u.id > a));
         if !newer {
             status.insert(r.step.clone(), Status::Redo);
@@ -299,7 +324,7 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         }
         deps.insert(s.key(), d);
     }
-    Ok(Progress { booklet: content.booklet.clone(), steps, deps, status, latest, redos })
+    Ok(Progress { booklet: content.booklet.clone(), steps, deps, status, latest, redos, versions })
 }
 
 fn chip_class(s: Status) -> &'static str {
@@ -356,7 +381,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             .unwrap_or_default();
         body.push_str(&format!(
             r#"<div class="panel"><h2 style="margin-top:0">{label}{ver}</h2><b>{done} of {total} files done</b><div class="meter"><i style="width:{pct}%"></i></div>
-<p class="muted">Upload each file on its own screen. Also keep a copy of every file in <span class="mono">{folder}</span> as your backup; there's no zip to send at the end.</p>"#,
+<p class="muted">Upload each file on its own screen. Also keep a copy of every file in <span class="mono">{folder}</span> as your backup.</p>"#,
             label = app.label(),
             folder = esc(&folder_name(&v, app))
         ));
@@ -366,7 +391,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
                 vurl(&v, &format!("/flow/{}", app.key())),
                 if done == 0 { "Start" } else { "Continue" },
                 app.label(),
-                esc(&n.file_name())
+                esc(&p.name(n))
             )),
             None => body.push_str(&format!(
                 "<p class=\"ok\"><b>{} flow done. Thank you!</b> Everything you uploaded is already with us, so there's nothing more to send. Keep your backup folder until we confirm the set.</p>",
@@ -418,10 +443,10 @@ fn redo_panel(p: &Progress, v: &Volunteer) -> String {
         return String::new();
     }
     let mut h = format!(
-        r#"<div class="panel redo-panel"><h2 style="margin-top:0">We'd like {} again</h2><p>Your first versions stay with us. Redo each one from the recipe on its screen and drop it there; files that start from another wait until that one is redone.</p><ol class="redolist">"#,
+        r#"<div class="panel redo-panel"><h2 style="margin-top:0">We'd like {} again</h2><p>Your first versions stay with us. Redo each one from the recipe on its screen and drop it there; files that start from another wait until that one is redone. Each redo gets a new name ending in <span class="mono">-v2</span>, so keep your first files as they are.</p><ol class="redolist">"#,
         if open.len() == 1 { "one file".to_string() } else { format!("{} files", open.len()) }
     );
-    let link = |s: &Step| format!(r#"<a class="mono" href="{}"><b>{}</b></a>"#, vurl(v, &format!("/step/{}", s.key())), esc(&s.file_id()));
+    let link = |s: &Step| format!(r#"<a class="mono" href="{}"><b>{}</b></a>"#, vurl(v, &format!("/step/{}", s.key())), esc(&p.fid(s)));
     // A twin waiting for its own redone 'a' is listed under that 'a'.
     let waits_on_own_a = |s: &Step| s.variant != 'a' && p.blockers(s).iter().any(|b| b.recipe == s.recipe && b.variant == 'a');
     // A twin asked for because its 'a' was redone, now that the new 'a' is in.
@@ -436,22 +461,22 @@ fn redo_panel(p: &Progress, v: &Volunteer) -> String {
             if set.len() > 1 {
                 listed.extend(set.iter().map(|t| t.key()));
                 h.push_str(&format!(
-                    r#"<li>{} <span class="muted">{}</span><br>Your new {}a is in. Open it, make each twin's one change again, and save it under its name.</li>"#,
+                    r#"<li>{} <span class="muted">{}</span><br>Your new {} is in. Open it, make each twin's one change again, and save each under its new name.</li>"#,
                     set.iter().map(|t| link(t)).collect::<Vec<_>>().join(", "),
                     s.app.label(),
-                    esc(&s.recipe)
+                    esc(&p.fid(&Step { app: s.app, recipe: s.recipe.clone(), variant: 'a' }))
                 ));
                 continue;
             }
         }
-        let waits = p.blockers(s).first().map(|b| format!(r#" <span class="muted">(after {})</span>"#, esc(&b.file_id()))).unwrap_or_default();
+        let waits = p.blockers(s).first().map(|b| format!(r#" <span class="muted">(after {})</span>"#, esc(&p.fid(b)))).unwrap_or_default();
         h.push_str(&format!(r#"<li>{} <span class="muted">{}</span>{waits}<br>{}"#, link(s), s.app.label(), esc(&r.reason)));
         let twins: Vec<String> = open.iter().filter(|(t, _)| t.app == s.app && t.recipe == s.recipe && waits_on_own_a(t)).map(|(t, _)| link(t)).collect();
         if !twins.is_empty() {
             h.push_str(&format!(
-                r#"<br><span class="muted">Then its twins</span> {}<span class="muted">: open the new {}, make each twin's one change again, and save it under its name.</span>"#,
+                r#"<br><span class="muted">Then its twins</span> {}<span class="muted">: open the new {}, make each twin's one change again, and save each under its new name.</span>"#,
                 twins.join(", "),
-                esc(&s.file_id())
+                esc(&p.fid(s))
             ));
         }
         h.push_str("</li>");
@@ -461,7 +486,7 @@ fn redo_panel(p: &Progress, v: &Volunteer) -> String {
         h.push_str(&format!(
             r#"<div class="row"><a class="btn" href="{}">Start with {}</a></div>"#,
             vurl(v, &format!("/step/{}", s.key())),
-            esc(&s.file_name())
+            esc(&p.name(s))
         ));
     }
     h.push_str("</div>");
@@ -819,9 +844,14 @@ fn step_of(content: &Content, key: &str) -> Result<Step, AppError> {
 }
 
 /// The goal line and the numbered steps for one file, as HTML (from the trusted booklet).
-fn step_items(b: &Booklet, s: &Step, folder: &str) -> (String, Vec<String>) {
+fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
+    let b = &p.booklet;
     let Some(r) = b.recipe(&s.recipe) else { return (String::new(), vec![]) };
-    let name = format!(r#"<b class="mono">{}</b>"#, esc(&s.file_name()));
+    let name = format!(r#"<b class="mono">{}</b>"#, esc(&p.name(s)));
+    // Another file of theirs by id, under its current (redo) name.
+    let theirs = |id: &str| {
+        Step::parse(&format!("{}:{id}", s.app.key())).map(|x| p.fid(&x)).unwrap_or_else(|| id.to_string())
+    };
     let folder = format!(r#"<span class="mono">{}</span>"#, esc(folder));
     let mut items = Vec::new();
     let goal;
@@ -839,7 +869,12 @@ fn step_items(b: &Booklet, s: &Step, folder: &str) -> (String, Vec<String>) {
         if let Some(base) = &base {
             items.push(format!(
                 r#"Open <b class="mono">{}</b> from your {folder} folder and <i>Save As</i> {name} straight away."#,
-                esc(base)
+                esc(&theirs(base))
+            ));
+        } else if p.redos.contains_key(&s.key()) {
+            items.push(format!(
+                r#"To fix your first version: open <b class="mono">{}</b> and <i>Save As</i> {name} straight away, so the first one stays as it is. Or start fresh below."#,
+                esc(&p.prev_fid(s))
             ));
         }
         if r.group == 'S' && !b.sheet_intro.is_empty() {
@@ -861,7 +896,10 @@ fn step_items(b: &Booklet, s: &Step, folder: &str) -> (String, Vec<String>) {
     } else {
         let twin = r.twins.iter().find(|t| t.letter == s.variant).map(|t| t.html.as_str()).unwrap_or("");
         goal = format!(r#"The same part as <b class="mono">{}a</b>, with one change (step 2)."#, esc(&r.id));
-        items.push(format!(r#"Open <b class="mono">{}a</b> from your {folder} folder (not another twin)."#, esc(&r.id)));
+        items.push(format!(
+            r#"Open <b class="mono">{}</b> from your {folder} folder (not another twin)."#,
+            esc(&theirs(&format!("{}a", r.id)))
+        ));
         items.push(format!("Change only this: <b>{twin}</b>."));
         items.push(format!("<i>Save As</i> {name} in the same folder."));
     }
@@ -919,18 +957,19 @@ fn how_steps(how: &str) -> Vec<String> {
         .collect()
 }
 
-fn step_text(b: &Booklet, s: &Step) -> String {
-    let mut t = format!("App: {}. File: {}.\n", s.app.label(), s.file_name());
+fn step_text(p: &Progress, s: &Step) -> String {
+    let b = &p.booklet;
+    let mut t = format!("App: {}. File: {}.\n", s.app.label(), p.name(s));
     if let Some(r) = b.recipe(&s.recipe) {
         t.push_str(&format!("Recipe {}: {}\nHow: {}\n", r.id, strip_tags(&r.make_html), strip_tags(&r.how_html)));
         if s.variant != 'a' {
             if let Some(tw) = r.twins.iter().find(|t| t.letter == s.variant) {
                 t.push_str(&format!(
-                    "This is twin {}: open {}a, change only: {}, then Save As {}.\n",
+                    "This is twin {}: open {}, change only: {}, then Save As {}.\n",
                     s.variant,
-                    r.id,
+                    Step::parse(&format!("{}:{}a", s.app.key(), r.id)).map(|a| p.fid(&a)).unwrap_or_default(),
                     strip_tags(&tw.html),
-                    s.file_name()
+                    p.name(s)
                 ));
             }
         }
@@ -1210,7 +1249,7 @@ async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R
     drop(c);
     let ver = card_versions(&v).get(app.key()).cloned().unwrap_or_else(|| app.label().to_string());
     let next = p.next_after(app, None).map(|n| {
-        format!(r#"<a class="btn" href="{}">Continue: {}</a>"#, vurl(&v, &format!("/step/{}", n.key())), esc(&n.file_name()))
+        format!(r#"<a class="btn" href="{}">Continue: {}</a>"#, vurl(&v, &format!("/step/{}", n.key())), esc(&p.name(n)))
     });
     let body = format!(
         r#"<div class="stephead"><h1>Contents</h1><span class="where">{ver} · {done} of {total} files done</span><span class="spacer"></span>{next}</div>
@@ -1285,14 +1324,14 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     );
 
     // Column 1: the goal and numbered steps.
-    let (goal, items) = step_items(b, &s, &folder);
+    let (goal, items) = step_items(&p, &s, &folder);
     let r = b.recipe(&s.recipe);
     let group = r.map(|r| r.group).unwrap_or('P');
     let mut list = String::new();
     for it in &items {
         list.push_str(&format!("<li>{it}</li>"));
     }
-    list.push_str(&format!(r#"<li class="drop">Drop <b class="mono">{}</b> in the box on the right (or anywhere on this page).</li>"#, esc(&s.file_name())));
+    list.push_str(&format!(r#"<li class="drop">Drop <b class="mono">{}</b> in the box on the right (or anywhere on this page).</li>"#, esc(&p.name(&s))));
     let coords = if matches!(group, 'P' | 'F' | 'S') && !b.coords_html.is_empty() {
         format!(r#"<p class="coords"><b>Coordinates.</b> {}</p>"#, b.coords_html)
     } else {
@@ -1322,8 +1361,10 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     let redo = p.redos.get(&s.key());
     if let Some(r) = redo {
         drop_col.push_str(&format!(
-            r#"<div class="result redo" id="result"><b>We'd like this one again.</b> {}<br><span class="muted">Asked {}. Your first version stays with us; this one replaces it.</span></div>"#,
+            r#"<div class="result redo" id="result"><b>We'd like this one again.</b> {}<br>Save it as <b class="mono">{}</b>, a new name, so your <span class="mono">{}</span> stays as it is.<br><span class="muted">Asked {}. Your first version stays with us too.</span></div>"#,
             esc(&r.reason),
+            esc(&p.name(&s)),
+            esc(&p.prev_fid(&s)),
             ago(r.created)
         ));
     }
@@ -1347,7 +1388,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
             Some(n) => drop_col.push_str(&format!(
                 r#"<a class="btn next" href="{}">Next: {} →</a>"#,
                 vurl(&v, &format!("/step/{}", n.key())),
-                esc(&n.file_name())
+                esc(&p.name(n))
             )),
             None => drop_col.push_str(&format!(r#"<a class="btn next" href="{}">All done: see your progress</a>"#, vurl(&v, ""))),
         }
@@ -1357,7 +1398,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         let first = blockers[0];
         let why = match p.of(first) {
             Status::Attention => format!("{} needs another look first: fix it, or keep it with a note.", first.file_id()),
-            Status::Redo => format!("Redo {} first, then make this one again from the new {}.", first.file_id(), first.file_id()),
+            Status::Redo => format!("Redo {} first, then make this one again from the new {}.", first.file_id(), p.fid(first)),
             Status::Skipped | Status::Locked => format!("You skipped {}, so this one waits for it.", first.file_id()),
             _ => format!("Do {} first.", first.file_id()),
         };
@@ -1388,7 +1429,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
 <div class="muted">from your {folder} folder · checked in seconds</div>
 <label class="pick">or choose the file: <input type="file" id="cad-file" accept="{acc}"></label><div class="err" id="drop-err"></div></div>"#,
         verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
-        name = esc(&s.file_name()),
+        name = esc(&p.name(&s)),
         folder = esc(&folder),
         acc = accept.join(","),
     ));
@@ -1442,6 +1483,13 @@ async fn vol_thread(State(st): St, Path((token, key)): Path<(String, String)>) -
     let qs = db::questions_for(&*st.conn()?, v.id, Some(&ctx_key))?;
     let (html, pending, answers) = thread_html(&v, &qs);
     Ok(Json(serde_json::json!({"html": html, "pending": pending, "answers": answers})).into_response())
+}
+
+/// Whether an uploaded file's name is `want`, ignoring case, spaces, dashes and underscores
+/// ("p04c v2.ipt" is "P04c-v2.ipt").
+fn same_name(got: &str, want: &str) -> bool {
+    let norm = |n: &str| n.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect::<String>().to_ascii_lowercase();
+    norm(got) == norm(want)
 }
 
 fn ext_of(name: &str) -> String {
@@ -1507,14 +1555,25 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
     }
     let sha = hex(&Sha256::digest(&bytes));
     {
-        // A redo that comes back byte for byte the same is the old file dropped by mistake.
         let c = st.conn()?;
         let p = progress(&c, &content, &v)?;
-        if p.redos.contains_key(&s.key()) && p.latest.get(&s.key()).is_some_and(|u| u.sha256 == sha) {
-            return Err(bad(&format!(
-                "That's your first {} again, byte for byte. Make the change from the recipe, save, then drop the new file.",
-                s.file_name()
-            )));
+        if p.redos.contains_key(&s.key()) {
+            // A redo saved under the old name has replaced their first file (and, for a part,
+            // changed every assembly that uses it). Ask for the new name.
+            if !same_name(&orig, &p.name(&s)) {
+                return Err(bad(&format!(
+                    "Save the redo as {} (a new name), so your {} stays as it is, then drop that file.",
+                    p.name(&s),
+                    p.prev_fid(&s)
+                )));
+            }
+            // A redo that comes back byte for byte the same is the old file renamed.
+            if p.latest.get(&s.key()).is_some_and(|u| u.sha256 == sha) {
+                return Err(bad(&format!(
+                    "That's your {} again, byte for byte. Make the change from the recipe, save, then drop the new file.",
+                    p.prev_fid(&s)
+                )));
+            }
         }
     }
     let dir = st.data_dir.join("uploads").join(safe_handle(&v.handle));
@@ -1713,7 +1772,7 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
         shot_path = Some((p.to_string_lossy().to_string(), mime, bytes));
     }
     let status = if st.ai.is_some() { "ai_pending" } else { "open" };
-    let (qid, thread, check_text) = {
+    let (qid, thread, check_text, base_txt) = {
         let c = st.conn()?;
         let qid = db::insert_question(&c, v.id, &ctx_key, &text, shot_path.as_ref().map(|s| s.0.as_str()), status)?;
         let thread: Vec<(String, String)> = db::questions_for(&c, v.id, Some(&ctx_key))?
@@ -1729,14 +1788,15 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
             }
             t
         });
-        (qid, thread, check_text)
+        let base_txt = ctx.as_ref().map(|s| step_text(&p, s));
+        (qid, thread, check_text, base_txt)
     };
     if st.ai.is_some() {
         let st2 = st.clone();
         let versions = card_versions(&v);
         let step_txt = match &ctx {
             Some(s) => {
-                let mut t = step_text(&content.booklet, s);
+                let mut t = base_txt.unwrap_or_default();
                 if let Some(ver) = versions.get(s.app.key()) {
                     t.push_str(&format!("Their {} version: {ver}\n", s.app.label()));
                 }
@@ -1999,8 +2059,9 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
     }
     for (s, r) in &open {
         body.push_str(&format!(
-            r#"<div class="panel"><b class="mono">{}</b> · <span class="muted">asked {}</span><p style="margin:4px 0">{}</p><form method="post" action="{}"><button class="ghost">Withdraw</button></form></div>"#,
+            r#"<div class="panel"><b class="mono">{}</b> · as <span class="mono">{}</span> · <span class="muted">asked {}</span><p style="margin:4px 0">{}</p><form method="post" action="{}"><button class="ghost">Withdraw</button></form></div>"#,
             esc(&s.key()),
+            esc(&p.name(s)),
             ago(r.created),
             esc(&r.reason),
             aurl(&st, &format!("/v/{}/redo/{}/withdraw", esc(&v.handle), r.id))
@@ -2116,13 +2177,16 @@ pub fn ask_redo(c: &Connection, content: &Content, v: &Volunteer, key: &str, rea
     let u = p.latest.get(&s.key()).ok_or_else(|| format!("{} hasn't uploaded {} yet", v.handle, s.file_id()))?;
     let mut asked = vec![s.key()];
     db::insert_redo(c, v.id, &s.key(), &reason, Some(u.id))?;
+    // The name a twin's redo asks for, one version up from what it is on now.
+    let next = |x: &Step| x.file_name(p.version(x) + 1);
     if twins {
         for t in twins_of(&p, &s) {
             let Some(tu) = p.latest.get(&t.key()) else { continue };
             let why = format!(
-                "{a} is being redone. Once the new {a} is uploaded, open it, make this twin's one change again, and Save As {f}.",
+                "{a} is being redone. Once the new {na} is uploaded, open it, make this twin's one change again, and Save As {f}.",
                 a = s.file_id(),
-                f = t.file_name()
+                na = s.versioned_id(p.version(&s) + 1),
+                f = next(t)
             );
             db::insert_redo(c, v.id, &t.key(), &why, Some(tu.id))?;
             asked.push(t.key());
@@ -2260,6 +2324,13 @@ mod tests {
         assert_eq!(st(&p, "inventor:P04a"), Status::Done);
         assert_eq!(p.next_after(App::Inventor, None).map(|s| s.key()).as_deref(), Some("inventor:P01a"));
         assert_eq!(p.blockers(&Step::parse("inventor:P01b").unwrap()).len(), 1);
+        // Redone files get new names, never the first one's.
+        assert_eq!(p.name(&Step::parse("inventor:P01a").unwrap()), "P01a-v2.ipt");
+        assert_eq!(p.prev_fid(&Step::parse("inventor:P01a").unwrap()), "P01a");
+        assert_eq!(p.name(&Step::parse("inventor:P04a").unwrap()), "P04a.ipt");
+        let twin = &p.redos["inventor:P01b"].reason;
+        assert!(twin.contains("new P01a-v2") && twin.ends_with("Save As P01b-v2.ipt."), "{twin}");
+        assert!(same_name("p01a v2.IPT", "P01a-v2.ipt") && !same_name("P01a.ipt", "P01a-v2.ipt"));
 
         // The redone base clears its redo and frees the twin's.
         fake_upload(&c, v.id, "inventor:P01a");
@@ -2268,5 +2339,20 @@ mod tests {
         assert!(p.blockers(&Step::parse("inventor:P01b").unwrap()).is_empty());
         assert_eq!(p.next_after(App::Inventor, Some("inventor:P01a")).map(|s| s.key()).as_deref(), Some("inventor:P01b"));
         assert_eq!(resolve_step(&content, &v, "P01b").unwrap(), "inventor:P01b");
+
+        // A second redo goes one version up; the name stays after the redo is answered.
+        ask_redo(&c, &content, &v, "inventor:P01a", "Again", false).unwrap();
+        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+        assert_eq!(p.name(&Step::parse("inventor:P01a").unwrap()), "P01a-v3.ipt");
+        assert_eq!(p.prev_fid(&Step::parse("inventor:P01a").unwrap()), "P01a-v2");
+        fake_upload(&c, v.id, "inventor:P01a");
+        // Withdrawing takes back only the open one (P01b); P01a keeps its answered names.
+        for r in db::redos_for(&c, v.id).unwrap() {
+            db::withdraw_redo(&c, v.id, r.id).unwrap();
+        }
+        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+        assert_eq!(p.name(&Step::parse("inventor:P01a").unwrap()), "P01a-v3.ipt");
+        assert_eq!(p.name(&Step::parse("inventor:P01b").unwrap()), "P01b.ipt");
+        assert_eq!(db::redos_for(&c, v.id).unwrap().len(), 2);
     }
 }
