@@ -35,6 +35,72 @@ pub fn strip_tags(s: &str) -> String {
     o.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
 }
 
+/// The file screen: steps, figure and drop zone side by side, no scrolling on a wide monitor;
+/// the question widget in the bottom-right corner.
+const WIDE: &str = r#"
+body.wide .wrap{max-width:none;padding:10px 22px 0}
+body.wide header.top{margin-bottom:10px}
+.stephead{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.stephead h1{margin:0;font-size:2rem}
+.stephead .where{color:var(--muted)}
+.stephead .spacer{flex:1}
+.stephead form{display:inline}
+.stepgrid{display:grid;grid-template-columns:minmax(340px,1.15fr) minmax(320px,1fr) minmax(320px,.95fr);gap:18px;height:calc(100vh - 118px);min-height:560px}
+.stepgrid.nofig{grid-template-columns:minmax(380px,1.3fr) minmax(340px,1fr)}
+.col{min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.card2{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.goal{font-size:1.12rem;margin:0}
+.bigsteps{list-style:none;counter-reset:st;padding:0;margin:4px 0 0}
+.bigsteps li{counter-increment:st;position:relative;padding:8px 0 8px 46px;font-size:1.12rem;line-height:1.45;border-top:1px solid var(--line)}
+.bigsteps li:first-child{border-top:0}
+.bigsteps li::before{content:counter(st);position:absolute;left:0;top:7px;width:32px;height:32px;border-radius:50%;background:var(--accent);color:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:1rem}
+.bigsteps li.drop::before{background:var(--fg)}
+.coords{font-size:.88rem;color:var(--muted);margin:0}
+.figcol figure{max-width:none;flex:1 1 0;min-height:0;display:flex;flex-direction:column;margin:0}
+.figcol figure svg{flex:1 1 0;min-height:0;width:100%;height:100%}
+.dropcol{gap:10px;padding-bottom:62px}
+.dropzone{flex:1 1 auto;min-height:220px;border:3px dashed #9aa8a2;border-radius:16px;background:var(--panel);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;transition:background .15s,border-color .15s}
+.dropzone .big{font-size:1.35rem;font-weight:700}
+.dropzone .name{font-family:var(--mono);font-size:1.5rem;font-weight:600}
+.dropzone svg{width:64px;height:64px}
+body.dragging .dropzone,.dropzone.over{border-color:var(--accent);background:var(--accent-soft)}
+.dropzone.busy{border-style:solid;border-color:var(--accent)}
+.dropzone .err{color:var(--bad);font-weight:600}
+.pick{font-size:.95rem}
+.pick input{font-size:.9rem}
+#dragveil{position:fixed;inset:0;background:rgba(31,111,92,.12);border:6px solid var(--accent);pointer-events:none;display:none;z-index:40}
+body.dragging #dragveil{display:block}
+.result{border-radius:12px;padding:12px 14px}
+.result.ok{background:var(--accent-soft);border:2px solid var(--accent)}
+.result.bad{background:var(--bad-soft);border:2px solid var(--bad)}
+.result.note{background:var(--warn-soft);border:2px solid var(--warn)}
+.result ul{margin:6px 0}
+.btn.next{font-size:1.1rem;padding:12px 20px}
+@media (max-width:1100px){.stepgrid,.stepgrid.nofig{grid-template-columns:1fr;height:auto}.col{overflow:visible}.figcol figure svg{height:auto}.dropzone{min-height:200px}}
+#hw{position:fixed;right:20px;bottom:20px;z-index:50;font-size:15px}
+#hw-btn{border-radius:999px;padding:12px 18px;box-shadow:0 6px 20px rgba(0,0,0,.18);position:relative}
+#hw-btn .dot{position:absolute;top:-3px;right:-3px;width:14px;height:14px;border-radius:50%;background:var(--bad);border:2px solid #fff;display:none}
+#hw.unread #hw-btn .dot{display:block}
+#hw-panel{position:absolute;right:0;bottom:60px;width:380px;max-width:calc(100vw - 32px);height:min(600px,calc(100vh - 110px));background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.22);display:flex;flex-direction:column;overflow:hidden}
+#hw-panel[hidden]{display:none}
+.hw-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:var(--accent);color:#fff}
+.hw-head b{display:block}
+.hw-head small{opacity:.9}
+.hw-head button{background:transparent;border:0;color:#fff;font-size:1.4rem;padding:0 6px;line-height:1}
+#hw-thread{flex:1;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+#hw-thread .msg{margin:0;font-size:.95rem}
+#hw-thread .msg img{max-height:160px;width:auto;max-width:100%;display:block}
+#hw-thread .msg.me{background:var(--accent-soft);align-self:flex-end;max-width:90%}
+#hw-thread .empty{color:var(--muted);font-size:.92rem}
+#hw-form{border-top:1px solid var(--line);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+#hw-text{min-height:64px;max-height:140px;resize:vertical}
+#hw-drop{border:2px dashed var(--line);border-radius:10px;padding:8px;text-align:center;font-size:.85rem;color:var(--muted)}
+#hw-drop.over{border-color:var(--accent);background:var(--accent-soft)}
+#hw-drop.has{border-style:solid;border-color:var(--accent);color:var(--fg)}
+#hw-form .row{margin:0;justify-content:space-between}
+#hw-form .err{color:var(--bad);font-size:.88rem}
+"#;
+
 pub fn ago(t: i64) -> String {
     let d = crate::db::now() - t;
     match d {
@@ -155,12 +221,18 @@ figure{background:#fff}figure figcaption{color:#5b6662}figure figcaption b{color
 "#;
 
 pub fn page(title: &str, top_right: &str, body: &str) -> String {
+    page_with(title, top_right, body, false)
+}
+
+/// `wide` pages use the whole window (the file screens on a big monitor).
+pub fn page_with(title: &str, top_right: &str, body: &str, wide: bool) -> String {
     format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>{t}</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
-<style>{CSS}</style></head><body><div class="wrap"><header class="top"><span><b>CAD Fixture Recipes</b> <span class="muted">· helpdesk</span></span><span>{top_right}</span></header>
+<style>{CSS}{WIDE}</style></head><body class="{cls}"><div class="wrap"><header class="top"><span><b>CAD Fixture Recipes</b> <span class="muted">· portal</span></span><span>{top_right}</span></header>
 {body}</div></body></html>"#,
-        t = esc(title)
+        t = esc(title),
+        cls = if wide { "wide" } else { "" }
     )
 }
 

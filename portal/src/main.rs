@@ -1,4 +1,4 @@
-//! fixture-helpdesk: a guided web flow for the CAD fixture recipe volunteers.
+//! fixture-portal: a guided web flow for the CAD fixture recipe volunteers.
 //!
 //! Each volunteer gets a private link, picks their apps, and goes file by file: the recipe,
 //! its figure, an upload that is checked automatically, and a place to ask for help.
@@ -14,7 +14,7 @@ mod web;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
-const USAGE: &str = "usage: fixture-helpdesk <command>
+const USAGE: &str = "usage: fixture-portal <command>
   serve [ADDR]            run the site (default 127.0.0.1:8787)
   invite HANDLE           create a volunteer and print their link
   relink HANDLE           give a volunteer a new link (the old one stops working)
@@ -61,7 +61,9 @@ async fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = env_path("FH_DATA", "data");
     std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
-    let conn = db::open(&data.join("helpdesk.db"))?;
+    // Absolute, so the decoder sandbox can bind the work folder.
+    let data = std::fs::canonicalize(&data).map_err(|e| format!("{}: {e}", data.display()))?;
+    let conn = db::open(&data.join("portal.db"))?;
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
         "serve" => {
@@ -89,7 +91,7 @@ async fn run() -> Result<(), String> {
             let listener = tokio::net::TcpListener::bind(&addr)
                 .await
                 .map_err(|e| format!("bind {addr}: {e}"))?;
-            println!("helpdesk on http://{addr}");
+            println!("portal on http://{addr}");
             println!("admin: {}/admin/{admin}", base_url());
             println!(
                 "AI helper: {}",

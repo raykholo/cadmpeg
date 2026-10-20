@@ -1,4 +1,4 @@
-# Fixture helpdesk: plan (draft 2026-10-20)
+# Fixture portal: plan (draft 2026-10-20)
 
 Replace Discord back-and-forth with a guided web flow: one long private link per volunteer,
 one recipe step at a time, upload, instant automatic check, ask for help in place.
@@ -11,7 +11,7 @@ So: a small self-hosted app on Ray's own box. CAD files never leave it.
 
 ## Shape
 - **Link = identity.** `https://<host>/v/<128-bit token>`; Ray mints one per volunteer with a CLI
-  (`fixture-helpdesk invite <handle>`). No accounts, no passwords. Revocable.
+  (`fixture-portal invite <handle>`). No accounts, no passwords. Revocable.
 - **Step 0: the card.** App + exact version, OS, licence type, CC0 tick, optional credit name.
   Nothing uploads before CC0 is ticked.
 - **Pick software:** Inventor / Fusion / SolidWorks (several allowed). Builds that person's queue.

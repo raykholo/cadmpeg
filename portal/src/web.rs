@@ -4,7 +4,7 @@ use crate::ai::{self, Ai};
 use crate::booklet::Booklet;
 use crate::check::{self, Expect, ExpectFile, Measured, Outcome, Tools, Verdict};
 use crate::db::{self, Question, Upload, Volunteer};
-use crate::html::{ago, date, esc, esc_lines, page, strip_tags};
+use crate::html::{ago, date, esc, esc_lines, page, page_with, strip_tags};
 use crate::steps::{self, App, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{header, StatusCode};
@@ -166,9 +166,9 @@ pub fn router(state: Arc<AppState>) -> Router {
 
 async fn root() -> Html<String> {
     Html(page(
-        "Helpdesk",
+        "Portal",
         "",
-        "<h1>CAD Fixture Recipes helpdesk</h1><p>This site works with a personal link. If you are helping out and lost yours, ask in Discord for a new one.</p>",
+        "<h1>CAD Fixture Recipes portal</h1><p>This site works with a personal link. If you are helping out and lost yours, ask in Discord for a new one.</p>",
     ))
 }
 
@@ -302,8 +302,10 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             .map(|x| format!(" <span class=\"muted\">· {}</span>", esc(&x)))
             .unwrap_or_default();
         body.push_str(&format!(
-            r#"<div class="panel"><h2 style="margin-top:0">{label}{ver}</h2><b>{done} of {total} files done</b><div class="meter"><i style="width:{pct}%"></i></div>"#,
-            label = app.label()
+            r#"<div class="panel"><h2 style="margin-top:0">{label}{ver}</h2><b>{done} of {total} files done</b><div class="meter"><i style="width:{pct}%"></i></div>
+<p class="muted">Backup folder: save every file in <span class="mono">{folder}</span> too, then upload it on its screen.</p>"#,
+            label = app.label(),
+            folder = esc(&folder_name(&v, app))
         ));
         match p.next_after(app, None) {
             Some(n) => body.push_str(&format!(
@@ -335,7 +337,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         for q in answered.iter().rev().take(5) {
             if let Some(s) = Step::parse(&q.step) {
                 body.push_str(&format!(
-                    r#"<p><a href="{}#help">{} ({})</a>: {}</p>"#,
+                    r#"<p><a href="{}#questions">{} ({})</a>: {}</p>"#,
                     vurl(&v, &format!("/step/{}", s.key())),
                     esc(&s.file_id()),
                     s.app.label(),
@@ -355,6 +357,8 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             "Your files: private, testing only. Change"
         }
     ));
+    let qs_general: Vec<Question> = qs.iter().filter(|q| q.step == "general").cloned().collect();
+    body.push_str(&widget(&v, "general", "General question", &qs_general, st.ai.is_some()));
     Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
 }
 
@@ -415,8 +419,9 @@ const RULES: &str = r##"<div class="rulebox">
 <ellipse cx="40" cy="22" rx="7" ry="2.6" fill="#fff" stroke="#1d2321" stroke-width="1.3"/><line x1="33" y1="22" x2="33" y2="50" stroke="#1d2321" stroke-dasharray="3 2"/><line x1="47" y1="22" x2="47" y2="50" stroke="#1d2321" stroke-dasharray="3 2"/>
 <text x="40" y="12" class="gs">Hole tool</text></svg>
 <div><b>Use the tool the recipe names</b><p>The file records <i>how</i> a shape was made, not just the shape. A hole made with the Hole tool and one cut with an extrude look identical but are stored completely differently. If you can't use the named tool, do it your way and say so in the note when you upload.</p></div></div>
-<div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true"><rect x="8" y="21" width="64" height="22" rx="11" fill="#fff" stroke="#1d2321" stroke-width="1.5"/><text x="40" y="36" class="g">P04c.ipt</text></svg>
-<div><b>Save with the name shown</b><p>Each screen tells you the file name, like <span class="mono">P04c.ipt</span>. Use it, then upload that file on the same screen.</p></div></div>
+<div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true"><path d="M8 16 h20 l6 6 h38 v34 H8 Z" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="18" y="30" width="24" height="9" rx="2" fill="#fff" stroke="#1d2321"/><rect x="18" y="42" width="24" height="9" rx="2" fill="#fff" stroke="#1d2321"/><rect x="46" y="30" width="20" height="9" rx="2" fill="#fff" stroke="#1d2321"/></svg>
+<div><b>Keep every file in one folder too</b><p>Make one folder per app, like <span class="mono">Fixtures-Inventor-2025</span>, and save every file there with the name shown (<span class="mono">P04c.ipt</span>). You still upload each file on its own screen as you go; the folder is your backup in case an upload fails or gets lost. It's also where twins open from and where assemblies find their parts. In Inventor, use the default project.</p></div></div>
 </div>"##;
 
 fn card_json(v: &Volunteer) -> serde_json::Value {
@@ -436,8 +441,9 @@ fn card_page(v: &Volunteer, b: &Booklet) -> String {
 {WELCOME_ART}
 <div class="panel"><b>What to expect</b><ul>
 <li>One file per screen, in order. Most take 1 to 3 minutes.</li>
+<li>Upload each file on its screen as you go, and keep a copy of every file in one folder as a backup.</li>
 <li>Do as many as you like and stop anytime. This link remembers where you were.</li>
-<li>Stuck? Every screen has a box for a question or a screenshot.</li>
+<li>Stuck? The <b>Questions</b> button in the bottom-right corner takes a question and a screenshot.</li>
 </ul></div>
 <h2>The rules</h2>{defs}{RULES}
 <h2>One last thing before you start</h2>"#,
@@ -609,6 +615,20 @@ async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMa
     Ok(Redirect::to(&vurl(&v, "")).into_response())
 }
 
+/// The backup folder we suggest for an app, e.g. "Fixtures-Inventor-2025".
+fn folder_name(v: &Volunteer, app: App) -> String {
+    let year = card_json(v)
+        .pointer(&format!("/years/{}", app.key()))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
+    if year.is_empty() {
+        format!("Fixtures-{}", app.label())
+    } else {
+        format!("Fixtures-{}-{year}", app.label())
+    }
+}
+
 fn card_versions(v: &Volunteer) -> HashMap<String, String> {
     v.card
         .as_deref()
@@ -692,37 +712,99 @@ fn step_of(content: &Content, key: &str) -> Result<Step, AppError> {
     Ok(s)
 }
 
-/// What to do, as HTML (from the trusted booklet).
-fn do_html(b: &Booklet, s: &Step) -> String {
-    let Some(r) = b.recipe(&s.recipe) else { return String::new() };
-    let name = s.file_name();
-    let mut o = String::new();
+/// The goal line and the numbered steps for one file, as HTML (from the trusted booklet).
+fn step_items(b: &Booklet, s: &Step, folder: &str) -> (String, Vec<String>) {
+    let Some(r) = b.recipe(&s.recipe) else { return (String::new(), vec![]) };
+    let name = format!(r#"<b class="mono">{}</b>"#, esc(&s.file_name()));
+    let folder = format!(r#"<span class="mono">{}</span>"#, esc(folder));
+    let mut items = Vec::new();
+    let goal;
     if s.variant == 'a' {
-        o.push_str(&format!(r#"<p class="do">Make <b>{}</b></p><p>{}</p>"#, esc(&name), r.make_html));
-        if !r.how_html.is_empty() {
-            o.push_str("<p><b>Steps</b></p><ol class=\"how\">");
-            for part in how_steps(&r.how_html) {
-                o.push_str(&format!("<li>{part}</li>"));
-            }
-            o.push_str(&format!("<li>Save as <b class=\"mono\">{}</b>.</li></ol>", esc(&name)));
+        goal = r.make_html.clone();
+        // "Copy of P01a. …", "S01a + Flange …": open that file and save it under the new name first.
+        let plain = strip_tags(&r.make_html);
+        let base = plain
+            .strip_prefix("Copy of ")
+            .unwrap_or(&plain)
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .next()
+            .filter(|w| w.len() == 4 && w.chars().next().is_some_and(|c| "PSAF".contains(c)) && w[1..3].chars().all(|c| c.is_ascii_digit()))
+            .map(str::to_string);
+        if let Some(base) = &base {
+            items.push(format!(
+                r#"Open <b class="mono">{}</b> from your {folder} folder and <i>Save As</i> {name} straight away."#,
+                esc(base)
+            ));
+        }
+        if r.group == 'S' && !b.sheet_intro.is_empty() {
+            items.push(b.sheet_intro.clone());
+        }
+        if r.group == 'A' && !b.asm_intro.is_empty() {
+            items.push(format!("Open the part files from your {folder} folder. {}", b.asm_intro));
+        }
+        if s.app == App::SolidWorks {
+            items.extend(sw_items(b, r));
+        } else {
+            items.extend(how_steps(&r.how_html));
+        }
+        if base.is_some() {
+            items.push(format!("Save {name}."));
+        } else {
+            items.push(format!("Save as {name} in your {folder} folder."));
         }
     } else {
         let twin = r.twins.iter().find(|t| t.letter == s.variant).map(|t| t.html.as_str()).unwrap_or("");
-        o.push_str(&format!(
-            r#"<p class="do">Open <b>{base}</b>, change only this: <b style="font-family:var(--body)">{twin}</b>. Then <i>Save As</i> <b>{name}</b>.</p>
-<p class="muted">Start from {base} itself, not from another twin.</p>
-<details><summary>The {rid} recipe, for reference</summary><p>{make}</p><p class="how"><b>How:</b> {how}</p></details>"#,
-            base = esc(&format!("{}a", r.id)),
-            name = esc(&name),
-            rid = esc(&r.id),
-            make = r.make_html,
-            how = r.how_html,
-        ));
+        goal = format!(r#"The same part as <b class="mono">{}a</b>, with one change (step 2)."#, esc(&r.id));
+        items.push(format!(r#"Open <b class="mono">{}a</b> from your {folder} folder (not another twin)."#, esc(&r.id)));
+        items.push(format!("Change only this: <b>{twin}</b>."));
+        items.push(format!("<i>Save As</i> {name} in the same folder."));
     }
-    o
+    (goal, items)
 }
 
-/// The booklet's "How" line as separate instructions, one per sentence.
+/// Recipe ids a SolidWorks mapping row names, e.g. "(P03, P07, P08)", "(A02–A04)", "(S02d/e)".
+fn row_ids(cell: &str) -> Vec<String> {
+    let Ok(re) = regex::Regex::new(r"([PSAF])(\d\d)(?:[a-z](?:/[a-z])*)?(?:\s*[–-]\s*[PSAF]?(\d\d))?") else { return vec![] };
+    let mut out = Vec::new();
+    for c in re.captures_iter(cell) {
+        let (Some(g), Some(n)) = (c.get(1), c.get(2).and_then(|m| m.as_str().parse::<u32>().ok())) else { continue };
+        let end = c.get(3).and_then(|m| m.as_str().parse::<u32>().ok()).unwrap_or(n);
+        for k in n..=end.min(n + 20) {
+            out.push(format!("{}{:02}", g.as_str(), k));
+        }
+    }
+    out
+}
+
+/// For SolidWorks: the booklet's tool-mapping rows that this recipe needs.
+fn sw_items(b: &Booklet, r: &crate::booklet::Recipe) -> Vec<String> {
+    const STOP: [&str; 12] = ["plane", "planes", "work", "sketch", "face", "command", "features", "coordinates", "written", "recipe", "says", "normal"];
+    let text = format!("{} {}", strip_tags(&r.make_html), strip_tags(&r.how_html)).to_lowercase();
+    let mut out = vec!["Use these SolidWorks tools for this part:".to_string()];
+    let Ok(row) = regex::Regex::new(r"(?s)<tr><td>(.*?)</td><td>(.*?)</td></tr>") else { return out };
+    for (i, c) in row.captures_iter(&b.sw_table).enumerate() {
+        let (Some(k), Some(vv)) = (c.get(1), c.get(2)) else { continue };
+        let key = strip_tags(k.as_str());
+        let ids = row_ids(&key);
+        let wanted = if i == 0 {
+            true
+        } else if key.starts_with("Sheet Metal Defaults") {
+            r.group == 'S'
+        } else if !ids.is_empty() {
+            ids.contains(&r.id)
+        } else {
+            key.split(|ch: char| !ch.is_alphanumeric())
+                .map(str::to_lowercase)
+                .filter(|w| w.len() >= 4 && !STOP.contains(&w.as_str()))
+                .any(|w| text.contains(&w))
+        };
+        if wanted {
+            out.push(format!("<b>{}</b>: {}", k.as_str(), vv.as_str()));
+        }
+    }
+    out
+}
+
 fn how_steps(how: &str) -> Vec<String> {
     how.split(". ")
         .map(|p| p.trim().trim_end_matches('.').trim())
@@ -773,7 +855,7 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step) -> String {
         Verdict::Unreadable => ("note", "Received; our reader couldn't open it"),
     };
     let mut h = format!(
-        r#"<div class="{cls}" id="result"><b>{head}.</b> {}<br><span class="muted">{} · uploaded {}</span>"#,
+        r#"<div class="result {cls}" id="result"><b>{head}.</b> {}<br><span class="muted">{} · uploaded {}</span>"#,
         esc(&o.summary),
         esc(&u.original_name),
         ago(u.created)
@@ -787,9 +869,8 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step) -> String {
     }
     if o.verdict == Verdict::Mismatch && !u.kept {
         h.push_str(&format!(
-            r#"<p>Fix it and upload again below. Or, if you meant it this way, keep it and tell us why (that's useful too):</p>
-<form method="post" action="{}"><input type="hidden" name="upload_id" value="{}"><input type="text" name="note" required maxlength="1000" placeholder="e.g. I made it from b, or my app has no such option">
-<div class="row"><button class="ghost">Keep it with this note</button></div></form>"#,
+            r#"<p style="margin:6px 0">Fix it and drop the new file below. Or keep this one and tell us why:</p>
+<form method="post" action="{}" class="row" style="margin:0"><input type="hidden" name="upload_id" value="{}"><input type="text" name="note" required maxlength="1000" placeholder="e.g. made from b, or my app has no such option" style="flex:1;min-width:180px"><button class="ghost">Keep it</button></form>"#,
             vurl(v, &format!("/step/{}/keep", s.key())),
             u.id
         ));
@@ -798,44 +879,96 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step) -> String {
     h
 }
 
-fn thread_html(v: &Volunteer, qs: &[Question], ai_on: bool) -> (String, bool) {
+fn thread_html(v: &Volunteer, qs: &[Question]) -> (String, bool, usize) {
     let mut h = String::new();
     let mut pending = false;
+    let mut answers = 0;
     for q in qs {
-        h.push_str(&format!(
-            r#"<div class="msg"><div class="who">You · {}</div>{}"#,
-            ago(q.created),
-            esc_lines(&q.text)
-        ));
+        h.push_str(&format!(r#"<div class="msg me"><div class="who">You · {}</div>{}"#, ago(q.created), esc_lines(&q.text)));
         if q.screenshot.is_some() {
             h.push_str(&format!(r#"<img src="{}" alt="Your screenshot">"#, vurl(v, &format!("/shot/{}", q.id))));
         }
         h.push_str("</div>");
         if q.status == "ai_pending" {
             pending = true;
-            h.push_str(r#"<div class="msg"><div class="who">Helper</div><span class="muted">Thinking… this takes a few seconds.</span></div>"#);
+            h.push_str(r#"<div class="msg"><div class="who">Helper</div><span class="muted">Thinking… a few seconds.</span></div>"#);
         }
         if let Some(a) = &q.ai_answer {
-            h.push_str(&format!(
-                r#"<div class="msg"><div class="who">Helper (AI)</div>{}</div>"#,
-                esc_lines(a)
-            ));
+            answers += 1;
+            h.push_str(&format!(r#"<div class="msg"><div class="who">Helper (AI)</div>{}</div>"#, esc_lines(a)));
         }
         if let Some(a) = &q.answer {
+            answers += 1;
             h.push_str(&format!(r#"<div class="msg"><div class="who">Team</div>{}</div>"#, esc_lines(a)));
         } else if q.status == "open" {
             pending = true;
-            h.push_str(r#"<p class="muted">A person will answer here. You can carry on with other files meanwhile; this page updates by itself.</p>"#);
+            h.push_str(r#"<p class="muted" style="margin:2px 0">A person will answer here. Carry on meanwhile; this updates by itself.</p>"#);
         } else if q.status == "ai_answered" {
             h.push_str(&format!(
-                r#"<form method="post" action="{}"><button class="ghost">Still stuck? Ask a person</button></form>"#,
+                r#"<form method="post" action="{}"><button class="ghost" style="padding:5px 10px;font-size:.88rem">Still stuck? Ask a person</button></form>"#,
                 vurl(v, &format!("/q/{}/person", q.id))
             ));
         }
     }
-    let _ = ai_on;
-    (h, pending)
+    (h, pending, answers)
 }
+
+/// The question widget in the bottom-right corner. `ctx` is a step key or "general".
+fn widget(v: &Volunteer, ctx: &str, ctx_label: &str, qs: &[Question], ai_on: bool) -> String {
+    let (thread, pending, answers) = thread_html(v, qs);
+    let thread = if thread.is_empty() {
+        r#"<p class="empty">Stuck, or something unclear? Ask here. A screenshot helps: drop it below or paste it with Ctrl+V.</p>"#.to_string()
+    } else {
+        thread
+    };
+    let js = |s: String| serde_json::to_string(&s).unwrap_or_else(|_| "\"\"".into());
+    format!(
+        r##"<div id="hw"><div id="hw-panel" hidden role="dialog" aria-label="Questions">
+<div class="hw-head"><div><b>Questions</b><small>{label} · {who}</small></div><button type="button" id="hw-close" aria-label="Close">×</button></div>
+<div id="hw-thread">{thread}</div>
+<form id="hw-form"><textarea id="hw-text" name="text" maxlength="{MAX_TEXT}" placeholder="What's unclear? What do you see?" required></textarea>
+<div id="hw-drop">Drop a screenshot here, paste it, or <label style="display:inline;margin:0;font-weight:600;color:var(--accent);cursor:pointer">choose one<input type="file" id="hw-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label></div>
+<div class="err" id="hw-err"></div>
+<div class="row"><span class="muted" style="font-size:.82rem">Enter sends · Shift+Enter: new line</span><button>Send</button></div></form></div>
+<button type="button" id="hw-btn" aria-expanded="false">Questions? Ask us<span class="dot"></span></button></div>
+<script>
+(function(){{
+var W=document.getElementById("hw"),btn=document.getElementById("hw-btn"),panel=document.getElementById("hw-panel"),th=document.getElementById("hw-thread");
+var form=document.getElementById("hw-form"),ta=document.getElementById("hw-text"),dz=document.getElementById("hw-drop"),fi=document.getElementById("hw-file"),err=document.getElementById("hw-err");
+var askUrl={ask},threadUrl={turl},pending={pending},answers={answers},shot=null,timer=null,dzText=dz.innerHTML;
+function seen(){{try{{return parseInt(localStorage.getItem("hw-seen")||"0",10)}}catch(e){{return 0}}}}
+function markSeen(){{try{{localStorage.setItem("hw-seen",String(answers))}}catch(e){{}}W.classList.remove("unread")}}
+function badge(){{if(panel.hidden&&answers>seen())W.classList.add("unread");else if(!panel.hidden)markSeen()}}
+function open(o){{panel.hidden=!o;btn.setAttribute("aria-expanded",o?"true":"false");try{{localStorage.setItem("hw-open",o?"1":"0")}}catch(e){{}}if(o){{markSeen();th.scrollTop=th.scrollHeight;ta.focus()}}}}
+btn.onclick=function(){{open(panel.hidden)}};document.getElementById("hw-close").onclick=function(){{open(false)}};
+if(location.hash==="#questions")open(true);else try{{if(localStorage.getItem("hw-open")==="1")open(true)}}catch(e){{}}
+badge();
+function setShot(f){{if(!f||!/^image\//.test(f.type)){{err.textContent="Screenshots must be images.";return}}shot=f;err.textContent="";dz.classList.add("has");dz.textContent="Screenshot attached: "+(f.name||"pasted image")+" · click to remove";}}
+dz.addEventListener("click",function(e){{if(shot&&e.target===dz){{shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind()}}}});
+function rebind(){{fi=document.getElementById("hw-file");if(fi)fi.onchange=function(){{setShot(fi.files[0])}}}}rebind();
+["dragenter","dragover"].forEach(function(t){{dz.addEventListener(t,function(e){{e.preventDefault();e.stopPropagation();dz.classList.add("over")}})}});
+dz.addEventListener("dragleave",function(){{dz.classList.remove("over")}});
+dz.addEventListener("drop",function(e){{e.preventDefault();e.stopPropagation();dz.classList.remove("over");if(e.dataTransfer.files.length)setShot(e.dataTransfer.files[0])}});
+panel.addEventListener("drop",function(e){{e.stopPropagation()}});
+ta.addEventListener("paste",function(e){{var it=(e.clipboardData||{{}}).items||[];for(var i=0;i<it.length;i++){{if(it[i].kind==="file"&&/^image\//.test(it[i].type)){{setShot(it[i].getAsFile());e.preventDefault();return}}}}}});
+ta.addEventListener("keydown",function(e){{if(e.key==="Enter"&&!e.shiftKey){{e.preventDefault();form.requestSubmit()}}}});
+function refresh(){{clearTimeout(timer);fetch(threadUrl,{{cache:"no-store"}}).then(function(r){{return r.json()}}).then(function(d){{th.innerHTML=d.html||th.innerHTML;pending=d.pending;answers=d.answers;th.scrollTop=th.scrollHeight;badge();if(pending)timer=setTimeout(refresh,5000)}}).catch(function(){{timer=setTimeout(refresh,15000)}})}}
+if(pending)timer=setTimeout(refresh,4000);
+th.addEventListener("submit",function(e){{e.preventDefault();fetch(e.target.action,{{method:"POST"}}).then(refresh)}});
+form.addEventListener("submit",function(e){{e.preventDefault();if(!ta.value.trim())return;var fd=new FormData();fd.append("text",ta.value);if(shot)fd.append("screenshot",shot,shot.name||"screenshot.png");
+err.textContent="Sending…";fetch(askUrl,{{method:"POST",body:fd}}).then(function(r){{if(!r.ok)return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/html").querySelector("p");throw new Error(p?p.textContent:"Couldn't send.")}});
+ta.value="";shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind();err.textContent="";refresh()}}).catch(function(x){{err.textContent=x.message}})}});
+}})();
+</script>"##,
+        label = esc(ctx_label),
+        who = if ai_on { "answers in seconds" } else { "a person answers here" },
+        ask = js(vurl(v, &format!("/step/{ctx}/ask"))),
+        turl = js(vurl(v, &format!("/step/{ctx}/thread"))),
+        pending = if pending { "true" } else { "false" },
+    )
+}
+
+const UPLOAD_ICON: &str = r##"<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M14 44v8h36v-8" fill="none" stroke="#1f6f5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 40V12M20 24l12-12 12 12" fill="none" stroke="#1f6f5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
 async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> R {
     let v = st.volunteer(&token)?;
@@ -847,18 +980,14 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
     let qs = db::questions_for(&c, v.id, Some(&s.key()))?;
     drop(c);
     let app_steps = p.app_steps(s.app);
-    let idx = app_steps.iter().position(|x| x.key() == s.key()).map(|i| i + 1).unwrap_or(0);
-    let mut body = format!(
-        r#"<p class="muted">{app} flow · file {idx} of {n} · booklet {ver}</p><h1>{fid}</h1>"#,
-        app = s.app.label(),
-        n = app_steps.len(),
-        ver = esc(&b.version),
-        fid = esc(&s.file_id())
-    );
-    // Nav chips for this recipe's files.
-    body.push_str("<div class=\"chips\">");
-    for x in p.steps.iter().filter(|x| x.app == s.app && x.recipe == s.recipe) {
-        body.push_str(&format!(
+    let pos = app_steps.iter().position(|x| x.key() == s.key()).unwrap_or(0);
+    let folder = folder_name(&v, s.app);
+    let ver = card_versions(&v).get(s.app.key()).cloned().unwrap_or_else(|| s.app.label().to_string());
+
+    // Header: file, where we are, this recipe's files, previous/next, skip.
+    let mut chips = String::new();
+    for x in app_steps.iter().filter(|x| x.recipe == s.recipe) {
+        chips.push_str(&format!(
             r#"<a class="chip {}{}" href="{}">{}</a>"#,
             chip_class(p.of(x)),
             if x.key() == s.key() { " here" } else { "" },
@@ -866,105 +995,139 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
             esc(&x.file_id())
         ));
     }
-    body.push_str("</div>");
+    let prev = pos.checked_sub(1).and_then(|i| app_steps.get(i)).map(|x| {
+        format!(r#"<a class="btn ghost" href="{}">← {}</a>"#, vurl(&v, &format!("/step/{}", x.key())), esc(&x.file_id()))
+    });
+    let next = app_steps.get(pos + 1).map(|x| {
+        format!(r#"<a class="btn ghost" href="{}">{} →</a>"#, vurl(&v, &format!("/step/{}", x.key())), esc(&x.file_id()))
+    });
+    let skip = if p.latest.contains_key(&s.key()) {
+        String::new()
+    } else {
+        format!(r#"<form method="post" action="{}"><button class="ghost">Skip for now</button></form>"#, vurl(&v, &format!("/step/{}/skip", s.key())))
+    };
+    let mut body = format!(
+        r#"<div class="stephead"><h1>{fid}</h1><span class="where">{ver} · file {n} of {total}</span><span class="chips">{chips}</span><span class="spacer"></span>{prev}{next}{skip}</div>"#,
+        fid = esc(&s.file_id()),
+        ver = esc(&ver),
+        n = pos + 1,
+        total = app_steps.len(),
+        prev = prev.unwrap_or_default(),
+        next = next.unwrap_or_default(),
+    );
 
-    if let Some(u) = p.latest.get(&s.key()) {
-        if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
-            body.push_str(&outcome_html(u, &o, &v, &s));
-            if o.verdict != Verdict::Mismatch || u.kept {
-                if let Some(n) = p.next_after(s.app, Some(&s.key())) {
-                    body.push_str(&format!(
-                        r#"<div class="row"><a class="btn" href="{}">Next: {}</a></div>"#,
-                        vurl(&v, &format!("/step/{}", n.key())),
-                        esc(&n.file_name())
-                    ));
-                }
-            }
-        }
-    }
-
-    body.push_str(&format!("<div class=\"panel\">{}</div>", do_html(b, &s)));
+    // Column 1: the goal and numbered steps.
+    let (goal, items) = step_items(b, &s, &folder);
     let r = b.recipe(&s.recipe);
     let group = r.map(|r| r.group).unwrap_or('P');
-    let intro = match (s.app, group) {
-        (_, 'S') => b.sheet_intro.as_str(),
-        (_, 'A') => b.asm_intro.as_str(),
-        (App::Inventor, _) => b.inventor_intro.as_str(),
-        (App::Fusion, _) => b.fusion_intro.as_str(),
-        (App::SolidWorks, _) => b.sw_intro.as_str(),
+    let mut list = String::new();
+    for it in &items {
+        list.push_str(&format!("<li>{it}</li>"));
+    }
+    list.push_str(&format!(r#"<li class="drop">Drop <b class="mono">{}</b> in the box on the right (or anywhere on this page).</li>"#, esc(&s.file_name())));
+    let coords = if matches!(group, 'P' | 'F' | 'S') && !b.coords_html.is_empty() {
+        format!(r#"<p class="coords"><b>Coordinates.</b> {}</p>"#, b.coords_html)
+    } else {
+        String::new()
     };
-    if !intro.is_empty() {
-        body.push_str(&format!("<p class=\"muted\">{intro}</p>"));
-    }
-    if matches!(group, 'P' | 'F' | 'S') && !b.coords_html.is_empty() {
-        body.push_str(&format!("<details><summary>Coordinates used in the recipes</summary><p>{}</p></details>", b.coords_html));
-    }
-    if s.app == App::SolidWorks {
-        body.push_str(&format!(
-            "<details><summary>SolidWorks: which tool for each step</summary><p>{}</p>{}</details>",
-            b.sw_intro, b.sw_table
-        ));
-    }
-    if let Some(r) = r {
-        let figs: Vec<&String> = r.figs.iter().filter_map(|n| b.figures.get(n)).collect();
-        if !figs.is_empty() {
-            body.push_str(&b.fig_defs);
-            body.push_str("<div class=\"figs\">");
-            for f in figs {
-                body.push_str(f);
-            }
-            body.push_str("</div>");
+    let steps_col = format!(
+        r#"<div class="col"><div class="card2"><p class="goal">{goal}</p><ol class="bigsteps">{list}</ol></div>{coords}</div>"#
+    );
+
+    // Column 2: the booklet's figures for this recipe, if any.
+    let figs: Vec<&String> = r.map(|r| r.figs.iter().filter_map(|n| b.figures.get(n)).collect()).unwrap_or_default();
+    let fig_col = if figs.is_empty() {
+        String::new()
+    } else {
+        let mut f = String::from(r#"<div class="col figcol">"#);
+        f.push_str(&b.fig_defs);
+        for x in &figs {
+            f.push_str(x);
+        }
+        f.push_str("</div>");
+        f
+    };
+
+    // Column 3: result (if uploaded) and the drop zone.
+    let mut drop_col = String::from(r#"<div class="col dropcol">"#);
+    let mut done_ok = false;
+    if let Some(u) = p.latest.get(&s.key()) {
+        if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
+            drop_col.push_str(&outcome_html(u, &o, &v, &s));
+            done_ok = o.verdict != Verdict::Mismatch || u.kept;
         }
     }
-
+    if done_ok {
+        match p.next_after(s.app, Some(&s.key())) {
+            Some(n) => drop_col.push_str(&format!(
+                r#"<a class="btn next" href="{}">Next: {} →</a>"#,
+                vurl(&v, &format!("/step/{}", n.key())),
+                esc(&n.file_name())
+            )),
+            None => drop_col.push_str(&format!(r#"<a class="btn next" href="{}">All done: see your progress</a>"#, vurl(&v, ""))),
+        }
+    }
     let accept: Vec<String> = s.extensions().iter().map(|e| format!(".{e}")).collect();
-    body.push_str(&format!(
-        r#"<h2>Upload {name}</h2>
-<form method="post" action="{up}" enctype="multipart/form-data" class="panel">
-<input type="file" name="file" accept="{acc}" required>
-<label for="unote">Note (optional): anything you did differently</label><input type="text" id="unote" name="note" maxlength="1000">
-<div class="row"><button>Upload and check</button></div>
-<p class="muted">The check takes a few seconds. Files up to 50 MB.</p></form>
-<form method="post" action="{skip}"><button class="ghost">Skip this one for now</button></form>"#,
+    drop_col.push_str(r#"<input type="text" id="cad-note" maxlength="1000" placeholder="Did anything differently? Note it here before you drop the file (optional)">"#);
+    drop_col.push_str(&format!(
+        r#"<div class="dropzone" id="drop">{UPLOAD_ICON}<div class="big">{verb}</div><div class="name">{name}</div>
+<div class="muted">from your {folder} folder · checked in seconds</div>
+<label class="pick">or choose the file: <input type="file" id="cad-file" accept="{acc}"></label><div class="err" id="drop-err"></div></div>"#,
+        verb = if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
         name = esc(&s.file_name()),
-        up = vurl(&v, &format!("/step/{}/upload", s.key())),
+        folder = esc(&folder),
         acc = accept.join(","),
-        skip = vurl(&v, &format!("/step/{}/skip", s.key())),
     ));
+    drop_col.push_str("</div>");
 
-    let (thread, pending) = thread_html(&v, &qs, st.ai.is_some());
     body.push_str(&format!(
-        r#"<h2 id="help">Stuck or unsure?</h2>
-<div id="thread">{thread}</div>
-<form method="post" action="{ask}" enctype="multipart/form-data" class="panel">
-<label for="q">Your question</label><textarea id="q" name="text" required maxlength="{MAX_TEXT}" placeholder="What's unclear? What do you see?"></textarea>
-<label for="shot">Screenshot (optional)</label><input type="file" id="shot" name="screenshot" accept="image/png,image/jpeg,image/webp,image/gif">
-<div class="row"><button>Ask</button></div>
-<p class="muted">{who}</p></form>
+        r##"<div class="stepgrid{nofig}">{steps_col}{fig_col}{drop_col}</div><div id="dragveil"></div>
 <script>
-(function(){{var pending={pending};var url={turl};
-function tick(){{if(!pending)return;fetch(url,{{cache:"no-store"}}).then(function(r){{return r.json()}}).then(function(d){{document.getElementById("thread").innerHTML=d.html;pending=d.pending;if(pending)setTimeout(tick,6000)}}).catch(function(){{setTimeout(tick,15000)}})}}
-if(pending)setTimeout(tick,4000);}})();
-</script>"#,
-        ask = vurl(&v, &format!("/step/{}/ask", s.key())),
-        who = if st.ai.is_some() {
-            "An AI helper answers right away; a person from the project reads everything too."
-        } else {
-            "A person from the project answers here, usually within a few hours."
-        },
-        pending = if pending { "true" } else { "false" },
-        turl = serde_json::to_string(&vurl(&v, &format!("/step/{}/thread", s.key()))).unwrap_or_else(|_| "\"\"".into()),
+(function(){{
+var zone=document.getElementById("drop"),input=document.getElementById("cad-file"),err=document.getElementById("drop-err"),note=document.getElementById("cad-note");
+var upUrl={up},here={here},exts={exts},depth=0,busy=false;
+function hasFiles(e){{var t=e.dataTransfer&&e.dataTransfer.types;return t&&Array.prototype.indexOf.call(t,"Files")>=0}}
+function inWidget(e){{var w=document.getElementById("hw");return w&&w.contains(e.target)}}
+document.addEventListener("dragenter",function(e){{if(!hasFiles(e)||inWidget(e))return;depth++;document.body.classList.add("dragging")}});
+document.addEventListener("dragleave",function(e){{if(!hasFiles(e))return;depth=Math.max(0,depth-1);if(!depth)document.body.classList.remove("dragging")}});
+document.addEventListener("dragover",function(e){{if(hasFiles(e))e.preventDefault()}});
+document.addEventListener("drop",function(e){{if(!hasFiles(e))return;e.preventDefault();depth=0;document.body.classList.remove("dragging");if(inWidget(e))return;send(e.dataTransfer.files[0])}});
+input.onchange=function(){{send(input.files[0])}};
+function send(f){{if(!f||busy)return;var ext=(f.name.split(".").pop()||"").toLowerCase();
+if(exts.indexOf(ext)<0){{err.textContent="This screen needs a ."+exts.join(" or .")+" file; that one is ."+ext+".";return}}
+busy=true;err.textContent="";zone.classList.add("busy");zone.querySelector(".big").textContent="Uploading and checking…";
+var fd=new FormData();fd.append("file",f,f.name);if(note.value.trim())fd.append("note",note.value.trim());
+fetch(upUrl,{{method:"POST",body:fd}}).then(function(r){{if(r.ok){{location.href=here+"?t="+Date.now()+"#result";return}}
+return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/html").querySelector("p");throw new Error(p?p.textContent:"Upload failed.")}})}})
+.catch(function(x){{busy=false;zone.classList.remove("busy");zone.querySelector(".big").textContent="Drop";err.textContent=x.message+" Your copy in the folder is safe; try again."}})}}
+}})();
+</script>"##,
+        nofig = if figs.is_empty() { " nofig" } else { "" },
+        up = serde_json::to_string(&vurl(&v, &format!("/step/{}/upload", s.key()))).unwrap_or_default(),
+        here = serde_json::to_string(&vurl(&v, &format!("/step/{}", s.key()))).unwrap_or_default(),
+        exts = serde_json::to_string(&s.extensions()).unwrap_or_default(),
     ));
-    Ok(Html(page(&s.file_id(), &top_right(&v), &body)).into_response())
+    body.push_str(&widget(&v, &s.key(), &format!("About {} ({})", s.file_id(), s.app.label()), &qs, st.ai.is_some()));
+    Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response())
+}
+
+/// A question's context: a file screen, or "general" (the progress page).
+fn ctx_of(content: &Content, key: &str) -> Result<Option<Step>, AppError> {
+    if key == "general" {
+        Ok(None)
+    } else {
+        step_of(content, key).map(Some)
+    }
 }
 
 async fn vol_thread(State(st): St, Path((token, key)): Path<(String, String)>) -> R {
     let v = st.volunteer(&token)?;
     let content = st.content();
-    let s = step_of(&content, &key)?;
-    let qs = db::questions_for(&*st.conn()?, v.id, Some(&s.key()))?;
-    let (html, pending) = thread_html(&v, &qs, st.ai.is_some());
-    Ok(Json(serde_json::json!({"html": html, "pending": pending})).into_response())
+    let ctx = ctx_of(&content, &key)?;
+    let ctx_key = ctx.as_ref().map(|s| s.key()).unwrap_or_else(|| "general".into());
+    let qs = db::questions_for(&*st.conn()?, v.id, Some(&ctx_key))?;
+    let (html, pending, answers) = thread_html(&v, &qs);
+    Ok(Json(serde_json::json!({"html": html, "pending": pending, "answers": answers})).into_response())
 }
 
 fn ext_of(name: &str) -> String {
@@ -1197,7 +1360,8 @@ fn mime_for(path: &str) -> &'static str {
 async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: Multipart) -> R {
     let v = st.volunteer(&token)?;
     let content = st.content();
-    let s = step_of(&content, &key)?;
+    let ctx = ctx_of(&content, &key)?;
+    let ctx_key = ctx.as_ref().map(|s| s.key()).unwrap_or_else(|| "general".into());
     let parts = read_multipart(mp, "screenshot", MAX_SHOT_BYTES).await?;
     let text = parts.fields.get("text").map(|t| t.trim().to_string()).unwrap_or_default();
     if text.is_empty() {
@@ -1216,14 +1380,14 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
     let status = if st.ai.is_some() { "ai_pending" } else { "open" };
     let (qid, thread, check_text) = {
         let c = st.conn()?;
-        let qid = db::insert_question(&c, v.id, &s.key(), &text, shot_path.as_ref().map(|s| s.0.as_str()), status)?;
-        let thread: Vec<(String, String)> = db::questions_for(&c, v.id, Some(&s.key()))?
+        let qid = db::insert_question(&c, v.id, &ctx_key, &text, shot_path.as_ref().map(|s| s.0.as_str()), status)?;
+        let thread: Vec<(String, String)> = db::questions_for(&c, v.id, Some(&ctx_key))?
             .into_iter()
             .filter(|q| q.id != qid)
             .filter_map(|q| q.answer.or(q.ai_answer).map(|a| (q.text, a)))
             .collect();
         let p = progress(&c, &content, &v)?;
-        let check_text = p.latest.get(&s.key()).and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok()).map(|o| {
+        let check_text = p.latest.get(&ctx_key).and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok()).map(|o| {
             let mut t = format!("{:?}: {}", o.verdict, o.summary);
             for n in o.notes {
                 t.push_str(&format!("\n- {n}"));
@@ -1234,10 +1398,21 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
     };
     if st.ai.is_some() {
         let st2 = st.clone();
-        let mut step_txt = step_text(&content.booklet, &s);
-        if let Some(ver) = card_versions(&v).get(s.app.key()) {
-            step_txt.push_str(&format!("Their {} version: {ver}\n", s.app.label()));
-        }
+        let versions = card_versions(&v);
+        let step_txt = match &ctx {
+            Some(s) => {
+                let mut t = step_text(&content.booklet, s);
+                if let Some(ver) = versions.get(s.app.key()) {
+                    t.push_str(&format!("Their {} version: {ver}\n", s.app.label()));
+                }
+                t
+            }
+            None => format!(
+                "A general question from the progress page, not about one file. Their apps: {}.\nThe rules: {}\n",
+                versions.values().cloned().collect::<Vec<_>>().join(", "),
+                strip_tags(RULES)
+            ),
+        };
         let version = content.booklet.version.clone();
         tokio::spawn(async move {
             let Some(ai) = st2.ai.as_ref() else { return };
@@ -1260,7 +1435,7 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
             };
         });
     }
-    Ok(Redirect::to(&vurl(&v, &format!("/step/{}#help", s.key()))).into_response())
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 async fn vol_person(State(st): St, Path((token, qid)): Path<(String, i64)>) -> R {
@@ -1268,7 +1443,8 @@ async fn vol_person(State(st): St, Path((token, qid)): Path<(String, i64)>) -> R
     let c = st.conn()?;
     let q = db::question(&c, qid)?.filter(|q| q.volunteer_id == v.id).ok_or_else(not_found)?;
     db::escalate(&c, v.id, qid)?;
-    Ok(Redirect::to(&vurl(&v, &format!("/step/{}#help", q.step))).into_response())
+    let _ = q;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 fn image_response(path: &str) -> R {
@@ -1307,7 +1483,7 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
     let recent_q = db::recent_questions(&c, 15)?;
     let mut by_id: HashMap<i64, Volunteer> = HashMap::new();
     let mut body = format!(
-        r#"<h1>Helpdesk admin</h1><p class="muted">Booklet {} · AI helper {}</p>
+        r#"<h1>Portal admin</h1><p class="muted">Booklet {} · AI helper {}</p>
 <form method="post" action="{}" class="panel"><label for="h">Invite a volunteer (handle)</label><input type="text" id="h" name="handle" required maxlength="40" pattern="[A-Za-z0-9_\-]+">
 <div class="row"><button>Create link</button></div></form>"#,
         esc(&content.booklet.version),
@@ -1568,4 +1744,17 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
         bytes,
     )
         .into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn solidworks_rows_name_their_recipes() {
+        assert_eq!(row_ids("Hole command (P03, P07, P08)"), ["P03", "P07", "P08"]);
+        assert_eq!(row_ids("Mate · Flush · Angle (A02–A04)"), ["A02", "A03", "A04"]);
+        assert_eq!(row_ids("Height datum · bend position (S02d/e)"), ["S02"]);
+        assert!(row_ids("Extrude · Revolve · Sweep · Loft").is_empty());
+    }
 }
