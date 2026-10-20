@@ -1,0 +1,180 @@
+//! Reads the recipe booklet (`recipes.html`) so the site and the PDF never disagree.
+//!
+//! The booklet is our own file, so its HTML fragments are shown as they are.
+
+use regex::Regex;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug)]
+pub struct Twin {
+    pub letter: char,
+    pub html: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Recipe {
+    /// e.g. "P04"
+    pub id: String,
+    /// 'P', 'S', 'A' or 'F'
+    pub group: char,
+    pub make_html: String,
+    pub how_html: String,
+    pub twins: Vec<Twin>,
+    /// Figure numbers the recipe points to.
+    pub figs: Vec<u32>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Booklet {
+    pub version: String,
+    pub recipes: Vec<Recipe>,
+    pub figures: BTreeMap<u32, String>,
+    /// The hidden `<svg id="figdefs">` every figure refers to.
+    pub fig_defs: String,
+    pub rules_html: String,
+    pub coords_html: String,
+    pub inventor_intro: String,
+    pub fusion_intro: String,
+    pub sheet_intro: String,
+    pub asm_intro: String,
+    pub sw_intro: String,
+    pub sw_table: String,
+}
+
+impl Booklet {
+    pub fn recipe(&self, id: &str) -> Option<&Recipe> {
+        self.recipes.iter().find(|r| r.id == id)
+    }
+}
+
+fn re(p: &str) -> Result<Regex, String> {
+    Regex::new(p).map_err(|e| format!("bad pattern {p}: {e}"))
+}
+
+fn first(re: &Regex, s: &str) -> String {
+    re.captures(s)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().trim().to_string())
+        .unwrap_or_default()
+}
+
+pub fn parse(src: &str) -> Result<Booklet, String> {
+    let mut b = Booklet {
+        version: first(&re(r#"<div class="ver">Version ([0-9.]+)"#)?, src),
+        ..Default::default()
+    };
+    if b.version.is_empty() {
+        return Err("no version line in the booklet".into());
+    }
+
+    let row = re(
+        r#"(?s)<tr><td class="chk">.*?</td><td class="id">([A-Z]\d\d)</td><td>(.*?)</td><td class="twin">(.*?)</td></tr>"#,
+    )?;
+    let fig_ref = re(r"Fig\. (\d+)(?:, (\d+))?")?;
+    let twin_re = re(r"(?s)^([a-z]): (.*)$")?;
+    for c in row.captures_iter(src) {
+        let id = c.get(1).map(|m| m.as_str()).unwrap_or_default().to_string();
+        let cell = c.get(2).map(|m| m.as_str()).unwrap_or_default();
+        let twins_cell = c.get(3).map(|m| m.as_str()).unwrap_or_default();
+        let (make, how) = match cell.split_once(r#"<span class="how">"#) {
+            Some((m, h)) => (m, h.strip_suffix("</span>").unwrap_or(h)),
+            None => (cell, ""),
+        };
+        let how = how.strip_prefix("How: ").unwrap_or(how);
+        let mut figs = Vec::new();
+        for f in fig_ref.captures_iter(cell).chain(fig_ref.captures_iter(twins_cell)) {
+            for g in [f.get(1), f.get(2)].into_iter().flatten() {
+                if let Ok(n) = g.as_str().parse::<u32>() {
+                    if !figs.contains(&n) {
+                        figs.push(n);
+                    }
+                }
+            }
+        }
+        let mut twins = Vec::new();
+        if twins_cell.trim() != "none" {
+            for part in twins_cell.split(" · ") {
+                if let Some(t) = twin_re.captures(part.trim()) {
+                    let letter = t
+                        .get(1)
+                        .and_then(|m| m.as_str().chars().next())
+                        .unwrap_or('?');
+                    let html = t.get(2).map(|m| m.as_str().to_string()).unwrap_or_default();
+                    twins.push(Twin { letter, html });
+                }
+            }
+        }
+        let group = id.chars().next().unwrap_or('?');
+        b.recipes.push(Recipe {
+            id,
+            group,
+            make_html: make.trim().to_string(),
+            how_html: how.trim().to_string(),
+            twins,
+            figs,
+        });
+    }
+    if b.recipes.is_empty() {
+        return Err("no recipe rows found in the booklet".into());
+    }
+
+    let fig = re(r"(?s)<figure>.*?</figure>")?;
+    let fig_n = re(r"Fig\. (\d+) ·")?;
+    for m in fig.find_iter(src) {
+        if let Some(n) = fig_n
+            .captures(m.as_str())
+            .and_then(|c| c.get(1))
+            .and_then(|g| g.as_str().parse::<u32>().ok())
+        {
+            b.figures.insert(n, m.as_str().to_string());
+        }
+    }
+    b.fig_defs = re(r#"(?s)(<svg id="figdefs".*?</svg>)"#)?
+        .captures(src)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default();
+
+    b.rules_html = re(r#"(?s)(<div class="rules">.*?</div>\s*</div>)"#)?
+        .captures(src)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default();
+    b.coords_html = first(&re(r#"(?s)<div class="note"><b>Coordinates\.</b>(.*?)</div>"#)?, src);
+    b.inventor_intro = first(&re(r#"(?s)<h2 id="inventor">Inventor</h2>\s*<p>(.*?)</p>"#)?, src);
+    b.fusion_intro = first(&re(r#"(?s)<h2 id="fusion">Fusion</h2>\s*<p>(.*?)</p>"#)?, src);
+    b.sheet_intro = first(&re(r#"(?s)<h3>Sheet metal</h3>\s*<p>(.*?)</p>"#)?, src);
+    b.asm_intro = first(&re(r#"(?s)<h3>Assemblies</h3>\s*<p>(.*?)</p>"#)?, src);
+    b.sw_intro = first(&re(r#"(?s)<h2 id="solidworks">SolidWorks</h2>\s*<p>(.*?)</p>"#)?, src);
+    b.sw_table = re(r#"(?s)<h2 id="solidworks">.*?(<div class="tbl"><table>.*?</table></div>)"#)?
+        .captures(src)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default();
+    Ok(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_the_real_booklet() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../recipes.html");
+        let src = std::fs::read_to_string(path).expect("booklet");
+        let b = parse(&src).expect("parse");
+        assert!(b.recipe("P01").is_some());
+        assert!(b.recipe("F11").is_some());
+        let p04 = b.recipe("P04").expect("P04");
+        assert_eq!(p04.twins.iter().map(|t| t.letter).collect::<String>(), "bc");
+        assert!(p04.figs.contains(&1));
+        let s02 = b.recipe("S02").expect("S02");
+        assert_eq!(s02.twins.len(), 4);
+        assert!(s02.figs.contains(&3) && s02.figs.contains(&4));
+        assert_eq!(b.figures.len(), 5);
+        assert!(b.fig_defs.contains("lshape"));
+        assert!(b.sw_table.contains("Hole Wizard"));
+        assert!(!b.sheet_intro.is_empty() && !b.asm_intro.is_empty());
+        assert!(b.recipe("P16").map(|r| r.twins.is_empty()).unwrap_or(false));
+    }
+}
