@@ -143,6 +143,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/robots.txt", get(|| async { "User-agent: *\nDisallow: /\n" }))
         .route("/v/{token}", get(vol_home))
         .route("/v/{token}/card", post(vol_card))
+        .route("/v/{token}/about", get(vol_about))
         .route("/v/{token}/apps", get(vol_apps_page).post(vol_apps))
         .route("/v/{token}/flow/{app}", get(vol_flow).post(vol_flow_version))
         .route("/v/{token}/step/{step}", get(vol_step))
@@ -340,8 +341,14 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     }
     body.push_str(&format!(
         r#"<p class="muted" style="margin-top:20px">Green: done. Grey: received, we check it by hand. Red: needs another look. Yellow: skipped for now.</p>
-<p><a href="{}">Add or remove an app</a></p>"#,
-        vurl(&v, "/apps")
+<p><a href="{}">Add or remove an app</a> · <a href="{}">{}</a></p>"#,
+        vurl(&v, "/apps"),
+        vurl(&v, "/about"),
+        if card_json(&v).get("cc0").and_then(|x| x.as_bool()).unwrap_or(false) {
+            "Your files: public test collection (CC0). Change"
+        } else {
+            "Your files: private, testing only. Change"
+        }
     ));
     Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
 }
@@ -354,61 +361,109 @@ fn truncate(s: &str, n: usize) -> String {
     }
 }
 
+/// Three small pictures of the whole job: build, make the twin, upload and get checked.
+/// Our own drawings; no app screenshots or icons.
+const WELCOME_ART: &str = r##"<div class="steps3">
+<figure class="art"><svg viewBox="10 72 180 150" role="img" aria-label="A small block, 20 by 30 by 10 millimetres">
+<polygon points="110,88 165.4,120 82.3,168 26.9,136" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5"/>
+<polygon points="26.9,168 82.3,200 82.3,168 26.9,136" fill="#c9dfd5" stroke="#1d2321" stroke-width="1.5"/>
+<polygon points="165.4,152 82.3,200 82.3,168 165.4,120" fill="#b3d1c4" stroke="#1d2321" stroke-width="1.5"/>
+<text x="96" y="218" text-anchor="middle" class="lbl">20 × 30 × 10 mm</text>
+</svg><figcaption><b>1 · Build a tiny part</b>Follow the recipe on screen. Example: <span class="mono">P01a</span> is a 20 × 30 mm rectangle pulled up 10 mm. A minute or two.</figcaption></figure>
+<figure class="art"><svg viewBox="10 72 180 150" role="img" aria-label="The same block, now 12 millimetres tall">
+<polygon points="110,81.6 165.4,113.6 82.3,161.6 26.9,129.6" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5"/>
+<polygon points="26.9,168 82.3,200 82.3,161.6 26.9,129.6" fill="#c9dfd5" stroke="#1d2321" stroke-width="1.5"/>
+<polygon points="165.4,152 82.3,200 82.3,161.6 165.4,113.6" fill="#b3d1c4" stroke="#1d2321" stroke-width="1.5"/>
+<line x1="82.3" y1="161.6" x2="82.3" y2="200" stroke="#1f6f5c" stroke-width="4"/>
+<text x="90" y="216" class="lbl acc">10 → 12</text><text x="20" y="216" class="lbl">height</text>
+</svg><figcaption><b>2 · Make its twin</b>Open <span class="mono">P01a</span>, change one thing, <i>Save As</i> <span class="mono">P01b</span>. Here: 10 mm becomes 12 mm.</figcaption></figure>
+<figure class="art"><svg viewBox="10 30 180 170" role="img" aria-label="An upload box with a green tick: P01b matches the recipe">
+<rect x="18" y="40" width="164" height="120" rx="12" fill="#fff" stroke="#d9dfdb" stroke-width="1.5"/>
+<rect x="18" y="40" width="6" height="120" rx="3" fill="#1f6f5c"/>
+<rect x="40" y="58" width="74" height="22" rx="11" fill="#f6f7f5" stroke="#d9dfdb"/>
+<text x="51" y="73" class="mono-t">P01b.ipt</text>
+<path d="M150 80 v-22 m-8 8 l8 -8 l8 8" fill="none" stroke="#5b6662" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="56" cy="122" r="14" fill="#1f6f5c"/>
+<path d="M49 122 l5 5 l9 -10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="78" y="119" class="lbl">Matches</text><text x="78" y="134" class="lbl">the recipe</text>
+<text x="100" y="186" text-anchor="middle" class="lbl">checked in seconds</text>
+</svg><figcaption><b>3 · Upload it here</b>We check it right away. If something's off, you'll see what and why. Then on to the next one.</figcaption></figure>
+</div>"##;
+
+fn card_json(v: &Volunteer) -> serde_json::Value {
+    v.card.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_else(|| serde_json::json!({}))
+}
+
+/// The welcome page (first visit) and the "about you" settings page (later visits).
 fn card_page(v: &Volunteer, b: &Booklet) -> String {
+    let card = card_json(v);
+    let first = v.card.is_none();
+    let credit = card.get("credit").and_then(|x| x.as_str()).unwrap_or("");
+    let cc0 = card.get("cc0").and_then(|x| x.as_bool()).unwrap_or(false);
+    let intro = if first {
+        format!(
+            r#"<h1>Hi {h}, thanks for helping</h1>
+<p class="lede">You'll make tiny CAD parts by hand, each one a small change from the last. They become test files that teach an open-source CAD importer to read real designs correctly.</p>
+{WELCOME_ART}
+<div class="panel"><b>What to expect</b><ul>
+<li>One file per screen, in order. Most take 1 to 3 minutes.</li>
+<li>Do as many as you like and stop anytime. This link remembers where you were.</li>
+<li>Stuck? Every screen has a box for a question or a screenshot.</li>
+</ul></div>
+<details><summary>The few rules (worth a read)</summary>{rules}</details>
+<h2>One last thing before you start</h2>"#,
+            h = esc(&v.handle),
+            rules = b.rules_html
+        )
+    } else {
+        "<h1>About you</h1>".to_string()
+    };
     let body = format!(
-        r#"<h1>Welcome, {h}</h1>
-<p>Thanks for helping. You'll build tiny CAD parts by hand, one change at a time, and upload each one here. Each upload is checked automatically within seconds, so you'll know right away if something's off. If you get stuck, every step has a box to ask a question or send a screenshot.</p>
-<h2>How it works</h2>{rules}
-<h2>First, your card</h2>
+        r#"{intro}
 <form method="post" action="{act}" class="panel">
-<label for="os">Operating system</label><input type="text" id="os" name="os" required>
-<label for="lic">License type</label><select id="lic" name="license" required><option value="">Choose…</option><option>commercial</option><option>education</option><option>startup</option><option>hobby</option><option>personal</option><option>other / not sure</option></select>
-<p class="note">Check that your license lets you share files you make. Education, trial and some free licenses restrict sharing. If you're not sure, say so below and we'll keep your files out of the public corpus.</p>
-<p class="muted">You'll give each app's exact version when you start its flow.</p>
-<label for="tmpl">Templates you start from</label><input type="text" id="tmpl" name="templates" placeholder="the app's default metric (mm) templates">
-<label><input type="checkbox" name="by_hand" value="yes" required> I make these files by hand in the app above. Every feature is my own work; no downloaded or library parts.</label>
-<label><input type="checkbox" name="cc0" value="yes" required> I dedicate these files to the public domain under <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>.</label>
-<label for="credit">Name or handle for credit (optional)</label><input type="text" id="credit" name="credit">
-<label for="notes">Anything else? (optional)</label><textarea id="notes" name="notes"></textarea>
-<div class="row"><button>Save and continue</button></div></form>"#,
-        h = esc(&v.handle),
-        rules = b.rules_html,
-        act = vurl(v, "/card")
+<label for="credit">Name or handle to thank you by <span class="muted">(optional)</span></label>
+<input type="text" id="credit" name="credit" maxlength="120" value="{credit}" placeholder="leave empty to stay anonymous">
+<label class="check"><input type="checkbox" name="cc0" value="yes"{checked}> <span><b>Add my files to the public test collection</b> <span class="muted">(optional)</span><br>
+<span class="muted">This puts them in the public domain (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>) so other open-source projects can test with them too. Only tick it if your license lets you share what you make: education and trial licenses often don't. Unticked, we use your files privately for testing only.</span></span></label>
+<p class="muted">By starting, you confirm you'll build the parts yourself in the app, without downloaded or library parts.</p>
+<div class="row"><button>{btn}</button></div></form>"#,
+        act = vurl(v, "/card"),
+        credit = esc(credit),
+        checked = if cc0 { " checked" } else { "" },
+        btn = if first { "Let's start" } else { "Save" }
     );
-    page("Welcome", "", &body)
+    page(if first { "Welcome" } else { "About you" }, if first { "" } else { "" }, &body)
 }
 
 #[derive(Deserialize)]
 struct CardForm {
-    os: String,
-    license: String,
-    templates: Option<String>,
-    by_hand: Option<String>,
-    cc0: Option<String>,
     credit: Option<String>,
-    notes: Option<String>,
+    cc0: Option<String>,
 }
 
 async fn vol_card(State(st): St, Path(token): Path<String>, Form(f): Form<CardForm>) -> R {
     let v = st.volunteer(&token)?;
-    if f.cc0.as_deref() != Some("yes") || f.by_hand.as_deref() != Some("yes") {
-        return Err(bad("Please tick both boxes on the card."));
+    let mut card = card_json(&v);
+    if !card.is_object() {
+        card = serde_json::json!({});
     }
-    let lim = |s: &str| truncate(s.trim(), 2000);
-    let card = serde_json::json!({
-        "versions": {},
-        "os": lim(&f.os),
-        "license": lim(&f.license),
-        "templates": lim(f.templates.as_deref().unwrap_or("")),
-        "by_hand": true,
-        "cc0": true,
-        "credit": lim(f.credit.as_deref().unwrap_or("")),
-        "notes": lim(f.notes.as_deref().unwrap_or("")),
-        "date": date(db::now()),
-        "booklet": st.content().booklet.version,
-    });
+    if card.get("versions").is_none() {
+        card["versions"] = serde_json::json!({});
+    }
+    if card.get("date").is_none() {
+        card["date"] = serde_json::Value::String(date(db::now()));
+        card["booklet"] = serde_json::Value::String(st.content().booklet.version.clone());
+    }
+    card["by_hand"] = serde_json::Value::Bool(true);
+    card["cc0"] = serde_json::Value::Bool(f.cc0.as_deref() == Some("yes"));
+    card["credit"] = serde_json::Value::String(truncate(f.credit.as_deref().unwrap_or("").trim(), 120));
     db::set_card(&*st.conn()?, v.id, &card.to_string())?;
     Ok(Redirect::to(&vurl(&v, "")).into_response())
+}
+
+async fn vol_about(State(st): St, Path(token): Path<String>) -> R {
+    let v = st.volunteer(&token)?;
+    Ok(Html(card_page(&v, &st.content().booklet)).into_response())
 }
 
 fn apps_page(v: &Volunteer) -> String {
@@ -426,7 +481,7 @@ fn apps_page(v: &Volunteer) -> String {
         "Your apps",
         &top_right(v),
         &format!(
-            r#"<h1>Which apps are you using?</h1><p>Pick one or more. Each app gets its own list of files. You can change this later.</p>
+            r#"<h1>Which app will you use?</h1><p>Pick the one you have, or several if you have more than one. Each app is its own list of files; you can add another later.</p>
 <form method="post" action="{}" class="panel">{boxes}<div class="row"><button>Continue</button></div></form>"#,
             vurl(v, "/apps")
         ),
@@ -484,7 +539,9 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
     if !card_versions(&v).contains_key(app.key()) {
         let body = format!(
             r#"<h1>{l} flow</h1><form method="post" action="{act}" class="panel">
-<label for="ver">Which {l} exactly? (Help → About)</label><input type="text" id="ver" name="version" required maxlength="300" placeholder="{ph}">
+<p>One question first: which version of {l} are you using? Files from different versions look different inside, so this matters to us.</p>
+<label for="ver">{l} version <span class="muted">(Help → About shows it)</span></label><input type="text" id="ver" name="version" required maxlength="300" placeholder="e.g. {ph}">
+<label for="tpl">Starting template <span class="muted">(optional)</span></label><select id="tpl" name="template"><option value="">the default metric (mm) one</option><option>my company's own template</option><option>not sure</option></select>
 <div class="row"><button>Start</button></div></form>"#,
             l = app.label(),
             act = vurl(&v, &format!("/flow/{}", app.key())),
@@ -509,6 +566,7 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
 #[derive(Deserialize)]
 struct VersionForm {
     version: String,
+    template: Option<String>,
 }
 
 async fn vol_flow_version(State(st): St, Path((token, app)): Path<(String, String)>, Form(f): Form<VersionForm>) -> R {
@@ -523,6 +581,11 @@ async fn vol_flow_version(State(st): St, Path((token, app)): Path<(String, Strin
         card["versions"] = serde_json::json!({});
     }
     card["versions"][app.key()] = serde_json::Value::String(ver);
+    if !card.get("templates").map(|x| x.is_object()).unwrap_or(false) {
+        card["templates"] = serde_json::json!({});
+    }
+    let tpl = truncate(f.template.as_deref().unwrap_or("").trim(), 100);
+    card["templates"][app.key()] = serde_json::Value::String(if tpl.is_empty() { "default metric".into() } else { tpl });
     db::set_card(&*st.conn()?, v.id, &card.to_string())?;
     Ok(Redirect::to(&vurl(&v, &format!("/flow/{}", app.key()))).into_response())
 }
@@ -1157,18 +1220,19 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
         if st.ai.is_some() { "on" } else { "off (questions go to the queue)" },
         aurl(&st, "/invite")
     );
-    body.push_str(r#"<h2>Volunteers</h2><div class="tbl"><table><thead><tr><th>Handle</th><th>Apps</th><th>Done</th><th>Needs a look</th><th>Unreadable</th><th>Open Qs</th><th>Last seen</th></tr></thead><tbody>"#);
+    body.push_str(r#"<h2>Volunteers</h2><div class="tbl"><table><thead><tr><th>Handle</th><th>Apps</th><th>Public</th><th>Done</th><th>Needs a look</th><th>Unreadable</th><th>Open Qs</th><th>Last seen</th></tr></thead><tbody>"#);
     for v in &vols {
         let p = progress(&c, &content, v)?;
         let attn = p.steps.iter().filter(|s| p.of(s) == Status::Attention).count();
         let unread = p.latest.values().filter(|u| u.verdict == "unreadable").count();
         let oq = open.iter().filter(|q| q.volunteer_id == v.id).count();
         body.push_str(&format!(
-            r#"<tr><td><a href="{}">{}</a>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>"#,
+            r#"<tr><td><a href="{}">{}</a>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>"#,
             aurl(&st, &format!("/v/{}", esc(&v.handle))),
             esc(&v.handle),
             if v.card.is_none() { " <span class=\"muted\">(no card yet)</span>" } else { "" },
             esc(&v.apps),
+            if card_json(v).get("cc0").and_then(|x| x.as_bool()).unwrap_or(false) { "CC0" } else { "private" },
             p.done_count(),
             p.steps.len(),
             attn,
@@ -1300,14 +1364,19 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
         Some(card) => {
             let j: serde_json::Value = serde_json::from_str(card).unwrap_or_default();
             body.push_str("<h2>Card</h2><div class=\"panel\">");
-            for k in ["os", "license", "templates", "credit", "notes", "date", "booklet"] {
+            for k in ["credit", "date", "booklet"] {
                 let val = j.get(k).and_then(|x| x.as_str()).unwrap_or("");
                 body.push_str(&format!("<p><b>{k}:</b> {}</p>", esc_lines(val)));
             }
             for (app, ver) in card_versions(&v) {
-                body.push_str(&format!("<p><b>{} version:</b> {}</p>", esc(&app), esc(&ver)));
+                let tpl = j.pointer(&format!("/templates/{app}")).and_then(|x| x.as_str()).unwrap_or("?");
+                body.push_str(&format!("<p><b>{}:</b> {} · template: {}</p>", esc(&app), esc(&ver), esc(tpl)));
             }
-            body.push_str("<p><b>by hand, CC0:</b> yes</p></div>");
+            let cc0 = j.get("cc0").and_then(|x| x.as_bool()).unwrap_or(false);
+            body.push_str(&format!(
+                "<p><b>Public collection (CC0):</b> {}</p></div>",
+                if cc0 { "yes" } else { "no, private testing only" }
+            ));
         }
         None => body.push_str("<p class=\"note\">No card yet.</p>"),
     }
