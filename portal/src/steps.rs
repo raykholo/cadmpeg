@@ -119,6 +119,68 @@ pub fn is_valid(b: &Booklet, s: &Step) -> bool {
     s.variant == 'a' || r.twins.iter().any(|t| t.letter == s.variant)
 }
 
+/// A short name for each recipe set, in our own words, for the table of contents.
+pub fn title(recipe: &str) -> &'static str {
+    match recipe {
+        "P01" => "Block",
+        "P02" => "Revolved ring",
+        "P03" => "Hole",
+        "P04" => "Fillet",
+        "P05" => "Chamfer",
+        "P06" => "Shell",
+        "P07" => "Rectangular pattern",
+        "P08" => "Circular pattern",
+        "P09" => "Mirror",
+        "P10" => "Sweep",
+        "P11" => "Loft",
+        "P12" => "User parameter",
+        "P13" => "Offset work plane",
+        "P14" => "3D sketch sweep",
+        "P15" => "Appearance",
+        "P16" => "Pin",
+        "S01" => "Sheet face",
+        "S02" => "Flange",
+        "S03" => "Two-edge flange corner",
+        "S04" => "Hem",
+        "S05" => "Flat pattern",
+        "S06" => "Bend relief",
+        "S07" => "Corner round",
+        "A01" => "Two parts placed",
+        "A02" => "Mate",
+        "A03" => "Flush",
+        "A04" => "Angle",
+        "A05" => "Insert",
+        "A06" => "Tangent",
+        "A07" => "Component pattern",
+        "A08" => "Model state",
+        "A09" => "View representation",
+        "A10" => "Colour override",
+        "F01" => "Block",
+        "F02" => "User parameter",
+        "F03" => "Fillet",
+        "F04" => "Hole",
+        "F05" => "Rectangular pattern",
+        "F06" => "Revolved ring",
+        "F07" => "Sheet metal flange",
+        "F08" => "Edge flange",
+        "F09" => "Flat pattern",
+        "F10" => "Joints",
+        "F11" => "Appearance",
+        _ => "",
+    }
+}
+
+/// The table-of-contents section a recipe belongs to.
+pub fn section(recipe: &str) -> &'static str {
+    match recipe.chars().next() {
+        Some('S') => "Sheet metal",
+        Some('A') => "Assemblies",
+        Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
+        Some('F') if recipe == "F10" => "Assemblies",
+        _ => "Parts",
+    }
+}
+
 /// The files this one starts from, in the same app: a twin needs its `a`; a recipe that names
 /// another file ("Copy of P01a", "S01a + Flange", "Place P01a and P02a", "P03a + P16") needs those.
 pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {

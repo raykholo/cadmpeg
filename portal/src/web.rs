@@ -146,6 +146,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/v/{token}/about", get(vol_about))
         .route("/v/{token}/apps", get(vol_apps_page).post(vol_apps))
         .route("/v/{token}/flow/{app}", get(vol_flow).post(vol_flow_version))
+        .route("/v/{token}/toc/{app}", get(vol_toc))
         .route("/v/{token}/step/{step}", get(vol_step))
         .route("/v/{token}/step/{step}/upload", post(vol_upload))
         .route("/v/{token}/step/{step}/keep", post(vol_keep))
@@ -186,6 +187,7 @@ enum Status {
 }
 
 struct Progress {
+    booklet: Booklet,
     steps: Vec<Step>,
     deps: HashMap<String, Vec<Step>>,
     status: HashMap<String, Status>,
@@ -272,7 +274,7 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         }
         deps.insert(s.key(), d);
     }
-    Ok(Progress { steps, deps, status, latest })
+    Ok(Progress { booklet: content.booklet.clone(), steps, deps, status, latest })
 }
 
 fn chip_class(s: Status) -> &'static str {
@@ -344,16 +346,12 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
                 app.label()
             )),
         }
-        body.push_str("<details><summary>All files</summary><div class=\"chips\" style=\"margin-top:8px\">");
-        for s in p.app_steps(app) {
-            body.push_str(&format!(
-                r#"<a class="chip {}" href="{}">{}</a>"#,
-                chip_class(p.of(s)),
-                vurl(&v, &format!("/step/{}", s.key())),
-                esc(&s.file_id())
-            ));
-        }
-        body.push_str("</div></details></div>");
+        body.push_str(&format!(
+            r#" <a class="btn ghost" href="{}">Browse all {} files</a></div>"#,
+            vurl(&v, &format!("/toc/{}", app.key())),
+            total
+        ));
+
     }
     let answered: Vec<&Question> = qs.iter().filter(|q| q.answer.is_some() || q.ai_answer.is_some()).collect();
     if !answered.is_empty() {
@@ -992,6 +990,152 @@ ta.value="";shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind();er
     )
 }
 
+/// One app's table of contents: sections, then recipe sets, each nested under the set it starts
+/// from (P04 Fillet under P01 Block). Sets that start fresh are roots; assemblies list the parts
+/// they use.
+fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> String {
+    let steps = p.app_steps(app);
+    let mut recipes: Vec<String> = Vec::new();
+    for s in &steps {
+        if !recipes.contains(&s.recipe) {
+            recipes.push(s.recipe.clone());
+        }
+    }
+    let mut parent: HashMap<String, String> = HashMap::new();
+    let mut parent_file: HashMap<String, String> = HashMap::new();
+    let mut uses: HashMap<String, Vec<String>> = HashMap::new();
+    for r in &recipes {
+        let a = Step { app, recipe: r.clone(), variant: 'a' };
+        let deps = p.deps.get(&a.key()).cloned().unwrap_or_default();
+        let same = deps.iter().find(|d| steps::section(&d.recipe) == steps::section(r) && &d.recipe != r);
+        if let Some(d) = same {
+            parent.insert(r.clone(), d.recipe.clone());
+            parent_file.insert(r.clone(), d.file_id());
+        }
+        // Parts the set uses that its parent set doesn't already use.
+        let inherited: Vec<String> = same
+            .map(|d| p.deps.get(&d.key()).cloned().unwrap_or_default().iter().map(|x| x.file_id()).collect())
+            .unwrap_or_default();
+        let other: Vec<String> = deps
+            .iter()
+            .filter(|d| Some(&d.recipe) != same.map(|x| &x.recipe))
+            .map(|d| d.file_id())
+            .filter(|f| !inherited.contains(f))
+            .collect();
+        if !other.is_empty() {
+            uses.insert(r.clone(), other);
+        }
+    }
+    fn set_html(
+        r: &str,
+        depth: usize,
+        recipes: &[String],
+        parent: &HashMap<String, String>,
+        parent_file: &HashMap<String, String>,
+        uses: &HashMap<String, Vec<String>>,
+        steps: &[&Step],
+        p: &Progress,
+        v: &Volunteer,
+        current: Option<&str>,
+        b: &Booklet,
+    ) -> String {
+        let mut h = format!(
+            r#"<div class="tset{}"><div class="thead"><span class="tid">{}</span><b>{}</b>"#,
+            if depth == 0 { " root" } else { "" },
+            esc(r),
+            esc(steps::title(r))
+        );
+        if let Some(pf) = parent_file.get(r) {
+            h.push_str(&format!(r#"<span class="tag">from {}</span>"#, esc(pf)));
+        }
+        if let Some(u) = uses.get(r) {
+            h.push_str(&format!(r#"<span class="tag">uses {}</span>"#, esc(&u.join(", "))));
+        }
+        h.push_str(r#"</div><div class="tfiles">"#);
+        let rec = b.recipe(r);
+        for s in steps.iter().filter(|s| s.recipe == r) {
+            let desc = if s.variant == 'a' {
+                // The recipe in brief, without the "Copy of P01a." / "S01a +" lead-in the tags show.
+                let make = rec.map(|rc| strip_tags(&rc.make_html)).unwrap_or_default();
+                let make = make.split(" Fig.").next().unwrap_or("").trim().to_string();
+                let cut = regex::Regex::new(r"^(Copy of [PSAF]\d\d[a-z]\.\s*|[PSAF]\d\d[a-z]\s*\+\s*)")
+                    .map(|re| re.replace(&make, "").to_string())
+                    .unwrap_or(make);
+                truncate(&cut, 70)
+            } else {
+                rec.and_then(|rc| rc.twins.iter().find(|t| t.letter == s.variant))
+                    .map(|t| truncate(&strip_tags(&t.html), 60))
+                    .unwrap_or_default()
+            };
+            h.push_str(&format!(
+                r#"<a class="tfile {cls}{here}" href="{href}" title="{title}"><span class="fid">{fid}</span><span class="tdesc">{desc}</span></a>"#,
+                cls = chip_class(p.of(s)),
+                here = if Some(s.key().as_str()) == current { " here" } else { "" },
+                href = vurl(v, &format!("/step/{}", s.key())),
+                title = esc(&desc),
+                fid = esc(&s.file_id()),
+                desc = esc(&desc),
+            ));
+        }
+        h.push_str("</div>");
+        let kids: Vec<&String> = recipes.iter().filter(|k| parent.get(*k).map(String::as_str) == Some(r)).collect();
+        if !kids.is_empty() {
+            h.push_str(r#"<div class="tkids">"#);
+            for k in kids {
+                h.push_str(&set_html(k, depth + 1, recipes, parent, parent_file, uses, steps, p, v, current, b));
+            }
+            h.push_str("</div>");
+        }
+        h.push_str("</div>");
+        h
+    }
+    let b = &p.booklet;
+    let mut out = String::from(r#"<div class="toccols">"#);
+    for sec in ["Parts", "Sheet metal", "Assemblies"] {
+        let roots: Vec<&String> = recipes.iter().filter(|r| steps::section(r) == sec && !parent.contains_key(*r)).collect();
+        if roots.is_empty() {
+            continue;
+        }
+        let n = steps.iter().filter(|s| steps::section(&s.recipe) == sec).count();
+        let done = steps
+            .iter()
+            .filter(|s| steps::section(&s.recipe) == sec && matches!(p.of(s), Status::Done | Status::Unchecked))
+            .count();
+        out.push_str(&format!(r#"<section class="tocsec"><h3>{sec} <span class="muted">{done} of {n}</span></h3>"#));
+        for r in roots {
+            out.push_str(&set_html(r, 0, &recipes, &parent, &parent_file, &uses, &steps, p, v, current, b));
+        }
+        out.push_str("</section>");
+    }
+    out.push_str("</div>");
+    out
+}
+
+const TOC_LEGEND: &str = r#"<p class="tlegend"><span class="tfile done"><span class="fid">done</span></span><span class="tfile unchecked"><span class="fid">received</span></span><span class="tfile attn"><span class="fid">needs a look</span></span><span class="tfile skip"><span class="fid">skipped</span></span><span class="tfile"><span class="fid">to do</span></span><span class="tfile locked"><span class="fid">waits for its base</span></span></p>"#;
+
+async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R {
+    let v = st.volunteer(&token)?;
+    let app = app_of(&v, &app)?;
+    let content = st.content();
+    let c = st.conn()?;
+    let p = progress(&c, &content, &v)?;
+    drop(c);
+    let ver = card_versions(&v).get(app.key()).cloned().unwrap_or_else(|| app.label().to_string());
+    let next = p.next_after(app, None).map(|n| {
+        format!(r#"<a class="btn" href="{}">Continue: {}</a>"#, vurl(&v, &format!("/step/{}", n.key())), esc(&n.file_name()))
+    });
+    let body = format!(
+        r#"<div class="stephead"><h1>Contents</h1><span class="where">{ver} · {done} of {total} files done</span><span class="spacer"></span>{next}</div>
+<p class="muted" style="max-width:none">Sets are nested under the set they start from: P04 Fillet starts from P01a, so it sits under P01 Block. Sets on their own start fresh. Click any file to open it.</p>{TOC_LEGEND}{toc}"#,
+        ver = esc(&ver),
+        done = p.app_done(app),
+        total = p.app_steps(app).len(),
+        next = next.unwrap_or_default(),
+        toc = toc_html(&p, &v, app, None),
+    );
+    Ok(Html(page_with("Contents", &top_right(&v), &body, true)).into_response())
+}
+
 const UPLOAD_ICON: &str = r##"<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M14 44v8h36v-8" fill="none" stroke="#1f6f5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 40V12M20 24l12-12 12 12" fill="none" stroke="#1f6f5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
 async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> R {
@@ -1031,7 +1175,19 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
         format!(r#"<form method="post" action="{}"><button class="ghost" title="Skips this file and the ones that start from it">Skip for now</button></form>"#, vurl(&v, &format!("/step/{}/skip", s.key())))
     };
     let mut body = format!(
-        r#"<div class="stephead"><h1>{fid}</h1><span class="where">{ver} · file {n} of {total}</span><span class="chips">{chips}</span><span class="spacer"></span>{prev}{next}{skip}</div>"#,
+        r##"<div class="stephead"><button type="button" class="ghost" id="toc-open" aria-controls="tocd" title="All files (C)">☰ Contents</button><h1>{fid}</h1><span class="where">{ver} · file {n} of {total}</span><span class="chips">{chips}</span><span class="spacer"></span>{prev}{next}{skip}</div>
+<div id="tocback" hidden></div><aside id="tocd" hidden aria-label="Contents"><div class="tochead"><b>{app} contents</b><a href="{toc}">Open as a page</a><button type="button" class="ghost" id="toc-close" aria-label="Close">×</button></div>{legend}{tree}</aside>
+<script>
+(function(){{var d=document.getElementById("tocd"),bk=document.getElementById("tocback");
+function show(o){{d.hidden=!o;bk.hidden=!o;if(o){{var h=d.querySelector(".tfile.here");if(h)h.scrollIntoView({{block:"center",inline:"nearest"}});d.scrollLeft=0}}}}
+document.getElementById("toc-open").onclick=function(){{show(d.hidden)}};document.getElementById("toc-close").onclick=function(){{show(false)}};bk.onclick=function(){{show(false)}};
+if(location.hash==="#contents")show(true);
+document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="INPUT"||t==="TEXTAREA")return;if(e.key==="Escape")show(false);if(e.key==="c"||e.key==="C")show(d.hidden)}});}})();
+</script>"##,
+        app = s.app.label(),
+        toc = vurl(&v, &format!("/toc/{}", s.app.key())),
+        legend = TOC_LEGEND,
+        tree = toc_html(&p, &v, s.app, Some(&s.key())),
         fid = esc(&s.file_id()),
         ver = esc(&ver),
         n = pos + 1,

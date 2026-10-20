@@ -79,6 +79,41 @@ body.dragging #dragveil{display:block}
 .result ul{margin:6px 0}
 .btn.next{font-size:1.1rem;padding:12px 20px}
 @media (max-width:1100px){.stepgrid,.stepgrid.nofig{grid-template-columns:1fr;height:auto}.col{overflow:visible}.figcol figure svg{height:auto}.dropzone{min-height:200px}}
+.toccols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px;align-items:start}
+.tocsec h3{margin:6px 0 8px;font-size:1.1rem;color:var(--fg)}
+.tset{margin:6px 0}
+.tset.root{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:8px 10px}
+.tkids{margin:4px 0 0 10px;padding-left:12px;border-left:2px solid var(--line)}
+.tkids .tset{padding-top:4px}
+.thead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.tid{font-family:var(--mono);color:var(--muted);font-size:.9rem}
+.tag{font-size:.75rem;border:1px solid var(--line);border-radius:999px;padding:0 8px;color:var(--muted);background:var(--bg)}
+.tfiles{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+.tfile{display:flex;gap:8px;align-items:center;text-decoration:none;color:var(--fg);padding:3px 8px;border-radius:6px;border:1px solid transparent;min-width:0}
+.tfile:hover{background:var(--accent-soft)}
+.tfile::before{content:"";flex:none;width:11px;height:11px;border-radius:50%;border:1.5px solid var(--muted);background:transparent}
+.tfile.done::before{background:var(--accent);border-color:var(--accent)}
+.tfile.unchecked::before{background:#9aa8b6;border-color:#9aa8b6}
+.tfile.attn::before{background:var(--bad);border-color:var(--bad)}
+.tfile.skip::before{background:var(--warn);border-color:var(--warn)}
+.tfile.locked{opacity:.45}
+.tfile.locked::before{border-style:dashed}
+.tfile.here{border-color:var(--fg);background:var(--accent-soft)}
+.tfile .fid{font-family:var(--mono);font-weight:600;min-width:3.4em}
+.tfile .tdesc{color:var(--muted);font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tlegend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 12px}
+.tlegend .tfile{padding:0}
+.tlegend .fid{font-family:var(--body);font-weight:400;font-size:.88rem;min-width:0;color:var(--muted)}
+#tocd{position:fixed;top:0;bottom:0;left:0;width:min(480px,94vw);background:var(--bg);box-shadow:8px 0 30px rgba(0,0,0,.2);z-index:60;overflow:auto;padding:14px 16px}
+#tocd[hidden],#tocback[hidden]{display:none}
+#tocd .toccols{grid-template-columns:minmax(0,1fr)}
+#tocd{overflow-x:hidden}
+.tocsec,.tset,.tfiles,.tkids{min-width:0}
+#tocback{position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:55}
+.tochead{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.tochead b{flex:1;font-size:1.1rem}
+.tochead button{padding:2px 10px;font-size:1.2rem}
+#toc-open{padding:6px 12px}
 #hw{position:fixed;right:20px;bottom:20px;z-index:50;font-size:15px}
 #hw-btn{border-radius:999px;padding:12px 18px;box-shadow:0 6px 20px rgba(0,0,0,.18);position:relative}
 #hw-btn .dot{position:absolute;top:-3px;right:-3px;width:14px;height:14px;border-radius:50%;background:var(--bad);border:2px solid #fff;display:none}
