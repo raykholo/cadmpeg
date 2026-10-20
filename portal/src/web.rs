@@ -181,10 +181,13 @@ enum Status {
     Unchecked,
     Attention,
     Skipped,
+    /// Starts from a file that isn't done yet.
+    Locked,
 }
 
 struct Progress {
     steps: Vec<Step>,
+    deps: HashMap<String, Vec<Step>>,
     status: HashMap<String, Status>,
     latest: HashMap<String, Upload>,
 }
@@ -212,6 +215,14 @@ impl Progress {
             }
         }
         None
+    }
+
+    /// The files this one starts from that aren't done yet.
+    fn blockers(&self, s: &Step) -> Vec<&Step> {
+        self.deps
+            .get(&s.key())
+            .map(|d| d.iter().filter(|x| !matches!(self.of(x), Status::Done | Status::Unchecked)).collect())
+            .unwrap_or_default()
     }
 
     fn done_count(&self) -> usize {
@@ -249,7 +260,19 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         };
         status.insert(k.clone(), st);
     }
-    Ok(Progress { steps, status, latest })
+    // Lock what starts from an unfinished file. Dependencies come earlier in the order, so one
+    // pass sees their final status.
+    let mut deps = HashMap::new();
+    for s in &steps {
+        let d = steps::deps(&content.booklet, s);
+        let has_upload = latest.contains_key(&s.key());
+        let blocked = d.iter().any(|x| !matches!(status.get(&x.key()), Some(Status::Done | Status::Unchecked)));
+        if blocked && !has_upload {
+            status.insert(s.key(), Status::Locked);
+        }
+        deps.insert(s.key(), d);
+    }
+    Ok(Progress { steps, deps, status, latest })
 }
 
 fn chip_class(s: Status) -> &'static str {
@@ -259,6 +282,7 @@ fn chip_class(s: Status) -> &'static str {
         Status::Unchecked => "unchecked",
         Status::Attention => "attn",
         Status::Skipped => "skip",
+        Status::Locked => "locked",
     }
 }
 
@@ -347,7 +371,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         }
     }
     body.push_str(&format!(
-        r#"<p class="muted" style="margin-top:20px">Green: done. Grey: received, we check it by hand. Red: needs another look. Yellow: skipped for now.</p>
+        r#"<p class="muted" style="margin-top:20px">Green: done. Blue-grey: received, we check it by hand. Red: needs another look. Yellow: skipped. Faded: waits for the file it starts from.</p>
 <p><a href="{}">Add or remove an app</a> · <a href="{}">{}</a></p>"#,
         vurl(&v, "/apps"),
         vurl(&v, "/about"),
@@ -1001,10 +1025,10 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
     let next = app_steps.get(pos + 1).map(|x| {
         format!(r#"<a class="btn ghost" href="{}">{} →</a>"#, vurl(&v, &format!("/step/{}", x.key())), esc(&x.file_id()))
     });
-    let skip = if p.latest.contains_key(&s.key()) {
+    let skip = if p.latest.contains_key(&s.key()) || p.of(&s) == Status::Locked {
         String::new()
     } else {
-        format!(r#"<form method="post" action="{}"><button class="ghost">Skip for now</button></form>"#, vurl(&v, &format!("/step/{}/skip", s.key())))
+        format!(r#"<form method="post" action="{}"><button class="ghost" title="Skips this file and the ones that start from it">Skip for now</button></form>"#, vurl(&v, &format!("/step/{}/skip", s.key())))
     };
     let mut body = format!(
         r#"<div class="stephead"><h1>{fid}</h1><span class="where">{ver} · file {n} of {total}</span><span class="chips">{chips}</span><span class="spacer"></span>{prev}{next}{skip}</div>"#,
@@ -1066,6 +1090,34 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
             )),
             None => drop_col.push_str(&format!(r#"<a class="btn next" href="{}">All done: see your progress</a>"#, vurl(&v, ""))),
         }
+    }
+    let blockers = p.blockers(&s);
+    if !blockers.is_empty() {
+        let first = blockers[0];
+        let why = match p.of(first) {
+            Status::Attention => format!("{} needs another look first: fix it, or keep it with a note.", first.file_id()),
+            Status::Skipped | Status::Locked => format!("You skipped {}, so this one waits for it.", first.file_id()),
+            _ => format!("Do {} first.", first.file_id()),
+        };
+        let names: Vec<String> = blockers.iter().map(|b| format!(r#"<b class="mono">{}</b>"#, esc(&b.file_id()))).collect();
+        drop_col.push_str(&format!(
+            r##"<div class="dropzone locked"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="28" width="36" height="26" rx="4" fill="none" stroke="#5b6662" stroke-width="4"/><path d="M22 28v-8a10 10 0 0 1 20 0v8" fill="none" stroke="#5b6662" stroke-width="4"/></svg>
+<div class="big">Not yet</div><p>{fid} starts from {names}. {why}</p>
+<div class="row" style="justify-content:center"><a class="btn" href="{go}">Go to {first}</a>{skip}</div></div>"##,
+            fid = esc(&s.file_id()),
+            names = names.join(" and "),
+            why = esc(&why),
+            go = vurl(&v, &format!("/step/{}", first.key())),
+            first = esc(&first.file_id()),
+            skip = match p.next_after(s.app, Some(&s.key())) {
+                Some(n) => format!(r#"<a class="btn ghost" href="{}">Do {} instead</a>"#, vurl(&v, &format!("/step/{}", n.key())), esc(&n.file_id())),
+                None => String::new(),
+            }
+        ));
+        drop_col.push_str("</div>");
+        body.push_str(&format!(r#"<div class="stepgrid{}">{steps_col}{fig_col}{drop_col}</div>"#, if figs.is_empty() { " nofig" } else { "" }));
+        body.push_str(&widget(&v, &s.key(), &format!("About {} ({})", s.file_id(), s.app.label()), &qs, st.ai.is_some()));
+        return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
     }
     let accept: Vec<String> = s.extensions().iter().map(|e| format!(".{e}")).collect();
     drop_col.push_str(r#"<input type="text" id="cad-note" maxlength="1000" placeholder="Did anything differently? Note it here before you drop the file (optional)">"#);
@@ -1172,6 +1224,15 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
     let v = st.volunteer(&token)?;
     let content = st.content();
     let s = step_of(&content, &key)?;
+    {
+        let c = st.conn()?;
+        let p = progress(&c, &content, &v)?;
+        let blockers = p.blockers(&s);
+        if !blockers.is_empty() {
+            let names: Vec<String> = blockers.iter().map(|b| b.file_id()).collect();
+            return Err(bad(&format!("{} starts from {}. Do that first.", s.file_id(), names.join(" and "))));
+        }
+    }
     let parts = read_multipart(mp, "file", MAX_CAD_BYTES).await?;
     let (orig, bytes) = parts.file.ok_or_else(|| bad("Pick a file to upload."))?;
     let ext = ext_of(&orig);

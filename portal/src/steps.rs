@@ -119,6 +119,27 @@ pub fn is_valid(b: &Booklet, s: &Step) -> bool {
     s.variant == 'a' || r.twins.iter().any(|t| t.letter == s.variant)
 }
 
+/// The files this one starts from, in the same app: a twin needs its `a`; a recipe that names
+/// another file ("Copy of P01a", "S01a + Flange", "Place P01a and P02a", "P03a + P16") needs those.
+pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {
+    let Some(r) = b.recipe(&s.recipe) else { return vec![] };
+    if s.variant != 'a' {
+        return vec![Step { app: s.app, recipe: s.recipe.clone(), variant: 'a' }];
+    }
+    let Ok(re) = regex::Regex::new(r"\b([PSAF]\d\d)([a-z])?\b") else { return vec![] };
+    let text = crate::html::strip_tags(&r.make_html);
+    let mut out: Vec<Step> = Vec::new();
+    for c in re.captures_iter(&text) {
+        let Some(id) = c.get(1).map(|m| m.as_str().to_string()) else { continue };
+        let variant = c.get(2).and_then(|m| m.as_str().chars().next()).unwrap_or('a');
+        let d = Step { app: s.app, recipe: id, variant };
+        if d.recipe != s.recipe && is_valid(b, &d) && !out.iter().any(|x| x.key() == d.key()) {
+            out.push(d);
+        }
+    }
+    out
+}
+
 pub fn parse_apps(csv: &str) -> Vec<App> {
     csv.split(',').filter_map(|k| App::from_key(k.trim())).collect()
 }
@@ -126,6 +147,24 @@ pub fn parse_apps(csv: &str) -> Vec<App> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dependencies_come_from_the_booklet() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../recipes.html");
+        let src = std::fs::read_to_string(path).expect("booklet");
+        let b = crate::booklet::parse(&src).expect("parse");
+        let keys = |k: &str| deps(&b, &Step::parse(k).expect("step")).iter().map(|s| s.key()).collect::<Vec<_>>();
+        assert_eq!(keys("inventor:P01b"), ["inventor:P01a"]);
+        assert_eq!(keys("inventor:P04c"), ["inventor:P04a"]);
+        assert!(keys("inventor:P01a").is_empty());
+        assert!(keys("inventor:P02a").is_empty());
+        assert_eq!(keys("inventor:P03a"), ["inventor:P01a"]);
+        assert_eq!(keys("inventor:S02a"), ["inventor:S01a"]);
+        assert_eq!(keys("inventor:A01a"), ["inventor:P01a", "inventor:P02a"]);
+        assert_eq!(keys("inventor:A05a"), ["inventor:P03a", "inventor:P16a"]);
+        assert_eq!(keys("fusion:F09a"), ["fusion:F08c"]);
+        assert_eq!(keys("solidworks:P09a"), ["solidworks:P01a"]);
+    }
 
     #[test]
     fn keys_round_trip() {

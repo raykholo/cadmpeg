@@ -66,6 +66,8 @@ body.wide header.top{margin-bottom:10px}
 body.dragging .dropzone,.dropzone.over{border-color:var(--accent);background:var(--accent-soft)}
 .dropzone.busy{border-style:solid;border-color:var(--accent)}
 .dropzone .err{color:var(--bad);font-weight:600}
+.dropzone.locked{border-style:solid;border-color:var(--line);background:#f0f2f1}
+.dropzone.locked p{max-width:36ch;font-size:1.05rem}
 .pick{font-size:.95rem}
 .pick input{font-size:.9rem}
 #dragveil{position:fixed;inset:0;background:rgba(31,111,92,.12);border:6px solid var(--accent);pointer-events:none;display:none;z-index:40}
@@ -170,6 +172,7 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 .chip.skip{background:var(--warn-soft);border-color:var(--warn)}
 .chip.unchecked{background:#eef2f6;border-color:#9aa8b6}
 .chip.here{outline:2px solid var(--fg)}
+.chip.locked{opacity:.45;border-style:dashed}
 .msg{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--panel)}
 .msg .who{font-size:.8rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .msg img{max-width:100%;border-radius:6px;margin-top:6px}
