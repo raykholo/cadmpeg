@@ -76,6 +76,10 @@ body.dragging #dragveil{display:block}
 .result.ok{background:var(--accent-soft);border:2px solid var(--accent)}
 .result.bad{background:var(--bad-soft);border:2px solid var(--bad)}
 .result.note{background:var(--warn-soft);border:2px solid var(--warn)}
+.result.redo{background:var(--redo-soft);border:2px solid var(--redo)}
+.earlier{font-size:.88rem;margin:0}
+.redo-panel{border-left:4px solid var(--redo)}
+.redolist{margin:6px 0 10px;padding-left:22px}.redolist li{margin:6px 0}
 .result ul{margin:6px 0}
 .btn.next{font-size:1.1rem;padding:12px 20px}
 @media (max-width:1100px){.stepgrid,.stepgrid.nofig{grid-template-columns:1fr;height:auto}.col{overflow:visible}.figcol figure svg{height:auto}.dropzone{min-height:200px}}
@@ -96,6 +100,7 @@ body.dragging #dragveil{display:block}
 .tfile.unchecked::before{background:#9aa8b6;border-color:#9aa8b6}
 .tfile.attn::before{background:var(--bad);border-color:var(--bad)}
 .tfile.skip::before{background:var(--warn);border-color:var(--warn)}
+.tfile.redo::before{background:var(--redo);border-color:var(--redo)}
 .tfile.locked{opacity:.45}
 .tfile.locked::before{border-style:dashed}
 .tfile.here{border-color:var(--fg);background:var(--accent-soft)}
@@ -167,7 +172,7 @@ pub fn date(t: i64) -> String {
 
 const CSS: &str = r#"
 :root{--bg:#f6f7f5;--panel:#fff;--fg:#1d2321;--muted:#5b6662;--line:#d9dfdb;--accent:#1f6f5c;--accent-soft:#e2efe9;
---warn:#8a5a00;--warn-soft:#fbf1dc;--bad:#a3341f;--bad-soft:#fbe5df;--body:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace;--display:"Archivo",system-ui,sans-serif}
+--warn:#8a5a00;--warn-soft:#fbf1dc;--redo:#6b3fa0;--redo-soft:#efe7f8;--bad:#a3341f;--bad-soft:#fbe5df;--body:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace;--display:"Archivo",system-ui,sans-serif}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.55}
 .wrap{max-width:860px;margin:0 auto;padding:20px 16px 64px}
@@ -208,6 +213,7 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 .chip.unchecked{background:#eef2f6;border-color:#9aa8b6}
 .chip.here{outline:2px solid var(--fg)}
 .chip.locked{opacity:.45;border-style:dashed}
+.chip.redo{background:var(--redo-soft);border-color:var(--redo)}
 .msg{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:var(--panel)}
 .msg .who{font-size:.8rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .msg img{max-width:100%;border-radius:6px;margin-top:6px}

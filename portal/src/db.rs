@@ -1,4 +1,4 @@
-//! SQLite storage: volunteers, uploads, skips and questions.
+//! SQLite storage: volunteers, uploads, skips, redo requests and questions.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
@@ -37,9 +37,21 @@ pub fn open(path: &Path) -> Res<Connection> {
            id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
            step TEXT NOT NULL, text TEXT NOT NULL, screenshot TEXT, created INTEGER NOT NULL,
            status TEXT NOT NULL, ai_answer TEXT, answer TEXT, answered_at INTEGER);
+         CREATE TABLE IF NOT EXISTS redos(
+           id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+           step TEXT NOT NULL, reason TEXT NOT NULL, after_upload INTEGER, created INTEGER NOT NULL);
+         CREATE INDEX IF NOT EXISTS redos_by_step ON redos(volunteer_id, step);
          CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     )
     .map_err(e)?;
+    // Added after the first release: the booklet version each file was made with.
+    let has_booklet: bool = c
+        .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='booklet'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_booklet {
+        c.execute_batch("ALTER TABLE uploads ADD COLUMN booklet TEXT").map_err(e)?;
+    }
     Ok(c)
 }
 
@@ -133,10 +145,12 @@ pub struct Upload {
     pub outcome: String,
     pub note: Option<String>,
     pub kept: bool,
+    /// The booklet version on screen when it was uploaded.
+    pub booklet: Option<String>,
 }
 
 const UP_COLS: &str =
-    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept";
+    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet";
 
 fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
     Ok(Upload {
@@ -152,6 +166,7 @@ fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
         outcome: r.get(9)?,
         note: r.get(10)?,
         kept: r.get::<_, i64>(11)? != 0,
+        booklet: r.get(12)?,
     })
 }
 
@@ -165,13 +180,14 @@ pub struct NewUpload<'a> {
     pub verdict: &'a str,
     pub outcome: &'a str,
     pub note: Option<&'a str>,
+    pub booklet: &'a str,
 }
 
 pub fn insert_upload(c: &Connection, u: &NewUpload) -> Res<i64> {
     c.execute(
-        "INSERT INTO uploads(volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![u.volunteer_id, u.step, u.original_name, u.stored_path, u.sha256, u.size, now(), u.verdict, u.outcome, u.note],
+        "INSERT INTO uploads(volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, booklet)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![u.volunteer_id, u.step, u.original_name, u.stored_path, u.sha256, u.size, now(), u.verdict, u.outcome, u.note, u.booklet],
     )
     .map_err(e)?;
     c.execute("DELETE FROM skips WHERE volunteer_id=?1 AND step=?2", params![u.volunteer_id, u.step])
@@ -223,6 +239,44 @@ pub fn skips_for(c: &Connection, vid: i64) -> Res<Vec<String>> {
     let mut s = c.prepare("SELECT step FROM skips WHERE volunteer_id=?1").map_err(e)?;
     let rows = s.query_map([vid], |r| r.get(0)).map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+/// The team asking for a file again. It stays open until a file newer than `after_upload`
+/// (the one that was there when we asked) arrives for that step.
+#[derive(Clone, Debug)]
+pub struct Redo {
+    pub id: i64,
+    pub step: String,
+    pub reason: String,
+    pub after_upload: Option<i64>,
+    pub created: i64,
+}
+
+pub fn insert_redo(c: &Connection, vid: i64, step: &str, reason: &str, after_upload: Option<i64>) -> Res<i64> {
+    c.execute(
+        "INSERT INTO redos(volunteer_id, step, reason, after_upload, created) VALUES(?1, ?2, ?3, ?4, ?5)",
+        params![vid, step, reason, after_upload, now()],
+    )
+    .map_err(e)?;
+    Ok(c.last_insert_rowid())
+}
+
+/// Every redo request for a volunteer, oldest first; the caller decides which are still open.
+pub fn redos_for(c: &Connection, vid: i64) -> Res<Vec<Redo>> {
+    let mut s = c
+        .prepare("SELECT id, step, reason, after_upload, created FROM redos WHERE volunteer_id=?1 ORDER BY id")
+        .map_err(e)?;
+    let rows = s
+        .query_map([vid], |r| {
+            Ok(Redo { id: r.get(0)?, step: r.get(1)?, reason: r.get(2)?, after_upload: r.get(3)?, created: r.get(4)? })
+        })
+        .map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+pub fn withdraw_redo(c: &Connection, vid: i64, id: i64) -> Res<()> {
+    c.execute("DELETE FROM redos WHERE id=?1 AND volunteer_id=?2", params![id, vid]).map_err(e)?;
+    Ok(())
 }
 
 /// A database row; not every column is shown everywhere.
