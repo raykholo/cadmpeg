@@ -356,7 +356,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             .unwrap_or_default();
         body.push_str(&format!(
             r#"<div class="panel"><h2 style="margin-top:0">{label}{ver}</h2><b>{done} of {total} files done</b><div class="meter"><i style="width:{pct}%"></i></div>
-<p class="muted">Backup folder: save every file in <span class="mono">{folder}</span> too, then upload it on its screen.</p>"#,
+<p class="muted">Upload each file on its own screen. Also keep a copy of every file in <span class="mono">{folder}</span> as your backup; there's no zip to send at the end.</p>"#,
             label = app.label(),
             folder = esc(&folder_name(&v, app))
         ));
@@ -369,7 +369,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
                 esc(&n.file_name())
             )),
             None => body.push_str(&format!(
-                "<p class=\"ok\"><b>{} flow done. Thank you!</b> Everything you uploaded is already with us.</p>",
+                "<p class=\"ok\"><b>{} flow done. Thank you!</b> Everything you uploaded is already with us, so there's nothing more to send. Keep your backup folder until we confirm the set.</p>",
                 app.label()
             )),
         }
