@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.2</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.3</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
 <style>
 /* Layout: single reading column, recipe tables as checklists, one sticky progress bar */
 :root{
@@ -57,7 +57,7 @@ body::before{display:none}
 </style>
 
 <div class="wrap">
-<div class="ver">Version 1.2 · 2026-10-19</div>
+<div class="ver">Version 1.3 · 2026-10-20</div>
 <h1>CAD Fixture Recipes</h1>
 <p class="lede">Tiny Inventor and Fusion files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
 <div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
@@ -66,8 +66,9 @@ body::before{display:none}
 <h2>How to make them</h2>
 <div class="rules">
   <div class="rule"><b>By hand, from blank</b>Start every part from the default metric (mm) template. No plugins, scripts, iLogic or AI driving the app.</div>
-  <div class="rule"><b>One change per twin</b>Make <span class="mono">a</span>, save. Change only what the "twin" column says, then <i>Save As</i> <span class="mono">b</span>, <span class="mono">c</span>…</div>
+  <div class="rule"><b>One change per twin</b>Make <span class="mono">a</span>, save. Every twin starts from <span class="mono">a</span>: open <span class="mono">a</span>, change only what that twin says, <i>Save As</i> <span class="mono">b</span>. Open <span class="mono">a</span> again for <span class="mono">c</span>, and so on (not a chain a→b→c).</div>
   <div class="rule"><b>Exact names</b>Use the IDs below as file names: <span class="mono">P01a.ipt</span>, <span class="mono">S03c.ipt</span>, <span class="mono">A02b.iam</span>, <span class="mono">F09b.f3d</span>.</div>
+  <div class="rule"><b>Constrain sketches</b>Fully constrain every sketch, including the point a hole or feature sits on: a coincident to a projected point when there is one, otherwise dimensions from the origin or edges. Don't just drop a point at the spot.</div>
   <div class="rule"><b>Use the named tool</b>The method matters as much as the result: the history records <i>how</i> you built it. Use exactly the tool and steps given. If you have to do it differently, write what you did on the card.</div>
   <div class="rule"><b>Your own work</b>No downloaded, Content Center or library parts unless the recipe asks for one.</div>
 </div>
@@ -101,7 +102,7 @@ body::before{display:none}
 <p>Sheet Metal Defaults: thickness <b>2</b>, bend radius <b>1</b>, K-factor 0.44, corner relief round, relief size 4, corner gap <b>0.5</b>.</p>
 <div class="tbl"><table><thead><tr><th></th><th>ID</th><th>Make</th><th>Twins</th></tr></thead><tbody>
 <tr><td class="chk"><span class="box"></span></td><td class="id">S01</td><td>Face from the rectangle x 0…100, y 0…60 on XY, thickness upward.<span class="how">How: New part from the Sheet Metal (mm) template. Sheet Metal Defaults → edit the rule to the values above. Sketch the rectangle, Face command.</span></td><td class="twin">b: thickness 2.5</td></tr>
-<tr><td class="chk"><span class="box"></span></td><td class="id">S02</td><td>S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up.<span class="how">How: Flange command, Edge select mode, pick the one edge. Distance 20, angle 90, height datum and bend position left at defaults for a.</span></td><td class="twin">b: height 25 · c: angle 60° · d: change the height datum · e: change the bend position</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">S02</td><td>S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up.<span class="how">How: Flange command, Edge select mode, pick the one edge. Distance 20, angle 90, height datum and bend position left at defaults for a.</span></td><td class="twin">b: height 25 · c: angle 60° · d: change only the height datum (Height Extents → Measurement), keep 20 and 90°; note which option · e: change only the bend position</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">S03</td><td>S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, meeting at the corner (100, 60).<span class="how">How: One Flange command with both edges picked (not two separate flanges). Corner tab: relief shape and size per the twins.</span></td><td class="twin">b: relief shape square · c: tear · d: relief size 5 · e: corner gap 0.8</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">S04</td><td>S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1.<span class="how">How: Hem command, Single type, on the flange top edge.</span></td><td class="twin">b: gap 1.5</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">S05</td><td>S03a + Create Flat Pattern, then Go To Folded Part, save.<span class="how">How: Create Flat Pattern from the ribbon, then Go to Folded Part, then save.</span></td><td class="twin">none</td></tr>
