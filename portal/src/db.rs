@@ -52,6 +52,20 @@ pub fn open(path: &Path) -> Res<Connection> {
     if !has_booklet {
         c.execute_batch("ALTER TABLE uploads ADD COLUMN booklet TEXT").map_err(e)?;
     }
+    // Added later: which version a redo asks for (2 for the first redo, then 3, …), so a redone
+    // file never shares its name with the one it replaces.
+    let has_version: bool = c
+        .prepare("SELECT 1 FROM pragma_table_info('redos') WHERE name='version'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_version {
+        c.execute_batch(
+            "ALTER TABLE redos ADD COLUMN version INTEGER;
+             UPDATE redos SET version = 1 + (SELECT COUNT(*) FROM redos r2
+               WHERE r2.volunteer_id = redos.volunteer_id AND r2.step = redos.step AND r2.id <= redos.id);",
+        )
+        .map_err(e)?;
+    }
     Ok(c)
 }
 
@@ -250,11 +264,16 @@ pub struct Redo {
     pub reason: String,
     pub after_upload: Option<i64>,
     pub created: i64,
+    /// The version this redo asks for: 2 means "P04c-v2".
+    pub version: i64,
 }
 
+/// Records a redo, one version up from the last one asked for this step (the first redo is 2).
 pub fn insert_redo(c: &Connection, vid: i64, step: &str, reason: &str, after_upload: Option<i64>) -> Res<i64> {
     c.execute(
-        "INSERT INTO redos(volunteer_id, step, reason, after_upload, created) VALUES(?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO redos(volunteer_id, step, reason, after_upload, created, version)
+         VALUES(?1, ?2, ?3, ?4, ?5,
+           (SELECT COALESCE(MAX(version), 1) + 1 FROM redos WHERE volunteer_id=?1 AND step=?2))",
         params![vid, step, reason, after_upload, now()],
     )
     .map_err(e)?;
@@ -264,18 +283,32 @@ pub fn insert_redo(c: &Connection, vid: i64, step: &str, reason: &str, after_upl
 /// Every redo request for a volunteer, oldest first; the caller decides which are still open.
 pub fn redos_for(c: &Connection, vid: i64) -> Res<Vec<Redo>> {
     let mut s = c
-        .prepare("SELECT id, step, reason, after_upload, created FROM redos WHERE volunteer_id=?1 ORDER BY id")
+        .prepare("SELECT id, step, reason, after_upload, created, version FROM redos WHERE volunteer_id=?1 ORDER BY id")
         .map_err(e)?;
     let rows = s
         .query_map([vid], |r| {
-            Ok(Redo { id: r.get(0)?, step: r.get(1)?, reason: r.get(2)?, after_upload: r.get(3)?, created: r.get(4)? })
+            Ok(Redo {
+                id: r.get(0)?,
+                step: r.get(1)?,
+                reason: r.get(2)?,
+                after_upload: r.get(3)?,
+                created: r.get(4)?,
+                version: r.get::<_, Option<i64>>(5)?.unwrap_or(2),
+            })
         })
         .map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
+/// Withdraws a redo that is still open. One the volunteer already answered stays, so the
+/// version it gave its file keeps its name.
 pub fn withdraw_redo(c: &Connection, vid: i64, id: i64) -> Res<()> {
-    c.execute("DELETE FROM redos WHERE id=?1 AND volunteer_id=?2", params![id, vid]).map_err(e)?;
+    c.execute(
+        "DELETE FROM redos WHERE id=?1 AND volunteer_id=?2 AND NOT EXISTS (SELECT 1 FROM uploads u
+           WHERE u.volunteer_id=redos.volunteer_id AND u.step=redos.step AND u.id > COALESCE(redos.after_upload, -1))",
+        params![id, vid],
+    )
+    .map_err(e)?;
     Ok(())
 }
 

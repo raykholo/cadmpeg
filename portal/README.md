@@ -23,6 +23,9 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   file's row on the admin page, or `fixture-portal redo`). Asking for an `a` can also ask for its
   uploaded twins; they wait until the new `a` is in. Redos come first in the volunteer's flow, the
   progress page lists them, and the old file is kept. The same file dropped again is refused.
+  A redone file gets a new name, never the old one: `P04c-v2.ipt`, then `P04c-v3.ipt`. Saving
+  over the first file would lose it, and for a part would change every assembly that uses it, so
+  a redo saved under any other name is refused. Twins of a redone `a` open `P04a-v2`.
   Each upload records the booklet version it was made with.
 - **Admin page:** volunteers and their progress, questions waiting for a person (answer in place),
   recent uploads with results, each volunteer's card, files, measurements and decoder logs.
