@@ -398,7 +398,7 @@ const WELCOME_ART: &str = r##"<div class="steps3">
 /// The rules, one row each, in plain words, with a small drawing of our own.
 const RULES: &str = r##"<div class="rulebox">
 <div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true"><path d="M30 10 L30 50 L40 41 L47 56 L54 53 L47 38 L60 38 Z" fill="#fff" stroke="#1d2321" stroke-width="1.8" stroke-linejoin="round"/></svg>
-<div><b>By hand, from the default millimetre template</b><p>Start each new part from your app's standard metric (mm) template, and build it yourself: no scripts, macros, plugins, AI tools, or downloaded or library parts. Templates carry their own materials and settings into the file, so the default keeps everyone's files comparable. Only have a company template? That's fine, just pick it when you start.</p></div></div>
+<div><b>By hand, from the default millimetre template</b><p>Start each new part from your app's standard metric (mm) template, and build it yourself: no scripts, macros, plugins, AI tools, or downloaded or library parts. Templates carry their own materials and settings into the file, so the default keeps everyone's files comparable. Using a different one? That's fine, just tell us when you pick your app.</p></div></div>
 <div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true">
 <line x1="24" y1="30" x2="53" y2="13" stroke="#1d2321" stroke-width="1.5" marker-end="url(#ar)"/><line x1="25" y1="32" x2="52" y2="32" stroke="#1d2321" stroke-width="1.5" marker-end="url(#ar)"/><line x1="24" y1="34" x2="53" y2="51" stroke="#1d2321" stroke-width="1.5" marker-end="url(#ar)"/>
 <circle cx="15" cy="32" r="10" fill="#1f6f5c"/><text x="15" y="36.5" class="gw">a</text>
@@ -536,7 +536,7 @@ fn apps_page(v: &Volunteer) -> String {
             )
         };
         let mut tpls = String::new();
-        for (val, label) in [("default metric", "the default metric (mm) one"), ("company template", "my company's own template"), ("not sure", "not sure")] {
+        for (val, label) in [("default metric", "the default metric (mm) one"), ("another template", "some other one (customised, or from work or school)"), ("not sure", "not sure")] {
             tpls.push_str(&format!(
                 r#"<option value="{val}"{}>{label}</option>"#,
                 if tpl == val { " selected" } else { "" }
@@ -635,7 +635,7 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
             r#"<h1>{l} flow</h1><form method="post" action="{act}" class="panel">
 <p>One question first: which version of {l} are you using? Files from different versions look different inside, so this matters to us.</p>
 <label for="ver">{l} version <span class="muted">(Help → About shows it)</span></label><input type="text" id="ver" name="version" required maxlength="300" placeholder="e.g. {ph}">
-<label for="tpl">Starting template <span class="muted">(optional)</span></label><select id="tpl" name="template"><option value="">the default metric (mm) one</option><option>my company's own template</option><option>not sure</option></select>
+<label for="tpl">Starting template <span class="muted">(optional)</span></label><select id="tpl" name="template"><option value="">the default metric (mm) one</option><option value="another template">some other one (customised, or from work or school)</option><option>not sure</option></select>
 <div class="row"><button>Start</button></div></form>"#,
             l = app.label(),
             act = vurl(&v, &format!("/flow/{}", app.key())),
