@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.4 — 2026-10-20
+- New SolidWorks section: the P, S and A recipes with the SolidWorks tool for each step, saved as .sldprt / .sldasm. Any SolidWorks year; note which on the card.
+
 ## v1.3 — 2026-10-20
 - Twins: every twin starts from **a** (open a, change one thing, Save As); not a chain a→b→c. Chained sets already made are still useful; note them on the card.
 - New rule card: fully constrain sketches, including the points holes and features sit on.

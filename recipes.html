@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.3</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.4</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
 <style>
 /* Layout: single reading column, recipe tables as checklists, one sticky progress bar */
 :root{
@@ -57,17 +57,17 @@ body::before{display:none}
 </style>
 
 <div class="wrap">
-<div class="ver">Version 1.3 · 2026-10-20</div>
+<div class="ver">Version 1.4 · 2026-10-20</div>
 <h1>CAD Fixture Recipes</h1>
-<p class="lede">Tiny Inventor and Fusion files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
-<div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
+<p class="lede">Tiny Inventor, Fusion and SolidWorks files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
+<div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">SolidWorks (any year; note which)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
 
 
 <h2>How to make them</h2>
 <div class="rules">
   <div class="rule"><b>By hand, from blank</b>Start every part from the default metric (mm) template. No plugins, scripts, iLogic or AI driving the app.</div>
   <div class="rule"><b>One change per twin</b>Make <span class="mono">a</span>, save. Every twin starts from <span class="mono">a</span>: open <span class="mono">a</span>, change only what that twin says, <i>Save As</i> <span class="mono">b</span>. Open <span class="mono">a</span> again for <span class="mono">c</span>, and so on (not a chain a→b→c).</div>
-  <div class="rule"><b>Exact names</b>Use the IDs below as file names: <span class="mono">P01a.ipt</span>, <span class="mono">S03c.ipt</span>, <span class="mono">A02b.iam</span>, <span class="mono">F09b.f3d</span>.</div>
+  <div class="rule"><b>Exact names</b>Use the IDs below as file names: <span class="mono">P01a.ipt</span>, <span class="mono">S03c.ipt</span>, <span class="mono">A02b.iam</span>, <span class="mono">F09b.f3d</span>, <span class="mono">P01a.sldprt</span>.</div>
   <div class="rule"><b>Constrain sketches</b>Fully constrain every sketch, including the point a hole or feature sits on: a coincident to a projected point when there is one, otherwise dimensions from the origin or edges. Don't just drop a point at the spot.</div>
   <div class="rule"><b>Use the named tool</b>The method matters as much as the result: the history records <i>how</i> you built it. Use exactly the tool and steps given. If you have to do it differently, write what you did on the card.</div>
   <div class="rule"><b>Your own work</b>No downloaded, Content Center or library parts unless the recipe asks for one.</div>
@@ -139,6 +139,30 @@ body::before{display:none}
 <tr><td class="chk"><span class="box"></span></td><td class="id">F09</td><td>F08c + Create Flat Pattern, finish, save.<span class="how">How: Create Flat Pattern, Finish Flat Pattern, save.</span></td><td class="twin">none</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">F10</td><td>Two components: the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).<span class="how">How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces.</span></td><td class="twin">b: revolute · c: slider · d: unground · e: hide the pin</td></tr>
 <tr><td class="chk"><span class="box"></span></td><td class="id">F11</td><td>F01a with the body appearance set to a red paint.<span class="how">How: Appearance dialog, drag the paint onto the body; for b, onto the top face.</span></td><td class="twin">b: top face blue</td></tr>
+</tbody></table></div>
+
+<h2 id="solidworks">SolidWorks</h2>
+<p>Make the Inventor part, sheet-metal and assembly recipes above (P, S and A IDs) with the SolidWorks tools below, and save them as <span class="mono">P01a.sldprt</span>, <span class="mono">S02b.sldprt</span>, <span class="mono">A02a.sldasm</span>. Start from the default metric (MMGS) part and assembly templates. Same rules: one change per twin, every twin from <span class="mono">a</span>, fully constrained sketches. If a step has no exact match, use the closest tool and write what you did on the card.</p>
+<div class="tbl"><table><thead><tr><th>Recipe says</th><th>In SolidWorks</th></tr></thead><tbody>
+<tr><td>Planes XY · XZ · YZ (coordinates as written)</td><td>Front · Top · Right planes. SolidWorks shows Y up; keep the recipe's x, y, z values as they are, so "upward (+Z)" means toward the viewer from the Front plane</td></tr>
+<tr><td>Extrude · Revolve · Sweep · Loft</td><td>Extruded Boss/Base · Revolved Boss/Base · Swept Boss/Base · Lofted Boss/Base</td></tr>
+<tr><td>Hole command (P03, P07, P08)</td><td>Hole Wizard, Hole type (b: Counterbore), position point on the face, fully dimensioned</td></tr>
+<tr><td>Fillet · Chamfer · Shell</td><td>Fillet (Constant size) · Chamfer (Distance) · Shell</td></tr>
+<tr><td>Rectangular / Circular Pattern (features) · Mirror</td><td>Linear Pattern · Circular Pattern (Features and Faces) · Mirror (feature, about the plane the recipe names, mapped as in the first row)</td></tr>
+<tr><td>Work plane offset · normal to curve</td><td>Reference Geometry → Plane: Offset · Normal to curve at a point</td></tr>
+<tr><td>User parameter W (P12)</td><td>Equations → Global Variable <span class="mono">"W" = 20</span>, used in the dimension and the extrude depth</td></tr>
+<tr><td>3D sketch (P14)</td><td>3D Sketch, Line through the three points</td></tr>
+<tr><td>Appearance (P15, A10)</td><td>Appearances: part red; b: top face blue · in the assembly, component appearance blue</td></tr>
+<tr><td>Sheet Metal Defaults (thickness 2, bend R 1, K 0.44, relief round 4, gap 0.5)</td><td>Base Flange/Tab sheet-metal parameters: thickness 2, bend radius 1, K-Factor 0.44, auto relief Round, relief ratio or size as close to 4 as allowed; note what you set</td></tr>
+<tr><td>Face (S01) · Flange (S02, S03) · Hem (S04)</td><td>Base Flange/Tab · Edge Flange (S03: both edges in one Edge Flange) · Hem (Closed/Open, gap 1)</td></tr>
+<tr><td>Height datum · bend position (S02d/e)</td><td>Edge Flange → Flange Length reference (Outer/Inner virtual sharp, Tangent) · Flange Position (Material Inside/Outside, Bend Outside)</td></tr>
+<tr><td>Corner relief / gap (S03) · Corner Round (S07)</td><td>Edge Flange corner relief and gap · Break-Corner/Corner-Trim, Fillet R3</td></tr>
+<tr><td>Flat Pattern, back to folded (S05)</td><td>Flatten on, then off, save with it off</td></tr>
+<tr><td>Ground / unground (A01)</td><td>Fix / Float</td></tr>
+<tr><td>Mate · Flush · Angle (A02–A04)</td><td>Coincident (face to face, b: Distance mate 5) · Coincident, aligned · Angle mate</td></tr>
+<tr><td>Insert (A05) · Tangent (A06)</td><td>Concentric + Coincident on the edges (b: Distance 2) · Tangent mate</td></tr>
+<tr><td>Pattern Component (A07)</td><td>Linear Component Pattern, 3 × 1, spacing 70</td></tr>
+<tr><td>Model state (A08) · View representation (A09)</td><td>Configurations (second configuration with P02a suppressed) · Display States (P02a hidden)</td></tr>
 </tbody></table></div>
 
 <h2 id="send">Send them</h2>
