@@ -135,6 +135,11 @@ figure.art svg text.mono-t{font-family:var(--mono);font-size:11px;fill:#1d2321}
 label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:14px 0}
 label.check input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:var(--accent)}
 ul{padding-left:1.2em;margin:6px 0}
+.appcard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 16px 12px;margin:10px 0}
+.appcard:has(input[type=checkbox]:checked){border-color:var(--accent)}
+.appcard:has(input[type=checkbox]:not(:checked)) .appfields{display:none}
+.appfields{padding-left:28px}
+label.check.big{font-weight:600;font-size:1.1rem;margin:8px 0}
 .rulebox{display:grid;gap:10px;margin:10px 0}
 .rrow{display:grid;grid-template-columns:120px 1fr;gap:14px;align-items:start;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .rrow svg{width:120px;height:auto;background:#fff;border-radius:8px}

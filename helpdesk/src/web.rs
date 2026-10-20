@@ -295,7 +295,12 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         let total = p.app_steps(app).len();
         let done = p.app_done(app);
         let pct = if total == 0 { 0 } else { done * 100 / total };
-        let ver = versions.get(app.key()).map(|x| format!(" <span class=\"muted\">· {}</span>", esc(x))).unwrap_or_default();
+        let ver = versions
+            .get(app.key())
+            .map(|x| x.strip_prefix(app.label()).unwrap_or(x).trim().to_string())
+            .filter(|x| !x.is_empty())
+            .map(|x| format!(" <span class=\"muted\">· {}</span>", esc(&x)))
+            .unwrap_or_default();
         body.push_str(&format!(
             r#"<div class="panel"><h2 style="margin-top:0">{label}{ver}</h2><b>{done} of {total} files done</b><div class="meter"><i style="width:{pct}%"></i></div>"#,
             label = app.label()
@@ -490,13 +495,57 @@ async fn vol_about(State(st): St, Path(token): Path<String>) -> R {
     Ok(Html(card_page(&v, &st.content().booklet)).into_response())
 }
 
+/// Years we offer per app, newest first. Fusion has no years: it updates monthly.
+fn app_years(app: App) -> Vec<String> {
+    match app {
+        App::Inventor => (2017..=2027).rev().map(|y| y.to_string()).collect(),
+        App::SolidWorks => (2016..=2026).rev().map(|y| y.to_string()).collect(),
+        App::Fusion => vec![],
+    }
+}
+
 fn apps_page(v: &Volunteer) -> String {
     let have = steps::parse_apps(&v.apps);
+    let card = card_json(v);
     let mut boxes = String::new();
     for a in App::ALL {
+        let k = a.key();
+        let year = card.pointer(&format!("/years/{k}")).and_then(|x| x.as_str()).unwrap_or("");
+        let detail = card.pointer(&format!("/details/{k}")).and_then(|x| x.as_str()).unwrap_or("");
+        let tpl = card.pointer(&format!("/templates/{k}")).and_then(|x| x.as_str()).unwrap_or("");
+        let version_field = if a == App::Fusion {
+            format!(
+                r#"<label for="{k}_detail">Fusion version <span class="muted">(Help → About; Fusion updates monthly, so there's no year)</span></label>
+<input type="text" id="{k}_detail" name="{k}_detail" maxlength="200" value="{}" placeholder="e.g. 2705.1.30">"#,
+                esc(detail)
+            )
+        } else {
+            let mut opts = String::from(r#"<option value="">Choose the year…</option>"#);
+            for y in app_years(a) {
+                opts.push_str(&format!(
+                    r#"<option{}>{y}</option>"#,
+                    if y == year { " selected" } else { "" }
+                ));
+            }
+            format!(
+                r#"<label for="{k}_year">Which year?</label><select id="{k}_year" name="{k}_year">{opts}</select>
+<label for="{k}_detail">Exact version <span class="muted">(optional, Help → About)</span></label>
+<input type="text" id="{k}_detail" name="{k}_detail" maxlength="200" value="{}" placeholder="{}">"#,
+                esc(detail),
+                if a == App::Inventor { "e.g. 2025.5, build 498" } else { "e.g. 2024 SP3" }
+            )
+        };
+        let mut tpls = String::new();
+        for (val, label) in [("default metric", "the default metric (mm) one"), ("company template", "my company's own template"), ("not sure", "not sure")] {
+            tpls.push_str(&format!(
+                r#"<option value="{val}"{}>{label}</option>"#,
+                if tpl == val { " selected" } else { "" }
+            ));
+        }
         boxes.push_str(&format!(
-            r#"<label><input type="checkbox" name="{k}" value="yes"{c}> {l}</label>"#,
-            k = a.key(),
+            r#"<div class="appcard"><label class="check big"><input type="checkbox" name="{k}" value="yes"{c}> <span>{l}</span></label>
+<div class="appfields">{version_field}
+<label for="{k}_tpl">Starting template</label><select id="{k}_tpl" name="{k}_tpl">{tpls}</select></div></div>"#,
             l = a.label(),
             c = if have.contains(&a) { " checked" } else { "" }
         ));
@@ -505,8 +554,8 @@ fn apps_page(v: &Volunteer) -> String {
         "Your apps",
         &top_right(v),
         &format!(
-            r#"<h1>Which app will you use?</h1><p>Pick the one you have, or several if you have more than one. Each app is its own list of files; you can add another later.</p>
-<form method="post" action="{}" class="panel">{boxes}<div class="row"><button>Continue</button></div></form>"#,
+            r#"<h1>Which app, and which year?</h1><p>Pick the app you have, or several. The year matters a lot to us: each year stores files a little differently, and that's exactly what we're testing.</p>
+<form method="post" action="{}">{boxes}<div class="row"><button>Continue</button></div></form>"#,
             vurl(v, "/apps")
         ),
     )
@@ -517,25 +566,46 @@ async fn vol_apps_page(State(st): St, Path(token): Path<String>) -> R {
     Ok(Html(apps_page(&v)).into_response())
 }
 
-#[derive(Deserialize)]
-struct AppsForm {
-    inventor: Option<String>,
-    fusion: Option<String>,
-    solidworks: Option<String>,
-}
-
-async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<AppsForm>) -> R {
+async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMap<String, String>>) -> R {
     let v = st.volunteer(&token)?;
-    let mut keys = Vec::new();
-    for (on, a) in [(f.inventor, App::Inventor), (f.fusion, App::Fusion), (f.solidworks, App::SolidWorks)] {
-        if on.as_deref() == Some("yes") {
-            keys.push(a.key());
+    let mut card = card_json(&v);
+    for obj in ["versions", "years", "details", "templates"] {
+        if !card.get(obj).map(|x| x.is_object()).unwrap_or(false) {
+            card[obj] = serde_json::json!({});
         }
+    }
+    let mut keys = Vec::new();
+    for a in App::ALL {
+        let k = a.key();
+        if f.get(k).map(String::as_str) != Some("yes") {
+            continue;
+        }
+        let get = |name: &str| f.get(&format!("{k}_{name}")).map(|x| truncate(x.trim(), 200)).unwrap_or_default();
+        let (year, detail, tpl) = (get("year"), get("detail"), get("tpl"));
+        if a == App::Fusion {
+            if detail.is_empty() {
+                return Err(bad("Please give your Fusion version (Help → About)."));
+            }
+        } else if !app_years(a).contains(&year) {
+            return Err(bad(&format!("Please choose which year of {} you use.", a.label())));
+        }
+        let version = match (year.is_empty(), detail.is_empty()) {
+            (false, false) => format!("{} {year} ({detail})", a.label()),
+            (false, true) => format!("{} {year}", a.label()),
+            _ => format!("{} {detail}", a.label()),
+        };
+        card["versions"][k] = serde_json::Value::String(version);
+        card["years"][k] = serde_json::Value::String(year);
+        card["details"][k] = serde_json::Value::String(detail);
+        card["templates"][k] = serde_json::Value::String(if tpl.is_empty() { "default metric".into() } else { tpl });
+        keys.push(k);
     }
     if keys.is_empty() {
         return Err(bad("Pick at least one app."));
     }
-    db::set_apps(&*st.conn()?, v.id, &keys.join(","))?;
+    let c = st.conn()?;
+    db::set_card(&c, v.id, &card.to_string())?;
+    db::set_apps(&c, v.id, &keys.join(","))?;
     Ok(Redirect::to(&vurl(&v, "")).into_response())
 }
 
