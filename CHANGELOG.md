@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.6 — 2026-10-20
+- Pictures: our own simple drawings for the block orientation (Fig. 1), the ring above XY (Fig. 2), the flange height datum (Fig. 3), the bend position (Fig. 4) and the S03 corner (Fig. 5); recipes point to them.
+- S02d/e: say in plain words what the height datum and bend position change; note the option for both.
+- Sheet metal: set bend radius 1 in every S file (a new rule may default it to the thickness); S03 states it.
+- F01: the 30 runs along Y. F03: the fillet edge is the vertical corner edge. F08c starts from a. P09b: the 6 is along X.
+
 ## v1.5 — 2026-10-20
 - P02 / F06: the ring sits above the XY plane (z 0 to 40); the XZ sketch's vertical can point to −Z, so check before revolving.
 - P09: the How line now names the XZ plane, matching the recipe.
