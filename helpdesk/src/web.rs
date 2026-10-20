@@ -369,7 +369,7 @@ const WELCOME_ART: &str = r##"<div class="steps3">
 <polygon points="26.9,168 82.3,200 82.3,168 26.9,136" fill="#c9dfd5" stroke="#1d2321" stroke-width="1.5"/>
 <polygon points="165.4,152 82.3,200 82.3,168 165.4,120" fill="#b3d1c4" stroke="#1d2321" stroke-width="1.5"/>
 <text x="96" y="218" text-anchor="middle" class="lbl">20 × 30 × 10 mm</text>
-</svg><figcaption><b>1 · Build a tiny part</b>Follow the recipe on screen. Example: <span class="mono">P01a</span> is a 20 × 30 mm rectangle pulled up 10 mm. A minute or two.</figcaption></figure>
+</svg><figcaption><b>1 · Build a tiny part</b>Follow the recipe on screen. Example: <span class="mono">P01a</span> is a 20 × 30 mm rectangle pulled up 10 mm.</figcaption></figure>
 <figure class="art"><svg viewBox="10 72 180 150" role="img" aria-label="The same block, now 12 millimetres tall">
 <polygon points="110,81.6 165.4,113.6 82.3,161.6 26.9,129.6" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5"/>
 <polygon points="26.9,168 82.3,200 82.3,161.6 26.9,129.6" fill="#c9dfd5" stroke="#1d2321" stroke-width="1.5"/>
@@ -388,6 +388,30 @@ const WELCOME_ART: &str = r##"<div class="steps3">
 <text x="78" y="119" class="lbl">Matches</text><text x="78" y="134" class="lbl">the recipe</text>
 <text x="100" y="186" text-anchor="middle" class="lbl">checked in seconds</text>
 </svg><figcaption><b>3 · Upload it here</b>We check it right away. If something's off, you'll see what and why. Then on to the next one.</figcaption></figure>
+</div>"##;
+
+/// The rules, one row each, in plain words, with a small drawing of our own.
+const RULES: &str = r##"<div class="rulebox">
+<div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true"><path d="M30 10 L30 50 L40 41 L47 56 L54 53 L47 38 L60 38 Z" fill="#fff" stroke="#1d2321" stroke-width="1.8" stroke-linejoin="round"/></svg>
+<div><b>By hand, from the default millimetre template</b><p>Start each new part from your app's standard metric (mm) template, and build it yourself: no scripts, macros, plugins, AI tools, or downloaded or library parts. Templates carry their own materials and settings into the file, so the default keeps everyone's files comparable. Only have a company template? That's fine, just pick it when you start.</p></div></div>
+<div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true">
+<line x1="24" y1="30" x2="53" y2="13" stroke="#1d2321" stroke-width="1.5" marker-end="url(#ar)"/><line x1="25" y1="32" x2="52" y2="32" stroke="#1d2321" stroke-width="1.5" marker-end="url(#ar)"/><line x1="24" y1="34" x2="53" y2="51" stroke="#1d2321" stroke-width="1.5" marker-end="url(#ar)"/>
+<circle cx="15" cy="32" r="10" fill="#1f6f5c"/><text x="15" y="36.5" class="gw">a</text>
+<circle cx="64" cy="10" r="8.5" fill="#e2efe9" stroke="#1d2321"/><text x="64" y="14" class="g">b</text>
+<circle cx="64" cy="32" r="8.5" fill="#e2efe9" stroke="#1d2321"/><text x="64" y="36" class="g">c</text>
+<circle cx="64" cy="54" r="8.5" fill="#e2efe9" stroke="#1d2321"/><text x="64" y="58" class="g">d</text></svg>
+<div><b>Every twin starts from a</b><p>Make <span class="mono">P04a</span> and save it. For <span class="mono">P04b</span>, open <span class="mono">P04a</span>, change the one thing, and <i>Save As</i> <span class="mono">P04b</span>. For <span class="mono">P04c</span>, open <span class="mono">P04a</span> again, not <span class="mono">P04b</span>. Each twin then differs from <span class="mono">a</span> by exactly one change, which is how we find where that change lives in the file.</p></div></div>
+<div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true"><rect x="22" y="20" width="28" height="38" fill="none" stroke="#1d2321" stroke-width="2"/>
+<line x1="23" y1="14" x2="49" y2="14" stroke="#1f6f5c" stroke-width="1.3" marker-start="url(#ar)" marker-end="url(#ar)"/><text x="36" y="10" class="gs">20</text>
+<line x1="57" y1="21" x2="57" y2="57" stroke="#1f6f5c" stroke-width="1.3" marker-start="url(#ar)" marker-end="url(#ar)"/><text x="68" y="42" class="gs">30</text>
+<circle cx="36" cy="39" r="2.6" fill="#1d2321"/></svg>
+<div><b>Fully constrain every sketch</b><p>Dimension or constrain every line and point until nothing can move, including the point a hole sits on: snap it to a projected point, or dimension it from the origin. A point dropped by eye looks the same but is stored differently.</p></div></div>
+<div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true"><rect x="10" y="22" width="60" height="28" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5"/>
+<ellipse cx="40" cy="22" rx="7" ry="2.6" fill="#fff" stroke="#1d2321" stroke-width="1.3"/><line x1="33" y1="22" x2="33" y2="50" stroke="#1d2321" stroke-dasharray="3 2"/><line x1="47" y1="22" x2="47" y2="50" stroke="#1d2321" stroke-dasharray="3 2"/>
+<text x="40" y="12" class="gs">Hole tool</text></svg>
+<div><b>Use the tool the recipe names</b><p>The file records <i>how</i> a shape was made, not just the shape. A hole made with the Hole tool and one cut with an extrude look identical but are stored completely differently. If you can't use the named tool, do it your way and say so in the note when you upload.</p></div></div>
+<div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true"><rect x="8" y="21" width="64" height="22" rx="11" fill="#fff" stroke="#1d2321" stroke-width="1.5"/><text x="40" y="36" class="g">P04c.ipt</text></svg>
+<div><b>Save with the name shown</b><p>Each screen tells you the file name, like <span class="mono">P04c.ipt</span>. Use it, then upload that file on the same screen.</p></div></div>
 </div>"##;
 
 fn card_json(v: &Volunteer) -> serde_json::Value {
@@ -410,10 +434,10 @@ fn card_page(v: &Volunteer, b: &Booklet) -> String {
 <li>Do as many as you like and stop anytime. This link remembers where you were.</li>
 <li>Stuck? Every screen has a box for a question or a screenshot.</li>
 </ul></div>
-<details><summary>The few rules (worth a read)</summary>{rules}</details>
+<h2>The rules</h2>{defs}{RULES}
 <h2>One last thing before you start</h2>"#,
             h = esc(&v.handle),
-            rules = b.rules_html
+            defs = b.fig_defs
         )
     } else {
         "<h1>About you</h1>".to_string()
