@@ -19,6 +19,11 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   also takes a pasted image. With `ANTHROPIC_API_KEY` set,
   an AI helper answers in seconds (recipe, latest check result and screenshot as context) and hands
   over to a person when unsure. The volunteer can always press "Ask a person".
+- **Redo requests:** the team can ask for a file again, with a reason the volunteer sees (from a
+  file's row on the admin page, or `fixture-portal redo`). Asking for an `a` can also ask for its
+  uploaded twins; they wait until the new `a` is in. Redos come first in the volunteer's flow, the
+  progress page lists them, and the old file is kept. The same file dropped again is refused.
+  Each upload records the booklet version it was made with.
 - **Admin page:** volunteers and their progress, questions waiting for a person (answer in place),
   recent uploads with results, each volunteer's card, files, measurements and decoder logs.
 
@@ -31,7 +36,7 @@ the site always agree. Expected values live in `../expect.json`, keyed by file i
 cd ~/Documents/cad-fixture-recipes/portal
 CARGO_TARGET_DIR=$PWD/target nice cargo build --release
 export FH_CADMPEG_INVENTOR=~/Documents/GitHub/cadmpeg/target/release/cadmpeg
-export FH_CADMPEG_F3D=~/Documents/GitHub/cadmpeg-f3d-history/target/release/cadmpeg
+export FH_CADMPEG_F3D=~/Documents/GitHub/cadmpeg/target/release/cadmpeg   # same binary; not a worktree build
 export FH_SOLIDCRAFT_CLI=~/.local/bin/solidcraft-cli
 ./target/release/fixture-portal invite testvol     # prints the volunteer link
 ./target/release/fixture-portal serve              # prints the admin link
@@ -43,6 +48,16 @@ export FH_SOLIDCRAFT_CLI=~/.local/bin/solidcraft-cli
 ./target/release/fixture-portal questions
 ./target/release/fixture-portal answer 3 "Open S02a, not S02c, then change only the angle."
 ```
+
+## Ask for a redo from the command line
+
+```sh
+./target/release/fixture-portal redo testvol P04c "Start from P04a, not P04b, then add R2 on both edges."
+./target/release/fixture-portal redo testvol A01a --twins "Drag P02a clear of P01a, then save."
+```
+
+`--twins` also asks for the twins already uploaded, made again from the new `a`. A file id
+that exists in two of the volunteer's apps needs the app: `inventor:P04c`.
 
 ## Data
 

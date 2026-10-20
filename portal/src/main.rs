@@ -22,6 +22,9 @@ const USAGE: &str = "usage: fixture-portal <command>
   questions               list questions waiting for a person
   answer ID TEXT...       answer a question
   status                  one line per volunteer
+  redo HANDLE FILE [--twins] REASON...
+                          ask for a file again (FILE like A01a or inventor:A01a);
+                          --twins also asks for its uploaded twins, from the new a
 
 Environment (defaults in brackets):
   FH_DATA [./data]  FH_BOOKLET [../recipes.html]  FH_EXPECT [../expect.json]
@@ -93,6 +96,9 @@ async fn run() -> Result<(), String> {
                 .map_err(|e| format!("bind {addr}: {e}"))?;
             println!("portal on http://{addr}");
             println!("admin: {}/admin/{admin}", base_url());
+            for m in state.tools.missing() {
+                println!("WARNING: decoder not found: {m} (uploads will read \"couldn't open\")");
+            }
             println!(
                 "AI helper: {}",
                 match &state.ai {
@@ -157,6 +163,22 @@ async fn run() -> Result<(), String> {
             } else {
                 Err(format!("no question #{id}"))
             }
+        }
+        "redo" => {
+            let h = args.get(1).ok_or("give a handle")?;
+            let file = args.get(2).ok_or("give a file, like A01a")?;
+            let twins = args.iter().skip(3).any(|a| a == "--twins");
+            let reason = args.iter().skip(3).filter(|a| *a != "--twins").cloned().collect::<Vec<_>>().join(" ");
+            let v = db::volunteer_by_handle(&conn, h)?.ok_or_else(|| format!("no volunteer {h}"))?;
+            let content = web::load_content(
+                &env_path("FH_BOOKLET", "../recipes.html"),
+                &env_path("FH_EXPECT", "../expect.json"),
+            )?;
+            let key = web::resolve_step(&content, &v, file)?;
+            for k in web::ask_redo(&conn, &content, &v, &key, &reason, twins)? {
+                println!("asked {h} to redo {k}");
+            }
+            Ok(())
         }
         "status" => {
             for v in db::volunteers(&conn)? {

@@ -3,7 +3,7 @@
 use crate::ai::{self, Ai};
 use crate::booklet::Booklet;
 use crate::check::{self, Expect, ExpectFile, Measured, Outcome, Tools, Verdict};
-use crate::db::{self, Question, Upload, Volunteer};
+use crate::db::{self, Question, Redo, Upload, Volunteer};
 use crate::html::{ago, date, esc, esc_lines, page, page_with, strip_tags};
 use crate::steps::{self, App, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
@@ -158,6 +158,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}", get(admin_home))
         .route("/admin/{atoken}/invite", post(admin_invite))
         .route("/admin/{atoken}/v/{handle}", get(admin_vol))
+        .route("/admin/{atoken}/v/{handle}/redo", post(admin_redo))
+        .route("/admin/{atoken}/v/{handle}/redo/{rid}/withdraw", post(admin_withdraw))
         .route("/admin/{atoken}/q/{qid}/answer", post(admin_answer))
         .route("/admin/{atoken}/shot/{qid}", get(admin_shot))
         .route("/admin/{atoken}/file/{uid}", get(admin_file))
@@ -184,6 +186,8 @@ enum Status {
     Skipped,
     /// Starts from a file that isn't done yet.
     Locked,
+    /// The team asked for this file again.
+    Redo,
 }
 
 struct Progress {
@@ -192,6 +196,8 @@ struct Progress {
     deps: HashMap<String, Vec<Step>>,
     status: HashMap<String, Status>,
     latest: HashMap<String, Upload>,
+    /// Open redo requests by step key (the newest one per step).
+    redos: HashMap<String, Redo>,
 }
 
 impl Progress {
@@ -211,8 +217,9 @@ impl Progress {
             .map(|i| i + 1)
             .unwrap_or(0);
         let all: Vec<&Step> = steps[start..].iter().chain(steps[..start].iter()).copied().collect();
-        for want in [Status::Todo, Status::Attention, Status::Skipped] {
-            if let Some(s) = all.iter().find(|s| self.of(s) == want) {
+        // Redos the team asked for come first; a twin's redo waits for its redone base.
+        for want in [Status::Redo, Status::Todo, Status::Attention, Status::Skipped] {
+            if let Some(s) = all.iter().find(|s| self.of(s) == want && self.blockers(s).is_empty()) {
                 return Some(s);
             }
         }
@@ -225,6 +232,15 @@ impl Progress {
             .get(&s.key())
             .map(|d| d.iter().filter(|x| !matches!(self.of(x), Status::Done | Status::Unchecked)).collect())
             .unwrap_or_default()
+    }
+
+    /// Open redos in this app's order.
+    fn open_redos(&self, app: Option<App>) -> Vec<(&Step, &Redo)> {
+        self.steps
+            .iter()
+            .filter(|s| app.is_none_or(|a| s.app == a))
+            .filter_map(|s| self.redos.get(&s.key()).map(|r| (s, r)))
+            .collect()
     }
 
     fn done_count(&self) -> usize {
@@ -262,6 +278,15 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         };
         status.insert(k.clone(), st);
     }
+    // A redo is open until a newer file than the one we asked about arrives.
+    let mut redos = HashMap::new();
+    for r in db::redos_for(c, v.id)? {
+        let newer = latest.get(&r.step).is_some_and(|u| r.after_upload.is_none_or(|a| u.id > a));
+        if !newer {
+            status.insert(r.step.clone(), Status::Redo);
+            redos.insert(r.step.clone(), r);
+        }
+    }
     // Lock what starts from an unfinished file. Dependencies come earlier in the order, so one
     // pass sees their final status.
     let mut deps = HashMap::new();
@@ -274,7 +299,7 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         }
         deps.insert(s.key(), d);
     }
-    Ok(Progress { booklet: content.booklet.clone(), steps, deps, status, latest })
+    Ok(Progress { booklet: content.booklet.clone(), steps, deps, status, latest, redos })
 }
 
 fn chip_class(s: Status) -> &'static str {
@@ -285,6 +310,7 @@ fn chip_class(s: Status) -> &'static str {
         Status::Attention => "attn",
         Status::Skipped => "skip",
         Status::Locked => "locked",
+        Status::Redo => "redo",
     }
 }
 
@@ -317,6 +343,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         h = esc(&v.handle),
         ver = esc(&content.booklet.version)
     );
+    body.push_str(&redo_panel(&p, &v));
     for app in steps::parse_apps(&v.apps) {
         let total = p.app_steps(app).len();
         let done = p.app_done(app);
@@ -369,7 +396,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         }
     }
     body.push_str(&format!(
-        r#"<p class="muted" style="margin-top:20px">Green: done. Blue-grey: received, we check it by hand. Red: needs another look. Yellow: skipped. Faded: waits for the file it starts from.</p>
+        r#"<p class="muted" style="margin-top:20px">Green: done. Blue-grey: received, we check it by hand. Red: needs another look. Purple: we asked for it again. Yellow: skipped. Faded: waits for the file it starts from.</p>
 <p><a href="{}">Add or remove an app</a> · <a href="{}">{}</a></p>"#,
         vurl(&v, "/apps"),
         vurl(&v, "/about"),
@@ -382,6 +409,63 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     let qs_general: Vec<Question> = qs.iter().filter(|q| q.step == "general").cloned().collect();
     body.push_str(&widget(&v, "general", "General question", &qs_general, st.ai.is_some()));
     Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
+}
+
+/// "We'd like these again": the open redo requests, each with its reason, and where to start.
+fn redo_panel(p: &Progress, v: &Volunteer) -> String {
+    let open = p.open_redos(None);
+    if open.is_empty() {
+        return String::new();
+    }
+    let mut h = format!(
+        r#"<div class="panel redo-panel"><h2 style="margin-top:0">We'd like {} again</h2><p>Your first versions stay with us. Redo each one from the recipe on its screen and drop it there; files that start from another wait until that one is redone.</p><ol class="redolist">"#,
+        if open.len() == 1 { "one file".to_string() } else { format!("{} files", open.len()) }
+    );
+    let link = |s: &Step| format!(r#"<a class="mono" href="{}"><b>{}</b></a>"#, vurl(v, &format!("/step/{}", s.key())), esc(&s.file_id()));
+    // A twin waiting for its own redone 'a' is listed under that 'a'.
+    let waits_on_own_a = |s: &Step| s.variant != 'a' && p.blockers(s).iter().any(|b| b.recipe == s.recipe && b.variant == 'a');
+    // A twin asked for because its 'a' was redone, now that the new 'a' is in.
+    let remade = |s: &Step, r: &Redo| s.variant != 'a' && !waits_on_own_a(s) && r.reason.starts_with(&format!("{}a is being redone", s.recipe));
+    let mut listed: Vec<String> = Vec::new();
+    for (s, r) in &open {
+        if waits_on_own_a(s) || listed.contains(&s.key()) {
+            continue;
+        }
+        if remade(s, r) {
+            let set: Vec<&Step> = open.iter().filter(|(t, tr)| t.app == s.app && t.recipe == s.recipe && remade(t, tr)).map(|(t, _)| *t).collect();
+            if set.len() > 1 {
+                listed.extend(set.iter().map(|t| t.key()));
+                h.push_str(&format!(
+                    r#"<li>{} <span class="muted">{}</span><br>Your new {}a is in. Open it, make each twin's one change again, and save it under its name.</li>"#,
+                    set.iter().map(|t| link(t)).collect::<Vec<_>>().join(", "),
+                    s.app.label(),
+                    esc(&s.recipe)
+                ));
+                continue;
+            }
+        }
+        let waits = p.blockers(s).first().map(|b| format!(r#" <span class="muted">(after {})</span>"#, esc(&b.file_id()))).unwrap_or_default();
+        h.push_str(&format!(r#"<li>{} <span class="muted">{}</span>{waits}<br>{}"#, link(s), s.app.label(), esc(&r.reason)));
+        let twins: Vec<String> = open.iter().filter(|(t, _)| t.app == s.app && t.recipe == s.recipe && waits_on_own_a(t)).map(|(t, _)| link(t)).collect();
+        if !twins.is_empty() {
+            h.push_str(&format!(
+                r#"<br><span class="muted">Then its twins</span> {}<span class="muted">: open the new {}, make each twin's one change again, and save it under its name.</span>"#,
+                twins.join(", "),
+                esc(&s.file_id())
+            ));
+        }
+        h.push_str("</li>");
+    }
+    h.push_str("</ol>");
+    if let Some((s, _)) = open.iter().find(|(s, _)| p.blockers(s).is_empty()) {
+        h.push_str(&format!(
+            r#"<div class="row"><a class="btn" href="{}">Start with {}</a></div>"#,
+            vurl(v, &format!("/step/{}", s.key())),
+            esc(&s.file_name())
+        ));
+    }
+    h.push_str("</div>");
+    h
 }
 
 fn truncate(s: &str, n: usize) -> String {
@@ -868,7 +952,7 @@ fn step_text(b: &Booklet, s: &Step) -> String {
     t
 }
 
-fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step) -> String {
+fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, booklet: &str) -> String {
     let (cls, head) = match o.verdict {
         Verdict::Match => ("ok", "Matches the recipe"),
         Verdict::Mismatch if u.kept => ("note", "Kept as it is, with your note"),
@@ -876,8 +960,12 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step) -> String {
         Verdict::Unchecked => ("ok", "Received"),
         Verdict::Unreadable => ("note", "Received; our reader couldn't open it"),
     };
+    let made = match u.booklet.as_deref() {
+        Some(b) if b != booklet => format!(" · made with booklet {}", esc(b)),
+        _ => String::new(),
+    };
     let mut h = format!(
-        r#"<div class="result {cls}" id="result"><b>{head}.</b> {}<br><span class="muted">{} · uploaded {}</span>"#,
+        r#"<div class="result {cls}" id="result"><b>{head}.</b> {}<br><span class="muted">{} · uploaded {}{made}</span>"#,
         esc(&o.summary),
         esc(&u.original_name),
         ago(u.created)
@@ -1111,7 +1199,7 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
     out
 }
 
-const TOC_LEGEND: &str = r#"<p class="tlegend"><span class="tfile done"><span class="fid">done</span></span><span class="tfile unchecked"><span class="fid">received</span></span><span class="tfile attn"><span class="fid">needs a look</span></span><span class="tfile skip"><span class="fid">skipped</span></span><span class="tfile"><span class="fid">to do</span></span><span class="tfile locked"><span class="fid">waits for its base</span></span></p>"#;
+const TOC_LEGEND: &str = r#"<p class="tlegend"><span class="tfile done"><span class="fid">done</span></span><span class="tfile unchecked"><span class="fid">received</span></span><span class="tfile attn"><span class="fid">needs a look</span></span><span class="tfile redo"><span class="fid">asked again</span></span><span class="tfile skip"><span class="fid">skipped</span></span><span class="tfile"><span class="fid">to do</span></span><span class="tfile locked"><span class="fid">waits for its base</span></span></p>"#;
 
 async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R {
     let v = st.volunteer(&token)?;
@@ -1231,10 +1319,27 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     // Column 3: result (if uploaded) and the drop zone.
     let mut drop_col = String::from(r#"<div class="col dropcol">"#);
     let mut done_ok = false;
+    let redo = p.redos.get(&s.key());
+    if let Some(r) = redo {
+        drop_col.push_str(&format!(
+            r#"<div class="result redo" id="result"><b>We'd like this one again.</b> {}<br><span class="muted">Asked {}. Your first version stays with us; this one replaces it.</span></div>"#,
+            esc(&r.reason),
+            ago(r.created)
+        ));
+    }
     if let Some(u) = p.latest.get(&s.key()) {
         if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
-            drop_col.push_str(&outcome_html(u, &o, &v, &s));
-            done_ok = o.verdict != Verdict::Mismatch || u.kept;
+            if redo.is_some() {
+                drop_col.push_str(&format!(
+                    r#"<p class="muted earlier">First version: {} · uploaded {}{}</p>"#,
+                    esc(&u.original_name),
+                    ago(u.created),
+                    u.booklet.as_deref().map(|b| format!(" · booklet {}", esc(b))).unwrap_or_default()
+                ));
+            } else {
+                drop_col.push_str(&outcome_html(u, &o, &v, &s, &b.version));
+                done_ok = o.verdict != Verdict::Mismatch || u.kept;
+            }
         }
     }
     if done_ok {
@@ -1252,6 +1357,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         let first = blockers[0];
         let why = match p.of(first) {
             Status::Attention => format!("{} needs another look first: fix it, or keep it with a note.", first.file_id()),
+            Status::Redo => format!("Redo {} first, then make this one again from the new {}.", first.file_id(), first.file_id()),
             Status::Skipped | Status::Locked => format!("You skipped {}, so this one waits for it.", first.file_id()),
             _ => format!("Do {} first.", first.file_id()),
         };
@@ -1281,7 +1387,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         r#"<div class="dropzone" id="drop">{UPLOAD_ICON}<div class="big">{verb}</div><div class="name">{name}</div>
 <div class="muted">from your {folder} folder · checked in seconds</div>
 <label class="pick">or choose the file: <input type="file" id="cad-file" accept="{acc}"></label><div class="err" id="drop-err"></div></div>"#,
-        verb = if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
+        verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
         name = esc(&s.file_name()),
         folder = esc(&folder),
         acc = accept.join(","),
@@ -1400,6 +1506,17 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
         )));
     }
     let sha = hex(&Sha256::digest(&bytes));
+    {
+        // A redo that comes back byte for byte the same is the old file dropped by mistake.
+        let c = st.conn()?;
+        let p = progress(&c, &content, &v)?;
+        if p.redos.contains_key(&s.key()) && p.latest.get(&s.key()).is_some_and(|u| u.sha256 == sha) {
+            return Err(bad(&format!(
+                "That's your first {} again, byte for byte. Make the change from the recipe, save, then drop the new file.",
+                s.file_name()
+            )));
+        }
+    }
     let dir = st.data_dir.join("uploads").join(safe_handle(&v.handle));
     std::fs::create_dir_all(&dir).map_err(|e| format!("storage: {e}"))?;
     let stored = dir.join(format!("{}-{}-{}.{}", db::now(), &sha[..8], s.file_id(), ext));
@@ -1504,6 +1621,7 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
             verdict: &verdict,
             outcome: &outcome_json,
             note,
+            booklet: &content.booklet.version,
         },
     )?;
     Ok(Redirect::to(&vurl(&v, &format!("/step/{}#result", s.key()))).into_response())
@@ -1707,14 +1825,20 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
         if st.ai.is_some() { "on" } else { "off (questions go to the queue)" },
         aurl(&st, "/invite")
     );
-    body.push_str(r#"<h2>Volunteers</h2><div class="tbl"><table><thead><tr><th>Handle</th><th>Apps</th><th>Public</th><th>Done</th><th>Needs a look</th><th>Unreadable</th><th>Open Qs</th><th>Last seen</th></tr></thead><tbody>"#);
+    for m in st.tools.missing() {
+        body.push_str(&format!(
+            r#"<p class="note"><b>Decoder missing:</b> <span class="mono">{}</span>. Every upload it handles reads "couldn't open" until it's back.</p>"#,
+            esc(&m)
+        ));
+    }
+    body.push_str(r#"<h2>Volunteers</h2><div class="tbl"><table><thead><tr><th>Handle</th><th>Apps</th><th>Public</th><th>Done</th><th>Needs a look</th><th>Redos open</th><th>Unreadable</th><th>Open Qs</th><th>Last seen</th></tr></thead><tbody>"#);
     for v in &vols {
         let p = progress(&c, &content, v)?;
         let attn = p.steps.iter().filter(|s| p.of(s) == Status::Attention).count();
         let unread = p.latest.values().filter(|u| u.verdict == "unreadable").count();
         let oq = open.iter().filter(|q| q.volunteer_id == v.id).count();
         body.push_str(&format!(
-            r#"<tr><td><a href="{}">{}</a>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>"#,
+            r#"<tr><td><a href="{}">{}</a>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>"#,
             aurl(&st, &format!("/v/{}", esc(&v.handle))),
             esc(&v.handle),
             if v.card.is_none() { " <span class=\"muted\">(no card yet)</span>" } else { "" },
@@ -1723,6 +1847,7 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
             p.done_count(),
             p.steps.len(),
             attn,
+            p.redos.len(),
             unread,
             oq,
             v.last_seen.map(ago).unwrap_or_else(|| "never".into())
@@ -1867,6 +1992,20 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
         }
         None => body.push_str("<p class=\"note\">No card yet.</p>"),
     }
+    let open = p.open_redos(None);
+    body.push_str(&format!("<h2>Redos asked ({})</h2>", open.len()));
+    if open.is_empty() {
+        body.push_str(r#"<p class="muted">None open. Ask for one from a file's row below.</p>"#);
+    }
+    for (s, r) in &open {
+        body.push_str(&format!(
+            r#"<div class="panel"><b class="mono">{}</b> · <span class="muted">asked {}</span><p style="margin:4px 0">{}</p><form method="post" action="{}"><button class="ghost">Withdraw</button></form></div>"#,
+            esc(&s.key()),
+            ago(r.created),
+            esc(&r.reason),
+            aurl(&st, &format!("/v/{}/redo/{}/withdraw", esc(&v.handle), r.id))
+        ));
+    }
     body.push_str(&format!(
         r#"<h2>Files ({} / {} done)</h2><div class="tbl"><table><thead><tr><th>Step</th><th>Status</th><th>Latest</th><th>Measured</th><th>Notes</th></tr></thead><tbody>"#,
         p.done_count(),
@@ -1876,6 +2015,13 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
         let u = p.latest.get(&s.key());
         let o: Option<Outcome> = u.and_then(|u| serde_json::from_str(&u.outcome).ok());
         let n_versions = all.iter().filter(|x| x.step == s.key()).count();
+        let mut extra = u.and_then(|u| u.note.as_ref()).map(|n| format!("<br><i>Their note:</i> {}", esc(n))).unwrap_or_default();
+        if let Some(b) = u.and_then(|u| u.booklet.as_ref()) {
+            extra.push_str(&format!("<br><span class=\"muted\">booklet {}</span>", esc(b)));
+        }
+        if u.is_some() && !p.redos.contains_key(&s.key()) {
+            extra.push_str(&redo_form(&st, &v, &p, s));
+        }
         body.push_str(&format!(
             "<tr><td class=\"mono\">{}</td><td>{:?}</td><td>{}</td><td>{}</td><td>{}{}</td></tr>",
             esc(&s.key()),
@@ -1903,9 +2049,7 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
                 ))
                 .unwrap_or_default(),
             esc(&o.as_ref().map(|o| o.notes.join(" ")).unwrap_or_default()),
-            u.and_then(|u| u.note.as_ref())
-                .map(|n| format!("<br><i>Their note:</i> {}", esc(n)))
-                .unwrap_or_default()
+            extra
         ));
         if let Some(o) = &o {
             if !o.internal.is_empty() {
@@ -1924,6 +2068,108 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
         }
     }
     Ok(Html(page(&v.handle, "", &body)).into_response())
+}
+
+/// The small "ask for this file again" form on an admin file row.
+fn redo_form(st: &AppState, v: &Volunteer, p: &Progress, s: &Step) -> String {
+    let twins = twins_of(p, s);
+    format!(
+        r#"<details><summary>Ask for a redo</summary><form method="post" action="{}"><input type="hidden" name="step" value="{}"><textarea name="reason" required maxlength="1000" placeholder="What to change, in plain words. The volunteer sees this."></textarea>{}<div class="row"><button>Ask for a redo</button></div></form></details>"#,
+        aurl(st, &format!("/v/{}/redo", esc(&v.handle))),
+        esc(&s.key()),
+        if twins.is_empty() {
+            String::new()
+        } else {
+            let ids: Vec<String> = twins.iter().map(|t| t.file_id()).collect();
+            format!(
+                r#"<label class="check"><input type="checkbox" name="twins" value="yes" checked> <span>Also redo {} from the new {}</span></label>"#,
+                esc(&ids.join(", ")),
+                esc(&s.file_id())
+            )
+        }
+    )
+}
+
+/// The twins of an 'a' file that were uploaded (they need redoing when their base is).
+fn twins_of<'a>(p: &'a Progress, s: &Step) -> Vec<&'a Step> {
+    if s.variant != 'a' {
+        return vec![];
+    }
+    p.steps
+        .iter()
+        .filter(|t| t.app == s.app && t.recipe == s.recipe && t.variant != 'a' && p.latest.contains_key(&t.key()))
+        .collect()
+}
+
+/// Ask a volunteer for a file again (and, for an 'a', its uploaded twins). Used by the admin
+/// page and the `redo` command. Returns the step keys asked for.
+pub fn ask_redo(c: &Connection, content: &Content, v: &Volunteer, key: &str, reason: &str, twins: bool) -> Result<Vec<String>, String> {
+    let reason = truncate(reason.trim(), 1000);
+    if reason.is_empty() {
+        return Err("give a reason; the volunteer sees it".into());
+    }
+    let s = Step::parse(key).filter(|s| steps::is_valid(&content.booklet, s)).ok_or_else(|| format!("no file {key}"))?;
+    if !steps::parse_apps(&v.apps).contains(&s.app) {
+        return Err(format!("{} doesn't do {}", v.handle, s.app.label()));
+    }
+    let p = progress(c, content, v).map_err(|e| e.1)?;
+    let u = p.latest.get(&s.key()).ok_or_else(|| format!("{} hasn't uploaded {} yet", v.handle, s.file_id()))?;
+    let mut asked = vec![s.key()];
+    db::insert_redo(c, v.id, &s.key(), &reason, Some(u.id))?;
+    if twins {
+        for t in twins_of(&p, &s) {
+            let Some(tu) = p.latest.get(&t.key()) else { continue };
+            let why = format!(
+                "{a} is being redone. Once the new {a} is uploaded, open it, make this twin's one change again, and Save As {f}.",
+                a = s.file_id(),
+                f = t.file_name()
+            );
+            db::insert_redo(c, v.id, &t.key(), &why, Some(tu.id))?;
+            asked.push(t.key());
+        }
+    }
+    Ok(asked)
+}
+
+/// A step key from "inventor:A01a", or a bare "A01a" when only one of the volunteer's apps has it.
+pub fn resolve_step(content: &Content, v: &Volunteer, file: &str) -> Result<String, String> {
+    if file.contains(':') {
+        return Ok(file.to_string());
+    }
+    let hits: Vec<String> = steps::parse_apps(&v.apps)
+        .into_iter()
+        .map(|a| format!("{}:{file}", a.key()))
+        .filter(|k| Step::parse(k).is_some_and(|s| steps::is_valid(&content.booklet, &s)))
+        .collect();
+    match hits.as_slice() {
+        [one] => Ok(one.clone()),
+        [] => Err(format!("{} has no file {file}", v.handle)),
+        _ => Err(format!("{file} is in more than one of {}'s apps; write it as {}", v.handle, hits.join(" or "))),
+    }
+}
+
+#[derive(Deserialize)]
+struct RedoForm {
+    step: String,
+    reason: String,
+    twins: Option<String>,
+}
+
+async fn admin_redo(State(st): St, Path((atoken, handle)): Path<(String, String)>, Form(f): Form<RedoForm>) -> R {
+    st.admin(&atoken)?;
+    let content = st.content();
+    let c = st.conn()?;
+    let v = db::volunteer_by_handle(&c, &handle)?.ok_or_else(not_found)?;
+    ask_redo(&c, &content, &v, &f.step, &f.reason, f.twins.as_deref() == Some("yes")).map_err(|e| bad(&e))?;
+    Ok(Redirect::to(&aurl(&st, &format!("/v/{handle}"))).into_response())
+}
+
+async fn admin_withdraw(State(st): St, Path((atoken, handle, rid)): Path<(String, String, i64)>) -> R {
+    st.admin(&atoken)?;
+    let c = st.conn()?;
+    let v = db::volunteer_by_handle(&c, &handle)?.ok_or_else(not_found)?;
+    db::withdraw_redo(&c, v.id, rid)?;
+    Ok(Redirect::to(&aurl(&st, &format!("/v/{handle}"))).into_response())
 }
 
 #[derive(Deserialize)]
@@ -1973,5 +2219,54 @@ mod tests {
         assert_eq!(row_ids("Mate · Flush · Angle (A02–A04)"), ["A02", "A03", "A04"]);
         assert_eq!(row_ids("Height datum · bend position (S02d/e)"), ["S02"]);
         assert!(row_ids("Extrude · Revolve · Sweep · Loft").is_empty());
+    }
+
+    fn fake_upload(c: &Connection, vid: i64, step: &str) {
+        let u = db::NewUpload {
+            volunteer_id: vid,
+            step,
+            original_name: "x",
+            stored_path: "x",
+            sha256: "x",
+            size: 1,
+            verdict: "match",
+            outcome: "{}",
+            note: None,
+            booklet: "v1.2",
+        };
+        assert!(db::insert_upload(c, &u).is_ok());
+    }
+
+    #[test]
+    fn a_redo_reopens_the_base_and_its_twins_wait_for_it() {
+        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "t", &"0".repeat(64)).unwrap();
+        let mut v = db::volunteer_by_handle(&c, "t").unwrap().unwrap();
+        db::set_apps(&c, v.id, "inventor").unwrap();
+        v.apps = "inventor".into();
+        for k in ["inventor:P01a", "inventor:P01b", "inventor:P04a"] {
+            fake_upload(&c, v.id, k);
+        }
+        assert!(ask_redo(&c, &content, &v, "inventor:P01a", " ", true).is_err());
+        assert!(ask_redo(&c, &content, &v, "inventor:P02a", "x", false).is_err());
+        let asked = ask_redo(&c, &content, &v, "inventor:P01a", "Move it", true).unwrap();
+        assert_eq!(asked, ["inventor:P01a", "inventor:P01b"]);
+
+        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+        let st = |p: &Progress, k: &str| p.of(&Step::parse(k).unwrap());
+        assert_eq!(st(&p, "inventor:P01a"), Status::Redo);
+        assert_eq!(st(&p, "inventor:P01b"), Status::Redo);
+        assert_eq!(st(&p, "inventor:P04a"), Status::Done);
+        assert_eq!(p.next_after(App::Inventor, None).map(|s| s.key()).as_deref(), Some("inventor:P01a"));
+        assert_eq!(p.blockers(&Step::parse("inventor:P01b").unwrap()).len(), 1);
+
+        // The redone base clears its redo and frees the twin's.
+        fake_upload(&c, v.id, "inventor:P01a");
+        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+        assert_eq!(st(&p, "inventor:P01a"), Status::Done);
+        assert!(p.blockers(&Step::parse("inventor:P01b").unwrap()).is_empty());
+        assert_eq!(p.next_after(App::Inventor, Some("inventor:P01a")).map(|s| s.key()).as_deref(), Some("inventor:P01b"));
+        assert_eq!(resolve_step(&content, &v, "P01b").unwrap(), "inventor:P01b");
     }
 }

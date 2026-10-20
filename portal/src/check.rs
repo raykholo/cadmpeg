@@ -73,6 +73,18 @@ pub struct Tools {
     pub timeout_secs: u32,
 }
 
+impl Tools {
+    /// Decoder programs given as a path that isn't there (a deleted build folder, say). Without
+    /// them every upload reads "couldn't open", so the admin page and `serve` say so.
+    pub fn missing(&self) -> Vec<String> {
+        [&self.cadmpeg_inventor, &self.cadmpeg_f3d, &self.solidcraft_cli]
+            .into_iter()
+            .filter(|p| p.components().count() > 1 && !p.is_file())
+            .map(|p| p.display().to_string())
+            .collect()
+    }
+}
+
 fn run_sandboxed(work: &Path, timeout: u32, prog: &Path, args: &[&str]) -> (bool, String) {
     let w = work.to_string_lossy().to_string();
     let mut cmd = Command::new("timeout");
