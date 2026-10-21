@@ -2,41 +2,92 @@
 
 use crate::booklet::{Booklet, Recipe};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum App {
+/// The CAD application.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
     Inventor,
     Fusion,
     SolidWorks,
 }
 
-impl App {
-    pub const ALL: [App; 3] = [App::Inventor, App::Fusion, App::SolidWorks];
+impl Kind {
+    pub const ALL: [Kind; 3] = [Kind::Inventor, Kind::Fusion, Kind::SolidWorks];
 
     pub fn key(self) -> &'static str {
         match self {
-            App::Inventor => "inventor",
-            App::Fusion => "fusion",
-            App::SolidWorks => "solidworks",
+            Kind::Inventor => "inventor",
+            Kind::Fusion => "fusion",
+            Kind::SolidWorks => "solidworks",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            App::Inventor => "Inventor",
-            App::Fusion => "Fusion",
-            App::SolidWorks => "SolidWorks",
+            Kind::Inventor => "Inventor",
+            Kind::Fusion => "Fusion",
+            Kind::SolidWorks => "SolidWorks",
         }
     }
 
-    pub fn from_key(k: &str) -> Option<App> {
-        App::ALL.into_iter().find(|a| a.key() == k)
+    pub fn from_key(k: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|a| a.key() == k)
+    }
+
+    /// Years we offer, newest first. Fusion has none: it updates monthly.
+    pub fn years(self) -> Vec<u16> {
+        match self {
+            Kind::Inventor => (2017..=2027).rev().collect(),
+            Kind::SolidWorks => (2016..=2026).rev().collect(),
+            Kind::Fusion => vec![],
+        }
     }
 
     fn groups(self) -> &'static [char] {
         match self {
-            App::Inventor | App::SolidWorks => &['P', 'S', 'A'],
-            App::Fusion => &['F'],
+            Kind::Inventor | Kind::SolidWorks => &['P', 'S', 'A'],
+            Kind::Fusion => &['F'],
         }
+    }
+}
+
+/// One flow of files: an application and, for those with yearly releases, the year. A
+/// volunteer with Inventor 2022 and 2025 has two flows, each with its own files and progress.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct App {
+    pub kind: Kind,
+    pub year: Option<u16>,
+}
+
+impl App {
+    /// "inventor-2025", or "fusion" (and "inventor" for files from before years were kept).
+    pub fn key(self) -> String {
+        match self.year {
+            Some(y) => format!("{}-{y}", self.kind.key()),
+            None => self.kind.key().to_string(),
+        }
+    }
+
+    /// "Inventor 2025", "Fusion".
+    pub fn label(self) -> String {
+        match self.year {
+            Some(y) => format!("{} {y}", self.kind.label()),
+            None => self.kind.label().to_string(),
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<App> {
+        match k.split_once('-') {
+            Some((kind, year)) => {
+                let kind = Kind::from_key(kind)?;
+                let year: u16 = year.parse().ok()?;
+                kind.years().contains(&year).then_some(App { kind, year: Some(year) })
+            }
+            None => Kind::from_key(k).map(|kind| App { kind, year: None }),
+        }
+    }
+
+    fn groups(self) -> &'static [char] {
+        self.kind.groups()
     }
 }
 
@@ -66,13 +117,13 @@ impl Step {
 
     /// Accepted file extensions (lower case), the first one is what we ask for.
     pub fn extensions(&self) -> &'static [&'static str] {
-        match self.app {
-            App::Inventor if self.is_assembly() => &["iam"],
-            App::Inventor => &["ipt"],
-            App::Fusion if self.is_assembly() => &["f3z", "f3d"],
-            App::Fusion => &["f3d"],
-            App::SolidWorks if self.is_assembly() => &["sldasm"],
-            App::SolidWorks => &["sldprt"],
+        match self.app.kind {
+            Kind::Inventor if self.is_assembly() => &["iam"],
+            Kind::Inventor => &["ipt"],
+            Kind::Fusion if self.is_assembly() => &["f3z", "f3d"],
+            Kind::Fusion => &["f3d"],
+            Kind::SolidWorks if self.is_assembly() => &["sldasm"],
+            Kind::SolidWorks => &["sldprt"],
         }
     }
 
@@ -245,7 +296,7 @@ mod tests {
 
     #[test]
     fn keys_round_trip() {
-        let s = Step { app: App::Fusion, recipe: "F10".into(), variant: 'e' };
+        let s = Step { app: App { kind: Kind::Fusion, year: None }, recipe: "F10".into(), variant: 'e' };
         assert_eq!(s.key(), "fusion:F10e");
         let p = Step::parse("fusion:F10e").expect("parse");
         assert_eq!(p.file_name(1), "F10e.f3z");
@@ -253,5 +304,12 @@ mod tests {
         assert!(Step::parse("fusion:F10").is_none());
         assert!(Step::parse("cad:P01a").is_none());
         assert!(Step::parse("inventor:P0éa").is_none());
+        // A year is part of the flow: Inventor 2022 and 2025 are separate sets of files.
+        let a = Step::parse("inventor-2025:P04c").expect("parse");
+        assert_eq!((a.app.kind, a.app.year, a.app.label()), (Kind::Inventor, Some(2025), "Inventor 2025".to_string()));
+        assert_eq!(a.key(), "inventor-2025:P04c");
+        assert_ne!(a.key(), Step::parse("inventor-2022:P04c").expect("parse").key());
+        assert!(Step::parse("inventor-1999:P04c").is_none() && Step::parse("fusion-2025:F01a").is_none());
+        assert_eq!(parse_apps("inventor-2025, inventor-2022,fusion").len(), 3);
     }
 }

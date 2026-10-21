@@ -24,7 +24,7 @@ const USAGE: &str = "usage: fixture-portal <command>
   questions               list questions waiting for a person
   answer ID TEXT...       answer a question
   status                  one line per volunteer
-  import HANDLE DIR [--booklet VER] [--keep-note TEXT]
+  import HANDLE DIR [--flow inventor-2025] [--booklet VER] [--keep-note TEXT]
                           check and record a folder of files a volunteer sent before the
                           portal (P01a.ipt, F10a.f3z, …), in booklet order; --keep-note keeps
                           the ones that don't match, with that note
@@ -132,6 +132,7 @@ async fn run() -> Result<(), String> {
     let data = std::fs::canonicalize(&data).map_err(|e| format!("{}: {e}", data.display()))?;
     let conn = db::open(&data.join("portal.db"))?;
     db::relocate_paths(&conn, &data)?;
+    web::migrate_flow_years(&conn)?;
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
         "serve" => {
@@ -235,7 +236,7 @@ async fn run() -> Result<(), String> {
             let admin = admin_token(&conn)?;
             let st = app_state(conn, data, admin)?;
             let booklet = opt("--booklet").unwrap_or_else(|| st.content().booklet.version.clone());
-            for line in web::import_folder(&st, &v, &dir, &booklet, opt("--keep-note").as_deref()).await? {
+            for line in web::import_folder(&st, &v, &dir, &booklet, opt("--keep-note").as_deref(), opt("--flow").as_deref()).await? {
                 println!("{line}");
             }
             Ok(())

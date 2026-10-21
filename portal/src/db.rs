@@ -221,6 +221,18 @@ pub fn set_card(c: &Connection, id: i64, card: &str) -> Res<()> {
     Ok(())
 }
 
+/// Moves every step key of a volunteer from one flow to another ("inventor:" → "inventor-2025:").
+pub fn rename_flow(c: &Connection, vid: i64, from: &str, to: &str) -> Res<()> {
+    for table in ["uploads", "skips", "redos", "questions"] {
+        c.execute(
+            &format!("UPDATE {table} SET step = ?1 || substr(step, ?2) WHERE volunteer_id = ?3 AND step LIKE ?4"),
+            params![format!("{to}:"), from.len() as i64 + 2, vid, format!("{from}:%")],
+        )
+        .map_err(e)?;
+    }
+    Ok(())
+}
+
 pub fn set_apps(c: &Connection, id: i64, apps: &str) -> Res<()> {
     c.execute("UPDATE volunteers SET apps=?1 WHERE id=?2", params![apps, id]).map_err(e)?;
     Ok(())

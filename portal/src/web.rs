@@ -5,7 +5,7 @@ use crate::booklet::Booklet;
 use crate::check::{self, Expect, ExpectFile, Measured, Outcome, Tools, Verdict};
 use crate::db::{self, Question, Redo, Upload, Volunteer};
 use crate::html::{ago, date, esc, esc_lines, page, page_with, strip_tags};
-use crate::steps::{self, App, Step};
+use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
 use axum::http::{header, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -544,8 +544,8 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         let done = p.app_done(app);
         let pct = if total == 0 { 0 } else { done * 100 / total };
         let ver = versions
-            .get(app.key())
-            .map(|x| x.strip_prefix(app.label()).unwrap_or(x).trim().to_string())
+            .get(&app.key())
+            .map(|x| x.strip_prefix(&app.label()).unwrap_or(x).trim().to_string())
             .filter(|x| !x.is_empty())
             .map(|x| format!(" <span class=\"muted\">· {}</span>", esc(&x)))
             .unwrap_or_default();
@@ -873,67 +873,62 @@ async fn vol_about(State(st): St, Path(token): Path<String>) -> R {
     Ok(Html(card_page(&v, &st.content().booklet)).into_response())
 }
 
-/// Years we offer per app, newest first. Fusion has no years: it updates monthly.
-fn app_years(app: App) -> Vec<String> {
-    match app {
-        App::Inventor => (2017..=2027).rev().map(|y| y.to_string()).collect(),
-        App::SolidWorks => (2016..=2026).rev().map(|y| y.to_string()).collect(),
-        App::Fusion => vec![],
-    }
-}
-
 fn apps_page(v: &Volunteer) -> String {
-    let have = steps::parse_apps(&v.apps);
+    let have: Vec<String> = steps::parse_apps(&v.apps).into_iter().map(|a| a.key()).collect();
     let card = card_json(v);
+    let field = |obj: &str, k: &str| card.pointer(&format!("/{obj}/{k}")).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let mut boxes = String::new();
-    for a in App::ALL {
-        let k = a.key();
-        let year = card.pointer(&format!("/years/{k}")).and_then(|x| x.as_str()).unwrap_or("");
-        let detail = card.pointer(&format!("/details/{k}")).and_then(|x| x.as_str()).unwrap_or("");
-        let tpl = card.pointer(&format!("/templates/{k}")).and_then(|x| x.as_str()).unwrap_or("");
-        let version_field = if a == App::Fusion {
-            format!(
-                r#"<label for="{k}_detail">Fusion version <span class="muted">(Help → About; Fusion updates monthly, so there's no year)</span></label>
-<input type="text" id="{k}_detail" name="{k}_detail" maxlength="200" value="{}" placeholder="e.g. 2705.1.30">"#,
-                esc(detail)
-            )
-        } else {
-            let mut opts = String::from(r#"<option value="">Choose the year…</option>"#);
-            for y in app_years(a) {
-                opts.push_str(&format!(
-                    r#"<option{}>{y}</option>"#,
-                    if y == year { " selected" } else { "" }
-                ));
-            }
-            format!(
-                r#"<label for="{k}_year">Which year?</label><select id="{k}_year" name="{k}_year">{opts}</select>
-<label for="{k}_detail">Exact version <span class="muted">(optional, Help → About)</span></label>
-<input type="text" id="{k}_detail" name="{k}_detail" maxlength="200" value="{}" placeholder="{}">"#,
-                esc(detail),
-                if a == App::Inventor { "e.g. 2025.5, build 498" } else { "e.g. 2024 SP3" }
-            )
-        };
+    for kind in Kind::ALL {
+        let k = kind.key();
+        let tpl = field("templates", k);
         let mut tpls = String::new();
         for (val, label) in [("default metric", "the default metric (mm) one"), ("another template", "some other one (customised, or from work or school)"), ("not sure", "not sure")] {
-            tpls.push_str(&format!(
-                r#"<option value="{val}"{}>{label}</option>"#,
-                if tpl == val { " selected" } else { "" }
+            tpls.push_str(&format!(r#"<option value="{val}"{}>{label}</option>"#, if tpl == val { " selected" } else { "" }));
+        }
+        let tpl_field = format!(r#"<label for="{k}_tpl">Starting template</label><select id="{k}_tpl" name="{k}_tpl">{tpls}</select>"#);
+        if kind.years().is_empty() {
+            // Fusion: one flow, no years.
+            boxes.push_str(&format!(
+                r#"<div class="appcard"><label class="check big"><input type="checkbox" name="{k}" value="yes"{c}> <span>{l}</span></label>
+<div class="appfields"><label for="{k}_detail">Fusion version <span class="muted">(Help → About; Fusion updates monthly, so there's no year)</span></label>
+<input type="text" id="{k}_detail" name="{k}_detail" maxlength="200" value="{d}" placeholder="e.g. 2705.1.30">{tpl_field}</div></div>"#,
+                l = kind.label(),
+                c = if have.iter().any(|h| h == k) { " checked" } else { "" },
+                d = esc(&field("details", k)),
+            ));
+            continue;
+        }
+        // Inventor, SolidWorks: every year is its own set of files.
+        let mut years = String::new();
+        let mut details = String::new();
+        for y in kind.years() {
+            let fk = App { kind, year: Some(y) }.key();
+            let on = have.contains(&fk);
+            years.push_str(&format!(
+                r#"<label class="check yearbox"><input type="checkbox" name="{fk}" value="yes" data-year="{fk}"{}> <span>{y}</span></label>"#,
+                if on { " checked" } else { "" }
+            ));
+            details.push_str(&format!(
+                r#"<div class="yeardetail" data-for="{fk}"{hidden}><label for="{fk}_detail">{l} {y}: exact version <span class="muted">(optional, Help → About)</span></label><input type="text" id="{fk}_detail" name="{fk}_detail" maxlength="200" value="{d}" placeholder="{ph}"></div>"#,
+                hidden = if on { "" } else { " hidden" },
+                l = kind.label(),
+                d = esc(&field("details", &fk)),
+                ph = if kind == Kind::Inventor { "e.g. 2025.5, build 498" } else { "e.g. 2024 SP3" },
             ));
         }
         boxes.push_str(&format!(
-            r#"<div class="appcard"><label class="check big"><input type="checkbox" name="{k}" value="yes"{c}> <span>{l}</span></label>
-<div class="appfields">{version_field}
-<label for="{k}_tpl">Starting template</label><select id="{k}_tpl" name="{k}_tpl">{tpls}</select></div></div>"#,
-            l = a.label(),
-            c = if have.contains(&a) { " checked" } else { "" }
+            r#"<div class="appcard yearcard"><b class="apphead">{l}</b><p class="muted" style="margin:4px 0 8px">Tick every year you'll make files in. Each year is its own set of files, with its own list and progress, so make each set in that year only.</p>
+<div class="years">{years}</div><div class="appfields">{details}{tpl_field}</div></div>"#,
+            l = kind.label(),
         ));
     }
     page(
         "Your apps",
         &top_right(v),
         &format!(
-            r#"<h1>Which app, and which year?</h1><p>Pick the app you have, or several. The year matters a lot to us: each year stores files a little differently, and that's exactly what we're testing.</p>
-<form method="post" action="{}">{boxes}<div class="row"><button>Continue</button></div></form>"#,
+            r#"<h1>Which apps, and which years?</h1><p>Pick each app and year you can use. The year matters a lot to us: each year stores files a little differently, and that's exactly what we're testing. If you have two years of Inventor, tick both: you'll get two separate sets, "Inventor 2022" and "Inventor 2025".</p>
+<form method="post" action="{}">{boxes}<div class="row"><button>Continue</button></div></form>
+<script>document.querySelectorAll("input[data-year]").forEach(function(c){{var d=document.querySelector('.yeardetail[data-for="'+c.dataset.year+'"]');c.addEventListener("change",function(){{if(d)d.hidden=!c.checked}})}});</script>"#,
             vurl(v, "/apps")
         ),
     )
@@ -952,34 +947,35 @@ async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMa
             card[obj] = serde_json::json!({});
         }
     }
+    let get = |name: &str| f.get(name).map(|x| truncate(x.trim(), 200)).unwrap_or_default();
     let mut keys = Vec::new();
-    for a in App::ALL {
-        let k = a.key();
-        if f.get(k).map(String::as_str) != Some("yes") {
-            continue;
-        }
-        let get = |name: &str| f.get(&format!("{k}_{name}")).map(|x| truncate(x.trim(), 200)).unwrap_or_default();
-        let (year, detail, tpl) = (get("year"), get("detail"), get("tpl"));
-        if a == App::Fusion {
-            if detail.is_empty() {
-                return Err(bad("Please give your Fusion version (Help → About)."));
-            }
-        } else if !app_years(a).contains(&year) {
-            return Err(bad(&format!("Please choose which year of {} you use.", a.label())));
-        }
-        let version = match (year.is_empty(), detail.is_empty()) {
-            (false, false) => format!("{} {year} ({detail})", a.label()),
-            (false, true) => format!("{} {year}", a.label()),
-            _ => format!("{} {detail}", a.label()),
+    for kind in Kind::ALL {
+        let flows: Vec<App> = if kind.years().is_empty() {
+            vec![App { kind, year: None }]
+        } else {
+            kind.years().into_iter().map(|y| App { kind, year: Some(y) }).collect()
         };
-        card["versions"][k] = serde_json::Value::String(version);
-        card["years"][k] = serde_json::Value::String(year);
-        card["details"][k] = serde_json::Value::String(detail);
-        card["templates"][k] = serde_json::Value::String(if tpl.is_empty() { "default metric".into() } else { tpl });
-        keys.push(k);
+        let tpl = get(&format!("{}_tpl", kind.key()));
+        for app in flows {
+            let k = app.key();
+            if f.get(&k).map(String::as_str) != Some("yes") {
+                continue;
+            }
+            let detail = get(&format!("{k}_detail"));
+            if app.year.is_none() && detail.is_empty() {
+                return Err(bad(&format!("Please give your {} version (Help → About).", kind.label())));
+            }
+            let version = if detail.is_empty() { app.label() } else { format!("{} ({detail})", app.label()) };
+            card["versions"][&k] = serde_json::Value::String(version);
+            card["years"][&k] = serde_json::Value::String(app.year.map(|y| y.to_string()).unwrap_or_default());
+            card["details"][&k] = serde_json::Value::String(detail);
+            card["templates"][&k] = serde_json::Value::String(if tpl.is_empty() { "default metric".into() } else { tpl.clone() });
+            card["templates"][kind.key()] = card["templates"][&k].clone();
+            keys.push(k);
+        }
     }
     if keys.is_empty() {
-        return Err(bad("Pick at least one app."));
+        return Err(bad("Pick at least one app (and, for Inventor or SolidWorks, its year)."));
     }
     let c = st.conn()?;
     db::set_card(&c, v.id, &card.to_string())?;
@@ -987,18 +983,47 @@ async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMa
     Ok(Redirect::to(&vurl(&v, "")).into_response())
 }
 
-/// The backup folder we suggest for an app, e.g. "Fixtures-Inventor-2025".
-fn folder_name(v: &Volunteer, app: App) -> String {
-    let year = card_json(v)
-        .pointer(&format!("/years/{}", app.key()))
-        .and_then(|x| x.as_str())
-        .unwrap_or("")
-        .to_string();
-    if year.is_empty() {
-        format!("Fixtures-{}", app.label())
-    } else {
-        format!("Fixtures-{}-{year}", app.label())
+/// Volunteers set up before years were part of a flow have "inventor" with the year on their
+/// card; this makes it "inventor-2025" (their files, redos, skips and questions move with it).
+/// Safe to run at every start.
+pub fn migrate_flow_years(c: &Connection) -> Result<usize, String> {
+    let mut moved = 0;
+    for v in db::volunteers(c)? {
+        let mut card = card_json(&v);
+        let mut apps = Vec::new();
+        let mut changed = false;
+        for app in steps::parse_apps(&v.apps) {
+            let year = card.pointer(&format!("/years/{}", app.kind.key())).and_then(|x| x.as_str()).and_then(|y| y.parse::<u16>().ok());
+            match (app.year, year) {
+                (None, Some(y)) if app.kind.years().contains(&y) => {
+                    let to = App { kind: app.kind, year: Some(y) };
+                    db::rename_flow(c, v.id, &app.key(), &to.key())?;
+                    for obj in ["versions", "years", "details", "templates"] {
+                        if let Some(x) = card.get(obj).and_then(|o| o.get(app.kind.key())).cloned() {
+                            card[obj][to.key()] = x;
+                        }
+                    }
+                    if let Some(o) = card.get_mut("versions").and_then(|o| o.as_object_mut()) {
+                        o.remove(app.kind.key());
+                    }
+                    apps.push(to.key());
+                    changed = true;
+                    moved += 1;
+                }
+                _ => apps.push(app.key()),
+            }
+        }
+        if changed {
+            db::set_card(c, v.id, &card.to_string())?;
+            db::set_apps(c, v.id, &apps.join(","))?;
+        }
     }
+    Ok(moved)
+}
+
+/// The backup folder we suggest for a flow, e.g. "Fixtures-Inventor-2025".
+fn folder_name(_v: &Volunteer, app: App) -> String {
+    format!("Fixtures-{}", app.label().replace(' ', "-"))
 }
 
 fn card_versions(v: &Volunteer) -> HashMap<String, String> {
@@ -1022,7 +1047,7 @@ fn app_of(v: &Volunteer, key: &str) -> Result<App, AppError> {
 async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> R {
     let v = st.volunteer(&token)?;
     let app = app_of(&v, &app)?;
-    if !card_versions(&v).contains_key(app.key()) {
+    if !card_versions(&v).contains_key(&app.key()) {
         let body = format!(
             r#"<h1>{l} flow</h1><form method="post" action="{act}" class="panel">
 <p>One question first: which version of {l} are you using? Files from different versions look different inside, so this matters to us.</p>
@@ -1031,13 +1056,13 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
 <div class="row"><button>Start</button></div></form>"#,
             l = app.label(),
             act = vurl(&v, &format!("/flow/{}", app.key())),
-            ph = match app {
-                App::Inventor => "Inventor Professional 2025.5 (build 498)",
-                App::Fusion => "Fusion 2705.1.30",
-                App::SolidWorks => "SolidWorks 2024 SP3",
+            ph = match app.kind {
+                Kind::Inventor => "Inventor Professional 2025.5 (build 498)",
+                Kind::Fusion => "Fusion 2705.1.30",
+                Kind::SolidWorks => "SolidWorks 2024 SP3",
             }
         );
-        return Ok(Html(page(app.label(), &top_right(&v), &body)).into_response());
+        return Ok(Html(page(&app.label(), &top_right(&v), &body)).into_response());
     }
     let content = st.content();
     let c = st.conn()?;
@@ -1155,7 +1180,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         if r.group == 'A' && !b.asm_intro.is_empty() {
             items.push(format!("Open the part files from your {folder} folder. {}", b.asm_intro));
         }
-        if s.app == App::SolidWorks {
+        if s.app.kind == Kind::SolidWorks {
             items.extend(sw_items(b, r));
         } else {
             items.extend(how_steps(&r.how_html).into_iter().take_while(|x| !x.starts_with(TWIN_HOW)));
@@ -1227,7 +1252,7 @@ const TWIN_HOW: &str = "For each twin";
 /// On a twin's screen, the recipe's "For each twin, …" part of How (F12) as one short note,
 /// without the "open the a file" the numbered steps already say.
 fn twin_how(b: &Booklet, s: &Step) -> Option<String> {
-    if s.variant == 'a' || s.app == App::SolidWorks {
+    if s.variant == 'a' || s.app.kind == Kind::SolidWorks {
         return None;
     }
     let r = b.recipe(&s.recipe)?;
@@ -1284,7 +1309,7 @@ fn step_text(p: &Progress, s: &Step) -> String {
         if matches!(r.group, 'P' | 'F' | 'S') {
             t.push_str(&format!("Coordinates: {}\n", strip_tags(&b.coords_html)));
         }
-        if s.app == App::SolidWorks {
+        if s.app.kind == Kind::SolidWorks {
             t.push_str(&format!("SolidWorks mapping: {}\n{}\n", strip_tags(&b.sw_intro), strip_tags(&b.sw_table)));
         }
     }
@@ -1561,7 +1586,7 @@ async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
     drop(c);
-    let ver = card_versions(&v).get(app.key()).cloned().unwrap_or_else(|| app.label().to_string());
+    let ver = card_versions(&v).get(&app.key()).cloned().unwrap_or_else(|| app.label());
     let next = p.next_after(app, None).map(|n| {
         format!(r#"<a class="btn" href="{}">Continue: {}</a>"#, vurl(&v, &format!("/step/{}", n.key())), esc(&p.name(n)))
     });
@@ -1900,8 +1925,18 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
 /// Records a folder of files a volunteer sent before the portal, in booklet order (so a twin's
 /// base is in before the twin). Files already recorded byte for byte are left alone. With
 /// `keep_note`, files that don't match are kept with that note, as the volunteer would.
-pub async fn import_folder(st: &AppState, v: &Volunteer, dir: &std::path::Path, booklet: &str, keep_note: Option<&str>) -> Result<Vec<String>, String> {
+pub async fn import_folder(st: &AppState, v: &Volunteer, dir: &std::path::Path, booklet: &str, keep_note: Option<&str>, flow: Option<&str>) -> Result<Vec<String>, String> {
     let content = st.content();
+    // Which of their flows the files belong to: the one named, else each app once.
+    let mut apps = steps::parse_apps(&v.apps);
+    if let Some(f) = flow {
+        apps.retain(|a| a.key() == f);
+        if apps.is_empty() {
+            return Err(format!("{} has no flow {f} (they have: {})", v.handle, v.apps));
+        }
+    } else if apps.iter().enumerate().any(|(i, a)| apps[..i].iter().any(|b| b.kind == a.kind)) {
+        return Err(format!("{} has more than one year of the same app ({}); say which with --flow", v.handle, v.apps));
+    }
     let mut files: HashMap<String, std::path::PathBuf> = HashMap::new();
     for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let path = e.map_err(|e| e.to_string())?.path();
@@ -1913,7 +1948,7 @@ pub async fn import_folder(st: &AppState, v: &Volunteer, dir: &std::path::Path, 
     }
     let mut out = Vec::new();
     let mut used = std::collections::HashSet::new();
-    for s in steps::steps_for(&content.booklet, &steps::parse_apps(&v.apps)) {
+    for s in steps::steps_for(&content.booklet, &apps) {
         let Some((name, path)) = s.extensions().iter().find_map(|e| {
             let n = format!("{}.{e}", s.file_id()).to_ascii_lowercase();
             files.get(&n).map(|p| (n, p.clone()))
@@ -2025,7 +2060,7 @@ pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &S
     .map_err(|e| format!("check task: {e}"))?;
 
     let fid = s.file_id();
-    let outcome = if s.app == App::SolidWorks {
+    let outcome = if s.app.kind == Kind::SolidWorks {
         Outcome {
             verdict: Verdict::Unchecked,
             summary: "Got it. We check SolidWorks files by hand for now.".into(),
@@ -2193,7 +2228,7 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
         let step_txt = match &ctx {
             Some(s) => {
                 let mut t = base_txt.unwrap_or_default();
-                if let Some(ver) = versions.get(s.app.key()) {
+                if let Some(ver) = versions.get(&s.app.key()) {
                     t.push_str(&format!("Their {} version: {ver}\n", s.app.label()));
                 }
                 t
@@ -2750,6 +2785,25 @@ mod tests {
     }
 
     #[test]
+    fn a_year_becomes_part_of_the_flow_and_files_move_with_it() {
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "y", &"3".repeat(64)).unwrap();
+        let v = db::volunteer_by_handle(&c, "y").unwrap().unwrap();
+        db::set_apps(&c, v.id, "inventor,fusion").unwrap();
+        db::set_card(&c, v.id, r#"{"years":{"inventor":"2025","fusion":""},"versions":{"inventor":"Inventor 2025 (2025.5)","fusion":"Fusion 2705"}}"#).unwrap();
+        fake_upload(&c, v.id, "inventor:P01a");
+        fake_upload(&c, v.id, "fusion:F01a");
+        assert_eq!(migrate_flow_years(&c).unwrap(), 1);
+        assert_eq!(migrate_flow_years(&c).unwrap(), 0, "runs once");
+        let v = db::volunteer_by_handle(&c, "y").unwrap().unwrap();
+        assert_eq!(v.apps, "inventor-2025,fusion");
+        let steps: Vec<String> = db::uploads_for(&c, v.id).unwrap().into_iter().map(|u| u.step).collect();
+        assert_eq!(steps, ["inventor-2025:P01a", "fusion:F01a"]);
+        assert_eq!(card_versions(&v).get("inventor-2025").map(String::as_str), Some("Inventor 2025 (2025.5)"));
+        assert_eq!(folder_name(&v, App::from_key("inventor-2025").unwrap()), "Fixtures-Inventor-2025");
+    }
+
+    #[test]
     fn how_steps_keep_figure_references_whole() {
         assert_eq!(how_steps("Dimension 30: as in Fig. 1. Finish Sketch."), ["Dimension 30: as in Fig. 1.", "Finish Sketch."]);
     }
@@ -2768,11 +2822,11 @@ mod tests {
         ask_redo(&c, &content, &v, "fusion:F08c", "From a", false).unwrap();
         let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
         // F12 waits for F10a, so the redo comes first.
-        assert_eq!(p.next_after(App::Fusion, None).map(|s| s.key()).as_deref(), Some("fusion:F08c"));
+        assert_eq!(p.next_after(App { kind: Kind::Fusion, year: None }, None).map(|s| s.key()).as_deref(), Some("fusion:F08c"));
         fake_upload(&c, v.id, "fusion:F10a");
         let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
-        assert_eq!(p.next_after(App::Fusion, None).map(|s| s.key()).as_deref(), Some("fusion:F12a"));
-        assert_eq!(p.next_after(App::Fusion, Some("fusion:F12a")).map(|s| s.key()).as_deref(), Some("fusion:F12a"));
+        assert_eq!(p.next_after(App { kind: Kind::Fusion, year: None }, None).map(|s| s.key()).as_deref(), Some("fusion:F12a"));
+        assert_eq!(p.next_after(App { kind: Kind::Fusion, year: None }, Some("fusion:F12a")).map(|s| s.key()).as_deref(), Some("fusion:F12a"));
     }
 
     #[test]
@@ -2796,7 +2850,7 @@ mod tests {
         assert_eq!(st(&p, "inventor:P01a"), Status::Redo);
         assert_eq!(st(&p, "inventor:P01b"), Status::Redo);
         assert_eq!(st(&p, "inventor:P04a"), Status::Done);
-        assert_eq!(p.next_after(App::Inventor, None).map(|s| s.key()).as_deref(), Some("inventor:P01a"));
+        assert_eq!(p.next_after(App { kind: Kind::Inventor, year: None }, None).map(|s| s.key()).as_deref(), Some("inventor:P01a"));
         assert_eq!(p.blockers(&Step::parse("inventor:P01b").unwrap()).len(), 1);
         // Redone files get new names, never the first one's.
         assert_eq!(p.name(&Step::parse("inventor:P01a").unwrap()), "P01a-v2.ipt");
@@ -2811,7 +2865,7 @@ mod tests {
         let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
         assert_eq!(st(&p, "inventor:P01a"), Status::Done);
         assert!(p.blockers(&Step::parse("inventor:P01b").unwrap()).is_empty());
-        assert_eq!(p.next_after(App::Inventor, Some("inventor:P01a")).map(|s| s.key()).as_deref(), Some("inventor:P01b"));
+        assert_eq!(p.next_after(App { kind: Kind::Inventor, year: None }, Some("inventor:P01a")).map(|s| s.key()).as_deref(), Some("inventor:P01b"));
         assert_eq!(resolve_step(&content, &v, "P01b").unwrap(), "inventor:P01b");
 
         // A second redo goes one version up; the name stays after the redo is answered.
