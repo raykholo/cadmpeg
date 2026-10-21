@@ -1040,7 +1040,7 @@ fn version_check_html(v: &Volunteer, app: App, back: &str) -> String {
     let detail = card.pointer(&format!("/details/{}", app.key())).and_then(|x| x.as_str()).unwrap_or("").to_string();
     format!(
         r#"<div class="dropzone vcheck"><div class="big">Did {label} update since your last visit?</div>
-<p>It updates itself, so to be sure: open <b>Help → About</b>, copy the build and paste it here. We note it on every file. Once a session, about ten seconds.</p>
+<p>It updates itself, so to be sure: open <b>Help → About</b>, copy the build and paste it here. We note it on every file. We'll only ask once per session, and it should only take about ten seconds.</p>
 <form method="post" action="{act}" class="vform"><input type="hidden" name="back" value="{back}"><label for="vver">{label} build, from Help → About{last}</label><input type="text" id="vver" name="version" required maxlength="200" autocomplete="off" placeholder="paste it here"><button>Save and continue</button></form></div>"#,
         label = app.kind.label(),
         last = if detail.is_empty() { String::new() } else { format!(r#" <span class="muted">(last time: {})</span>"#, esc(&detail)) },
@@ -1260,11 +1260,16 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             items.push(format!("Save as {name} in your {folder} folder."));
         }
     } else {
+        // Most twins start from a; a few say "from <b>c</b>" (F10f), and the steps follow.
+        let base = steps::twin_base(r, s.variant);
         let twin = r.twins.iter().find(|t| t.letter == s.variant).map(|t| t.html.as_str()).unwrap_or("");
-        goal = format!(r#"The same part as <b class="mono">{}a</b>, with one change (step 2)."#, esc(&r.id));
+        let twin = twin.strip_prefix(&format!("from <b>{base}</b>")).map(|t| t.trim_start_matches([':', ',', ' '])).unwrap_or(twin);
+        let base_id = format!("{}{base}", r.id);
+        goal = format!(r#"The same part as <b class="mono">{}</b>, with one change (step 2)."#, esc(&base_id));
         items.push(format!(
-            r#"Open <b class="mono">{}</b> from your {folder} folder (not another twin)."#,
-            esc(&theirs(&format!("{}a", r.id)))
+            r#"Open <b class="mono">{}</b> from your {folder} folder{}."#,
+            esc(&theirs(&base_id)),
+            if base == 'a' { " (not another twin)" } else { "" }
         ));
         items.push(format!("Change only this: <b>{twin}</b>."));
         items.push(format!("<i>Save As</i> {name} in the same folder."));
@@ -1361,7 +1366,7 @@ fn step_text(p: &Progress, s: &Step) -> String {
                 t.push_str(&format!(
                     "This is twin {}: open {}, change only: {}, then Save As {}.\n",
                     s.variant,
-                    Step::parse(&format!("{}:{}a", s.app.key(), r.id)).map(|a| p.fid(&a)).unwrap_or_default(),
+                    Step::parse(&format!("{}:{}{}", s.app.key(), r.id, steps::twin_base(r, s.variant))).map(|a| p.fid(&a)).unwrap_or_default(),
                     strip_tags(&tw.html),
                     p.name(s)
                 ));
@@ -2947,13 +2952,26 @@ mod tests {
             fake_upload(&c, v.id, k);
         }
         ask_redo(&c, &content, &v, "fusion:F08c", "From a", false).unwrap();
-        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
-        // F12 waits for F10a, so the redo comes first.
-        assert_eq!(p.next_after(App { kind: Kind::Fusion, year: None }, None).map(|s| s.key()).as_deref(), Some("fusion:F08c"));
+        let fusion = App { kind: Kind::Fusion, year: None };
+        let next = |after: Option<&str>| {
+            let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+            p.next_after(fusion, after).map(|s| s.key())
+        };
+        // High-priority sets (F10, F12, F13) come before the F08c redo, each file once its base is in.
+        assert_eq!(next(None).as_deref(), Some("fusion:F10a"));
         fake_upload(&c, v.id, "fusion:F10a");
-        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
-        assert_eq!(p.next_after(App { kind: Kind::Fusion, year: None }, None).map(|s| s.key()).as_deref(), Some("fusion:F12a"));
-        assert_eq!(p.next_after(App { kind: Kind::Fusion, year: None }, Some("fusion:F12a")).map(|s| s.key()).as_deref(), Some("fusion:F12a"));
+        assert_eq!(next(None).as_deref(), Some("fusion:F10b"));
+        for k in ["fusion:F10b", "fusion:F10c", "fusion:F10d", "fusion:F10e", "fusion:F10f", "fusion:F10g"] {
+            fake_upload(&c, v.id, k);
+        }
+        assert_eq!(next(None).as_deref(), Some("fusion:F12a"));
+        for l in "abcdefghijkl".chars() {
+            fake_upload(&c, v.id, &format!("fusion:F12{l}"));
+        }
+        assert_eq!(next(None).as_deref(), Some("fusion:F13a"));
+        fake_upload(&c, v.id, "fusion:F13a");
+        fake_upload(&c, v.id, "fusion:F13b");
+        assert_eq!(next(None).as_deref(), Some("fusion:F08c"), "then the redo");
     }
 
     #[test]
