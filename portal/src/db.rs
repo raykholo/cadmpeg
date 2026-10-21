@@ -65,6 +65,14 @@ pub fn open(path: &Path) -> Res<Connection> {
     if !has_booklet {
         c.execute_batch("ALTER TABLE uploads ADD COLUMN booklet TEXT").map_err(e)?;
     }
+    // Added later: the app version each file was made with ("Fusion 2705.1.30").
+    let has_app_version: bool = c
+        .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='app_version'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_app_version {
+        c.execute_batch("ALTER TABLE uploads ADD COLUMN app_version TEXT").map_err(e)?;
+    }
     // Added later: the intercom flags on volunteers.
     for (col, def) in [("trusted", "INTEGER NOT NULL DEFAULT 0"), ("ic_muted", "INTEGER NOT NULL DEFAULT 0")] {
         let has: bool = c
@@ -256,10 +264,12 @@ pub struct Upload {
     pub kept: bool,
     /// The booklet version on screen when it was uploaded.
     pub booklet: Option<String>,
+    /// The app version they told us when it was uploaded.
+    pub app_version: Option<String>,
 }
 
 const UP_COLS: &str =
-    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet";
+    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet, app_version";
 
 fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
     Ok(Upload {
@@ -276,6 +286,7 @@ fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
         note: r.get(10)?,
         kept: r.get::<_, i64>(11)? != 0,
         booklet: r.get(12)?,
+        app_version: r.get(13)?,
     })
 }
 
@@ -290,13 +301,14 @@ pub struct NewUpload<'a> {
     pub outcome: &'a str,
     pub note: Option<&'a str>,
     pub booklet: &'a str,
+    pub app_version: Option<&'a str>,
 }
 
 pub fn insert_upload(c: &Connection, u: &NewUpload) -> Res<i64> {
     c.execute(
-        "INSERT INTO uploads(volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, booklet)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-        params![u.volunteer_id, u.step, u.original_name, u.stored_path, u.sha256, u.size, now(), u.verdict, u.outcome, u.note, u.booklet],
+        "INSERT INTO uploads(volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, booklet, app_version)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        params![u.volunteer_id, u.step, u.original_name, u.stored_path, u.sha256, u.size, now(), u.verdict, u.outcome, u.note, u.booklet, u.app_version],
     )
     .map_err(e)?;
     c.execute("DELETE FROM skips WHERE volunteer_id=?1 AND step=?2", params![u.volunteer_id, u.step])
