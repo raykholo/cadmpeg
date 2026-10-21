@@ -164,12 +164,18 @@ pub fn wake(st: &Arc<AppState>, v: &Volunteer) {
         }
         last.insert(v.id, now);
     }
-    let line = wake_line(v);
+    send_wake(st, &wake_line(v));
+}
+
+/// Records a wake line (for the puller) and runs `FH_WAKE_CMD` with it; if that fails, the
+/// line goes to the queue file.
+pub fn send_wake(st: &AppState, line: &str) {
     if let Ok(c) = st.conn() {
-        let _ = db::wake_add(&c, &line);
+        let _ = db::wake_add(&c, line);
     }
     let Some(cmd) = st.wake_cmd.clone() else { return };
-    let st = st.clone();
+    let queue = st.data_dir.join("intercom-wake.queue");
+    let line = line.to_string();
     tokio::spawn(async move {
         let ok = tokio::time::timeout(Duration::from_secs(30), tokio::process::Command::new(&cmd).arg(&line).output())
             .await
@@ -178,11 +184,22 @@ pub fn wake(st: &Arc<AppState>, v: &Volunteer) {
             .is_some_and(|o| o.status.success());
         if !ok {
             use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(st.data_dir.join("intercom-wake.queue")) {
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&queue) {
                 let _ = writeln!(f, "{} {line}", db::now());
             }
         }
     });
+}
+
+/// File ids the team is waiting for (`fixture-portal watch`): an upload of one wakes them.
+pub fn watched(c: &rusqlite::Connection) -> Vec<String> {
+    db::setting(c, "watch_files").ok().flatten().map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default()
+}
+
+/// The wake line for a watched upload: handle, step key and upload number only.
+pub fn upload_wake_line(v: &Volunteer, step_key: &str, upload_id: i64) -> String {
+    let h: String = v.handle.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    format!("upload: {h} sent {step_key} (upload {upload_id})")
 }
 
 // ---------- the volunteer side ----------
@@ -868,6 +885,38 @@ mod tests {
         // Not for volunteers or anyone without the admin link.
         assert_eq!(call(&st, Request::get(format!("/admin/{}/intercom/wakes", "d".repeat(64))).body(Body::empty()).unwrap()).await.0, StatusCode::NOT_FOUND);
         assert_eq!(call(&st, Request::get(format!("/admin/{t}/intercom/wakes")).body(Body::empty()).unwrap()).await.0, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn an_upload_the_team_is_waiting_for_wakes_them() {
+        let dir = tmp("watch");
+        let script = dir.join("wake.sh");
+        std::fs::write(&script, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> {}\n", dir.join("woken").display())).unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let st = state(&dir);
+        let st = Arc::new(AppState { wake_cmd: Some(script), ..Arc::try_unwrap(st).ok().unwrap() });
+        let t = "b".repeat(64);
+        let v = volunteer(&st, "up", &t, false);
+        db::set_apps(&st.conn().unwrap(), v.id, "inventor").unwrap();
+        db::set_setting(&st.conn().unwrap(), "watch_files", "P01b,P01a").unwrap();
+        let file = |name: &str| {
+            let body = format!("--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\r\nnot really a part\r\n--XX--\r\n");
+            Request::post("/").header("content-type", "multipart/form-data; boundary=XX").body(Body::from(body)).unwrap()
+        };
+        let (code, _) = call(&st, at(format!("/v/{t}/step/inventor:P02a/upload"), file("P02a.ipt"))).await;
+        assert_eq!(code, StatusCode::SEE_OTHER);
+        let (code, _) = call(&st, at(format!("/v/{t}/step/inventor:P01a/upload"), file("P01a.ipt"))).await;
+        assert_eq!(code, StatusCode::SEE_OTHER);
+        let woken = dir.join("woken");
+        for _ in 0..50 {
+            if woken.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let id = db::uploads_for(&st.conn().unwrap(), v.id).unwrap().into_iter().find(|u| u.step == "inventor:P01a").unwrap().id;
+        assert_eq!(std::fs::read_to_string(&woken).unwrap(), format!("upload: up sent inventor:P01a (upload {id})\n"), "only the watched file");
     }
 
     #[tokio::test]

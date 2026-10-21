@@ -103,6 +103,10 @@ first use and kept in the database. Push endpoints must be on a browser push ser
 Mozilla, Apple, Microsoft); anything else is refused, so the portal never posts to a host a
 volunteer chose. Gone subscriptions are dropped when the push service says so.
 
+**Waiting for a file.** `fixture-portal watch add F13a F13b` lists files the team is waiting for;
+an upload of one wakes `FH_WAKE_CMD` (and the puller) with `upload: HANDLE sent STEP (upload N)`.
+`watch list`, `watch remove F13a`.
+
 **Waking whoever answers.** With `FH_WAKE_CMD` set, a new message runs that command with one line,
 `intercom: HANDLE sent a message (thread N)`, at most once per thread every 30 seconds; the text
 itself never travels. `deploy/intercom-wake.sh` pushes that line onto the cross-session socket of

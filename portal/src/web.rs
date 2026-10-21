@@ -2200,6 +2200,10 @@ pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &S
             app_version: card_versions(v).get(&s.app.key()).map(String::as_str),
         },
     )?;
+    // A file the team is waiting for: wake them (handle, step and upload number only).
+    if crate::intercom::watched(&*st.conn()?).contains(&s.file_id()) {
+        crate::intercom::send_wake(st, &crate::intercom::upload_wake_line(v, &s.key(), id));
+    }
     Ok(id)
 }
 
