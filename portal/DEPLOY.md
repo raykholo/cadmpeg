@@ -6,13 +6,13 @@ server runs from a checkout of this repo.
 
 ## What the box needs
 
-- Debian 12 (or a Proxmox VM with it) with Docker and the compose plugin.
+- Debian 12 or 13 with Docker and the compose plugin. Ours: VM 230 "fixtures" on the b550 Proxmox (2 vCPU at low priority, 4 GB, 60 GB), built from the fleet cloud-init recipe. Its Proxmox firewall allows in only ssh from aurora and the Beszel hub, and out only the internet (no LAN or tailnet ranges, DNS excepted).
 - `apt install bubblewrap build-essential pkg-config curl git rsync`, and Rust from rustup
   (`curl https://sh.rustup.rs -sSf | sh`).
-- Unprivileged user namespaces for bubblewrap (the default on Debian 12). Check with
+- Unprivileged user namespaces for bubblewrap (the default on Debian 12 and 13). Check with
   `bwrap --ro-bind / / true`; it must print nothing.
 - The decoders the automatic check runs, built on the box from their repos (a binary built on a
-  newer distro may not start on Debian 12):
+  newer distro may not start on an older Debian):
   - `cadmpeg`: `cargo build --release`, then copy `target/release/cadmpeg` to
     `/opt/fixture-portal/bin/cadmpeg`.
   - `solidcraft-cli`: from the SolidCraft repo, `cargo build --release -p solidcraft-cli`, then copy
@@ -129,16 +129,22 @@ when the file changes, and `/booklet.pdf` serves the newest PDF.
 
 ## Backup
 
-`fixture-portal backup DIR` writes a consistent copy into an empty folder while the site runs. A
-nightly timer, as user `fixtures`:
+`fixture-portal backup DIR` writes a consistent copy into an empty folder while the site runs.
+`install.sh` sets up `fixture-portal-backup.timer`: every night at 03:30 it writes
+`/var/backups/fixture-portal/<date>` (database and every file) and keeps the last 14.
 
-```sh
-FH_DATA=/var/lib/fixture-portal /opt/fixture-portal/portal/target/release/fixture-portal \
-  backup /var/backups/fixture-portal/$(date +%F)
-```
+The VM can't reach the NAS, so aurora pulls them: `portal/deploy/pull-backup.sh fixtures-vm` (a
+daily user timer on aurora) copies them to `~/Backups/fixture-portal`, which aurora's restic backup
+carries off. Volunteer files are private unless the volunteer chose CC0; keep backups on our own
+machines.
 
-Copy those folders off the box with the machine's usual backup (restic or similar). Volunteer files
-are private unless the volunteer chose CC0; keep backups on our own machines.
+## Monitoring
+
+- Uptime Kuma: `https://fixtures.tailb5574c.ts.net/booklet.pdf`, expect 200 (the public `/` is a 404
+  by design).
+- Beszel agent on the VM (the hub pulls).
+- Registered in server-setup `ops/satellite-services.json`.
+- No watchtower: image tags are pinned; update by hand.
 
 ## Intercom wake
 

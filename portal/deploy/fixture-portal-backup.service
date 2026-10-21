@@ -1,0 +1,10 @@
+# Nightly copy of the portal's database and files (installed by deploy/install.sh).
+[Unit]
+Description=Back up the fixture portal
+
+[Service]
+Type=oneshot
+User=fixtures
+Group=fixtures
+EnvironmentFile=/etc/fixture-portal.env
+ExecStart=/opt/fixture-portal/portal/deploy/backup-nightly.sh
