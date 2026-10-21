@@ -374,7 +374,7 @@ var root=document.createElement("div");root.id="ic";
 root.innerHTML='<button type="button" id="ic-btn" aria-controls="ic-panel">Team chat <span class="ic-badge" hidden></span></button>'+
 '<section id="ic-panel" hidden aria-label="Team chat"><div class="ic-head"><div><b>Team chat</b> <small>· we'll answer here</small></div><span><button type="button" class="ic-notify" id="ic-notify" hidden>Notify me</button><button type="button" id="ic-close" aria-label="Close">×</button></span></div>'+
 '<div id="ic-list" aria-live="polite"></div><p id="ic-muted" class="ic-note" hidden>The team has paused this chat for now.</p>'+
-'<form id="ic-form"><textarea id="ic-text" maxlength="4096" rows="3" placeholder="Write to the team. **bold**, `code` and links work."></textarea>'+
+'<form id="ic-form"><textarea id="ic-text" maxlength="4096" rows="3" placeholder="Write to the team. Enter sends, Shift+Enter: new line."></textarea>'+
 '<div class="ic-row"><label class="ic-attach">Attach<input type="file" id="ic-file" hidden></label><span id="ic-fname" class="muted"></span><span class="ic-err" id="ic-err"></span><button type="submit">Send</button></div></form></section>';
 document.body.appendChild(root);
 var btn=document.getElementById("ic-btn"),panel=document.getElementById("ic-panel"),list=document.getElementById("ic-list"),
@@ -402,7 +402,7 @@ function show(o){open=o;panel.hidden=!o;btn.setAttribute("aria-expanded",o);if(o
 btn.onclick=function(){show(!open)};document.getElementById("ic-close").onclick=function(){show(false)};
 document.addEventListener("visibilitychange",function(){if(open&&!document.hidden&&unread)markSeen()});
 file.onchange=function(){fname.textContent=file.files[0]?file.files[0].name:""};
-ta.addEventListener("keydown",function(e){if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();form.requestSubmit()}});
+ta.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}});
 form.onsubmit=function(e){e.preventDefault();err.textContent="";var fd=new FormData();fd.append("text",ta.value);
 fd.append("ctx",document.title);if(file.files[0])fd.append("file",file.files[0],file.files[0].name);
 form.querySelector("button[type=submit]").disabled=true;
