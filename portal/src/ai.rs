@@ -42,7 +42,9 @@ volunteer asks for a person, set needs_person to true and say a person will foll
 
 impl Ai {
     pub fn from_env() -> Option<Ai> {
-        let key = std::env::var("ANTHROPIC_API_KEY").ok().filter(|k| !k.trim().is_empty())?;
+        let key = std::env::var("ANTHROPIC_API_KEY")
+            .ok()
+            .filter(|k| !k.trim().is_empty())?;
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(180))
             .build()
@@ -51,14 +53,18 @@ impl Ai {
             key,
             model: std::env::var("FH_MODEL").unwrap_or_else(|_| "claude-opus-5-5".into()),
             effort: std::env::var("FH_EFFORT").unwrap_or_else(|_| "medium".into()),
-            url: std::env::var("FH_API_URL").unwrap_or_else(|_| "https://api.anthropic.com/v1/messages".into()),
+            url: std::env::var("FH_API_URL")
+                .unwrap_or_else(|_| "https://api.anthropic.com/v1/messages".into()),
             client,
         })
     }
 
     /// Returns (answer, needs_person).
     pub async fn answer(&self, cx: &Context<'_>) -> Result<(String, bool), String> {
-        let mut text = format!("Booklet version {}.\n\nCurrent step:\n{}\n", cx.booklet_version, cx.step_text);
+        let mut text = format!(
+            "Booklet version {}.\n\nCurrent step:\n{}\n",
+            cx.booklet_version, cx.step_text
+        );
         if let Some(c) = cx.check_text {
             text.push_str(&format!("\nLatest automatic check of their upload:\n{c}\n"));
         }
@@ -68,7 +74,10 @@ impl Ai {
                 text.push_str(&format!("Volunteer: {q}\nAnswer: {a}\n"));
             }
         }
-        text.push_str(&format!("\nThe volunteer asks:\n<question>\n{}\n</question>", cx.question));
+        text.push_str(&format!(
+            "\nThe volunteer asks:\n<question>\n{}\n</question>",
+            cx.question
+        ));
 
         let mut content = Vec::new();
         if let Some((mime, bytes)) = cx.screenshot {
@@ -117,13 +126,22 @@ impl Ai {
             .await
             .map_err(|e| format!("request failed: {e}"))?;
         let status = resp.status();
-        let v: Value = resp.json().await.map_err(|e| format!("bad response ({status}): {e}"))?;
+        let v: Value = resp
+            .json()
+            .await
+            .map_err(|e| format!("bad response ({status}): {e}"))?;
         if !status.is_success() {
-            let msg = v.pointer("/error/message").and_then(Value::as_str).unwrap_or("unknown error");
+            let msg = v
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown error");
             return Err(format!("API {status}: {msg}"));
         }
         if v.get("stop_reason").and_then(Value::as_str) == Some("refusal") {
-            return Ok(("I can't answer that one here; a person will follow up.".into(), true));
+            return Ok((
+                "I can't answer that one here; a person will follow up.".into(),
+                true,
+            ));
         }
         let out: String = v
             .get("content")
@@ -136,9 +154,18 @@ impl Ai {
                     .collect()
             })
             .unwrap_or_default();
-        let parsed: Value = serde_json::from_str(&out).map_err(|e| format!("answer was not JSON: {e}"))?;
-        let answer = parsed.get("answer").and_then(Value::as_str).unwrap_or("").trim().to_string();
-        let needs = parsed.get("needs_person").and_then(Value::as_bool).unwrap_or(true);
+        let parsed: Value =
+            serde_json::from_str(&out).map_err(|e| format!("answer was not JSON: {e}"))?;
+        let answer = parsed
+            .get("answer")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let needs = parsed
+            .get("needs_person")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
         if answer.is_empty() {
             return Ok(("A person will follow up on this one.".into(), true));
         }

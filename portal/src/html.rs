@@ -32,7 +32,10 @@ pub fn strip_tags(s: &str) -> String {
             _ => {}
         }
     }
-    o.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+    o.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
 }
 
 /// The file screen: steps, figure, and drop zone side by side, no scrolling on a wide monitor;
@@ -363,7 +366,10 @@ mod tests {
 
     #[test]
     fn escapes_and_dates() {
-        assert_eq!(esc("<a href=\"x\">&'"), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;");
+        assert_eq!(
+            esc("<a href=\"x\">&'"),
+            "&lt;a href=&quot;x&quot;&gt;&amp;&#39;"
+        );
         assert_eq!(date(0), "1970-01-01");
         assert_eq!(date(1_792_454_400), "2026-10-20");
         assert_eq!(strip_tags("a <b>b</b> &amp; c"), "a b & c");

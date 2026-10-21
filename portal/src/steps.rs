@@ -80,7 +80,10 @@ impl App {
             Some((kind, year)) => {
                 let kind = Kind::from_key(kind)?;
                 let year: u16 = year.parse().ok()?;
-                kind.years().contains(&year).then_some(App { kind, year: Some(year) })
+                kind.years().contains(&year).then_some(App {
+                    kind,
+                    year: Some(year),
+                })
             }
             None => Kind::from_key(k).map(|kind| App { kind, year: None }),
         }
@@ -138,7 +141,11 @@ impl Step {
 
     /// The file name to save, e.g. "P04c.ipt" or, after a redo, "P04c-v2.ipt".
     pub fn file_name(&self, version: i64) -> String {
-        format!("{}.{}", self.versioned_id(version), self.extensions().first().copied().unwrap_or("bin"))
+        format!(
+            "{}.{}",
+            self.versioned_id(version),
+            self.extensions().first().copied().unwrap_or("bin")
+        )
     }
 
     pub fn parse(key: &str) -> Option<Step> {
@@ -149,14 +156,22 @@ impl Step {
         }
         let (recipe, v) = fid.split_at(3);
         let variant = v.chars().next()?;
-        Some(Step { app, recipe: recipe.to_string(), variant })
+        Some(Step {
+            app,
+            recipe: recipe.to_string(),
+            variant,
+        })
     }
 }
 
 fn steps_for_recipe(app: App, r: &Recipe) -> impl Iterator<Item = Step> + '_ {
     std::iter::once('a')
         .chain(r.twins.iter().map(|t| t.letter))
-        .map(move |v| Step { app, recipe: r.id.clone(), variant: v })
+        .map(move |v| Step {
+            app,
+            recipe: r.id.clone(),
+            variant: v,
+        })
 }
 
 pub fn steps_for(b: &Booklet, apps: &[App]) -> Vec<Step> {
@@ -173,7 +188,9 @@ pub fn steps_for(b: &Booklet, apps: &[App]) -> Vec<Step> {
 
 /// True if this step exists in the booklet.
 pub fn is_valid(b: &Booklet, s: &Step) -> bool {
-    let Some(r) = b.recipe(&s.recipe) else { return false };
+    let Some(r) = b.recipe(&s.recipe) else {
+        return false;
+    };
     if !s.app.groups().contains(&r.group) {
         return false;
     }
@@ -248,20 +265,37 @@ pub fn section(recipe: &str) -> &'static str {
 /// The files this one starts from, in the same app: a twin needs its `a`; a recipe that names
 /// another file ("Copy of P01a", "S01a + Flange", "Place P01a and P02a", "P03a + P16") needs those.
 pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {
-    let Some(r) = b.recipe(&s.recipe) else { return vec![] };
+    let Some(r) = b.recipe(&s.recipe) else {
+        return vec![];
+    };
     if s.variant != 'a' {
         if twin_is_fresh(r, s.variant) {
             return vec![];
         }
-        return vec![Step { app: s.app, recipe: s.recipe.clone(), variant: twin_base(r, s.variant) }];
+        return vec![Step {
+            app: s.app,
+            recipe: s.recipe.clone(),
+            variant: twin_base(r, s.variant),
+        }];
     }
-    let Ok(re) = regex::Regex::new(r"\b([PSAF]\d\d)([a-z])?\b") else { return vec![] };
+    let Ok(re) = regex::Regex::new(r"\b([PSAF]\d\d)([a-z])?\b") else {
+        return vec![];
+    };
     let text = crate::html::strip_tags(&r.make_html);
     let mut out: Vec<Step> = Vec::new();
     for c in re.captures_iter(&text) {
-        let Some(id) = c.get(1).map(|m| m.as_str().to_string()) else { continue };
-        let variant = c.get(2).and_then(|m| m.as_str().chars().next()).unwrap_or('a');
-        let d = Step { app: s.app, recipe: id, variant };
+        let Some(id) = c.get(1).map(|m| m.as_str().to_string()) else {
+            continue;
+        };
+        let variant = c
+            .get(2)
+            .and_then(|m| m.as_str().chars().next())
+            .unwrap_or('a');
+        let d = Step {
+            app: s.app,
+            recipe: id,
+            variant,
+        };
         if d.recipe != s.recipe && is_valid(b, &d) && !out.iter().any(|x| x.key() == d.key()) {
             out.push(d);
         }
@@ -277,18 +311,27 @@ pub fn twin_base(r: &Recipe, letter: char) -> char {
         .find(|t| t.letter == letter)
         .and_then(|t| t.html.strip_prefix("from <b>"))
         .and_then(|rest| rest.chars().next())
-        .filter(|c| c.is_ascii_lowercase() && *c != letter && (*c == 'a' || r.twins.iter().any(|t| t.letter == *c)))
+        .filter(|c| {
+            c.is_ascii_lowercase()
+                && *c != letter
+                && (*c == 'a' || r.twins.iter().any(|t| t.letter == *c))
+        })
         .unwrap_or('a')
 }
 
 /// A twin made in a new design rather than from a file (the booklet writes "new design: …"),
 /// e.g. a primitive placed on a sketch point.
 pub fn twin_is_fresh(r: &Recipe, letter: char) -> bool {
-    r.twins.iter().find(|t| t.letter == letter).is_some_and(|t| t.html.starts_with("new design"))
+    r.twins
+        .iter()
+        .find(|t| t.letter == letter)
+        .is_some_and(|t| t.html.starts_with("new design"))
 }
 
 pub fn parse_apps(csv: &str) -> Vec<App> {
-    csv.split(',').filter_map(|k| App::from_key(k.trim())).collect()
+    csv.split(',')
+        .filter_map(|k| App::from_key(k.trim()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -300,7 +343,12 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../recipes.html");
         let src = std::fs::read_to_string(path).expect("booklet");
         let b = crate::booklet::parse(&src).expect("parse");
-        let keys = |k: &str| deps(&b, &Step::parse(k).expect("step")).iter().map(|s| s.key()).collect::<Vec<_>>();
+        let keys = |k: &str| {
+            deps(&b, &Step::parse(k).expect("step"))
+                .iter()
+                .map(|s| s.key())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(keys("inventor:P01b"), ["inventor:P01a"]);
         assert_eq!(keys("inventor:P04c"), ["inventor:P04a"]);
         assert!(keys("inventor:P01a").is_empty());
@@ -317,14 +365,23 @@ mod tests {
         assert_eq!(keys("fusion:F08c"), ["fusion:F08a"]);
         assert_eq!(keys("fusion:F13b"), ["fusion:F13a"]);
         assert!(keys("fusion:F14b").is_empty() && keys("fusion:F14d").is_empty());
-        assert!(b.recipe("F12").is_some_and(|r| r.priority && r.twins.len() == 11 && r.make_html.starts_with("Copy of F10a")));
+        assert!(b.recipe("F12").is_some_and(|r| r.priority
+            && r.twins.len() == 11
+            && r.make_html.starts_with("Copy of F10a")));
         assert!(Step::parse("fusion:F12l").is_some_and(|s| s.file_name(1) == "F12l.f3z"));
         assert_eq!(keys("solidworks:P09a"), ["solidworks:P01a"]);
     }
 
     #[test]
     fn keys_round_trip() {
-        let s = Step { app: App { kind: Kind::Fusion, year: None }, recipe: "F10".into(), variant: 'e' };
+        let s = Step {
+            app: App {
+                kind: Kind::Fusion,
+                year: None,
+            },
+            recipe: "F10".into(),
+            variant: 'e',
+        };
         assert_eq!(s.key(), "fusion:F10e");
         let p = Step::parse("fusion:F10e").expect("parse");
         assert_eq!(p.file_name(1), "F10e.f3z");
@@ -334,10 +391,19 @@ mod tests {
         assert!(Step::parse("inventor:P0éa").is_none());
         // A year is part of the flow: Inventor 2022 and 2025 are separate sets of files.
         let a = Step::parse("inventor-2025:P04c").expect("parse");
-        assert_eq!((a.app.kind, a.app.year, a.app.label()), (Kind::Inventor, Some(2025), "Inventor 2025".to_string()));
+        assert_eq!(
+            (a.app.kind, a.app.year, a.app.label()),
+            (Kind::Inventor, Some(2025), "Inventor 2025".to_string())
+        );
         assert_eq!(a.key(), "inventor-2025:P04c");
-        assert_ne!(a.key(), Step::parse("inventor-2022:P04c").expect("parse").key());
-        assert!(Step::parse("inventor-1999:P04c").is_none() && Step::parse("fusion-2025:F01a").is_none());
+        assert_ne!(
+            a.key(),
+            Step::parse("inventor-2022:P04c").expect("parse").key()
+        );
+        assert!(
+            Step::parse("inventor-1999:P04c").is_none()
+                && Step::parse("fusion-2025:F01a").is_none()
+        );
         assert_eq!(parse_apps("inventor-2025, inventor-2022,fusion").len(), 3);
     }
 }

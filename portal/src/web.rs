@@ -55,8 +55,12 @@ fn mtime(p: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
-pub fn load_content(booklet: &std::path::Path, expect: &std::path::Path) -> Result<Content, String> {
-    let src = std::fs::read_to_string(booklet).map_err(|e| format!("{}: {e}", booklet.display()))?;
+pub fn load_content(
+    booklet: &std::path::Path,
+    expect: &std::path::Path,
+) -> Result<Content, String> {
+    let src =
+        std::fs::read_to_string(booklet).map_err(|e| format!("{}: {e}", booklet.display()))?;
     let b = crate::booklet::parse(&src)?;
     let ex: ExpectFile = match std::fs::read_to_string(expect) {
         Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{}: {e}", expect.display()))?,
@@ -90,7 +94,10 @@ impl From<String> for AppError {
 }
 
 pub fn not_found() -> AppError {
-    AppError(StatusCode::NOT_FOUND, "This link isn't valid. Ask for a new one.".into())
+    AppError(
+        StatusCode::NOT_FOUND,
+        "This link isn't valid. Ask for a new one.".into(),
+    )
 }
 
 fn bad(msg: &str) -> AppError {
@@ -102,7 +109,9 @@ type R = Result<Response, AppError>;
 
 impl AppState {
     pub fn conn(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
-        self.db.lock().map_err(|_| AppError(StatusCode::INTERNAL_SERVER_ERROR, "database lock".into()))
+        self.db
+            .lock()
+            .map_err(|_| AppError(StatusCode::INTERNAL_SERVER_ERROR, "database lock".into()))
     }
 
     /// The booklet and expected values, re-read when either file changed on disk.
@@ -160,15 +169,32 @@ pub fn router(state: Arc<AppState>) -> Router {
 fn routes(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(root))
-        .route("/robots.txt", get(|| async { "User-agent: *\nDisallow: /\n" }))
+        .route(
+            "/robots.txt",
+            get(|| async { "User-agent: *\nDisallow: /\n" }),
+        )
         .route("/healthz", get(healthz))
         .route("/booklet.pdf", get(booklet_pdf))
-        .route("/og.png", get(|| async { ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")], OG_CARD) }))
+        .route(
+            "/og.png",
+            get(|| async {
+                (
+                    [
+                        (header::CONTENT_TYPE, "image/png"),
+                        (header::CACHE_CONTROL, "public, max-age=86400"),
+                    ],
+                    OG_CARD,
+                )
+            }),
+        )
         .route("/v/{token}", get(vol_home))
         .route("/v/{token}/card", post(vol_card))
         .route("/v/{token}/about", get(vol_about))
         .route("/v/{token}/apps", get(vol_apps_page).post(vol_apps))
-        .route("/v/{token}/flow/{app}", get(vol_flow).post(vol_flow_version))
+        .route(
+            "/v/{token}/flow/{app}",
+            get(vol_flow).post(vol_flow_version),
+        )
         .route("/v/{token}/flow/{app}/check", post(vol_version_check))
         .route("/v/{token}/toc/{app}", get(vol_toc))
         .route("/v/{token}/step/{step}", get(vol_step))
@@ -184,7 +210,10 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}/activity", get(admin_activity))
         .route("/admin/{atoken}/v/{handle}", get(admin_vol))
         .route("/admin/{atoken}/v/{handle}/redo", post(admin_redo))
-        .route("/admin/{atoken}/v/{handle}/redo/{rid}/withdraw", post(admin_withdraw))
+        .route(
+            "/admin/{atoken}/v/{handle}/redo/{rid}/withdraw",
+            post(admin_withdraw),
+        )
         .route("/admin/{atoken}/q/{qid}/answer", post(admin_answer))
         .route("/admin/{atoken}/shot/{qid}", get(admin_shot))
         .route("/admin/{atoken}/file/{uid}", get(admin_file))
@@ -202,20 +231,36 @@ fn latest_pdf(st: &AppState) -> Option<(PathBuf, String)> {
     if named(&current).is_file() {
         return Some((named(&current), current));
     }
-    let key = |v: &str| v.split('.').map(|n| n.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+    let key = |v: &str| {
+        v.split('.')
+            .map(|n| n.parse::<u32>().unwrap_or(0))
+            .collect::<Vec<_>>()
+    };
     std::fs::read_dir(dir)
         .ok()?
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
-        .filter_map(|n| Some(n.strip_prefix("cad-fixture-recipes-v")?.strip_suffix(".pdf")?.to_string()))
+        .filter_map(|n| {
+            Some(
+                n.strip_prefix("cad-fixture-recipes-v")?
+                    .strip_suffix(".pdf")?
+                    .to_string(),
+            )
+        })
         .max_by_key(|v| key(v))
         .map(|v| (named(&v), v))
 }
 
 /// "Download the latest booklet (PDF) · v1.8, 2026-10-21", or nothing if there is no PDF.
 fn booklet_link(st: &AppState) -> String {
-    let Some((_, ver)) = latest_pdf(st) else { return String::new() };
+    let Some((_, ver)) = latest_pdf(st) else {
+        return String::new();
+    };
     let b = &st.content().booklet;
-    let date = if ver == b.version && !b.date.is_empty() { format!(", {}", esc(&b.date)) } else { String::new() };
+    let date = if ver == b.version && !b.date.is_empty() {
+        format!(", {}", esc(&b.date))
+    } else {
+        String::new()
+    };
     format!(
         r#"<p class="booklet"><a href="/booklet.pdf" download>Download the latest booklet (PDF)</a> <span class="muted">· v{}{date}</span></p>"#,
         esc(&ver)
@@ -228,7 +273,10 @@ async fn booklet_pdf(State(st): St) -> R {
     Ok((
         [
             (header::CONTENT_TYPE, "application/pdf".to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"cad-fixture-recipes-v{ver}.pdf\"")),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"cad-fixture-recipes-v{ver}.pdf\""),
+            ),
             (header::CACHE_CONTROL, "no-cache".to_string()),
         ],
         bytes,
@@ -245,7 +293,11 @@ pub fn log(st: &AppState, vid: i64, kind: &str, detail: &str) {
 
 /// A short description of the browser, from its user agent ("Chrome on macOS").
 fn browser(req: &axum::extract::Request) -> String {
-    let ua = req.headers().get(header::USER_AGENT).and_then(|h| h.to_str().ok()).unwrap_or("");
+    let ua = req
+        .headers()
+        .get(header::USER_AGENT)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
     let name = ["Edg/", "OPR/", "Firefox/", "Chrome/", "Safari/"]
         .iter()
         .find(|k| ua.contains(*k))
@@ -257,11 +309,18 @@ fn browser(req: &axum::extract::Request) -> String {
             _ => "Safari",
         })
         .unwrap_or("a browser");
-    let os = [("Windows", "Windows"), ("Mac OS X", "macOS"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Linux", "Linux")]
-        .iter()
-        .find(|(k, _)| ua.contains(k))
-        .map(|(_, v)| *v)
-        .unwrap_or("an unknown system");
+    let os = [
+        ("Windows", "Windows"),
+        ("Mac OS X", "macOS"),
+        ("iPhone", "iPhone"),
+        ("iPad", "iPad"),
+        ("Android", "Android"),
+        ("Linux", "Linux"),
+    ]
+    .iter()
+    .find(|(k, _)| ua.contains(k))
+    .map(|(_, v)| *v)
+    .unwrap_or("an unknown system");
     format!("{name} on {os}")
 }
 
@@ -282,7 +341,11 @@ fn cookie_value(req: &axum::extract::Request, name: &str) -> Option<String> {
 
 /// Secure cookies everywhere except plain-http loopback (local testing).
 fn cookie_attrs(req: &axum::extract::Request) -> &'static str {
-    let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
+    let host = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or("");
     if host.starts_with("127.0.0.1") || host.starts_with("localhost") {
         "Path=/; HttpOnly; SameSite=Lax"
     } else {
@@ -291,7 +354,11 @@ fn cookie_attrs(req: &axum::extract::Request) -> &'static str {
 }
 
 fn signed_out(status: StatusCode, msg: &str) -> Response {
-    let body = page("Sign in", "", &format!("<h1>Open your personal link</h1><p>{msg}</p>"));
+    let body = page(
+        "Sign in",
+        "",
+        &format!("<h1>Open your personal link</h1><p>{msg}</p>"),
+    );
     (status, Html(body)).into_response()
 }
 
@@ -299,9 +366,17 @@ fn signed_out(status: StatusCode, msg: &str) -> Response {
 /// cookie and redirects to the same page under `/me/…`, so the link leaves the address bar.
 /// `/me/…` is then served as that volunteer's `/v/<link>/…`. Requests that aren't page loads
 /// (scripts, the chat's data, uploads from a page opened before) still work under `/v/`.
-async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+async fn signin(
+    State(st): St,
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
     let path = req.uri().path().to_string();
-    let query = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+    let query = req
+        .uri()
+        .query()
+        .map(|q| format!("?{q}"))
+        .unwrap_or_default();
     if path == "/me/signout" {
         if let (Some(sid), Ok(c)) = (cookie_value(&req, COOKIE), st.conn()) {
             if let Ok(Some(v)) = db::session_volunteer(&c, &sid) {
@@ -309,7 +384,10 @@ async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::midd
             }
             let _ = db::session_end(&c, &sid);
         }
-        let mut r = signed_out(StatusCode::OK, "You're signed out on this browser. Your personal link signs you in again.");
+        let mut r = signed_out(
+            StatusCode::OK,
+            "You're signed out on this browser. Your personal link signs you in again.",
+        );
         if let Ok(v) = format!("{COOKIE}=; Max-Age=0; {}", cookie_attrs(&req)).parse() {
             r.headers_mut().insert(header::SET_COOKIE, v);
         }
@@ -319,7 +397,11 @@ async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::midd
         // "/me/" is the progress page, like "/me".
         let rest = if path == "/me/" { "" } else { &path[3..] };
         let token = cookie_value(&req, COOKIE)
-            .and_then(|sid| st.conn().ok().and_then(|c| db::session_volunteer(&c, &sid).ok().flatten()))
+            .and_then(|sid| {
+                st.conn()
+                    .ok()
+                    .and_then(|c| db::session_volunteer(&c, &sid).ok().flatten())
+            })
             .map(|v| v.token);
         let Some(token) = token else {
             return signed_out(
@@ -335,10 +417,23 @@ async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::midd
     if let Some(after) = path.strip_prefix("/v/") {
         let (token, rest) = after
             .split_once('/')
-            .map(|(t, r)| (t, if r.is_empty() { String::new() } else { format!("/{r}") }))
+            .map(|(t, r)| {
+                (
+                    t,
+                    if r.is_empty() {
+                        String::new()
+                    } else {
+                        format!("/{r}")
+                    },
+                )
+            })
             .unwrap_or((after, String::new()));
         let page_load = req.method() == axum::http::Method::GET
-            && req.headers().get(header::ACCEPT).and_then(|a| a.to_str().ok()).is_some_and(|a| a.contains("text/html"));
+            && req
+                .headers()
+                .get(header::ACCEPT)
+                .and_then(|a| a.to_str().ok())
+                .is_some_and(|a| a.contains("text/html"));
         if page_load && token.len() >= 32 {
             let ua = browser(&req);
             let made = st.conn().ok().and_then(|c| {
@@ -350,7 +445,9 @@ async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::midd
             });
             if let Some(sid) = made {
                 let mut r = Redirect::to(&format!("/me{rest}{query}")).into_response();
-                if let Ok(v) = format!("{COOKIE}={sid}; Max-Age=31536000; {}", cookie_attrs(&req)).parse() {
+                if let Ok(v) =
+                    format!("{COOKIE}={sid}; Max-Age=31536000; {}", cookie_attrs(&req)).parse()
+                {
                     r.headers_mut().insert(header::SET_COOKIE, v);
                 }
                 return r;
@@ -374,7 +471,10 @@ async fn healthz(State(st): St) -> Response {
     if stopping() {
         return (StatusCode::SERVICE_UNAVAILABLE, "stopping").into_response();
     }
-    match st.conn().map(|c| c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0)).is_ok()) {
+    match st
+        .conn()
+        .map(|c| c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0)).is_ok())
+    {
         Ok(true) => (StatusCode::OK, "ok").into_response(),
         _ => (StatusCode::SERVICE_UNAVAILABLE, "database").into_response(),
     }
@@ -385,7 +485,10 @@ const OG_CARD: &[u8] = include_bytes!("../assets/og-card.png");
 
 /// Link-preview tags for the front page (Discord, chat apps, social sites).
 fn preview_tags() -> String {
-    let base = std::env::var("FH_BASE_URL").unwrap_or_default().trim_end_matches('/').to_string();
+    let base = std::env::var("FH_BASE_URL")
+        .unwrap_or_default()
+        .trim_end_matches('/')
+        .to_string();
     let (title, desc) = (
         "CAD Fixture Recipes",
         "Make tiny, known CAD files from short recipes in Inventor, Fusion, or SolidWorks. Each one is checked in seconds and helps test open readers for native CAD files.",
@@ -398,7 +501,10 @@ fn preview_tags() -> String {
 
 /// The public front page: what the project is, how helping works, what's still needed.
 async fn root(State(st): St) -> Html<String> {
-    let coverage = st.conn().map(|c| coverage_html(&c, &st.content().booklet, &[])).unwrap_or_default();
+    let coverage = st
+        .conn()
+        .map(|c| coverage_html(&c, &st.content().booklet, &[]))
+        .unwrap_or_default();
     Html(crate::html::page_full(
         "CAD Fixture Recipes",
         &preview_tags(),
@@ -489,7 +595,11 @@ impl Progress {
             .and_then(|k| steps.iter().position(|s| s.key() == k))
             .map(|i| i + 1)
             .unwrap_or(0);
-        let all: Vec<&Step> = steps[start..].iter().chain(steps[..start].iter()).copied().collect();
+        let all: Vec<&Step> = steps[start..]
+            .iter()
+            .chain(steps[..start].iter())
+            .copied()
+            .collect();
         let ready = |s: &&&Step, want: Status| self.of(s) == want && self.blockers(s).is_empty();
         // 1. The baseline everyone makes, 2. high-priority sets, 3. redos the team asked for (a
         // twin's redo waits for its redone base), 4. the files the fewest other helpers have,
@@ -522,7 +632,11 @@ impl Progress {
     fn blockers(&self, s: &Step) -> Vec<&Step> {
         self.deps
             .get(&s.key())
-            .map(|d| d.iter().filter(|x| !matches!(self.of(x), Status::Done | Status::Unchecked)).collect())
+            .map(|d| {
+                d.iter()
+                    .filter(|x| !matches!(self.of(x), Status::Done | Status::Unchecked))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -576,7 +690,9 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
     for r in db::redos_for(c, v.id)? {
         let n = versions.entry(r.step.clone()).or_insert(1);
         *n = (*n).max(r.version);
-        let newer = latest.get(&r.step).is_some_and(|u| r.after_upload.is_none_or(|a| u.id > a));
+        let newer = latest
+            .get(&r.step)
+            .is_some_and(|u| r.after_upload.is_none_or(|a| u.id > a));
         if !newer {
             status.insert(r.step.clone(), Status::Redo);
             redos.insert(r.step.clone(), r);
@@ -588,7 +704,9 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
     for s in &steps {
         let d = steps::deps(&content.booklet, s);
         let has_upload = latest.contains_key(&s.key());
-        let blocked = d.iter().any(|x| !matches!(status.get(&x.key()), Some(Status::Done | Status::Unchecked)));
+        let blocked = d
+            .iter()
+            .any(|x| !matches!(status.get(&x.key()), Some(Status::Done | Status::Unchecked)));
         if blocked && !has_upload {
             status.insert(s.key(), Status::Locked);
         }
@@ -596,11 +714,25 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
     }
     let baseline: Vec<String> = apps
         .iter()
-        .flat_map(|a| baseline_for(c, a.kind).into_iter().map(move |id| format!("{}:{id}", a.key())))
+        .flat_map(|a| {
+            baseline_for(c, a.kind)
+                .into_iter()
+                .map(move |id| format!("{}:{id}", a.key()))
+        })
         .filter(|k| steps.iter().any(|s| s.key() == *k))
         .collect();
     let others = db::step_helpers(c, v.id)?;
-    Ok(Progress { booklet: content.booklet.clone(), steps, deps, status, latest, redos, versions, baseline, others })
+    Ok(Progress {
+        booklet: content.booklet.clone(),
+        steps,
+        deps,
+        status,
+        latest,
+        redos,
+        versions,
+        baseline,
+        others,
+    })
 }
 
 fn chip_class(s: Status) -> &'static str {
@@ -638,7 +770,15 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         return Ok(Html(card_page(&v, &content.booklet)).into_response());
     }
     if steps::parse_apps(&v.apps).is_empty() {
-        return Ok(Html(apps_page(&v, &coverage_html(&*st.conn()?, &st.content().booklet, &steps::parse_apps(&v.apps)))).into_response());
+        return Ok(Html(apps_page(
+            &v,
+            &coverage_html(
+                &*st.conn()?,
+                &st.content().booklet,
+                &steps::parse_apps(&v.apps),
+            ),
+        ))
+        .into_response());
     }
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
@@ -674,7 +814,9 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             let left: Vec<&Step> = p
                 .app_steps(app)
                 .into_iter()
-                .filter(|s| s.recipe == r.id && !matches!(p.of(s), Status::Done | Status::Unchecked))
+                .filter(|s| {
+                    s.recipe == r.id && !matches!(p.of(s), Status::Done | Status::Unchecked)
+                })
                 .collect();
             if let Some(first) = left.first() {
                 body.push_str(&format!(
@@ -705,9 +847,11 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             vurl(&v, &format!("/toc/{}", app.key())),
             total
         ));
-
     }
-    let answered: Vec<&Question> = qs.iter().filter(|q| q.answer.is_some() || q.ai_answer.is_some()).collect();
+    let answered: Vec<&Question> = qs
+        .iter()
+        .filter(|q| q.answer.is_some() || q.ai_answer.is_some())
+        .collect();
     if !answered.is_empty() {
         body.push_str("<h2>Answers to your questions</h2>");
         for q in answered.iter().rev().take(5) {
@@ -733,11 +877,21 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             "Your files: private, testing only. Change"
         }
     ));
-    body.push_str(&coverage_html(&*st.conn()?, &st.content().booklet, &steps::parse_apps(&v.apps)));
+    body.push_str(&coverage_html(
+        &*st.conn()?,
+        &st.content().booklet,
+        &steps::parse_apps(&v.apps),
+    ));
     let qs_general: Vec<Question> = qs.iter().filter(|q| q.step == "general").cloned().collect();
     // Trusted volunteers have the team chat for anything general.
     if !v.trusted {
-        body.push_str(&widget(&v, "general", "General question", &qs_general, false));
+        body.push_str(&widget(
+            &v,
+            "general",
+            "General question",
+            &qs_general,
+            false,
+        ));
     }
     Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
 }
@@ -745,9 +899,15 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
 /// The baseline for an app: the few files every helper makes first, so different builds can be
 /// compared on the same parts. Set with `fixture-portal baseline KIND ID…`; these are the defaults.
 pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
-    let set = db::setting(c, &format!("baseline_{}", kind.key())).ok().flatten();
+    let set = db::setting(c, &format!("baseline_{}", kind.key()))
+        .ok()
+        .flatten();
     match set {
-        Some(s) => s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+        Some(s) => s
+            .split(',')
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect(),
         None => match kind {
             Kind::Fusion => ["F01a", "F01b", "F03a", "F07a", "F10a"],
             Kind::Inventor | Kind::SolidWorks => ["P01a", "P01b", "P03a", "S01a", "A01a"],
@@ -764,8 +924,15 @@ fn priority_panel(p: &Progress, v: &Volunteer) -> String {
     let mut start: Option<&Step> = None;
     // The baseline: the same few files from every helper, so their builds can be compared.
     for app in steps::parse_apps(&v.apps) {
-        let base: Vec<&Step> = p.steps.iter().filter(|s| s.app == app && p.baseline.contains(&s.key())).collect();
-        let left: Vec<&&Step> = base.iter().filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked)).collect();
+        let base: Vec<&Step> = p
+            .steps
+            .iter()
+            .filter(|s| s.app == app && p.baseline.contains(&s.key()))
+            .collect();
+        let left: Vec<&&Step> = base
+            .iter()
+            .filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked))
+            .collect();
         if left.is_empty() {
             continue;
         }
@@ -774,7 +941,12 @@ fn priority_panel(p: &Progress, v: &Volunteer) -> String {
             .iter()
             .map(|s| {
                 let done = matches!(p.of(s), Status::Done | Status::Unchecked);
-                format!(r#"<a class="chip {}" href="{}">{}</a>"#, if done { "done" } else { "" }, vurl(v, &format!("/step/{}", s.key())), esc(&p.fid(s)))
+                format!(
+                    r#"<a class="chip {}" href="{}">{}</a>"#,
+                    if done { "done" } else { "" },
+                    vurl(v, &format!("/step/{}", s.key())),
+                    esc(&p.fid(s))
+                )
             })
             .collect();
         rows.push_str(&format!(
@@ -823,11 +995,21 @@ fn priority_panel(p: &Progress, v: &Volunteer) -> String {
         return String::new();
     }
     let btn = start
-        .map(|s| format!(r#"<div class="row"><a class="btn" href="{}">Start with {}</a></div>"#, vurl(v, &format!("/step/{}", s.key())), esc(&p.name(s))))
+        .map(|s| {
+            format!(
+                r#"<div class="row"><a class="btn" href="{}">Start with {}</a></div>"#,
+                vurl(v, &format!("/step/{}", s.key())),
+                esc(&p.name(s))
+            )
+        })
         .unwrap_or_default();
     format!(
         r#"<div class="panel prio-panel"><h2 style="margin-top:0"><span class="prio">High priority</span>Start here</h2><p>These help us most right now. Please do them first{}.</p><ul>{rows}</ul>{btn}</div>"#,
-        if p.redos.is_empty() { "" } else { ", then the files we asked for again below" }
+        if p.redos.is_empty() {
+            ""
+        } else {
+            ", then the files we asked for again below"
+        }
     )
 }
 
@@ -839,20 +1021,44 @@ fn redo_panel(p: &Progress, v: &Volunteer) -> String {
     }
     let mut h = format!(
         r#"<div class="panel redo-panel"><h2 style="margin-top:0">We'd like {} again</h2><p>Your first versions stay with us. Redo each one from the recipe on its screen and drop it there; files that start from another wait until that one is redone. Each redo gets a new name ending in <span class="mono">-v2</span>, so keep your first files as they are.</p><ol class="redolist">"#,
-        if open.len() == 1 { "one file".to_string() } else { format!("{} files", open.len()) }
+        if open.len() == 1 {
+            "one file".to_string()
+        } else {
+            format!("{} files", open.len())
+        }
     );
-    let link = |s: &Step| format!(r#"<a class="mono" href="{}"><b>{}</b></a>"#, vurl(v, &format!("/step/{}", s.key())), esc(&p.fid(s)));
+    let link = |s: &Step| {
+        format!(
+            r#"<a class="mono" href="{}"><b>{}</b></a>"#,
+            vurl(v, &format!("/step/{}", s.key())),
+            esc(&p.fid(s))
+        )
+    };
     // A twin waiting for its own redone 'a' is listed under that 'a'.
-    let waits_on_own_a = |s: &Step| s.variant != 'a' && p.blockers(s).iter().any(|b| b.recipe == s.recipe && b.variant == 'a');
+    let waits_on_own_a = |s: &Step| {
+        s.variant != 'a'
+            && p.blockers(s)
+                .iter()
+                .any(|b| b.recipe == s.recipe && b.variant == 'a')
+    };
     // A twin asked for because its 'a' was redone, now that the new 'a' is in.
-    let remade = |s: &Step, r: &Redo| s.variant != 'a' && !waits_on_own_a(s) && r.reason.starts_with(&format!("{}a is being redone", s.recipe));
+    let remade = |s: &Step, r: &Redo| {
+        s.variant != 'a'
+            && !waits_on_own_a(s)
+            && r.reason
+                .starts_with(&format!("{}a is being redone", s.recipe))
+    };
     let mut listed: Vec<String> = Vec::new();
     for (s, r) in &open {
         if waits_on_own_a(s) || listed.contains(&s.key()) {
             continue;
         }
         if remade(s, r) {
-            let set: Vec<&Step> = open.iter().filter(|(t, tr)| t.app == s.app && t.recipe == s.recipe && remade(t, tr)).map(|(t, _)| *t).collect();
+            let set: Vec<&Step> = open
+                .iter()
+                .filter(|(t, tr)| t.app == s.app && t.recipe == s.recipe && remade(t, tr))
+                .map(|(t, _)| *t)
+                .collect();
             if set.len() > 1 {
                 listed.extend(set.iter().map(|t| t.key()));
                 h.push_str(&format!(
@@ -864,9 +1070,22 @@ fn redo_panel(p: &Progress, v: &Volunteer) -> String {
                 continue;
             }
         }
-        let waits = p.blockers(s).first().map(|b| format!(r#" <span class="muted">(after {})</span>"#, esc(&p.fid(b)))).unwrap_or_default();
-        h.push_str(&format!(r#"<li>{} <span class="muted">{}</span>{waits}<br>{}"#, link(s), s.app.label(), esc(&r.reason)));
-        let twins: Vec<String> = open.iter().filter(|(t, _)| t.app == s.app && t.recipe == s.recipe && waits_on_own_a(t)).map(|(t, _)| link(t)).collect();
+        let waits = p
+            .blockers(s)
+            .first()
+            .map(|b| format!(r#" <span class="muted">(after {})</span>"#, esc(&p.fid(b))))
+            .unwrap_or_default();
+        h.push_str(&format!(
+            r#"<li>{} <span class="muted">{}</span>{waits}<br>{}"#,
+            link(s),
+            s.app.label(),
+            esc(&r.reason)
+        ));
+        let twins: Vec<String> = open
+            .iter()
+            .filter(|(t, _)| t.app == s.app && t.recipe == s.recipe && waits_on_own_a(t))
+            .map(|(t, _)| link(t))
+            .collect();
         if !twins.is_empty() {
             h.push_str(&format!(
                 r#"<br><span class="muted">Then its twins</span> {}<span class="muted">: open the new {}, make each twin's one change again, and save each under its new name.</span>"#,
@@ -951,7 +1170,10 @@ const RULES: &str = r##"<div class="rulebox">
 </div>"##;
 
 fn card_json(v: &Volunteer) -> serde_json::Value {
-    v.card.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_else(|| serde_json::json!({}))
+    v.card
+        .as_deref()
+        .and_then(|c| serde_json::from_str(c).ok())
+        .unwrap_or_else(|| serde_json::json!({}))
 }
 
 /// The welcome page (first visit) and the "about you" settings page (later visits).
@@ -993,7 +1215,11 @@ fn card_page(v: &Volunteer, b: &Booklet) -> String {
         checked = if cc0 { " checked" } else { "" },
         btn = if first { "Let's start" } else { "Save" }
     );
-    page(if first { "Welcome" } else { "About you" }, if first { "" } else { "" }, &body)
+    page(
+        if first { "Welcome" } else { "About you" },
+        if first { "" } else { "" },
+        &body,
+    )
 }
 
 #[derive(Deserialize)]
@@ -1017,7 +1243,8 @@ async fn vol_card(State(st): St, Path(token): Path<String>, Form(f): Form<CardFo
     }
     card["by_hand"] = serde_json::Value::Bool(true);
     card["cc0"] = serde_json::Value::Bool(f.cc0.as_deref() == Some("yes"));
-    card["credit"] = serde_json::Value::String(truncate(f.credit.as_deref().unwrap_or("").trim(), 120));
+    card["credit"] =
+        serde_json::Value::String(truncate(f.credit.as_deref().unwrap_or("").trim(), 120));
     db::set_card(&*st.conn()?, v.id, &card.to_string())?;
     log(
         &st,
@@ -1025,8 +1252,16 @@ async fn vol_card(State(st): St, Path(token): Path<String>, Form(f): Form<CardFo
         "profile",
         &format!(
             "saved their card: {}, files {}",
-            if card["credit"].as_str().unwrap_or("").is_empty() { "anonymous".to_string() } else { format!("credit \"{}\"", card["credit"].as_str().unwrap_or("")) },
-            if card["cc0"].as_bool().unwrap_or(false) { "public (CC0)" } else { "private" }
+            if card["credit"].as_str().unwrap_or("").is_empty() {
+                "anonymous".to_string()
+            } else {
+                format!("credit \"{}\"", card["credit"].as_str().unwrap_or(""))
+            },
+            if card["cc0"].as_bool().unwrap_or(false) {
+                "public (CC0)"
+            } else {
+                "private"
+            }
         ),
     );
     Ok(Redirect::to(&vurl(&v, "")).into_response())
@@ -1041,7 +1276,9 @@ async fn vol_about(State(st): St, Path(token): Path<String>) -> R {
 /// (helpers and how complete their sets are) or, for Fusion, one bar per helper's set. Counts
 /// only, never names.
 fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
-    let Ok((apps, steps)) = db::coverage_rows(c) else { return String::new() };
+    let Ok((apps, steps)) = db::coverage_rows(c) else {
+        return String::new();
+    };
     // Who has which flow, and how many of its files each has sent.
     let mut sets: HashMap<App, Vec<(i64, usize)>> = HashMap::new();
     for (vid, list) in &apps {
@@ -1061,7 +1298,9 @@ fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
     let total = |a: App| steps::steps_for(b, &[a]).len().max(1);
     let bar = |n: usize, t: usize| {
         let pct = (n * 100 / t).min(100);
-        format!(r#"<span class="cbar"><i style="width:{pct}%"></i></span><span class="cnum">{n} of {t}</span>"#)
+        format!(
+            r#"<span class="cbar"><i style="width:{pct}%"></i></span><span class="cnum">{n} of {t}</span>"#
+        )
     };
     let mut out = String::new();
     for kind in Kind::ALL {
@@ -1071,7 +1310,11 @@ fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
             let mut list: Vec<(i64, usize)> = sets.get(&a).cloned().unwrap_or_default();
             list.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
             for (i, (_, n)) in list.iter().enumerate() {
-                body.push_str(&format!(r#"<div class="cset"><span class="clabel">Set {}</span>{}</div>"#, i + 1, bar(*n, total(a))));
+                body.push_str(&format!(
+                    r#"<div class="cset"><span class="clabel">Set {}</span>{}</div>"#,
+                    i + 1,
+                    bar(*n, total(a))
+                ));
             }
             if list.is_empty() {
                 body.push_str(r#"<p class="muted">No sets yet.</p>"#);
@@ -1086,11 +1329,16 @@ fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
         }
         let mut have = 0;
         for y in kind.years() {
-            let a = App { kind, year: Some(y) };
+            let a = App {
+                kind,
+                year: Some(y),
+            };
             let list = sets.get(&a).cloned().unwrap_or_default();
             let cls = if mine.contains(&a) { " mine" } else { "" };
             if list.is_empty() {
-                body.push_str(&format!(r#"<div class="ctile wanted{cls}"><b>{y}</b><span>wanted</span></div>"#));
+                body.push_str(&format!(
+                    r#"<div class="ctile wanted{cls}"><b>{y}</b><span>wanted</span></div>"#
+                ));
                 continue;
             }
             have += 1;
@@ -1110,23 +1358,47 @@ fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
     }
     format!(
         r#"<div class="panel coverage"><h2 style="margin-top:0">Who's making what</h2><p class="muted">Across all helpers{}. Each year stores files a little differently, so a "wanted" year is especially welcome. Bars show the most complete set.</p>{out}</div>"#,
-        if mine.is_empty() { "" } else { " (yours are outlined)" }
+        if mine.is_empty() {
+            ""
+        } else {
+            " (yours are outlined)"
+        }
     )
 }
 
 fn apps_page(v: &Volunteer, coverage: &str) -> String {
-    let have: Vec<String> = steps::parse_apps(&v.apps).into_iter().map(|a| a.key()).collect();
+    let have: Vec<String> = steps::parse_apps(&v.apps)
+        .into_iter()
+        .map(|a| a.key())
+        .collect();
     let card = card_json(v);
-    let field = |obj: &str, k: &str| card.pointer(&format!("/{obj}/{k}")).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let field = |obj: &str, k: &str| {
+        card.pointer(&format!("/{obj}/{k}"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
     let mut boxes = String::new();
     for kind in Kind::ALL {
         let k = kind.key();
         let tpl = field("templates", k);
         let mut tpls = String::new();
-        for (val, label) in [("default metric", "the default metric (mm) one"), ("another template", "some other one (customised, or from work or school)"), ("not sure", "not sure")] {
-            tpls.push_str(&format!(r#"<option value="{val}"{}>{label}</option>"#, if tpl == val { " selected" } else { "" }));
+        for (val, label) in [
+            ("default metric", "the default metric (mm) one"),
+            (
+                "another template",
+                "some other one (customised, or from work or school)",
+            ),
+            ("not sure", "not sure"),
+        ] {
+            tpls.push_str(&format!(
+                r#"<option value="{val}"{}>{label}</option>"#,
+                if tpl == val { " selected" } else { "" }
+            ));
         }
-        let tpl_field = format!(r#"<label for="{k}_tpl">Starting template</label><select id="{k}_tpl" name="{k}_tpl">{tpls}</select>"#);
+        let tpl_field = format!(
+            r#"<label for="{k}_tpl">Starting template</label><select id="{k}_tpl" name="{k}_tpl">{tpls}</select>"#
+        );
         if kind.years().is_empty() {
             // Fusion: one flow, no years.
             boxes.push_str(&format!(
@@ -1143,7 +1415,11 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
         let mut years = String::new();
         let mut details = String::new();
         for y in kind.years() {
-            let fk = App { kind, year: Some(y) }.key();
+            let fk = App {
+                kind,
+                year: Some(y),
+            }
+            .key();
             let on = have.contains(&fk);
             years.push_str(&format!(
                 r#"<label class="check yearbox"><input type="checkbox" name="{fk}" value="yes" data-year="{fk}"{}> <span>{y}</span></label>"#,
@@ -1177,10 +1453,22 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
 
 async fn vol_apps_page(State(st): St, Path(token): Path<String>) -> R {
     let v = st.volunteer(&token)?;
-    Ok(Html(apps_page(&v, &coverage_html(&*st.conn()?, &st.content().booklet, &steps::parse_apps(&v.apps)))).into_response())
+    Ok(Html(apps_page(
+        &v,
+        &coverage_html(
+            &*st.conn()?,
+            &st.content().booklet,
+            &steps::parse_apps(&v.apps),
+        ),
+    ))
+    .into_response())
 }
 
-async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMap<String, String>>) -> R {
+async fn vol_apps(
+    State(st): St,
+    Path(token): Path<String>,
+    Form(f): Form<HashMap<String, String>>,
+) -> R {
     let v = st.volunteer(&token)?;
     let mut card = card_json(&v);
     for obj in ["versions", "years", "details", "templates"] {
@@ -1188,13 +1476,23 @@ async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMa
             card[obj] = serde_json::json!({});
         }
     }
-    let get = |name: &str| f.get(name).map(|x| truncate(x.trim(), 200)).unwrap_or_default();
+    let get = |name: &str| {
+        f.get(name)
+            .map(|x| truncate(x.trim(), 200))
+            .unwrap_or_default()
+    };
     let mut keys = Vec::new();
     for kind in Kind::ALL {
         let flows: Vec<App> = if kind.years().is_empty() {
             vec![App { kind, year: None }]
         } else {
-            kind.years().into_iter().map(|y| App { kind, year: Some(y) }).collect()
+            kind.years()
+                .into_iter()
+                .map(|y| App {
+                    kind,
+                    year: Some(y),
+                })
+                .collect()
         };
         let tpl = get(&format!("{}_tpl", kind.key()));
         for app in flows {
@@ -1204,25 +1502,43 @@ async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMa
             }
             let detail = get(&format!("{k}_detail"));
             if app.year.is_none() && detail.is_empty() {
-                return Err(bad(&format!("Please give your {} version (Help → About).", kind.label())));
+                return Err(bad(&format!(
+                    "Please give your {} version (Help → About).",
+                    kind.label()
+                )));
             }
-            let version = if detail.is_empty() { app.label() } else { format!("{} ({detail})", app.label()) };
+            let version = if detail.is_empty() {
+                app.label()
+            } else {
+                format!("{} ({detail})", app.label())
+            };
             card["versions"][&k] = serde_json::Value::String(version);
-            card["years"][&k] = serde_json::Value::String(app.year.map(|y| y.to_string()).unwrap_or_default());
+            card["years"][&k] =
+                serde_json::Value::String(app.year.map(|y| y.to_string()).unwrap_or_default());
             card["details"][&k] = serde_json::Value::String(detail);
-            card["templates"][&k] = serde_json::Value::String(if tpl.is_empty() { "default metric".into() } else { tpl.clone() });
+            card["templates"][&k] = serde_json::Value::String(if tpl.is_empty() {
+                "default metric".into()
+            } else {
+                tpl.clone()
+            });
             card["templates"][kind.key()] = card["templates"][&k].clone();
             keys.push(k);
         }
     }
     if keys.is_empty() {
-        return Err(bad("Pick at least one app (and, for Inventor or SolidWorks, its year)."));
+        return Err(bad(
+            "Pick at least one app (and, for Inventor or SolidWorks, its year).",
+        ));
     }
     let c = st.conn()?;
     db::set_card(&c, v.id, &card.to_string())?;
     db::set_apps(&c, v.id, &keys.join(","))?;
     drop(c);
-    let labels: Vec<String> = keys.iter().filter_map(|k| App::from_key(k)).map(|a| a.label()).collect();
+    let labels: Vec<String> = keys
+        .iter()
+        .filter_map(|k| App::from_key(k))
+        .map(|a| a.label())
+        .collect();
     log(&st, v.id, "apps", &format!("apps: {}", labels.join(", ")));
     Ok(Redirect::to(&vurl(&v, "")).into_response())
 }
@@ -1237,13 +1553,20 @@ pub fn migrate_flow_years(c: &Connection) -> Result<usize, String> {
         let mut apps = Vec::new();
         let mut changed = false;
         for app in steps::parse_apps(&v.apps) {
-            let year = card.pointer(&format!("/years/{}", app.kind.key())).and_then(|x| x.as_str()).and_then(|y| y.parse::<u16>().ok());
+            let year = card
+                .pointer(&format!("/years/{}", app.kind.key()))
+                .and_then(|x| x.as_str())
+                .and_then(|y| y.parse::<u16>().ok());
             match (app.year, year) {
                 (None, Some(y)) if app.kind.years().contains(&y) => {
-                    let to = App { kind: app.kind, year: Some(y) };
+                    let to = App {
+                        kind: app.kind,
+                        year: Some(y),
+                    };
                     db::rename_flow(c, v.id, &app.key(), &to.key())?;
                     for obj in ["versions", "years", "details", "templates"] {
-                        if let Some(x) = card.get(obj).and_then(|o| o.get(app.kind.key())).cloned() {
+                        if let Some(x) = card.get(obj).and_then(|o| o.get(app.kind.key())).cloned()
+                        {
                             card[obj][to.key()] = x;
                         }
                     }
@@ -1274,19 +1597,33 @@ fn version_stale(v: &Volunteer, app: App) -> bool {
     if app.kind != Kind::Fusion {
         return false;
     }
-    let checked = card_json(v).pointer(&format!("/checked/{}", app.key())).and_then(|x| x.as_i64()).unwrap_or(0);
+    let checked = card_json(v)
+        .pointer(&format!("/checked/{}", app.key()))
+        .and_then(|x| x.as_i64())
+        .unwrap_or(0);
     db::now() - checked > VERSION_SESSION_SECS
 }
 
 fn version_check_html(v: &Volunteer, app: App, back: &str) -> String {
     let card = card_json(v);
-    let detail = card.pointer(&format!("/details/{}", app.key())).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let detail = card
+        .pointer(&format!("/details/{}", app.key()))
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
     format!(
         r#"<div class="dropzone vcheck"><div class="big">Did {label} update since your last visit?</div>
 <p>It updates itself, so to be sure: open <b>Help → About</b>, copy the build and paste it here. We note it on every file. We'll only ask once per session, and it should only take about ten seconds.</p>
 <form method="post" action="{act}" class="vform"><input type="hidden" name="back" value="{back}"><label for="vver">{label} build, from Help → About{last}</label><input type="text" id="vver" name="version" required maxlength="200" autocomplete="off" placeholder="paste it here"><button>Save and continue</button></form></div>"#,
         label = app.kind.label(),
-        last = if detail.is_empty() { String::new() } else { format!(r#" <span class="muted">(last time: {})</span>"#, esc(&detail)) },
+        last = if detail.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#" <span class="muted">(last time: {})</span>"#,
+                esc(&detail)
+            )
+        },
         act = vurl(v, &format!("/flow/{}/check", app.key())),
         back = esc(back),
     )
@@ -1300,7 +1637,11 @@ struct CheckForm {
 
 /// "That's my build": confirms (or changes) the app build for this session. A change keeps the
 /// old build in the card's history, so files made before it stay labelled with it.
-async fn vol_version_check(State(st): St, Path((token, app)): Path<(String, String)>, Form(f): Form<CheckForm>) -> R {
+async fn vol_version_check(
+    State(st): St,
+    Path((token, app)): Path<(String, String)>,
+    Form(f): Form<CheckForm>,
+) -> R {
     let v = st.volunteer(&token)?;
     let app = app_of(&v, &app)?;
     let ver = truncate(f.version.trim(), 200);
@@ -1314,10 +1655,18 @@ async fn vol_version_check(State(st): St, Path((token, app)): Path<(String, Stri
         }
     }
     let k = app.key();
-    let old = card["details"].get(&k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let old = card["details"]
+        .get(&k)
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string();
     if old != ver {
         if !old.is_empty() {
-            if !card["version_history"].get(&k).map(|x| x.is_array()).unwrap_or(false) {
+            if !card["version_history"]
+                .get(&k)
+                .map(|x| x.is_array())
+                .unwrap_or(false)
+            {
                 card["version_history"][&k] = serde_json::json!([]);
             }
             if let Some(h) = card["version_history"][&k].as_array_mut() {
@@ -1329,8 +1678,25 @@ async fn vol_version_check(State(st): St, Path((token, app)): Path<(String, Stri
     }
     card["checked"][&k] = serde_json::Value::from(db::now());
     db::set_card(&*st.conn()?, v.id, &card.to_string())?;
-    log(&st, v.id, "build", &if old == ver { format!("confirmed {} {ver}", app.label()) } else { format!("{} build changed: {} → {ver}", app.label(), if old.is_empty() { "?" } else { &old }) });
-    let back = f.back.filter(|b| Step::parse(b).is_some_and(|s| s.app == app)).map(|b| format!("/step/{b}")).unwrap_or_default();
+    log(
+        &st,
+        v.id,
+        "build",
+        &if old == ver {
+            format!("confirmed {} {ver}", app.label())
+        } else {
+            format!(
+                "{} build changed: {} → {ver}",
+                app.label(),
+                if old.is_empty() { "?" } else { &old }
+            )
+        },
+    );
+    let back = f
+        .back
+        .filter(|b| Step::parse(b).is_some_and(|s| s.app == app))
+        .map(|b| format!("/step/{b}"))
+        .unwrap_or_default();
     Ok(Redirect::to(&vurl(&v, &back)).into_response())
 }
 
@@ -1393,25 +1759,46 @@ struct VersionForm {
     template: Option<String>,
 }
 
-async fn vol_flow_version(State(st): St, Path((token, app)): Path<(String, String)>, Form(f): Form<VersionForm>) -> R {
+async fn vol_flow_version(
+    State(st): St,
+    Path((token, app)): Path<(String, String)>,
+    Form(f): Form<VersionForm>,
+) -> R {
     let v = st.volunteer(&token)?;
     let app = app_of(&v, &app)?;
     let ver = truncate(f.version.trim(), 300);
     if ver.is_empty() {
         return Err(bad("Please give the version."));
     }
-    let mut card: serde_json::Value = v.card.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_default();
+    let mut card: serde_json::Value = v
+        .card
+        .as_deref()
+        .and_then(|c| serde_json::from_str(c).ok())
+        .unwrap_or_default();
     if !card.get("versions").map(|x| x.is_object()).unwrap_or(false) {
         card["versions"] = serde_json::json!({});
     }
     card["versions"][app.key()] = serde_json::Value::String(ver.clone());
-    if !card.get("templates").map(|x| x.is_object()).unwrap_or(false) {
+    if !card
+        .get("templates")
+        .map(|x| x.is_object())
+        .unwrap_or(false)
+    {
         card["templates"] = serde_json::json!({});
     }
     let tpl = truncate(f.template.as_deref().unwrap_or("").trim(), 100);
-    card["templates"][app.key()] = serde_json::Value::String(if tpl.is_empty() { "default metric".into() } else { tpl });
+    card["templates"][app.key()] = serde_json::Value::String(if tpl.is_empty() {
+        "default metric".into()
+    } else {
+        tpl
+    });
     db::set_card(&*st.conn()?, v.id, &card.to_string())?;
-    log(&st, v.id, "build", &format!("{} version: {ver}", app.label()));
+    log(
+        &st,
+        v.id,
+        "build",
+        &format!("{} version: {ver}", app.label()),
+    );
     Ok(Redirect::to(&vurl(&v, &format!("/flow/{}", app.key()))).into_response())
 }
 
@@ -1427,7 +1814,12 @@ fn step_of(content: &Content, key: &str) -> Result<Step, AppError> {
 fn step_figs(r: Option<&crate::booklet::Recipe>, s: &Step) -> Vec<u32> {
     let Some(r) = r else { return vec![] };
     if s.variant != 'a' {
-        if let Some(t) = r.twins.iter().find(|t| t.letter == s.variant).filter(|t| !t.figs.is_empty()) {
+        if let Some(t) = r
+            .twins
+            .iter()
+            .find(|t| t.letter == s.variant)
+            .filter(|t| !t.figs.is_empty())
+        {
             return t.figs.clone();
         }
     }
@@ -1448,20 +1840,30 @@ fn coords_for(b: &Booklet, s: &Step) -> Option<String> {
     if r.group == 'A' {
         return None;
     }
-    let twins: String = r.twins.iter().map(|t| t.html.as_str()).collect::<Vec<_>>().join(" ");
+    let twins: String = r
+        .twins
+        .iter()
+        .map(|t| t.html.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
     let text = strip_tags(&format!("{} {} {twins}", r.make_html, r.how_html));
-    let named = regex::Regex::new(r"[xyz] = |[xyz] [−+\-]?\d|\(-?−?\d+, ").is_ok_and(|re| re.is_match(&text));
+    let named = regex::Regex::new(r"[xyz] = |[xyz] [−+\-]?\d|\(-?−?\d+, ")
+        .is_ok_and(|re| re.is_match(&text));
     Some(block.to_string()).filter(|x| named && !x.is_empty())
 }
 
 /// The goal line and the numbered steps for one file, as HTML (from the trusted booklet).
 fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
     let b = &p.booklet;
-    let Some(r) = b.recipe(&s.recipe) else { return (String::new(), vec![]) };
+    let Some(r) = b.recipe(&s.recipe) else {
+        return (String::new(), vec![]);
+    };
     let name = format!(r#"<b class="mono">{}</b>"#, esc(&p.name(s)));
     // Another file of theirs by id, under its current (redo) name.
     let theirs = |id: &str| {
-        Step::parse(&format!("{}:{id}", s.app.key())).map(|x| p.fid(&x)).unwrap_or_else(|| id.to_string())
+        Step::parse(&format!("{}:{id}", s.app.key()))
+            .map(|x| p.fid(&x))
+            .unwrap_or_else(|| id.to_string())
     };
     let folder = format!(r#"<span class="mono">{}</span>"#, esc(folder));
     let mut items = Vec::new();
@@ -1475,7 +1877,11 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             .unwrap_or(&plain)
             .split(|c: char| !c.is_ascii_alphanumeric())
             .next()
-            .filter(|w| w.len() == 4 && w.chars().next().is_some_and(|c| "PSAF".contains(c)) && w[1..3].chars().all(|c| c.is_ascii_digit()))
+            .filter(|w| {
+                w.len() == 4
+                    && w.chars().next().is_some_and(|c| "PSAF".contains(c))
+                    && w[1..3].chars().all(|c| c.is_ascii_digit())
+            })
             .map(str::to_string);
         if let Some(base) = &base {
             items.push(format!(
@@ -1492,12 +1898,19 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             items.push(b.sheet_intro.clone());
         }
         if r.group == 'A' && !b.asm_intro.is_empty() {
-            items.push(format!("Open the part files from your {folder} folder. {}", b.asm_intro));
+            items.push(format!(
+                "Open the part files from your {folder} folder. {}",
+                b.asm_intro
+            ));
         }
         if s.app.kind == Kind::SolidWorks {
             items.extend(sw_items(b, r));
         } else {
-            items.extend(how_steps(&r.how_html).into_iter().take_while(|x| !x.starts_with(TWIN_HOW)));
+            items.extend(
+                how_steps(&r.how_html)
+                    .into_iter()
+                    .take_while(|x| !x.starts_with(TWIN_HOW)),
+            );
         }
         if base.is_some() {
             items.push(format!("Save {name}."));
@@ -1506,24 +1919,49 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         }
     } else {
         // Most twins start from a; a few say "from <b>c</b>" (F10f) or "new design" (F14b).
-        let twin_html = r.twins.iter().find(|t| t.letter == s.variant).map(|t| t.html.as_str()).unwrap_or("");
+        let twin_html = r
+            .twins
+            .iter()
+            .find(|t| t.letter == s.variant)
+            .map(|t| t.html.as_str())
+            .unwrap_or("");
         if steps::twin_is_fresh(r, s.variant) {
-            let what = twin_html.trim_start_matches("new design").trim_start_matches([':', ',', ' ']);
-            goal = format!(r#"A new design, related to <b class="mono">{}a</b> (step 2)."#, esc(&r.id));
+            let what = twin_html
+                .trim_start_matches("new design")
+                .trim_start_matches([':', ',', ' ']);
+            goal = format!(
+                r#"A new design, related to <b class="mono">{}a</b> (step 2)."#,
+                esc(&r.id)
+            );
             items.push("Start a new design (File → New Design), units mm.".to_string());
             items.push(format!("Make this: <b>{what}</b>."));
             items.push(format!("Save as {name} in your {folder} folder."));
             return (goal, items);
         }
         let base = steps::twin_base(r, s.variant);
-        let twin = r.twins.iter().find(|t| t.letter == s.variant).map(|t| t.html.as_str()).unwrap_or("");
-        let twin = twin.strip_prefix(&format!("from <b>{base}</b>")).map(|t| t.trim_start_matches([':', ',', ' '])).unwrap_or(twin);
+        let twin = r
+            .twins
+            .iter()
+            .find(|t| t.letter == s.variant)
+            .map(|t| t.html.as_str())
+            .unwrap_or("");
+        let twin = twin
+            .strip_prefix(&format!("from <b>{base}</b>"))
+            .map(|t| t.trim_start_matches([':', ',', ' ']))
+            .unwrap_or(twin);
         let base_id = format!("{}{base}", r.id);
-        goal = format!(r#"The same part as <b class="mono">{}</b>, with one change (step 2)."#, esc(&base_id));
+        goal = format!(
+            r#"The same part as <b class="mono">{}</b>, with one change (step 2)."#,
+            esc(&base_id)
+        );
         items.push(format!(
             r#"Open <b class="mono">{}</b> from your {folder} folder{}."#,
             esc(&theirs(&base_id)),
-            if base == 'a' { " (not another twin)" } else { "" }
+            if base == 'a' {
+                " (not another twin)"
+            } else {
+                ""
+            }
         ));
         items.push(format!("Change only this: <b>{twin}</b>."));
         items.push(format!("<i>Save As</i> {name} in the same folder."));
@@ -1533,11 +1971,23 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
 
 /// Recipe ids a SolidWorks mapping row names, e.g. "(P03, P07, P08)", "(A02–A04)", "(S02d/e)".
 fn row_ids(cell: &str) -> Vec<String> {
-    let Ok(re) = regex::Regex::new(r"([PSAF])(\d\d)(?:[a-z](?:/[a-z])*)?(?:\s*[–-]\s*[PSAF]?(\d\d))?") else { return vec![] };
+    let Ok(re) =
+        regex::Regex::new(r"([PSAF])(\d\d)(?:[a-z](?:/[a-z])*)?(?:\s*[–-]\s*[PSAF]?(\d\d))?")
+    else {
+        return vec![];
+    };
     let mut out = Vec::new();
     for c in re.captures_iter(cell) {
-        let (Some(g), Some(n)) = (c.get(1), c.get(2).and_then(|m| m.as_str().parse::<u32>().ok())) else { continue };
-        let end = c.get(3).and_then(|m| m.as_str().parse::<u32>().ok()).unwrap_or(n);
+        let (Some(g), Some(n)) = (
+            c.get(1),
+            c.get(2).and_then(|m| m.as_str().parse::<u32>().ok()),
+        ) else {
+            continue;
+        };
+        let end = c
+            .get(3)
+            .and_then(|m| m.as_str().parse::<u32>().ok())
+            .unwrap_or(n);
         for k in n..=end.min(n + 20) {
             out.push(format!("{}{:02}", g.as_str(), k));
         }
@@ -1547,12 +1997,29 @@ fn row_ids(cell: &str) -> Vec<String> {
 
 /// For SolidWorks: the booklet's tool-mapping rows that this recipe needs.
 fn sw_items(b: &Booklet, r: &crate::booklet::Recipe) -> Vec<String> {
-    const STOP: [&str; 12] = ["plane", "planes", "work", "sketch", "face", "command", "features", "coordinates", "written", "recipe", "says", "normal"];
+    const STOP: [&str; 12] = [
+        "plane",
+        "planes",
+        "work",
+        "sketch",
+        "face",
+        "command",
+        "features",
+        "coordinates",
+        "written",
+        "recipe",
+        "says",
+        "normal",
+    ];
     let text = format!("{} {}", strip_tags(&r.make_html), strip_tags(&r.how_html)).to_lowercase();
     let mut out = vec!["Use these SolidWorks tools for this part:".to_string()];
-    let Ok(row) = regex::Regex::new(r"(?s)<tr><td>(.*?)</td><td>(.*?)</td></tr>") else { return out };
+    let Ok(row) = regex::Regex::new(r"(?s)<tr><td>(.*?)</td><td>(.*?)</td></tr>") else {
+        return out;
+    };
     for (i, c) in row.captures_iter(&b.sw_table).enumerate() {
-        let (Some(k), Some(vv)) = (c.get(1), c.get(2)) else { continue };
+        let (Some(k), Some(vv)) = (c.get(1), c.get(2)) else {
+            continue;
+        };
         let key = strip_tags(k.as_str());
         let ids = row_ids(&key);
         let wanted = if i == 0 {
@@ -1584,16 +2051,25 @@ fn twin_how(b: &Booklet, s: &Step) -> Option<String> {
         return None;
     }
     let r = b.recipe(&s.recipe)?;
-    let parts: Vec<String> = how_steps(&r.how_html).into_iter().skip_while(|x| !x.starts_with(TWIN_HOW)).collect();
+    let parts: Vec<String> = how_steps(&r.how_html)
+        .into_iter()
+        .skip_while(|x| !x.starts_with(TWIN_HOW))
+        .collect();
     let mut text = parts.join(" ");
     if text.is_empty() {
         return None;
     }
     // "For each twin, open F12a, right-click …" → "Right-click …"
-    if let Some(rest) = text.strip_prefix(TWIN_HOW).and_then(|t| t.trim_start_matches(',').trim_start().strip_prefix("open ")) {
+    if let Some(rest) = text
+        .strip_prefix(TWIN_HOW)
+        .and_then(|t| t.trim_start_matches(',').trim_start().strip_prefix("open "))
+    {
         if let Some((_, after)) = rest.split_once(", ") {
             let mut c = after.chars();
-            text = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+            text = c
+                .next()
+                .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+                .unwrap_or_default();
         }
     }
     Some(text)
@@ -1614,13 +2090,25 @@ fn step_text(p: &Progress, s: &Step) -> String {
     let b = &p.booklet;
     let mut t = format!("App: {}. File: {}.\n", s.app.label(), p.name(s));
     if let Some(r) = b.recipe(&s.recipe) {
-        t.push_str(&format!("Recipe {}: {}\nHow: {}\n", r.id, strip_tags(&r.make_html), strip_tags(&r.how_html)));
+        t.push_str(&format!(
+            "Recipe {}: {}\nHow: {}\n",
+            r.id,
+            strip_tags(&r.make_html),
+            strip_tags(&r.how_html)
+        ));
         if s.variant != 'a' {
             if let Some(tw) = r.twins.iter().find(|t| t.letter == s.variant) {
                 t.push_str(&format!(
                     "This is twin {}: open {}, change only: {}, then Save As {}.\n",
                     s.variant,
-                    Step::parse(&format!("{}:{}{}", s.app.key(), r.id, steps::twin_base(r, s.variant))).map(|a| p.fid(&a)).unwrap_or_default(),
+                    Step::parse(&format!(
+                        "{}:{}{}",
+                        s.app.key(),
+                        r.id,
+                        steps::twin_base(r, s.variant)
+                    ))
+                    .map(|a| p.fid(&a))
+                    .unwrap_or_default(),
                     strip_tags(&tw.html),
                     p.name(s)
                 ));
@@ -1638,7 +2126,11 @@ fn step_text(p: &Progress, s: &Step) -> String {
             t.push_str(&format!("Coordinates: {}\n", strip_tags(&b.coords_html)));
         }
         if s.app.kind == Kind::SolidWorks {
-            t.push_str(&format!("SolidWorks mapping: {}\n{}\n", strip_tags(&b.sw_intro), strip_tags(&b.sw_table)));
+            t.push_str(&format!(
+                "SolidWorks mapping: {}\n{}\n",
+                strip_tags(&b.sw_intro),
+                strip_tags(&b.sw_table)
+            ));
         }
     }
     t
@@ -1686,9 +2178,16 @@ fn thread_html(v: &Volunteer, qs: &[Question]) -> (String, bool, usize) {
     let mut pending = false;
     let mut answers = 0;
     for q in qs {
-        h.push_str(&format!(r#"<div class="msg me"><div class="who">You · {}</div>{}"#, ago(q.created), esc_lines(&q.text)));
+        h.push_str(&format!(
+            r#"<div class="msg me"><div class="who">You · {}</div>{}"#,
+            ago(q.created),
+            esc_lines(&q.text)
+        ));
         if q.screenshot.is_some() {
-            h.push_str(&format!(r#"<img src="{}" alt="Your screenshot">"#, vurl(v, &format!("/shot/{}", q.id))));
+            h.push_str(&format!(
+                r#"<img src="{}" alt="Your screenshot">"#,
+                vurl(v, &format!("/shot/{}", q.id))
+            ));
         }
         h.push_str("</div>");
         if q.status == "ai_pending" {
@@ -1697,11 +2196,17 @@ fn thread_html(v: &Volunteer, qs: &[Question]) -> (String, bool, usize) {
         }
         if let Some(a) = &q.ai_answer {
             answers += 1;
-            h.push_str(&format!(r#"<div class="msg"><div class="who">Helper (AI)</div>{}</div>"#, esc_lines(a)));
+            h.push_str(&format!(
+                r#"<div class="msg"><div class="who">Helper (AI)</div>{}</div>"#,
+                esc_lines(a)
+            ));
         }
         if let Some(a) = &q.answer {
             answers += 1;
-            h.push_str(&format!(r#"<div class="msg"><div class="who">Team</div>{}</div>"#, esc_lines(a)));
+            h.push_str(&format!(
+                r#"<div class="msg"><div class="who">Team</div>{}</div>"#,
+                esc_lines(a)
+            ));
         } else if q.status == "open" {
             pending = true;
             h.push_str(r#"<p class="muted" style="margin:2px 0">A person will answer here. Carry on meanwhile; this updates by itself.</p>"#);
@@ -1720,7 +2225,8 @@ fn thread_html(v: &Volunteer, qs: &[Question]) -> (String, bool, usize) {
 fn widget(v: &Volunteer, ctx: &str, ctx_label: &str, qs: &[Question], inline: bool) -> String {
     let (thread, pending, answers) = thread_html(v, qs);
     let thread = if thread.is_empty() {
-        r#"<p class="empty">Stuck, or something unclear? Ask here; a screenshot helps.</p>"#.to_string()
+        r#"<p class="empty">Stuck, or something unclear? Ask here; a screenshot helps.</p>"#
+            .to_string()
     } else {
         thread
     };
@@ -1767,17 +2273,29 @@ ta.value="";shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind();er
         cls = if inline { r#" class="inline""# } else { "" },
         role = if inline { "region" } else { "dialog" },
         title = esc(ctx_label),
-        close = if inline { "" } else { r#"<button type="button" id="hw-close" aria-label="Close">×</button>"# },
+        close = if inline {
+            ""
+        } else {
+            r#"<button type="button" id="hw-close" aria-label="Close">×</button>"#
+        },
         // Inline: one quiet line that unfolds the box in place. Floating: the round button.
         toggle = if inline {
             format!(
                 r#"<button type="button" id="hw-btn" class="hw-toggle" aria-expanded="false">{}<span class="dot"></span></button>"#,
-                if qs.is_empty() { "Question about this file?".to_string() } else { format!("Your questions about this file ({})", qs.len()) }
+                if qs.is_empty() {
+                    "Question about this file?".to_string()
+                } else {
+                    format!("Your questions about this file ({})", qs.len())
+                }
             )
         } else {
             String::new()
         },
-        button = if inline { "" } else { r#"<button type="button" id="hw-btn" aria-expanded="false">Questions? Ask us<span class="dot"></span></button>"# },
+        button = if inline {
+            ""
+        } else {
+            r#"<button type="button" id="hw-btn" aria-expanded="false">Questions? Ask us<span class="dot"></span></button>"#
+        },
         ask = js(vurl(v, &format!("/step/{ctx}/ask"))),
         turl = js(vurl(v, &format!("/step/{ctx}/thread"))),
         pending = if pending { "true" } else { "false" },
@@ -1799,16 +2317,30 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
     let mut parent_file: HashMap<String, String> = HashMap::new();
     let mut uses: HashMap<String, Vec<String>> = HashMap::new();
     for r in &recipes {
-        let a = Step { app, recipe: r.clone(), variant: 'a' };
+        let a = Step {
+            app,
+            recipe: r.clone(),
+            variant: 'a',
+        };
         let deps = p.deps.get(&a.key()).cloned().unwrap_or_default();
-        let same = deps.iter().find(|d| steps::section(&d.recipe) == steps::section(r) && &d.recipe != r);
+        let same = deps
+            .iter()
+            .find(|d| steps::section(&d.recipe) == steps::section(r) && &d.recipe != r);
         if let Some(d) = same {
             parent.insert(r.clone(), d.recipe.clone());
             parent_file.insert(r.clone(), d.file_id());
         }
         // Parts the set uses that its parent set doesn't already use.
         let inherited: Vec<String> = same
-            .map(|d| p.deps.get(&d.key()).cloned().unwrap_or_default().iter().map(|x| x.file_id()).collect())
+            .map(|d| {
+                p.deps
+                    .get(&d.key())
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|x| x.file_id())
+                    .collect()
+            })
             .unwrap_or_default();
         let other: Vec<String> = deps
             .iter()
@@ -1843,7 +2375,10 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
             h.push_str(&format!(r#"<span class="tag">from {}</span>"#, esc(pf)));
         }
         if let Some(u) = uses.get(r) {
-            h.push_str(&format!(r#"<span class="tag">uses {}</span>"#, esc(&u.join(", "))));
+            h.push_str(&format!(
+                r#"<span class="tag">uses {}</span>"#,
+                esc(&u.join(", "))
+            ));
         }
         h.push_str(r#"</div><div class="tfiles">"#);
         let rec = b.recipe(r);
@@ -1852,9 +2387,10 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
                 // The recipe in brief, without the "Copy of P01a." / "S01a +" lead-in the tags show.
                 let make = rec.map(|rc| strip_tags(&rc.make_html)).unwrap_or_default();
                 let make = make.split(" Fig.").next().unwrap_or("").trim().to_string();
-                let cut = regex::Regex::new(r"^(Copy of [PSAF]\d\d[a-z]\.\s*|[PSAF]\d\d[a-z]\s*\+\s*)")
-                    .map(|re| re.replace(&make, "").to_string())
-                    .unwrap_or(make);
+                let cut =
+                    regex::Regex::new(r"^(Copy of [PSAF]\d\d[a-z]\.\s*|[PSAF]\d\d[a-z]\s*\+\s*)")
+                        .map(|re| re.replace(&make, "").to_string())
+                        .unwrap_or(make);
                 truncate(&cut, 70)
             } else {
                 rec.and_then(|rc| rc.twins.iter().find(|t| t.letter == s.variant))
@@ -1872,11 +2408,26 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
             ));
         }
         h.push_str("</div>");
-        let kids: Vec<&String> = recipes.iter().filter(|k| parent.get(*k).map(String::as_str) == Some(r)).collect();
+        let kids: Vec<&String> = recipes
+            .iter()
+            .filter(|k| parent.get(*k).map(String::as_str) == Some(r))
+            .collect();
         if !kids.is_empty() {
             h.push_str(r#"<div class="tkids">"#);
             for k in kids {
-                h.push_str(&set_html(k, depth + 1, recipes, parent, parent_file, uses, steps, p, v, current, b));
+                h.push_str(&set_html(
+                    k,
+                    depth + 1,
+                    recipes,
+                    parent,
+                    parent_file,
+                    uses,
+                    steps,
+                    p,
+                    v,
+                    current,
+                    b,
+                ));
             }
             h.push_str("</div>");
         }
@@ -1886,18 +2437,41 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
     let b = &p.booklet;
     let mut out = String::from(r#"<div class="toccols">"#);
     for sec in ["Parts", "Sheet metal", "Assemblies"] {
-        let roots: Vec<&String> = recipes.iter().filter(|r| steps::section(r) == sec && !parent.contains_key(*r)).collect();
+        let roots: Vec<&String> = recipes
+            .iter()
+            .filter(|r| steps::section(r) == sec && !parent.contains_key(*r))
+            .collect();
         if roots.is_empty() {
             continue;
         }
-        let n = steps.iter().filter(|s| steps::section(&s.recipe) == sec).count();
+        let n = steps
+            .iter()
+            .filter(|s| steps::section(&s.recipe) == sec)
+            .count();
         let done = steps
             .iter()
-            .filter(|s| steps::section(&s.recipe) == sec && matches!(p.of(s), Status::Done | Status::Unchecked))
+            .filter(|s| {
+                steps::section(&s.recipe) == sec
+                    && matches!(p.of(s), Status::Done | Status::Unchecked)
+            })
             .count();
-        out.push_str(&format!(r#"<section class="tocsec"><h3>{sec} <span class="muted">{done} of {n}</span></h3>"#));
+        out.push_str(&format!(
+            r#"<section class="tocsec"><h3>{sec} <span class="muted">{done} of {n}</span></h3>"#
+        ));
         for r in roots {
-            out.push_str(&set_html(r, 0, &recipes, &parent, &parent_file, &uses, &steps, p, v, current, b));
+            out.push_str(&set_html(
+                r,
+                0,
+                &recipes,
+                &parent,
+                &parent_file,
+                &uses,
+                &steps,
+                p,
+                v,
+                current,
+                b,
+            ));
         }
         out.push_str("</section>");
     }
@@ -1914,9 +2488,16 @@ async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
     drop(c);
-    let ver = card_versions(&v).get(&app.key()).cloned().unwrap_or_else(|| app.label());
+    let ver = card_versions(&v)
+        .get(&app.key())
+        .cloned()
+        .unwrap_or_else(|| app.label());
     let next = p.next_after(app, None).map(|n| {
-        format!(r#"<a class="btn" href="{}">Continue: {}</a>"#, vurl(&v, &format!("/step/{}", n.key())), esc(&p.name(n)))
+        format!(
+            r#"<a class="btn" href="{}">Continue: {}</a>"#,
+            vurl(&v, &format!("/step/{}", n.key())),
+            esc(&p.name(n))
+        )
     });
     let body = format!(
         r#"<div class="stephead"><h1>Contents</h1><span class="where">{ver} · {done} of {total} files done</span><span class="spacer"></span>{next}</div>
@@ -1942,7 +2523,10 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
     let qs = db::questions_for(&c, v.id, Some(&s.key()))?;
     drop(c);
     let app_steps = p.app_steps(s.app);
-    let pos = app_steps.iter().position(|x| x.key() == s.key()).unwrap_or(0);
+    let pos = app_steps
+        .iter()
+        .position(|x| x.key() == s.key())
+        .unwrap_or(0);
     let folder = folder_name(&v, s.app);
 
     // Header: file, where we are, this recipe's files, previous/next, skip.
@@ -1957,15 +2541,26 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
         ));
     }
     let prev = pos.checked_sub(1).and_then(|i| app_steps.get(i)).map(|x| {
-        format!(r#"<a class="btn ghost" href="{}">← {}</a>"#, vurl(&v, &format!("/step/{}", x.key())), esc(&x.file_id()))
+        format!(
+            r#"<a class="btn ghost" href="{}">← {}</a>"#,
+            vurl(&v, &format!("/step/{}", x.key())),
+            esc(&x.file_id())
+        )
     });
     let next = app_steps.get(pos + 1).map(|x| {
-        format!(r#"<a class="btn ghost" href="{}">{} →</a>"#, vurl(&v, &format!("/step/{}", x.key())), esc(&x.file_id()))
+        format!(
+            r#"<a class="btn ghost" href="{}">{} →</a>"#,
+            vurl(&v, &format!("/step/{}", x.key())),
+            esc(&x.file_id())
+        )
     });
     let skip = if p.latest.contains_key(&s.key()) || p.of(&s) == Status::Locked {
         String::new()
     } else {
-        format!(r#"<form method="post" action="{}"><button class="ghost" title="Skips this file and the ones that start from it">Skip for now</button></form>"#, vurl(&v, &format!("/step/{}/skip", s.key())))
+        format!(
+            r#"<form method="post" action="{}"><button class="ghost" title="Skips this file and the ones that start from it">Skip for now</button></form>"#,
+            vurl(&v, &format!("/step/{}/skip", s.key()))
+        )
     };
     let mut body = format!(
         r##"<div class="stephead"><button type="button" class="ghost" id="toc-open" aria-controls="tocd" title="All files (C)">☰ Contents</button><h1>{fid}</h1><span class="where">{app} · file {n} of {total}</span><span class="chips">{chips}</span><span class="spacer"></span>{prev}{next}{skip}</div>
@@ -1990,7 +2585,9 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
 
     // Column 1: the goal and numbered steps.
     let (mut goal, items) = step_items(&p, &s, &folder);
-    let how_note = twin_how(b, &s).map(|h| format!(r#"<p class="how-note"><b>How:</b> {h}</p>"#)).unwrap_or_default();
+    let how_note = twin_how(b, &s)
+        .map(|h| format!(r#"<p class="how-note"><b>How:</b> {h}</p>"#))
+        .unwrap_or_default();
     if b.recipe(&s.recipe).is_some_and(|r| r.priority) {
         goal = format!(r#"<span class="prio">High priority</span>{goal}"#);
     }
@@ -2017,7 +2614,11 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         .unwrap_or_default();
     let steps_col = format!(
         r#"<div class="col"><div class="card2">{redo_line}<p class="goal">{goal}</p><ol class="bigsteps">{list}</ol>{how_note}</div>{}</div>"#,
-        if figs_for.is_empty() { coords.as_str() } else { "" }
+        if figs_for.is_empty() {
+            coords.as_str()
+        } else {
+            ""
+        }
     );
 
     // Column 2: the figures this file needs, if any.
@@ -2053,19 +2654,34 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
                 vurl(&v, &format!("/step/{}", n.key())),
                 esc(&p.name(n))
             )),
-            None => drop_col.push_str(&format!(r#"<a class="btn next" href="{}">All done: see your progress</a>"#, vurl(&v, ""))),
+            None => drop_col.push_str(&format!(
+                r#"<a class="btn next" href="{}">All done: see your progress</a>"#,
+                vurl(&v, "")
+            )),
         }
     }
     let blockers = p.blockers(&s);
     if !blockers.is_empty() {
         let first = blockers[0];
         let why = match p.of(first) {
-            Status::Attention => format!("{} needs another look first: fix it, or keep it with a note.", first.file_id()),
-            Status::Redo => format!("Redo {} first, then make this one again from the new {}.", first.file_id(), p.fid(first)),
-            Status::Skipped | Status::Locked => format!("You skipped {}, so this one waits for it.", first.file_id()),
+            Status::Attention => format!(
+                "{} needs another look first: fix it, or keep it with a note.",
+                first.file_id()
+            ),
+            Status::Redo => format!(
+                "Redo {} first, then make this one again from the new {}.",
+                first.file_id(),
+                p.fid(first)
+            ),
+            Status::Skipped | Status::Locked => {
+                format!("You skipped {}, so this one waits for it.", first.file_id())
+            }
             _ => format!("Do {} first.", first.file_id()),
         };
-        let names: Vec<String> = blockers.iter().map(|b| format!(r#"<b class="mono">{}</b>"#, esc(&b.file_id()))).collect();
+        let names: Vec<String> = blockers
+            .iter()
+            .map(|b| format!(r#"<b class="mono">{}</b>"#, esc(&b.file_id())))
+            .collect();
         drop_col.push_str(&format!(
             r##"<div class="dropzone locked"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="28" width="36" height="26" rx="4" fill="none" stroke="#5b6662" stroke-width="4"/><path d="M22 28v-8a10 10 0 0 1 20 0v8" fill="none" stroke="#5b6662" stroke-width="4"/></svg>
 <div class="big">Not yet</div><p>{fid} starts from {names}. {why}</p>
@@ -2080,18 +2696,36 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
                 None => String::new(),
             }
         ));
-        drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, true));
+        drop_col.push_str(&widget(
+            &v,
+            &s.key(),
+            &format!("Questions about {}", s.file_id()),
+            &qs,
+            true,
+        ));
         drop_col.push_str("</div>");
-        body.push_str(&format!(r#"<div class="stepgrid{}">{steps_col}{fig_col}{drop_col}</div>"#, if figs.is_empty() { " nofig" } else { "" }));
-        
+        body.push_str(&format!(
+            r#"<div class="stepgrid{}">{steps_col}{fig_col}{drop_col}</div>"#,
+            if figs.is_empty() { " nofig" } else { "" }
+        ));
+
         return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
     }
     // Fusion updates itself: once a session, confirm the build before dropping files.
     if version_stale(&v, s.app) {
         drop_col.push_str(&version_check_html(&v, s.app, &s.key()));
-        drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, true));
+        drop_col.push_str(&widget(
+            &v,
+            &s.key(),
+            &format!("Questions about {}", s.file_id()),
+            &qs,
+            true,
+        ));
         drop_col.push_str("</div>");
-        body.push_str(&format!(r#"<div class="stepgrid{}">{steps_col}{fig_col}{drop_col}</div>"#, if figs.is_empty() { " nofig" } else { "" }));
+        body.push_str(&format!(
+            r#"<div class="stepgrid{}">{steps_col}{fig_col}{drop_col}</div>"#,
+            if figs.is_empty() { " nofig" } else { "" }
+        ));
         return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
     }
     let accept: Vec<String> = s.extensions().iter().map(|e| format!(".{e}")).collect();
@@ -2105,7 +2739,13 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         folder = esc(&folder),
         acc = accept.join(","),
     ));
-    drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, true));
+    drop_col.push_str(&widget(
+        &v,
+        &s.key(),
+        &format!("Questions about {}", s.file_id()),
+        &qs,
+        true,
+    ));
     drop_col.push_str("</div>");
 
     body.push_str(&format!(
@@ -2136,7 +2776,7 @@ return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/
         here = serde_json::to_string(&vurl(&v, &format!("/step/{}", s.key()))).unwrap_or_default(),
         exts = serde_json::to_string(&s.extensions()).unwrap_or_default(),
     ));
-    
+
     Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response())
 }
 
@@ -2153,25 +2793,46 @@ async fn vol_thread(State(st): St, Path((token, key)): Path<(String, String)>) -
     let v = st.volunteer(&token)?;
     let content = st.content();
     let ctx = ctx_of(&content, &key)?;
-    let ctx_key = ctx.as_ref().map(|s| s.key()).unwrap_or_else(|| "general".into());
+    let ctx_key = ctx
+        .as_ref()
+        .map(|s| s.key())
+        .unwrap_or_else(|| "general".into());
     let qs = db::questions_for(&*st.conn()?, v.id, Some(&ctx_key))?;
     let (html, pending, answers) = thread_html(&v, &qs);
-    Ok(Json(serde_json::json!({"html": html, "pending": pending, "answers": answers})).into_response())
+    Ok(
+        Json(serde_json::json!({"html": html, "pending": pending, "answers": answers}))
+            .into_response(),
+    )
 }
 
 /// Whether an uploaded file's name is `want`, ignoring case, spaces, dashes, and underscores
 /// ("p04c v2.ipt" is "P04c-v2.ipt").
 fn same_name(got: &str, want: &str) -> bool {
-    let norm = |n: &str| n.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect::<String>().to_ascii_lowercase();
+    let norm = |n: &str| {
+        n.chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
+            .collect::<String>()
+            .to_ascii_lowercase()
+    };
     norm(got) == norm(want)
 }
 
 fn ext_of(name: &str) -> String {
-    name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
+    name.rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default()
 }
 
 pub fn safe_handle(h: &str) -> String {
-    h.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
+    h.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
 }
 
 pub fn hex(bytes: &[u8]) -> String {
@@ -2183,13 +2844,27 @@ pub struct Parts {
     pub fields: HashMap<String, String>,
 }
 
-pub async fn read_multipart(mut mp: Multipart, file_field: &str, cap: usize) -> Result<Parts, AppError> {
-    let mut out = Parts { file: None, fields: HashMap::new() };
-    while let Some(field) = mp.next_field().await.map_err(|e| bad(&format!("upload failed: {e}")))? {
+pub async fn read_multipart(
+    mut mp: Multipart,
+    file_field: &str,
+    cap: usize,
+) -> Result<Parts, AppError> {
+    let mut out = Parts {
+        file: None,
+        fields: HashMap::new(),
+    };
+    while let Some(field) = mp
+        .next_field()
+        .await
+        .map_err(|e| bad(&format!("upload failed: {e}")))?
+    {
         let name = field.name().unwrap_or("").to_string();
         if name == file_field {
             let fname = field.file_name().unwrap_or("").to_string();
-            let data = field.bytes().await.map_err(|e| bad(&format!("upload failed: {e}")))?;
+            let data = field
+                .bytes()
+                .await
+                .map_err(|e| bad(&format!("upload failed: {e}")))?;
             if data.len() > cap {
                 return Err(bad("That file is too large."));
             }
@@ -2197,7 +2872,10 @@ pub async fn read_multipart(mut mp: Multipart, file_field: &str, cap: usize) -> 
                 out.file = Some((fname, data.to_vec()));
             }
         } else {
-            let text = field.text().await.map_err(|e| bad(&format!("upload failed: {e}")))?;
+            let text = field
+                .text()
+                .await
+                .map_err(|e| bad(&format!("upload failed: {e}")))?;
             out.fields.insert(name, truncate(&text, MAX_TEXT));
         }
     }
@@ -2214,11 +2892,18 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
         let blockers = p.blockers(&s);
         if !blockers.is_empty() {
             let names: Vec<String> = blockers.iter().map(|b| b.file_id()).collect();
-            return Err(bad(&format!("{} starts from {}. Do that first.", s.file_id(), names.join(" and "))));
+            return Err(bad(&format!(
+                "{} starts from {}. Do that first.",
+                s.file_id(),
+                names.join(" and ")
+            )));
         }
     }
     if version_stale(&v, s.app) {
-        return Err(bad(&format!("Please confirm your {} build first (Help → About), on this file's page.", s.app.kind.label())));
+        return Err(bad(&format!(
+            "Please confirm your {} build first (Help → About), on this file's page.",
+            s.app.kind.label()
+        )));
     }
     let parts = read_multipart(mp, "file", MAX_CAD_BYTES).await?;
     let (orig, bytes) = parts.file.ok_or_else(|| bad("Pick a file to upload."))?;
@@ -2253,30 +2938,76 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
             }
         }
     }
-    let note = parts.fields.get("note").map(|n| n.trim()).filter(|n| !n.is_empty());
+    let note = parts
+        .fields
+        .get("note")
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty());
     if db::bytes_for(&*st.conn()?, v.id)? + bytes.len() as i64 > MAX_BYTES_PER_VOLUNTEER {
         return Err(bad("You've sent us a lot of files already, more than we have room for. Ask us in the help box and we'll make space."));
     }
-    let id = store_upload(&st, &content, &v, &s, Incoming { orig: &orig, bytes: &bytes, note, booklet: &content.booklet.version }).await?;
-    let verdict = db::upload(&*st.conn()?, id)?.map(|u| u.verdict).unwrap_or_default();
-    log(&st, v.id, "upload", &format!("{} ({}): {verdict}{}", s.key(), truncate(&orig, 60), note.map(|n| format!(", note: {}", truncate(n, 80))).unwrap_or_default()));
+    let id = store_upload(
+        &st,
+        &content,
+        &v,
+        &s,
+        Incoming {
+            orig: &orig,
+            bytes: &bytes,
+            note,
+            booklet: &content.booklet.version,
+        },
+    )
+    .await?;
+    let verdict = db::upload(&*st.conn()?, id)?
+        .map(|u| u.verdict)
+        .unwrap_or_default();
+    log(
+        &st,
+        v.id,
+        "upload",
+        &format!(
+            "{} ({}): {verdict}{}",
+            s.key(),
+            truncate(&orig, 60),
+            note.map(|n| format!(", note: {}", truncate(n, 80)))
+                .unwrap_or_default()
+        ),
+    );
     Ok(Redirect::to(&vurl(&v, &format!("/step/{}#result", s.key()))).into_response())
 }
 
 /// Records a folder of files a volunteer sent before the portal, in booklet order (so a twin's
 /// base is in before the twin). Files already recorded byte for byte are left alone. With
 /// `keep_note`, files that don't match are kept with that note, as the volunteer would.
-pub async fn import_folder(st: &AppState, v: &Volunteer, dir: &std::path::Path, booklet: &str, keep_note: Option<&str>, flow: Option<&str>) -> Result<Vec<String>, String> {
+pub async fn import_folder(
+    st: &AppState,
+    v: &Volunteer,
+    dir: &std::path::Path,
+    booklet: &str,
+    keep_note: Option<&str>,
+    flow: Option<&str>,
+) -> Result<Vec<String>, String> {
     let content = st.content();
     // Which of their flows the files belong to: the one named, else each app once.
     let mut apps = steps::parse_apps(&v.apps);
     if let Some(f) = flow {
         apps.retain(|a| a.key() == f);
         if apps.is_empty() {
-            return Err(format!("{} has no flow {f} (they have: {})", v.handle, v.apps));
+            return Err(format!(
+                "{} has no flow {f} (they have: {})",
+                v.handle, v.apps
+            ));
         }
-    } else if apps.iter().enumerate().any(|(i, a)| apps[..i].iter().any(|b| b.kind == a.kind)) {
-        return Err(format!("{} has more than one year of the same app ({}); say which with --flow", v.handle, v.apps));
+    } else if apps
+        .iter()
+        .enumerate()
+        .any(|(i, a)| apps[..i].iter().any(|b| b.kind == a.kind))
+    {
+        return Err(format!(
+            "{} has more than one year of the same app ({}); say which with --flow",
+            v.handle, v.apps
+        ));
     }
     let mut files: HashMap<String, std::path::PathBuf> = HashMap::new();
     for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
@@ -2305,15 +3036,33 @@ pub async fn import_folder(st: &AppState, v: &Volunteer, dir: &std::path::Path, 
         let sha = hex(&Sha256::digest(&bytes));
         {
             let c = st.conn().map_err(|e| e.1)?;
-            if db::uploads_for(&c, v.id)?.iter().any(|u| u.step == s.key() && u.sha256 == sha) {
+            if db::uploads_for(&c, v.id)?
+                .iter()
+                .any(|u| u.step == s.key() && u.sha256 == sha)
+            {
                 out.push(format!("{}: already in", s.key()));
                 continue;
             }
         }
-        let orig = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
-        let id = store_upload(st, &content, v, &s, Incoming { orig: &orig, bytes: &bytes, note: None, booklet })
-            .await
-            .map_err(|e| e.1)?;
+        let orig = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let id = store_upload(
+            st,
+            &content,
+            v,
+            &s,
+            Incoming {
+                orig: &orig,
+                bytes: &bytes,
+                note: None,
+                booklet,
+            },
+        )
+        .await
+        .map_err(|e| e.1)?;
         let c = st.conn().map_err(|e| e.1)?;
         let verdict = db::upload(&c, id)?.map(|u| u.verdict).unwrap_or_default();
         let kept = match keep_note {
@@ -2343,32 +3092,49 @@ pub struct Incoming<'a> {
 }
 
 /// Stores a file, runs the automatic check, and records the upload. Returns its id.
-pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &Step, up: Incoming<'_>) -> Result<i64, AppError> {
+pub async fn store_upload(
+    st: &AppState,
+    content: &Content,
+    v: &Volunteer,
+    s: &Step,
+    up: Incoming<'_>,
+) -> Result<i64, AppError> {
     let (orig, bytes) = (up.orig, up.bytes);
     // A few checks at a time; the rest wait their turn.
-    let _permit = st.checks.acquire().await.map_err(|e| format!("check queue: {e}"))?;
+    let _permit = st
+        .checks
+        .acquire()
+        .await
+        .map_err(|e| format!("check queue: {e}"))?;
     let ext = ext_of(orig);
     let sha = hex(&Sha256::digest(bytes));
     let dir = st.data_dir.join("uploads").join(safe_handle(&v.handle));
     std::fs::create_dir_all(&dir).map_err(|e| format!("storage: {e}"))?;
-    let stored = dir.join(format!("{}-{}-{}.{}", db::now(), &sha[..8], s.file_id(), ext));
+    let stored = dir.join(format!(
+        "{}-{}-{}.{}",
+        db::now(),
+        &sha[..8],
+        s.file_id(),
+        ext
+    ));
     std::fs::write(&stored, bytes).map_err(|e| format!("storage: {e}"))?;
 
     // Their own base file, for the "did the change save?" check.
     let expect = content.expect.get(&s.file_id()).cloned();
-    let base: Option<(String, Measured)> = match expect.as_ref().and_then(|e| e.differs_from.clone()) {
-        Some(letter) => {
-            let base_key = format!("{}:{}{}", s.app.key(), s.recipe, letter);
-            let c = st.conn()?;
-            let p = progress(&c, content, v)?;
-            p.latest
-                .get(&base_key)
-                .and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok())
-                .and_then(|o| o.measured)
-                .map(|m| (format!("{}{}", s.recipe, letter), m))
-        }
-        None => None,
-    };
+    let base: Option<(String, Measured)> =
+        match expect.as_ref().and_then(|e| e.differs_from.clone()) {
+            Some(letter) => {
+                let base_key = format!("{}:{}{}", s.app.key(), s.recipe, letter);
+                let c = st.conn()?;
+                let p = progress(&c, content, v)?;
+                p.latest
+                    .get(&base_key)
+                    .and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok())
+                    .and_then(|o| o.measured)
+                    .map(|m| (format!("{}{}", s.recipe, letter), m))
+            }
+            None => None,
+        };
     let siblings: Vec<(String, Expect)> = content
         .booklet
         .recipe(&s.recipe)
@@ -2383,7 +3149,10 @@ pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &S
         })
         .unwrap_or_default();
 
-    let work = st.data_dir.join("work").join(format!("{}-{}", db::now(), &sha[..12]));
+    let work = st
+        .data_dir
+        .join("work")
+        .join(format!("{}-{}", db::now(), &sha[..12]));
     let tools_inv = st.tools.cadmpeg_inventor.clone();
     let tools_f3d = st.tools.cadmpeg_f3d.clone();
     let cli = st.tools.solidcraft_cli.clone();
@@ -2392,7 +3161,12 @@ pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &S
     let ext2 = ext.clone();
     let work2 = work.clone();
     let decoded = tokio::task::spawn_blocking(move || {
-        let t = Tools { cadmpeg_inventor: tools_inv, cadmpeg_f3d: tools_f3d, solidcraft_cli: cli, timeout_secs: timeout };
+        let t = Tools {
+            cadmpeg_inventor: tools_inv,
+            cadmpeg_f3d: tools_f3d,
+            solidcraft_cli: cli,
+            timeout_secs: timeout,
+        };
         let r = check::decode(&t, &stored2, &ext2, &work2);
         let _ = std::fs::remove_dir_all(&work2);
         r
@@ -2440,7 +3214,7 @@ pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &S
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_else(|| "unchecked".into());
     let outcome_json = serde_json::to_string(&outcome).map_err(|e| format!("outcome: {e}"))?;
-        let id = db::insert_upload(
+    let id = db::insert_upload(
         &*st.conn()?,
         &db::NewUpload {
             volunteer_id: v.id,
@@ -2469,7 +3243,11 @@ struct KeepForm {
     note: String,
 }
 
-async fn vol_keep(State(st): St, Path((token, key)): Path<(String, String)>, Form(f): Form<KeepForm>) -> R {
+async fn vol_keep(
+    State(st): St,
+    Path((token, key)): Path<(String, String)>,
+    Form(f): Form<KeepForm>,
+) -> R {
     let v = st.volunteer(&token)?;
     let content = st.content();
     let s = step_of(&content, &key)?;
@@ -2479,7 +3257,12 @@ async fn vol_keep(State(st): St, Path((token, key)): Path<(String, String)>, For
     }
     let c = st.conn()?;
     db::keep_upload(&c, v.id, f.upload_id, &note)?;
-    let _ = db::log_event(&c, v.id, "keep", &format!("kept {} as it is: {}", s.key(), truncate(&note, 100)));
+    let _ = db::log_event(
+        &c,
+        v.id,
+        "keep",
+        &format!("kept {} as it is: {}", s.key(), truncate(&note, 100)),
+    );
     let p = progress(&c, &content, &v)?;
     let to = match p.next_after(s.app, Some(&s.key())) {
         Some(n) => vurl(&v, &format!("/step/{}", n.key())),
@@ -2534,15 +3317,23 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
     let v = st.volunteer(&token)?;
     let content = st.content();
     let ctx = ctx_of(&content, &key)?;
-    let ctx_key = ctx.as_ref().map(|s| s.key()).unwrap_or_else(|| "general".into());
+    let ctx_key = ctx
+        .as_ref()
+        .map(|s| s.key())
+        .unwrap_or_else(|| "general".into());
     let parts = read_multipart(mp, "screenshot", MAX_SHOT_BYTES).await?;
-    let text = parts.fields.get("text").map(|t| t.trim().to_string()).unwrap_or_default();
+    let text = parts
+        .fields
+        .get("text")
+        .map(|t| t.trim().to_string())
+        .unwrap_or_default();
     if text.is_empty() {
         return Err(bad("Please write your question."));
     }
     let mut shot_path: Option<(String, &'static str, Vec<u8>)> = None;
     if let Some((_, bytes)) = parts.file {
-        let (mime, ext) = sniff_image(&bytes).ok_or_else(|| bad("Screenshots must be PNG, JPEG, GIF, or WebP."))?;
+        let (mime, ext) = sniff_image(&bytes)
+            .ok_or_else(|| bad("Screenshots must be PNG, JPEG, GIF, or WebP."))?;
         let dir = st.data_dir.join("shots").join(safe_handle(&v.handle));
         std::fs::create_dir_all(&dir).map_err(|e| format!("storage: {e}"))?;
         let sha = hex(&Sha256::digest(&bytes));
@@ -2550,24 +3341,52 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
         std::fs::write(&p, &bytes).map_err(|e| format!("storage: {e}"))?;
         shot_path = Some((rel_path(&st.data_dir, &p), mime, bytes));
     }
-    let status = if st.ai.is_some() { "ai_pending" } else { "open" };
+    let status = if st.ai.is_some() {
+        "ai_pending"
+    } else {
+        "open"
+    };
     let (qid, thread, check_text, base_txt) = {
         let c = st.conn()?;
-        let qid = db::insert_question(&c, v.id, &ctx_key, &text, shot_path.as_ref().map(|s| s.0.as_str()), status)?;
-        let _ = db::log_event(&c, v.id, "question", &format!("asked about {ctx_key}{}: {}", if shot_path.is_some() { " (with a screenshot)" } else { "" }, truncate(&text, 120)));
+        let qid = db::insert_question(
+            &c,
+            v.id,
+            &ctx_key,
+            &text,
+            shot_path.as_ref().map(|s| s.0.as_str()),
+            status,
+        )?;
+        let _ = db::log_event(
+            &c,
+            v.id,
+            "question",
+            &format!(
+                "asked about {ctx_key}{}: {}",
+                if shot_path.is_some() {
+                    " (with a screenshot)"
+                } else {
+                    ""
+                },
+                truncate(&text, 120)
+            ),
+        );
         let thread: Vec<(String, String)> = db::questions_for(&c, v.id, Some(&ctx_key))?
             .into_iter()
             .filter(|q| q.id != qid)
             .filter_map(|q| q.answer.or(q.ai_answer).map(|a| (q.text, a)))
             .collect();
         let p = progress(&c, &content, &v)?;
-        let check_text = p.latest.get(&ctx_key).and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok()).map(|o| {
-            let mut t = format!("{:?}: {}", o.verdict, o.summary);
-            for n in o.notes {
-                t.push_str(&format!("\n- {n}"));
-            }
-            t
-        });
+        let check_text = p
+            .latest
+            .get(&ctx_key)
+            .and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok())
+            .map(|o| {
+                let mut t = format!("{:?}: {}", o.verdict, o.summary);
+                for n in o.notes {
+                    t.push_str(&format!("\n- {n}"));
+                }
+                t
+            });
         let base_txt = ctx.as_ref().map(|s| step_text(&p, s));
         (qid, thread, check_text, base_txt)
     };
@@ -2616,7 +3435,9 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
 async fn vol_person(State(st): St, Path((token, qid)): Path<(String, i64)>) -> R {
     let v = st.volunteer(&token)?;
     let c = st.conn()?;
-    let q = db::question(&c, qid)?.filter(|q| q.volunteer_id == v.id).ok_or_else(not_found)?;
+    let q = db::question(&c, qid)?
+        .filter(|q| q.volunteer_id == v.id)
+        .ok_or_else(not_found)?;
     db::escalate(&c, v.id, qid)?;
     let _ = q;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -2624,7 +3445,10 @@ async fn vol_person(State(st): St, Path((token, qid)): Path<(String, i64)>) -> R
 
 /// A stored file's path as recorded: relative to the data folder, so the folder can move.
 fn rel_path(data_dir: &std::path::Path, p: &std::path::Path) -> String {
-    p.strip_prefix(data_dir).unwrap_or(p).to_string_lossy().into_owned()
+    p.strip_prefix(data_dir)
+        .unwrap_or(p)
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn image_response(st: &AppState, path: &str) -> R {
@@ -2643,7 +3467,9 @@ fn image_response(st: &AppState, path: &str) -> R {
 
 async fn vol_shot(State(st): St, Path((token, qid)): Path<(String, i64)>) -> R {
     let v = st.volunteer(&token)?;
-    let q = db::question(&*st.conn()?, qid)?.filter(|q| q.volunteer_id == v.id).ok_or_else(not_found)?;
+    let q = db::question(&*st.conn()?, qid)?
+        .filter(|q| q.volunteer_id == v.id)
+        .ok_or_else(not_found)?;
     image_response(&st, q.screenshot.as_deref().ok_or_else(not_found)?)
 }
 
@@ -2667,7 +3493,11 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
 <form method="post" action="{invite}" class="panel"><label for="h">Invite a volunteer (handle)</label><input type="text" id="h" name="handle" required maxlength="40" pattern="[A-Za-z0-9_\-]+">
 <div class="row"><button>Create link</button></div></form>"#,
         esc(&content.booklet.version),
-        if st.ai.is_some() { "on" } else { "off (questions go to the queue)" },
+        if st.ai.is_some() {
+            "on"
+        } else {
+            "off (questions go to the queue)"
+        },
         ic = aurl(&st, "/intercom"),
         ic_unread = match db::ic_threads(&c)?.iter().map(|t| t.2).sum::<i64>() {
             0 => String::new(),
@@ -2689,8 +3519,16 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
     body.push_str(r#"<h2>Volunteers</h2><div class="tbl"><table><thead><tr><th>Handle</th><th>Apps</th><th>Public</th><th>Done</th><th>Needs a look</th><th>Redos open</th><th>Unreadable</th><th>Open Qs</th><th>Last seen</th></tr></thead><tbody>"#);
     for v in &vols {
         let p = progress(&c, &content, v)?;
-        let attn = p.steps.iter().filter(|s| p.of(s) == Status::Attention).count();
-        let unread = p.latest.values().filter(|u| u.verdict == "unreadable").count();
+        let attn = p
+            .steps
+            .iter()
+            .filter(|s| p.of(s) == Status::Attention)
+            .count();
+        let unread = p
+            .latest
+            .values()
+            .filter(|u| u.verdict == "unreadable")
+            .count();
         let oq = open.iter().filter(|q| q.volunteer_id == v.id).count();
         body.push_str(&format!(
             r#"<tr><td><a href="{}">{}</a>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>"#,
@@ -2720,7 +3558,10 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
     }
     body.push_str("<h2>Recent questions</h2>");
     for q in recent_q.iter().filter(|q| q.status != "open") {
-        let h = by_id.get(&q.volunteer_id).map(|v| v.handle.as_str()).unwrap_or("?");
+        let h = by_id
+            .get(&q.volunteer_id)
+            .map(|v| v.handle.as_str())
+            .unwrap_or("?");
         body.push_str(&format!(
             r#"<p><b>{}</b> · {} · {} · <span class="muted">{}</span><br>{}</p>"#,
             esc(h),
@@ -2732,7 +3573,10 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
     }
     body.push_str(r#"<h2>Recent uploads</h2><div class="tbl"><table><thead><tr><th>When</th><th>Who</th><th>File</th><th>Result</th><th>Summary</th></tr></thead><tbody>"#);
     for u in &recent {
-        let h = by_id.get(&u.volunteer_id).map(|v| v.handle.as_str()).unwrap_or("?");
+        let h = by_id
+            .get(&u.volunteer_id)
+            .map(|v| v.handle.as_str())
+            .unwrap_or("?");
         let o: Option<Outcome> = serde_json::from_str(&u.outcome).ok();
         body.push_str(&format!(
             r#"<tr><td>{}</td><td>{}</td><td><a href="{}">{}</a></td><td>{}{}</td><td>{}</td></tr>"#,
@@ -2768,10 +3612,16 @@ fn admin_question(st: &AppState, q: &Question, v: Option<&Volunteer>) -> String 
         esc_lines(&q.text)
     );
     if q.screenshot.is_some() {
-        o.push_str(&format!(r#"<p><a href="{}" target="_blank" rel="noopener">Screenshot</a></p>"#, aurl(st, &format!("/shot/{}", q.id))));
+        o.push_str(&format!(
+            r#"<p><a href="{}" target="_blank" rel="noopener">Screenshot</a></p>"#,
+            aurl(st, &format!("/shot/{}", q.id))
+        ));
     }
     if let Some(a) = &q.ai_answer {
-        o.push_str(&format!(r#"<p class="muted"><b>AI said:</b> {}</p>"#, esc_lines(a)));
+        o.push_str(&format!(
+            r#"<p class="muted"><b>AI said:</b> {}</p>"#,
+            esc_lines(a)
+        ));
     }
     o.push_str(&format!(
         r#"<form method="post" action="{}"><textarea name="text" required maxlength="{MAX_TEXT}"></textarea><div class="row"><button>Send answer</button></div></form></div>"#,
@@ -2793,11 +3643,19 @@ pub fn new_token() -> String {
 }
 
 pub fn valid_handle(h: &str) -> bool {
-    !h.is_empty() && h.len() <= 40 && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    !h.is_empty()
+        && h.len() <= 40
+        && h.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// The activity log as a table: when (shown in the viewer's time zone), who, what.
-fn activity_table(st: &AppState, events: &[db::Event], vols: &[Volunteer], with_who: bool) -> String {
+fn activity_table(
+    st: &AppState,
+    events: &[db::Event],
+    vols: &[Volunteer],
+    with_who: bool,
+) -> String {
     if events.is_empty() {
         return r#"<p class="muted">Nothing yet.</p>"#.to_string();
     }
@@ -2806,7 +3664,11 @@ fn activity_table(st: &AppState, events: &[db::Event], vols: &[Volunteer], with_
         if with_who { "<th>Who</th>" } else { "" }
     );
     for e in events {
-        let who = vols.iter().find(|v| v.id == e.volunteer_id).map(|v| v.handle.as_str()).unwrap_or("?");
+        let who = vols
+            .iter()
+            .find(|v| v.id == e.volunteer_id)
+            .map(|v| v.handle.as_str())
+            .unwrap_or("?");
         h.push_str(&format!(
             r#"<tr><td class="when"><time data-t="{t}">{d}</time> <span class="muted">{ago}</span></td>{who}<td><span class="ev ev-{k}">{k}</span></td><td>{detail}</td></tr>"#,
             t = e.created,
@@ -2829,28 +3691,52 @@ struct ActivityQuery {
     n: Option<i64>,
 }
 
-async fn admin_activity(State(st): St, Path(atoken): Path<String>, Query(q): Query<ActivityQuery>) -> R {
+async fn admin_activity(
+    State(st): St,
+    Path(atoken): Path<String>,
+    Query(q): Query<ActivityQuery>,
+) -> R {
     st.admin(&atoken)?;
     let c = st.conn()?;
     let vols = db::volunteers(&c)?;
-    let who = q.v.as_deref().and_then(|h| vols.iter().find(|v| v.handle == h));
+    let who =
+        q.v.as_deref()
+            .and_then(|h| vols.iter().find(|v| v.handle == h));
     let n = q.n.unwrap_or(300).clamp(1, 5000);
     let events = db::events(&c, who.map(|v| v.id), n)?;
-    let mut filter = format!(r#"<p>Show: <a href="{}">{}</a>"#, aurl(&st, "/activity"), if who.is_none() { "<b>everyone</b>" } else { "everyone" });
+    let mut filter = format!(
+        r#"<p>Show: <a href="{}">{}</a>"#,
+        aurl(&st, "/activity"),
+        if who.is_none() {
+            "<b>everyone</b>"
+        } else {
+            "everyone"
+        }
+    );
     for v in &vols {
         filter.push_str(&format!(
             r#" · <a href="{}">{}</a>"#,
             aurl(&st, &format!("/activity?v={}", esc(&v.handle))),
-            if who.is_some_and(|w| w.id == v.id) { format!("<b>{}</b>", esc(&v.handle)) } else { esc(&v.handle) }
+            if who.is_some_and(|w| w.id == v.id) {
+                format!("<b>{}</b>", esc(&v.handle))
+            } else {
+                esc(&v.handle)
+            }
         ));
     }
     filter.push_str("</p>");
     let body = format!(
         r#"<h1>Activity{}</h1><p class="muted">Sign-ins, profile and app changes, build checks, uploads, keeps, skips, questions, chat, replies, redo requests, and notification changes. Newest first; the latest {n}.</p>{filter}{}"#,
-        who.map(|v| format!(": {}", esc(&v.handle))).unwrap_or_default(),
+        who.map(|v| format!(": {}", esc(&v.handle)))
+            .unwrap_or_default(),
         activity_table(&st, &events, &vols, who.is_none())
     );
-    Ok(Html(page("Activity", &format!(r#"<a href="{}">Admin</a>"#, aurl(&st, "")), &body)).into_response())
+    Ok(Html(page(
+        "Activity",
+        &format!(r#"<a href="{}">Admin</a>"#, aurl(&st, "")),
+        &body,
+    ))
+    .into_response())
 }
 
 async fn admin_invite(State(st): St, Path(atoken): Path<String>, Form(f): Form<InviteForm>) -> R {
@@ -2893,13 +3779,25 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
                 body.push_str(&format!("<p><b>{k}:</b> {}</p>", esc_lines(val)));
             }
             for (app, ver) in card_versions(&v) {
-                let tpl = j.pointer(&format!("/templates/{app}")).and_then(|x| x.as_str()).unwrap_or("?");
-                body.push_str(&format!("<p><b>{}:</b> {} · template: {}</p>", esc(&app), esc(&ver), esc(tpl)));
+                let tpl = j
+                    .pointer(&format!("/templates/{app}"))
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("?");
+                body.push_str(&format!(
+                    "<p><b>{}:</b> {} · template: {}</p>",
+                    esc(&app),
+                    esc(&ver),
+                    esc(tpl)
+                ));
             }
             let cc0 = j.get("cc0").and_then(|x| x.as_bool()).unwrap_or(false);
             body.push_str(&format!(
                 "<p><b>Public collection (CC0):</b> {}</p></div>",
-                if cc0 { "yes" } else { "no, private testing only" }
+                if cc0 {
+                    "yes"
+                } else {
+                    "no, private testing only"
+                }
             ));
         }
         None => body.push_str("<p class=\"note\">No card yet.</p>"),
@@ -2931,8 +3829,15 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
     let mut builds = String::new();
     for app in steps::parse_apps(&v.apps) {
         let mut seen: Vec<(String, usize)> = Vec::new();
-        for u in p.latest.values().filter(|u| Step::parse(&u.step).is_some_and(|s| s.app == app)) {
-            let b = u.app_version.clone().unwrap_or_else(|| "not recorded".into());
+        for u in p
+            .latest
+            .values()
+            .filter(|u| Step::parse(&u.step).is_some_and(|s| s.app == app))
+        {
+            let b = u
+                .app_version
+                .clone()
+                .unwrap_or_else(|| "not recorded".into());
             match seen.iter_mut().find(|(x, _)| *x == b) {
                 Some((_, n)) => *n += 1,
                 None => seen.push((b, 1)),
@@ -2941,12 +3846,19 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
         if seen.is_empty() {
             continue;
         }
-        let list: Vec<String> = seen.iter().map(|(b, n)| format!("{} ({n})", esc(b))).collect();
+        let list: Vec<String> = seen
+            .iter()
+            .map(|(b, n)| format!("{} ({n})", esc(b)))
+            .collect();
         builds.push_str(&format!(
             r#"<li><b>{}</b>: {}{}</li>"#,
             esc(&app.label()),
             list.join(", "),
-            if seen.iter().filter(|(b, _)| b != "not recorded").count() > 1 { r#" <span class="note">more than one build</span>"# } else { "" }
+            if seen.iter().filter(|(b, _)| b != "not recorded").count() > 1 {
+                r#" <span class="note">more than one build</span>"#
+            } else {
+                ""
+            }
         ));
     }
     if !builds.is_empty() {
@@ -2961,9 +3873,15 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
         let u = p.latest.get(&s.key());
         let o: Option<Outcome> = u.and_then(|u| serde_json::from_str(&u.outcome).ok());
         let n_versions = all.iter().filter(|x| x.step == s.key()).count();
-        let mut extra = u.and_then(|u| u.note.as_ref()).map(|n| format!("<br><i>Their note:</i> {}", esc(n))).unwrap_or_default();
+        let mut extra = u
+            .and_then(|u| u.note.as_ref())
+            .map(|n| format!("<br><i>Their note:</i> {}", esc(n)))
+            .unwrap_or_default();
         if let Some(b) = u.and_then(|u| u.booklet.as_ref()) {
-            extra.push_str(&format!("<br><span class=\"muted\">booklet {}</span>", esc(b)));
+            extra.push_str(&format!(
+                "<br><span class=\"muted\">booklet {}</span>",
+                esc(b)
+            ));
         }
         if u.is_some() && !p.redos.contains_key(&s.key()) {
             extra.push_str(&redo_form(&st, &v, &p, s));
@@ -2976,7 +3894,11 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
                 r#"<a href="{}">{}</a>{} · {}"#,
                 aurl(&st, &format!("/file/{}", u.id)),
                 esc(&u.verdict),
-                if n_versions > 1 { format!(" (v{n_versions})") } else { String::new() },
+                if n_versions > 1 {
+                    format!(" (v{n_versions})")
+                } else {
+                    String::new()
+                },
                 ago(u.created)
             ))
             .unwrap_or_default(),
@@ -3010,7 +3932,10 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
     for q in qs.iter().rev() {
         body.push_str(&admin_question(&st, q, Some(&v)));
         if let Some(a) = &q.answer {
-            body.push_str(&format!("<p class=\"ok\"><b>Answered:</b> {}</p>", esc_lines(a)));
+            body.push_str(&format!(
+                "<p class=\"ok\"><b>Answered:</b> {}</p>",
+                esc_lines(a)
+            ));
         }
     }
     Ok(Html(page(&v.handle, "", &body)).into_response())
@@ -3043,30 +3968,49 @@ fn twins_of<'a>(p: &'a Progress, s: &Step) -> Vec<&'a Step> {
     }
     p.steps
         .iter()
-        .filter(|t| t.app == s.app && t.recipe == s.recipe && t.variant != 'a' && p.latest.contains_key(&t.key()))
+        .filter(|t| {
+            t.app == s.app
+                && t.recipe == s.recipe
+                && t.variant != 'a'
+                && p.latest.contains_key(&t.key())
+        })
         .collect()
 }
 
 /// Ask a volunteer for a file again (and, for an 'a', its uploaded twins). Used by the admin
 /// page and the `redo` command. Returns the step keys asked for.
-pub fn ask_redo(c: &Connection, content: &Content, v: &Volunteer, key: &str, reason: &str, twins: bool) -> Result<Vec<String>, String> {
+pub fn ask_redo(
+    c: &Connection,
+    content: &Content,
+    v: &Volunteer,
+    key: &str,
+    reason: &str,
+    twins: bool,
+) -> Result<Vec<String>, String> {
     let reason = truncate(reason.trim(), 1000);
     if reason.is_empty() {
         return Err("give a reason; the volunteer sees it".into());
     }
-    let s = Step::parse(key).filter(|s| steps::is_valid(&content.booklet, s)).ok_or_else(|| format!("no file {key}"))?;
+    let s = Step::parse(key)
+        .filter(|s| steps::is_valid(&content.booklet, s))
+        .ok_or_else(|| format!("no file {key}"))?;
     if !steps::parse_apps(&v.apps).contains(&s.app) {
         return Err(format!("{} doesn't do {}", v.handle, s.app.label()));
     }
     let p = progress(c, content, v).map_err(|e| e.1)?;
-    let u = p.latest.get(&s.key()).ok_or_else(|| format!("{} hasn't uploaded {} yet", v.handle, s.file_id()))?;
+    let u = p
+        .latest
+        .get(&s.key())
+        .ok_or_else(|| format!("{} hasn't uploaded {} yet", v.handle, s.file_id()))?;
     let mut asked = vec![s.key()];
     db::insert_redo(c, v.id, &s.key(), &reason, Some(u.id))?;
     // The name a twin's redo asks for, one version up from what it is on now.
     let next = |x: &Step| x.file_name(p.version(x) + 1);
     if twins {
         for t in twins_of(&p, &s) {
-            let Some(tu) = p.latest.get(&t.key()) else { continue };
+            let Some(tu) = p.latest.get(&t.key()) else {
+                continue;
+            };
             let why = format!(
                 "{a} is being redone. Once the new {na} is uploaded, open it, make this twin's one change again, and Save As {f}.",
                 a = s.file_id(),
@@ -3093,7 +4037,11 @@ pub fn resolve_step(content: &Content, v: &Volunteer, file: &str) -> Result<Stri
     match hits.as_slice() {
         [one] => Ok(one.clone()),
         [] => Err(format!("{} has no file {file}", v.handle)),
-        _ => Err(format!("{file} is in more than one of {}'s apps; write it as {}", v.handle, hits.join(" or "))),
+        _ => Err(format!(
+            "{file} is in more than one of {}'s apps; write it as {}",
+            v.handle,
+            hits.join(" or ")
+        )),
     }
 }
 
@@ -3104,17 +4052,41 @@ struct RedoForm {
     twins: Option<String>,
 }
 
-async fn admin_redo(State(st): St, Path((atoken, handle)): Path<(String, String)>, Form(f): Form<RedoForm>) -> R {
+async fn admin_redo(
+    State(st): St,
+    Path((atoken, handle)): Path<(String, String)>,
+    Form(f): Form<RedoForm>,
+) -> R {
     st.admin(&atoken)?;
     let content = st.content();
     let c = st.conn()?;
     let v = db::volunteer_by_handle(&c, &handle)?.ok_or_else(not_found)?;
-    let asked = ask_redo(&c, &content, &v, &f.step, &f.reason, f.twins.as_deref() == Some("yes")).map_err(|e| bad(&e))?;
-    let _ = db::log_event(&c, v.id, "redo", &format!("team asked for {} again: {}", asked.join(", "), truncate(&f.reason, 100)));
+    let asked = ask_redo(
+        &c,
+        &content,
+        &v,
+        &f.step,
+        &f.reason,
+        f.twins.as_deref() == Some("yes"),
+    )
+    .map_err(|e| bad(&e))?;
+    let _ = db::log_event(
+        &c,
+        v.id,
+        "redo",
+        &format!(
+            "team asked for {} again: {}",
+            asked.join(", "),
+            truncate(&f.reason, 100)
+        ),
+    );
     Ok(Redirect::to(&aurl(&st, &format!("/v/{handle}"))).into_response())
 }
 
-async fn admin_withdraw(State(st): St, Path((atoken, handle, rid)): Path<(String, String, i64)>) -> R {
+async fn admin_withdraw(
+    State(st): St,
+    Path((atoken, handle, rid)): Path<(String, String, i64)>,
+) -> R {
     st.admin(&atoken)?;
     let c = st.conn()?;
     let v = db::volunteer_by_handle(&c, &handle)?.ok_or_else(not_found)?;
@@ -3128,7 +4100,11 @@ struct AnswerForm {
     text: String,
 }
 
-async fn admin_answer(State(st): St, Path((atoken, qid)): Path<(String, i64)>, Form(f): Form<AnswerForm>) -> R {
+async fn admin_answer(
+    State(st): St,
+    Path((atoken, qid)): Path<(String, i64)>,
+    Form(f): Form<AnswerForm>,
+) -> R {
     st.admin(&atoken)?;
     let text = truncate(f.text.trim(), MAX_TEXT);
     if text.is_empty() {
@@ -3148,11 +4124,20 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
     st.admin(&atoken)?;
     let u = db::upload(&*st.conn()?, uid)?.ok_or_else(not_found)?;
     let bytes = std::fs::read(st.data_dir.join(&u.stored_path)).map_err(|_| not_found())?;
-    let name = format!("{}.{}", Step::parse(&u.step).map(|s| s.file_id()).unwrap_or_default(), ext_of(&u.stored_path));
+    let name = format!(
+        "{}.{}",
+        Step::parse(&u.step)
+            .map(|s| s.file_id())
+            .unwrap_or_default(),
+        ext_of(&u.stored_path)
+    );
     Ok((
         [
             (header::CONTENT_TYPE, "application/octet-stream".to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         ],
         bytes,
@@ -3166,8 +4151,14 @@ mod tests {
 
     #[test]
     fn solidworks_rows_name_their_recipes() {
-        assert_eq!(row_ids("Hole command (P03, P07, P08)"), ["P03", "P07", "P08"]);
-        assert_eq!(row_ids("Mate · Flush · Angle (A02–A04)"), ["A02", "A03", "A04"]);
+        assert_eq!(
+            row_ids("Hole command (P03, P07, P08)"),
+            ["P03", "P07", "P08"]
+        );
+        assert_eq!(
+            row_ids("Mate · Flush · Angle (A02–A04)"),
+            ["A02", "A03", "A04"]
+        );
         assert_eq!(row_ids("Height datum · bend position (S02d/e)"), ["S02"]);
         assert!(row_ids("Extrude · Revolve · Sweep · Loft").is_empty());
     }
@@ -3194,7 +4185,12 @@ mod tests {
         let c = db::open(std::path::Path::new(":memory:")).unwrap();
         db::create_volunteer(&c, "m", &"2".repeat(64)).unwrap();
         let v = db::volunteer_by_handle(&c, "m").unwrap().unwrap();
-        for path in ["/srv/fx/data/uploads/m/1-a-P01a.ipt", "/old/box/data/uploads/m/2-b-P01b.ipt", "data/uploads/m/3-c-P02a.ipt", "uploads/m/4-d-P02b.ipt"] {
+        for path in [
+            "/srv/fx/data/uploads/m/1-a-P01a.ipt",
+            "/old/box/data/uploads/m/2-b-P01b.ipt",
+            "data/uploads/m/3-c-P02a.ipt",
+            "uploads/m/4-d-P02b.ipt",
+        ] {
             let u = db::NewUpload {
                 volunteer_id: v.id,
                 step: "inventor:P01a",
@@ -3210,26 +4206,56 @@ mod tests {
             };
             db::insert_upload(&c, &u).unwrap();
         }
-        assert_eq!(db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(), 3);
-        let paths: Vec<String> = db::uploads_for(&c, v.id).unwrap().into_iter().map(|u| u.stored_path).collect();
-        assert_eq!(paths, ["uploads/m/1-a-P01a.ipt", "uploads/m/2-b-P01b.ipt", "uploads/m/3-c-P02a.ipt", "uploads/m/4-d-P02b.ipt"]);
-        assert_eq!(db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(), 0);
+        assert_eq!(
+            db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(),
+            3
+        );
+        let paths: Vec<String> = db::uploads_for(&c, v.id)
+            .unwrap()
+            .into_iter()
+            .map(|u| u.stored_path)
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "uploads/m/1-a-P01a.ipt",
+                "uploads/m/2-b-P01b.ipt",
+                "uploads/m/3-c-P02a.ipt",
+                "uploads/m/4-d-P02b.ipt"
+            ]
+        );
+        assert_eq!(
+            db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(),
+            0
+        );
     }
 
     #[test]
     fn a_file_shows_only_its_own_figures_coordinates_and_twin_note() {
-        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
         let b = &content.booklet;
         let st = |k: &str| Step::parse(k).unwrap();
         assert_eq!(step_figs(b.recipe("S02"), &st("inventor:S02d")), [3]);
         assert_eq!(step_figs(b.recipe("S02"), &st("inventor:S02e")), [4]);
         assert_eq!(step_figs(b.recipe("S02"), &st("inventor:S02a")), [3, 4]);
-        assert!(coords_for(b, &st("inventor:S02d")).is_some_and(|c| c.starts_with("The sheet") && !c.contains("block")));
-        assert!(coords_for(b, &st("inventor:P04c")).is_some_and(|c| c.contains("block") && !c.contains("sheet")));
+        assert!(coords_for(b, &st("inventor:S02d"))
+            .is_some_and(|c| c.starts_with("The sheet") && !c.contains("block")));
+        assert!(coords_for(b, &st("inventor:P04c"))
+            .is_some_and(|c| c.contains("block") && !c.contains("sheet")));
         assert!(coords_for(b, &st("inventor:A02a")).is_none());
         let note = twin_how(b, &st("fusion:F12c")).unwrap();
-        assert!(note.starts_with("Right-click the joint") && !note.contains("For each twin"), "{note}");
-        assert!(twin_how(b, &st("fusion:F12a")).is_none() && twin_how(b, &st("inventor:P04b")).is_none());
+        assert!(
+            note.starts_with("Right-click the joint") && !note.contains("For each twin"),
+            "{note}"
+        );
+        assert!(
+            twin_how(b, &st("fusion:F12a")).is_none()
+                && twin_how(b, &st("inventor:P04b")).is_none()
+        );
     }
 
     #[test]
@@ -3245,17 +4271,30 @@ mod tests {
         assert_eq!(migrate_flow_years(&c).unwrap(), 0, "runs once");
         let v = db::volunteer_by_handle(&c, "y").unwrap().unwrap();
         assert_eq!(v.apps, "inventor-2025,fusion");
-        let steps: Vec<String> = db::uploads_for(&c, v.id).unwrap().into_iter().map(|u| u.step).collect();
+        let steps: Vec<String> = db::uploads_for(&c, v.id)
+            .unwrap()
+            .into_iter()
+            .map(|u| u.step)
+            .collect();
         assert_eq!(steps, ["inventor-2025:P01a", "fusion:F01a"]);
-        assert_eq!(card_versions(&v).get("inventor-2025").map(String::as_str), Some("Inventor 2025 (2025.5)"));
-        assert_eq!(folder_name(&v, App::from_key("inventor-2025").unwrap()), "Fixtures-Inventor-2025");
+        assert_eq!(
+            card_versions(&v).get("inventor-2025").map(String::as_str),
+            Some("Inventor 2025 (2025.5)")
+        );
+        assert_eq!(
+            folder_name(&v, App::from_key("inventor-2025").unwrap()),
+            "Fixtures-Inventor-2025"
+        );
     }
 
     #[test]
     fn fusion_asks_for_its_build_once_a_session() {
         let c = db::open(std::path::Path::new(":memory:")).unwrap();
         db::create_volunteer(&c, "fb", &"4".repeat(64)).unwrap();
-        let fusion = App { kind: Kind::Fusion, year: None };
+        let fusion = App {
+            kind: Kind::Fusion,
+            year: None,
+        };
         let inv = App::from_key("inventor-2025").unwrap();
         let mut v = db::volunteer_by_handle(&c, "fb").unwrap().unwrap();
         v.card = Some(r#"{"details":{"fusion":"2705.1.30"}}"#.into());
@@ -3263,19 +4302,37 @@ mod tests {
         assert!(!version_stale(&v, inv), "Inventor isn't asked");
         v.card = Some(format!(r#"{{"checked":{{"fusion":{}}}}}"#, db::now() - 60));
         assert!(!version_stale(&v, fusion));
-        v.card = Some(format!(r#"{{"checked":{{"fusion":{}}}}}"#, db::now() - VERSION_SESSION_SECS - 1));
+        v.card = Some(format!(
+            r#"{{"checked":{{"fusion":{}}}}}"#,
+            db::now() - VERSION_SESSION_SECS - 1
+        ));
         assert!(version_stale(&v, fusion), "a new session asks again");
         let html = version_check_html(&v, fusion, "fusion:F12a");
-        assert!(html.contains("Help → About") && html.contains("/me/flow/fusion/check") && html.contains("update since your last visit"));
-        assert!(!html.contains(r#"value="2705"#), "the build is pasted fresh, not pre-filled");
+        assert!(
+            html.contains("Help → About")
+                && html.contains("/me/flow/fusion/check")
+                && html.contains("update since your last visit")
+        );
+        assert!(
+            !html.contains(r#"value="2705"#),
+            "the build is pasted fresh, not pre-filled"
+        );
     }
 
     #[test]
     fn coverage_counts_people_and_files_per_app_year_without_names() {
-        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
         let b = &content.booklet;
         let c = db::open(std::path::Path::new(":memory:")).unwrap();
-        for (h, apps) in [("helperq", "inventor-2025,fusion"), ("helperz", "inventor-2022,inventor-2025,fusion"), ("helperx", "")] {
+        for (h, apps) in [
+            ("helperq", "inventor-2025,fusion"),
+            ("helperz", "inventor-2022,inventor-2025,fusion"),
+            ("helperx", ""),
+        ] {
             db::create_volunteer(&c, h, &format!("{h:0>64}")).unwrap();
             let v = db::volunteer_by_handle(&c, h).unwrap().unwrap();
             db::set_apps(&c, v.id, apps).unwrap();
@@ -3290,14 +4347,37 @@ mod tests {
         db::set_apps(&c, demo.id, "solidworks-2024,fusion").unwrap();
         fake_upload(&c, demo.id, "fusion:F02a");
         db::set_setting(&c, "test_accounts", "demo").unwrap();
-        let fusion_total = steps::steps_for(b, &[App { kind: Kind::Fusion, year: None }]).len();
+        let fusion_total = steps::steps_for(
+            b,
+            &[App {
+                kind: Kind::Fusion,
+                year: None,
+            }],
+        )
+        .len();
         let html = coverage_html(&c, b, &[App::from_key("inventor-2022").unwrap()]);
-        assert!(html.contains("Fusion <span class=\"muted\">2 sets</span>"), "{html}");
+        assert!(
+            html.contains("Fusion <span class=\"muted\">2 sets</span>"),
+            "{html}"
+        );
         assert!(html.contains(&format!("<span class=\"clabel\">Set 1</span><span class=\"cbar\"><i style=\"width:{}%\"></i></span><span class=\"cnum\">2 of {fusion_total}</span>", 200 / fusion_total)), "{html}");
-        assert!(html.contains(r#"<div class="ctile mine"><b>2022</b><span>1 helper</span>"#), "{html}");
-        assert!(html.contains(r#"<div class="ctile"><b>2025</b><span>2 helpers</span>"#), "{html}");
-        assert!(html.contains(r#"<div class="ctile wanted"><b>2024</b>"#) && html.contains("SolidWorks <span class=\"muted\">0 of"), "test accounts don't count: {html}");
-        assert!(!html.contains("helper") || !html.contains("helperq"), "no handles");
+        assert!(
+            html.contains(r#"<div class="ctile mine"><b>2022</b><span>1 helper</span>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<div class="ctile"><b>2025</b><span>2 helpers</span>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<div class="ctile wanted"><b>2024</b>"#)
+                && html.contains("SolidWorks <span class=\"muted\">0 of"),
+            "test accounts don't count: {html}"
+        );
+        assert!(
+            !html.contains("helper") || !html.contains("helperq"),
+            "no handles"
+        );
         assert!(!html.contains("helperq") && !html.contains("helperz"));
     }
 
@@ -3307,23 +4387,34 @@ mod tests {
         db::create_volunteer(&c, "h", &"6".repeat(64)).unwrap();
         let v = db::volunteer_by_handle(&c, "h").unwrap().unwrap();
         fake_upload(&c, v.id, "inventor:P01a");
-        c.execute("UPDATE uploads SET created = created - 100", []).unwrap();
+        c.execute("UPDATE uploads SET created = created - 100", [])
+            .unwrap();
         db::log_event(&c, v.id, "sign-in", "opened their link (Chrome on macOS)").unwrap();
         assert_eq!(db::backfill_events(&c).unwrap(), 1, "the older upload");
         assert_eq!(db::backfill_events(&c).unwrap(), 0, "only once");
         let ev = db::events(&c, Some(v.id), 10).unwrap();
-        assert_eq!(ev.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["sign-in", "upload"]);
+        assert_eq!(
+            ev.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(),
+            ["sign-in", "upload"]
+        );
         assert_eq!(ev[1].detail, "inventor:P01a (x): match, booklet v1.2");
     }
 
     #[test]
     fn how_steps_keep_figure_references_whole() {
-        assert_eq!(how_steps("Dimension 30: as in Fig. 1. Finish Sketch."), ["Dimension 30: as in Fig. 1.", "Finish Sketch."]);
+        assert_eq!(
+            how_steps("Dimension 30: as in Fig. 1. Finish Sketch."),
+            ["Dimension 30: as in Fig. 1.", "Finish Sketch."]
+        );
     }
 
     #[test]
     fn high_priority_files_come_before_redos() {
-        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
         let c = db::open(std::path::Path::new(":memory:")).unwrap();
         db::create_volunteer(&c, "f", &"1".repeat(64)).unwrap();
         let mut v = db::volunteer_by_handle(&c, "f").unwrap().unwrap();
@@ -3333,9 +4424,14 @@ mod tests {
             fake_upload(&c, v.id, k);
         }
         ask_redo(&c, &content, &v, "fusion:F08c", "From a", false).unwrap();
-        let fusion = App { kind: Kind::Fusion, year: None };
+        let fusion = App {
+            kind: Kind::Fusion,
+            year: None,
+        };
         let next = |after: Option<&str>| {
-            let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+            let Ok(p) = progress(&c, &content, &v) else {
+                panic!("progress")
+            };
             p.next_after(fusion, after).map(|s| s.key())
         };
         // The baseline first (F01b and F03a are left of it), then high-priority sets (F10, F12, F13,
@@ -3347,7 +4443,15 @@ mod tests {
         assert_eq!(next(None).as_deref(), Some("fusion:F10a"));
         fake_upload(&c, v.id, "fusion:F10a");
         assert_eq!(next(None).as_deref(), Some("fusion:F10b"));
-        for k in ["fusion:F10b", "fusion:F10c", "fusion:F10d", "fusion:F10e", "fusion:F10f", "fusion:F10g", "fusion:F10h"] {
+        for k in [
+            "fusion:F10b",
+            "fusion:F10c",
+            "fusion:F10d",
+            "fusion:F10e",
+            "fusion:F10f",
+            "fusion:F10g",
+            "fusion:F10h",
+        ] {
             fake_upload(&c, v.id, k);
         }
         assert_eq!(next(None).as_deref(), Some("fusion:F12a"));
@@ -3366,9 +4470,16 @@ mod tests {
 
     #[test]
     fn after_the_baseline_the_least_covered_files_come_first() {
-        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
         let c = db::open(std::path::Path::new(":memory:")).unwrap();
-        let fusion = App { kind: Kind::Fusion, year: None };
+        let fusion = App {
+            kind: Kind::Fusion,
+            year: None,
+        };
         let make = |h: &str| {
             db::create_volunteer(&c, h, &format!("{h:0>64}")).unwrap();
             let mut v = db::volunteer_by_handle(&c, h).unwrap().unwrap();
@@ -3383,25 +4494,41 @@ mod tests {
             fake_upload(&c, first.id, k);
         }
         fake_upload(&c, second.id, "fusion:F01a");
-        let Ok(p) = progress(&c, &content, &second) else { panic!("progress") };
+        let Ok(p) = progress(&c, &content, &second) else {
+            panic!("progress")
+        };
         let order: Vec<String> = {
             let mut done = vec![];
             let mut p = p;
             for _ in 0..3 {
-                let Some(n) = p.next_after(fusion, None).map(|s| s.key()) else { break };
+                let Some(n) = p.next_after(fusion, None).map(|s| s.key()) else {
+                    break;
+                };
                 done.push(n.clone());
                 p.status.insert(n, Status::Done);
             }
             done
         };
         // F01b, F02a and F03a are already covered by the first helper, so they wait.
-        assert!(order.iter().all(|k| !["fusion:F01b", "fusion:F02a", "fusion:F03a"].contains(&k.as_str())), "{order:?}");
-        assert_eq!(baseline_for(&c, Kind::Inventor), ["P01a", "P01b", "P03a", "S01a", "A01a"]);
+        assert!(
+            order
+                .iter()
+                .all(|k| !["fusion:F01b", "fusion:F02a", "fusion:F03a"].contains(&k.as_str())),
+            "{order:?}"
+        );
+        assert_eq!(
+            baseline_for(&c, Kind::Inventor),
+            ["P01a", "P01b", "P03a", "S01a", "A01a"]
+        );
     }
 
     #[test]
     fn a_redo_reopens_the_base_and_its_twins_wait_for_it() {
-        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
         let c = db::open(std::path::Path::new(":memory:")).unwrap();
         db::create_volunteer(&c, "t", &"0".repeat(64)).unwrap();
         let mut v = db::volunteer_by_handle(&c, "t").unwrap().unwrap();
@@ -3415,41 +4542,88 @@ mod tests {
         let asked = ask_redo(&c, &content, &v, "inventor:P01a", "Move it", true).unwrap();
         assert_eq!(asked, ["inventor:P01a", "inventor:P01b"]);
 
-        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+        let Ok(p) = progress(&c, &content, &v) else {
+            panic!("progress")
+        };
         let st = |p: &Progress, k: &str| p.of(&Step::parse(k).unwrap());
         assert_eq!(st(&p, "inventor:P01a"), Status::Redo);
         assert_eq!(st(&p, "inventor:P01b"), Status::Redo);
         assert_eq!(st(&p, "inventor:P04a"), Status::Done);
-        assert_eq!(p.next_after(App { kind: Kind::Inventor, year: None }, None).map(|s| s.key()).as_deref(), Some("inventor:P01a"));
+        assert_eq!(
+            p.next_after(
+                App {
+                    kind: Kind::Inventor,
+                    year: None
+                },
+                None
+            )
+            .map(|s| s.key())
+            .as_deref(),
+            Some("inventor:P01a")
+        );
         assert_eq!(p.blockers(&Step::parse("inventor:P01b").unwrap()).len(), 1);
         // Redone files get new names, never the first one's.
-        assert_eq!(p.name(&Step::parse("inventor:P01a").unwrap()), "P01a-v2.ipt");
+        assert_eq!(
+            p.name(&Step::parse("inventor:P01a").unwrap()),
+            "P01a-v2.ipt"
+        );
         assert_eq!(p.prev_fid(&Step::parse("inventor:P01a").unwrap()), "P01a");
         assert_eq!(p.name(&Step::parse("inventor:P04a").unwrap()), "P04a.ipt");
         let twin = &p.redos["inventor:P01b"].reason;
-        assert!(twin.contains("new P01a-v2") && twin.ends_with("Save As P01b-v2.ipt."), "{twin}");
+        assert!(
+            twin.contains("new P01a-v2") && twin.ends_with("Save As P01b-v2.ipt."),
+            "{twin}"
+        );
         assert!(same_name("p01a v2.IPT", "P01a-v2.ipt") && !same_name("P01a.ipt", "P01a-v2.ipt"));
 
         // The redone base clears its redo and frees the twin's.
         fake_upload(&c, v.id, "inventor:P01a");
-        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+        let Ok(p) = progress(&c, &content, &v) else {
+            panic!("progress")
+        };
         assert_eq!(st(&p, "inventor:P01a"), Status::Done);
-        assert!(p.blockers(&Step::parse("inventor:P01b").unwrap()).is_empty());
-        assert_eq!(p.next_after(App { kind: Kind::Inventor, year: None }, Some("inventor:P01a")).map(|s| s.key()).as_deref(), Some("inventor:P01b"));
+        assert!(p
+            .blockers(&Step::parse("inventor:P01b").unwrap())
+            .is_empty());
+        assert_eq!(
+            p.next_after(
+                App {
+                    kind: Kind::Inventor,
+                    year: None
+                },
+                Some("inventor:P01a")
+            )
+            .map(|s| s.key())
+            .as_deref(),
+            Some("inventor:P01b")
+        );
         assert_eq!(resolve_step(&content, &v, "P01b").unwrap(), "inventor:P01b");
 
         // A second redo goes one version up; the name stays after the redo is answered.
         ask_redo(&c, &content, &v, "inventor:P01a", "Again", false).unwrap();
-        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
-        assert_eq!(p.name(&Step::parse("inventor:P01a").unwrap()), "P01a-v3.ipt");
-        assert_eq!(p.prev_fid(&Step::parse("inventor:P01a").unwrap()), "P01a-v2");
+        let Ok(p) = progress(&c, &content, &v) else {
+            panic!("progress")
+        };
+        assert_eq!(
+            p.name(&Step::parse("inventor:P01a").unwrap()),
+            "P01a-v3.ipt"
+        );
+        assert_eq!(
+            p.prev_fid(&Step::parse("inventor:P01a").unwrap()),
+            "P01a-v2"
+        );
         fake_upload(&c, v.id, "inventor:P01a");
         // Withdrawing takes back only the open one (P01b); P01a keeps its answered names.
         for r in db::redos_for(&c, v.id).unwrap() {
             db::withdraw_redo(&c, v.id, r.id).unwrap();
         }
-        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
-        assert_eq!(p.name(&Step::parse("inventor:P01a").unwrap()), "P01a-v3.ipt");
+        let Ok(p) = progress(&c, &content, &v) else {
+            panic!("progress")
+        };
+        assert_eq!(
+            p.name(&Step::parse("inventor:P01a").unwrap()),
+            "P01a-v3.ipt"
+        );
         assert_eq!(p.name(&Step::parse("inventor:P01b").unwrap()), "P01b.ipt");
         assert_eq!(db::redos_for(&c, v.id).unwrap().len(), 2);
     }
