@@ -37,6 +37,8 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/v/{token}/ic/seen", post(vol_seen))
         .route("/v/{token}/ic/events", get(vol_events))
         .route("/v/{token}/ic/file/{mid}", get(vol_file))
+        .route("/v/{token}/push", get(push_key).post(push_subscribe).delete(push_unsubscribe))
+        .route("/v/{token}/sw.js", get(service_worker))
         .route("/admin/{atoken}/intercom", get(admin_threads))
         .route("/admin/{atoken}/intercom/{handle}", get(admin_thread).post(admin_reply))
         .route("/admin/{atoken}/intercom/{handle}/mute", post(admin_mute))
@@ -370,7 +372,7 @@ const DOCK_JS: &str = r#"(function(){
 var BASE=__BASE__,last=0,seen={},open=false,unread=0,es=null,poll=null;
 var root=document.createElement("div");root.id="ic";
 root.innerHTML='<button type="button" id="ic-btn" aria-controls="ic-panel">Team chat <span class="ic-badge" hidden></span></button>'+
-'<section id="ic-panel" hidden aria-label="Team chat"><div class="ic-head"><div><b>Team chat</b><small>We usually answer within minutes.</small></div><span><button type="button" id="ic-close" aria-label="Close">×</button></span></div>'+
+'<section id="ic-panel" hidden aria-label="Team chat"><div class="ic-head"><div><b>Team chat</b><small>We usually answer within minutes.</small></div><span><button type="button" class="ic-notify" id="ic-notify" hidden>Notify me</button><button type="button" id="ic-close" aria-label="Close">×</button></span></div>'+
 '<div id="ic-list" aria-live="polite"></div><p id="ic-muted" class="ic-note" hidden>The team has paused this chat for now.</p>'+
 '<form id="ic-form"><textarea id="ic-text" maxlength="4096" rows="3" placeholder="Write to the team. **bold**, `code` and links work."></textarea>'+
 '<div class="ic-row"><label class="ic-attach">Attach<input type="file" id="ic-file" hidden></label><span id="ic-fname" class="muted"></span><span class="ic-err" id="ic-err"></span><button type="submit">Send</button></div></form></section>';
@@ -408,8 +410,111 @@ fetch(BASE+"/ic",{method:"POST",body:fd}).then(function(r){if(r.ok)return r.json
 var p=new DOMParser().parseFromString(t,"text/html").querySelector("p");throw new Error(p?p.textContent:"Not sent.")})})
 .then(function(m){add(m);ta.value="";file.value="";fname.textContent=""}).catch(function(x){err.textContent=x.message})
 .finally(function(){form.querySelector("button[type=submit]").disabled=false})};
+// Notifications: Web Push (works with the tab closed) where the browser has it, else the
+// Notifications API while a portal tab is open.
+var nb=document.getElementById("ic-notify"),pushSub=null;
+var canPush="serviceWorker" in navigator&&"PushManager" in window&&window.isSecureContext;
+function nlabel(){if(!("Notification" in window)){nb.hidden=true;return}nb.hidden=false;
+nb.textContent=Notification.permission==="denied"?"Notifications blocked":pushSub?"Notifications on":Notification.permission==="granted"?"Notifications on (this tab)":"Notify me";
+nb.title=pushSub?"Click to turn them off":Notification.permission==="denied"?"Allow notifications for this site in your browser settings":"Get a notification when the team replies"}
+function b64u(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";var r=atob(s),a=new Uint8Array(r.length);for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
+function subscribe(){return navigator.serviceWorker.register(BASE+"/sw.js",{scope:BASE+"/"}).then(function(reg){
+return fetch(BASE+"/push").then(function(r){return r.json()}).then(function(j){
+return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(j.key)})})}).then(function(s){
+pushSub=s;return fetch(BASE+"/push",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(s.toJSON())})})}
+function unsubscribe(){var s=pushSub;pushSub=null;return fetch(BASE+"/push",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({endpoint:s.endpoint})}).then(function(){return s.unsubscribe()})}
+nb.onclick=function(){if(pushSub){unsubscribe().finally(nlabel);return}
+Promise.resolve(Notification.permission==="granted"?"granted":Notification.requestPermission()).then(function(p){
+if(p!=="granted"||!canPush)return;return subscribe().catch(function(x){err.textContent="Browser push isn't available here, so you'll get notifications while this tab is open."})}).finally(nlabel)};
+if(canPush){navigator.serviceWorker.getRegistration(BASE+"/").then(function(reg){return reg&&reg.pushManager.getSubscription()}).then(function(s){pushSub=s||null}).finally(nlabel)}else nlabel();
+document.addEventListener("ic-team",function(){if(pushSub||!("Notification" in window)||Notification.permission!=="granted")return;
+if(open&&!document.hidden)return;var n=new Notification("Team chat",{body:"The team replied.",tag:"ic"});n.onclick=function(){window.focus();show(true);n.close()}});
 window.icPanel=panel;load().then(listen);
 })();"#;
+
+// ---------- notifications ----------
+
+async fn push_key(State(st): St, Path(token): Path<String>) -> R {
+    let v = trusted(&st, &token)?;
+    let c = st.conn()?;
+    let (_, public) = crate::push::vapid(&c)?;
+    let n = db::push_subs(&c, v.id)?.len();
+    Ok(Json(serde_json::json!({"key": public, "subscriptions": n})).into_response())
+}
+
+#[derive(Deserialize)]
+struct SubKeys {
+    p256dh: String,
+    auth: String,
+}
+
+#[derive(Deserialize)]
+struct Subscription {
+    endpoint: String,
+    keys: Option<SubKeys>,
+}
+
+fn b64ish(s: &str, max: usize) -> bool {
+    !s.is_empty() && s.len() <= max && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_=".contains(c))
+}
+
+async fn push_subscribe(State(st): St, Path(token): Path<String>, Json(s): Json<Subscription>) -> R {
+    let v = trusted(&st, &token)?;
+    let keys = s.keys.ok_or_else(|| AppError(StatusCode::BAD_REQUEST, "no keys".into()))?;
+    if !crate::push::valid_endpoint(&s.endpoint) || !b64ish(&keys.p256dh, 120) || !b64ish(&keys.auth, 40) {
+        return Err(AppError(StatusCode::BAD_REQUEST, "That browser's push service isn't one we can use.".into()));
+    }
+    let c = st.conn()?;
+    if db::push_subs(&c, v.id)?.len() >= 10 {
+        return Err(AppError(StatusCode::BAD_REQUEST, "Notifications are already on in 10 browsers.".into()));
+    }
+    let sub = db::PushSub { endpoint: s.endpoint, p256dh: keys.p256dh.trim_end_matches('=').into(), auth: keys.auth.trim_end_matches('=').into() };
+    db::push_add(&c, v.id, &sub)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn push_unsubscribe(State(st): St, Path(token): Path<String>, Json(s): Json<Subscription>) -> R {
+    let v = trusted(&st, &token)?;
+    db::push_remove(&*st.conn()?, v.id, &s.endpoint)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Tells the volunteer's subscribed browsers the team replied. The notification says only
+/// that; the reply itself is read in the portal.
+pub async fn push_reply(c: &std::sync::Mutex<rusqlite::Connection>, v: &Volunteer) -> Result<usize, String> {
+    let (subs, key, public) = {
+        let c = c.lock().map_err(|_| "database lock".to_string())?;
+        let subs = db::push_subs(&c, v.id)?;
+        if subs.is_empty() {
+            return Ok(0);
+        }
+        let (key, public) = crate::push::vapid(&c)?;
+        (subs, key, public)
+    };
+    let subject = std::env::var("FH_BASE_URL").unwrap_or_else(|_| "https://fixtures.invalid".into());
+    let payload = serde_json::json!({"title": "Team chat", "body": "The team replied.", "url": format!("/v/{}/", v.token)}).to_string();
+    let (sent, gone) = crate::push::notify(subs, &key, &public, &subject, &payload).await;
+    let c = c.lock().map_err(|_| "database lock".to_string())?;
+    for g in gone {
+        db::push_gone(&c, &g)?;
+    }
+    Ok(sent)
+}
+
+async fn service_worker(State(st): St, Path(token): Path<String>) -> R {
+    trusted(&st, &token)?;
+    Ok(([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], SW_JS).into_response())
+}
+
+/// The service worker: shows a push as a notification, unless a portal tab is in front (that
+/// tab shows the reply itself), and opens the portal when it's clicked.
+const SW_JS: &str = r#"self.addEventListener("push",function(e){var d={};try{d=e.data.json()}catch(x){}
+e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(function(cs){
+if(cs.some(function(c){return c.focused&&c.visibilityState==="visible"}))return;
+return self.registration.showNotification(d.title||"Team chat",{body:d.body||"The team replied.",tag:"ic",renotify:true,data:{url:d.url||"./"}})}))});
+self.addEventListener("notificationclick",function(e){e.notification.close();var url=(e.notification.data&&e.notification.data.url)||"./";
+e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(function(cs){
+for(var i=0;i<cs.length;i++){if(cs[i].url.indexOf(url)>=0&&"focus" in cs[i])return cs[i].focus()}return self.clients.openWindow(url)}))});"#;
 
 // ---------- the team side ----------
 
@@ -534,6 +639,12 @@ async fn admin_reply(State(st): St, Path((atoken, handle)): Path<(String, String
         team_reply(&c, &v, &f.text).map_err(|e| AppError(StatusCode::BAD_REQUEST, e))?;
         v
     };
+    // Telling their browsers can take a moment; the reply is already saved.
+    let st2 = st.clone();
+    let v2 = v.clone();
+    tokio::spawn(async move {
+        let _ = push_reply(&st2.db, &v2).await;
+    });
     Ok(Redirect::to(&web::aurl(&st, &format!("/intercom/{}", v.handle))).into_response())
 }
 
@@ -697,6 +808,102 @@ mod tests {
         }
         let line = std::fs::read_to_string(&q).unwrap();
         assert!(line.contains("intercom: q sent a message") && !line.contains("secret"), "{line}");
+    }
+
+    fn json(method: &str, uri: String, body: serde_json::Value) -> Request<Body> {
+        Request::builder().method(method).uri(uri).header("content-type", "application/json").body(Body::from(body.to_string())).unwrap()
+    }
+
+    #[tokio::test]
+    async fn push_subscriptions_are_stored_and_removed() {
+        let st = state(&tmp("subs"));
+        let t = "6".repeat(64);
+        let v = volunteer(&st, "p", &t, true);
+        let sub = serde_json::json!({"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", "auth": "BTBZMqHH6r4Tts7J_aSIgg"}});
+        let (code, _) = call(&st, json("POST", format!("/v/{t}/push"), sub.clone())).await;
+        assert_eq!(code, StatusCode::NO_CONTENT);
+        assert_eq!(db::push_subs(&st.conn().unwrap(), v.id).unwrap().len(), 1);
+        let (code, body) = call(&st, Request::get(format!("/v/{t}/push")).body(Body::empty()).unwrap()).await;
+        assert_eq!(code, StatusCode::OK);
+        assert!(body.contains(r#""subscriptions":1"#), "{body}");
+        // Not a browser push service: refused, so the portal never posts to a host they pick.
+        let evil = serde_json::json!({"endpoint": "https://intranet.example/admin", "keys": sub["keys"]});
+        let (code, _) = call(&st, json("POST", format!("/v/{t}/push"), evil)).await;
+        assert_eq!(code, StatusCode::BAD_REQUEST);
+        let (code, _) = call(&st, json("DELETE", format!("/v/{t}/push"), sub)).await;
+        assert_eq!(code, StatusCode::NO_CONTENT);
+        assert!(db::push_subs(&st.conn().unwrap(), v.id).unwrap().is_empty());
+        // Untrusted: nothing.
+        let u = "7".repeat(64);
+        volunteer(&st, "nope", &u, false);
+        for path in ["/push", "/sw.js"] {
+            let (code, _) = call(&st, Request::get(format!("/v/{u}{path}")).body(Body::empty()).unwrap()).await;
+            assert_eq!(code, StatusCode::NOT_FOUND, "{path}");
+        }
+    }
+
+    /// Decrypts a push body as a browser would (RFC 8291), for the test push service below.
+    fn browser_decrypt(body: &[u8], ua: &p256::SecretKey, auth: &[u8]) -> Vec<u8> {
+        use aes_gcm::aead::{Aead, KeyInit};
+        use p256::elliptic_curve::sec1::ToEncodedPoint;
+        let salt = &body[..16];
+        let idlen = body[20] as usize;
+        let as_public = &body[21..21 + idlen];
+        let shared = p256::ecdh::diffie_hellman(ua.to_nonzero_scalar(), p256::PublicKey::from_sec1_bytes(as_public).unwrap().as_affine());
+        let ua_public = ua.public_key().to_encoded_point(false);
+        let mut info = b"WebPush: info\0".to_vec();
+        info.extend_from_slice(ua_public.as_bytes());
+        info.extend_from_slice(as_public);
+        let mut ikm = [0u8; 32];
+        hkdf::Hkdf::<Sha256>::new(Some(auth), shared.raw_secret_bytes().as_slice()).expand(&info, &mut ikm).unwrap();
+        let prk = hkdf::Hkdf::<Sha256>::new(Some(salt), &ikm);
+        let (mut cek, mut nonce) = ([0u8; 16], [0u8; 12]);
+        prk.expand(b"Content-Encoding: aes128gcm\0", &mut cek).unwrap();
+        prk.expand(b"Content-Encoding: nonce\0", &mut nonce).unwrap();
+        let mut plain = aes_gcm::Aes128Gcm::new_from_slice(&cek).unwrap().decrypt(aes_gcm::Nonce::from_slice(&nonce), &body[21 + idlen..]).unwrap();
+        assert_eq!(plain.pop(), Some(2));
+        plain
+    }
+
+    #[tokio::test]
+    async fn a_team_reply_is_pushed_to_the_volunteers_browser() {
+        use base64::Engine;
+        use p256::elliptic_curve::sec1::ToEncodedPoint;
+        let b64 = base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        // A stand-in push service on loopback that records what it's sent.
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(String, Vec<u8>)>();
+        let svc = Router::new().route(
+            "/push/{id}",
+            post(move |headers: axum::http::HeaderMap, body: axum::body::Bytes| {
+                let tx = tx.clone();
+                async move {
+                    let auth = headers.get("authorization").and_then(|h| h.to_str().ok()).unwrap_or("").to_string();
+                    let _ = tx.send((auth, body.to_vec()));
+                    StatusCode::CREATED
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, svc).await.unwrap() });
+
+        let st = state(&tmp("pushed"));
+        let t = "8".repeat(64);
+        let v = volunteer(&st, "w", &t, true);
+        let ua = p256::SecretKey::random(&mut rand::rngs::OsRng);
+        let auth = [7u8; 16];
+        let sub = db::PushSub {
+            endpoint: format!("http://{addr}/push/1"),
+            p256dh: b64.encode(ua.public_key().to_encoded_point(false).as_bytes()),
+            auth: b64.encode(auth),
+        };
+        db::push_add(&st.conn().unwrap(), v.id, &sub).unwrap();
+        team_reply(&st.conn().unwrap(), &v, "a private reply").unwrap();
+        assert_eq!(push_reply(&st.db, &v).await.unwrap(), 1);
+        let (auth_header, body) = rx.recv().await.unwrap();
+        assert!(auth_header.starts_with("vapid t=") && auth_header.contains(", k="), "{auth_header}");
+        let plain = String::from_utf8(browser_decrypt(&body, &ua, &auth)).unwrap();
+        assert!(plain.contains(r#""body":"The team replied.""#) && !plain.contains("private"), "{plain}");
     }
 
     #[test]
