@@ -21,6 +21,10 @@ use std::time::SystemTime;
 
 pub const MAX_CAD_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_SHOT_BYTES: usize = 8 * 1024 * 1024;
+/// Everything one volunteer may store with us (files they send again count too).
+pub const MAX_BYTES_PER_VOLUNTEER: i64 = 2 * 1024 * 1024 * 1024;
+/// Automatic checks that may run at once.
+pub const MAX_CHECKS: usize = 2;
 const MAX_TEXT: usize = 4000;
 
 pub struct Content {
@@ -38,6 +42,8 @@ pub struct AppState {
     pub tools: Tools,
     pub ai: Option<Ai>,
     pub admin_token: String,
+    /// Limits how many automatic checks run at once (each decodes a CAD file).
+    pub checks: tokio::sync::Semaphore,
 }
 
 fn mtime(p: &std::path::Path) -> Option<SystemTime> {
@@ -141,6 +147,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(root))
         .route("/robots.txt", get(|| async { "User-agent: *\nDisallow: /\n" }))
+        .route("/booklet.pdf", get(booklet_pdf))
         .route("/v/{token}", get(vol_home))
         .route("/v/{token}/card", post(vol_card))
         .route("/v/{token}/about", get(vol_about))
@@ -167,11 +174,54 @@ pub fn router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-async fn root() -> Html<String> {
+/// The newest booklet PDF next to the booklet source: the one for the current version, else the
+/// highest version there is. Returns its path and version.
+fn latest_pdf(st: &AppState) -> Option<(PathBuf, String)> {
+    let dir = st.booklet_path.parent()?;
+    let current = st.content().booklet.version.clone();
+    let named = |v: &str| dir.join(format!("cad-fixture-recipes-v{v}.pdf"));
+    if named(&current).is_file() {
+        return Some((named(&current), current));
+    }
+    let key = |v: &str| v.split('.').map(|n| n.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter_map(|n| Some(n.strip_prefix("cad-fixture-recipes-v")?.strip_suffix(".pdf")?.to_string()))
+        .max_by_key(|v| key(v))
+        .map(|v| (named(&v), v))
+}
+
+/// "Download the latest booklet (PDF) · v1.8, 2026-10-21", or nothing if there is no PDF.
+fn booklet_link(st: &AppState) -> String {
+    let Some((_, ver)) = latest_pdf(st) else { return String::new() };
+    let b = &st.content().booklet;
+    let date = if ver == b.version && !b.date.is_empty() { format!(", {}", esc(&b.date)) } else { String::new() };
+    format!(
+        r#"<p class="booklet"><a href="/booklet.pdf" download>Download the latest booklet (PDF)</a> <span class="muted">· v{}{date}</span></p>"#,
+        esc(&ver)
+    )
+}
+
+async fn booklet_pdf(State(st): St) -> R {
+    let (path, ver) = latest_pdf(&st).ok_or_else(not_found)?;
+    let bytes = std::fs::read(&path).map_err(|_| not_found())?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/pdf".to_string()),
+            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"cad-fixture-recipes-v{ver}.pdf\"")),
+            (header::CACHE_CONTROL, "no-cache".to_string()),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+async fn root(State(st): St) -> Html<String> {
     Html(page(
         "Portal",
         "",
-        "<h1>CAD Fixture Recipes portal</h1><p>This site works with a personal link. If you are helping out and lost yours, ask in Discord for a new one.</p>",
+        &format!("<h1>CAD Fixture Recipes portal</h1><p>This site works with a personal link. If you are helping out and lost yours, ask in Discord for a new one.</p>{}", booklet_link(&st)),
     ))
 }
 
@@ -239,7 +289,14 @@ impl Progress {
             .map(|i| i + 1)
             .unwrap_or(0);
         let all: Vec<&Step> = steps[start..].iter().chain(steps[..start].iter()).copied().collect();
-        // Redos the team asked for come first; a twin's redo waits for its redone base.
+        // High-priority sets come first, then redos the team asked for; a twin's redo waits for
+        // its redone base.
+        let prio = |s: &Step| self.booklet.recipe(&s.recipe).is_some_and(|r| r.priority);
+        for want in [Status::Redo, Status::Todo, Status::Attention] {
+            if let Some(s) = all.iter().find(|s| prio(s) && self.of(s) == want && self.blockers(s).is_empty()) {
+                return Some(s);
+            }
+        }
         for want in [Status::Redo, Status::Todo, Status::Attention, Status::Skipped] {
             if let Some(s) = all.iter().find(|s| self.of(s) == want && self.blockers(s).is_empty()) {
                 return Some(s);
@@ -346,7 +403,7 @@ fn vurl(v: &Volunteer, rest: &str) -> String {
 }
 
 fn top_right(v: &Volunteer) -> String {
-    format!(r#"<a href="{}">My progress</a>"#, vurl(v, ""))
+    format!(r#"<a href="/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a>"#, vurl(v, ""))
 }
 
 async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
@@ -368,6 +425,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         h = esc(&v.handle),
         ver = esc(&content.booklet.version)
     );
+    body.push_str(&booklet_link(&st));
     body.push_str(&redo_panel(&p, &v));
     for app in steps::parse_apps(&v.apps) {
         let total = p.app_steps(app).len();
@@ -1609,10 +1667,94 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
             }
         }
     }
+    let note = parts.fields.get("note").map(|n| n.trim()).filter(|n| !n.is_empty());
+    if db::bytes_for(&*st.conn()?, v.id)? + bytes.len() as i64 > MAX_BYTES_PER_VOLUNTEER {
+        return Err(bad("You've sent us a lot of files already, more than we have room for. Ask us in the help box and we'll make space."));
+    }
+    store_upload(&st, &content, &v, &s, Incoming { orig: &orig, bytes: &bytes, note, booklet: &content.booklet.version }).await?;
+    Ok(Redirect::to(&vurl(&v, &format!("/step/{}#result", s.key()))).into_response())
+}
+
+/// Records a folder of files a volunteer sent before the portal, in booklet order (so a twin's
+/// base is in before the twin). Files already recorded byte for byte are left alone. With
+/// `keep_note`, files that don't match are kept with that note, as the volunteer would.
+pub async fn import_folder(st: &AppState, v: &Volunteer, dir: &std::path::Path, booklet: &str, keep_note: Option<&str>) -> Result<Vec<String>, String> {
+    let content = st.content();
+    let mut files: HashMap<String, std::path::PathBuf> = HashMap::new();
+    for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let path = e.map_err(|e| e.to_string())?.path();
+        if let Some(n) = path.file_name().and_then(|n| n.to_str()) {
+            if path.is_file() {
+                files.insert(n.to_ascii_lowercase(), path.clone());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    let mut used = std::collections::HashSet::new();
+    for s in steps::steps_for(&content.booklet, &steps::parse_apps(&v.apps)) {
+        let Some((name, path)) = s.extensions().iter().find_map(|e| {
+            let n = format!("{}.{e}", s.file_id()).to_ascii_lowercase();
+            files.get(&n).map(|p| (n, p.clone()))
+        }) else {
+            continue;
+        };
+        used.insert(name);
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if bytes.len() > MAX_CAD_BYTES {
+            out.push(format!("{}: too large, skipped", s.key()));
+            continue;
+        }
+        let sha = hex(&Sha256::digest(&bytes));
+        {
+            let c = st.conn().map_err(|e| e.1)?;
+            if db::uploads_for(&c, v.id)?.iter().any(|u| u.step == s.key() && u.sha256 == sha) {
+                out.push(format!("{}: already in", s.key()));
+                continue;
+            }
+        }
+        let orig = path.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+        let id = store_upload(st, &content, v, &s, Incoming { orig: &orig, bytes: &bytes, note: None, booklet })
+            .await
+            .map_err(|e| e.1)?;
+        let c = st.conn().map_err(|e| e.1)?;
+        let verdict = db::upload(&c, id)?.map(|u| u.verdict).unwrap_or_default();
+        let kept = match keep_note {
+            Some(n) if verdict == "mismatch" => {
+                db::keep_upload(&c, v.id, id, n)?;
+                " (kept with the note)"
+            }
+            _ => "",
+        };
+        out.push(format!("{}: {verdict}{kept}", s.key()));
+    }
+    let mut unused: Vec<&String> = files.keys().filter(|n| !used.contains(*n)).collect();
+    unused.sort();
+    for n in unused {
+        out.push(format!("not a file in their apps' list, left out: {n}"));
+    }
+    Ok(out)
+}
+
+/// A file arriving for a step, from the drop box or an import.
+pub struct Incoming<'a> {
+    pub orig: &'a str,
+    pub bytes: &'a [u8],
+    pub note: Option<&'a str>,
+    /// The booklet version it was made with.
+    pub booklet: &'a str,
+}
+
+/// Stores a file, runs the automatic check and records the upload. Returns its id.
+pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &Step, up: Incoming<'_>) -> Result<i64, AppError> {
+    let (orig, bytes) = (up.orig, up.bytes);
+    // A few checks at a time; the rest wait their turn.
+    let _permit = st.checks.acquire().await.map_err(|e| format!("check queue: {e}"))?;
+    let ext = ext_of(orig);
+    let sha = hex(&Sha256::digest(bytes));
     let dir = st.data_dir.join("uploads").join(safe_handle(&v.handle));
     std::fs::create_dir_all(&dir).map_err(|e| format!("storage: {e}"))?;
     let stored = dir.join(format!("{}-{}-{}.{}", db::now(), &sha[..8], s.file_id(), ext));
-    std::fs::write(&stored, &bytes).map_err(|e| format!("storage: {e}"))?;
+    std::fs::write(&stored, bytes).map_err(|e| format!("storage: {e}"))?;
 
     // Their own base file, for the "did the change save?" check.
     let expect = content.expect.get(&s.file_id()).cloned();
@@ -1620,7 +1762,7 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
         Some(letter) => {
             let base_key = format!("{}:{}{}", s.app.key(), s.recipe, letter);
             let c = st.conn()?;
-            let p = progress(&c, &content, &v)?;
+            let p = progress(&c, content, v)?;
             p.latest
                 .get(&base_key)
                 .and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok())
@@ -1700,23 +1842,22 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_else(|| "unchecked".into());
     let outcome_json = serde_json::to_string(&outcome).map_err(|e| format!("outcome: {e}"))?;
-    let note = parts.fields.get("note").map(|n| n.trim()).filter(|n| !n.is_empty());
-    db::insert_upload(
+        let id = db::insert_upload(
         &*st.conn()?,
         &db::NewUpload {
             volunteer_id: v.id,
             step: &s.key(),
-            original_name: &truncate(&orig, 200),
+            original_name: &truncate(orig, 200),
             stored_path: &stored.to_string_lossy(),
             sha256: &sha,
             size: bytes.len() as i64,
             verdict: &verdict,
             outcome: &outcome_json,
-            note,
-            booklet: &content.booklet.version,
+            note: up.note,
+            booklet: up.booklet,
         },
     )?;
-    Ok(Redirect::to(&vurl(&v, &format!("/step/{}#result", s.key()))).into_response())
+    Ok(id)
 }
 
 #[derive(Deserialize)]
@@ -2332,6 +2473,27 @@ mod tests {
             booklet: "v1.2",
         };
         assert!(db::insert_upload(c, &u).is_ok());
+    }
+
+    #[test]
+    fn high_priority_files_come_before_redos() {
+        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "f", &"1".repeat(64)).unwrap();
+        let mut v = db::volunteer_by_handle(&c, "f").unwrap().unwrap();
+        db::set_apps(&c, v.id, "fusion").unwrap();
+        v.apps = "fusion".into();
+        for k in ["fusion:F01a", "fusion:F07a", "fusion:F08a", "fusion:F08c"] {
+            fake_upload(&c, v.id, k);
+        }
+        ask_redo(&c, &content, &v, "fusion:F08c", "From a", false).unwrap();
+        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+        // F12 waits for F10a, so the redo comes first.
+        assert_eq!(p.next_after(App::Fusion, None).map(|s| s.key()).as_deref(), Some("fusion:F08c"));
+        fake_upload(&c, v.id, "fusion:F10a");
+        let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
+        assert_eq!(p.next_after(App::Fusion, None).map(|s| s.key()).as_deref(), Some("fusion:F12a"));
+        assert_eq!(p.next_after(App::Fusion, Some("fusion:F12a")).map(|s| s.key()).as_deref(), Some("fusion:F12a"));
     }
 
     #[test]

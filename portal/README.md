@@ -27,6 +27,8 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   over the first file would lose it, and for a part would change every assembly that uses it, so
   a redo saved under any other name is refused. Twins of a redone `a` open `P04a-v2`.
   Each upload records the booklet version it was made with.
+- **High priority:** a recipe marked High priority in the booklet comes first in the flow (before
+  redos), with a badge on its screens and a line on the progress page.
 - **Admin page:** volunteers and their progress, questions waiting for a person (answer in place),
   recent uploads with results, each volunteer's card, files, measurements and decoder logs.
 
@@ -61,6 +63,31 @@ export FH_SOLIDCRAFT_CLI=~/.local/bin/solidcraft-cli
 
 `--twins` also asks for the twins already uploaded, made again from the new `a`. A file id
 that exists in two of the volunteer's apps needs the app: `inventor:P04c`.
+
+## Bring in files sent before the portal
+
+```sh
+./target/release/fixture-portal import CamVPro "incoming/camvpro-2026-10-20/CAD Fixture Recipes v1.2 Results" \
+  --booklet 1.2 --keep-note "Built on booklet v1.2, before the portal"
+```
+
+Checks every file named like a step (`P01a.ipt`, `F10a.f3z`) in booklet order, records it with
+the booklet version it was made with, and with `--keep-note` keeps the ones that don't match, as
+the volunteer would. Files already recorded byte for byte are skipped, so it can run again.
+`delete-upload ID` removes one upload and its file (the upload number is in the admin page's file
+link).
+
+## Booklet PDF
+
+`/booklet.pdf` always serves the newest `cad-fixture-recipes-vX.Y.pdf` next to `recipes.html`
+(the current version's, else the highest). Every volunteer page links to it, and the progress and
+landing pages show its version and date. Publishing a new booklet is just committing its PDF.
+
+## Limits
+
+Uploads up to 50 MB each and 2 GB per volunteer; two automatic checks run at once and the rest
+wait. Every page except the landing page and the booklet PDF needs a volunteer's or the admin's
+64-character link.
 
 ## Data
 
