@@ -426,6 +426,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         ver = esc(&content.booklet.version)
     );
     body.push_str(&booklet_link(&st));
+    body.push_str(&priority_panel(&p, &v));
     body.push_str(&redo_panel(&p, &v));
     for app in steps::parse_apps(&v.apps) {
         let total = p.app_steps(app).len();
@@ -510,6 +511,56 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     let qs_general: Vec<Question> = qs.iter().filter(|q| q.step == "general").cloned().collect();
     body.push_str(&widget(&v, "general", "General question", &qs_general, st.ai.is_some()));
     Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
+}
+
+/// "Start here": the sets the booklet marks high priority that still have files to do.
+fn priority_panel(p: &Progress, v: &Volunteer) -> String {
+    let mut rows = String::new();
+    let mut start: Option<&Step> = None;
+    for r in p.booklet.recipes.iter().filter(|r| r.priority) {
+        let left: Vec<&Step> = p
+            .steps
+            .iter()
+            .filter(|s| s.recipe == r.id && !matches!(p.of(s), Status::Done | Status::Unchecked))
+            .collect();
+        let Some(first) = left.first() else { continue };
+        let ready = left.iter().find(|s| p.blockers(s).is_empty());
+        start = start.or(ready.copied());
+        let waits = match ready {
+            Some(_) => String::new(),
+            None => p
+                .blockers(first)
+                .first()
+                .map(|b| format!(r#" <span class="muted">(after {})</span>"#, esc(&p.fid(b))))
+                .unwrap_or_default(),
+        };
+        rows.push_str(&format!(
+            r#"<li><a href="{}"><b>{} {}</b></a> <span class="muted">{}</span>{waits}: {} file{} left. {}</li>"#,
+            vurl(v, &format!("/step/{}", first.key())),
+            esc(&r.id),
+            steps::title(&r.id),
+            first.app.label(),
+            left.len(),
+            if left.len() == 1 { "" } else { "s" },
+            // What the set is about: the recipe's first sentence, or its second when the first only
+            // says which file it starts from ("Copy of F10a, …").
+            strip_tags(&r.make_html)
+                .split(". ")
+                .find(|x| !x.starts_with("Copy of "))
+                .map(|x| format!("{}.", esc(x.trim_end_matches('.'))))
+                .unwrap_or_default()
+        ));
+    }
+    if rows.is_empty() {
+        return String::new();
+    }
+    let btn = start
+        .map(|s| format!(r#"<div class="row"><a class="btn" href="{}">Start with {}</a></div>"#, vurl(v, &format!("/step/{}", s.key())), esc(&p.name(s))))
+        .unwrap_or_default();
+    format!(
+        r#"<div class="panel prio-panel"><h2 style="margin-top:0"><span class="prio">High priority</span>Start here</h2><p>These help us most right now. Please do them first{}.</p><ul>{rows}</ul>{btn}</div>"#,
+        if p.redos.is_empty() { "" } else { ", then the files we asked for again below" }
+    )
 }
 
 /// "We'd like these again": the open redo requests, each with its reason, and where to start.
@@ -1038,8 +1089,11 @@ fn sw_items(b: &Booklet, r: &crate::booklet::Recipe) -> Vec<String> {
 const TWIN_HOW: &str = "For each twin";
 
 fn how_steps(how: &str) -> Vec<String> {
-    how.split(". ")
-        .map(|p| p.trim().trim_end_matches('.').trim())
+    // "Fig. 1" is a reference, not the end of a step.
+    const FIG: &str = "Fig.\u{a0}";
+    how.replace("Fig. ", FIG)
+        .split(". ")
+        .map(|p| p.trim().trim_end_matches('.').trim().replace(FIG, "Fig. "))
         .filter(|p| !p.is_empty())
         .map(|p| format!("{p}."))
         .collect()
@@ -2473,6 +2527,11 @@ mod tests {
             booklet: "v1.2",
         };
         assert!(db::insert_upload(c, &u).is_ok());
+    }
+
+    #[test]
+    fn how_steps_keep_figure_references_whole() {
+        assert_eq!(how_steps("Dimension 30: as in Fig. 1. Finish Sketch."), ["Dimension 30: as in Fig. 1.", "Finish Sketch."]);
     }
 
     #[test]
