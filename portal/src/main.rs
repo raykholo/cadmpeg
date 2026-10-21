@@ -5,6 +5,7 @@
 
 mod ai;
 mod booklet;
+mod changes;
 mod check;
 mod db;
 mod html;
@@ -43,6 +44,12 @@ const USAGE: &str = "usage: fixture-portal <command>
   intercom trust|mute HANDLE on|off
   backup DIR              copy the database and every uploaded file into an empty folder
                           (safe while the site runs); DIR can be used as FH_DATA as it is
+  changes                 files made before a booklet change that asks for a new one, which
+                          don't meet today's recipe either: the redo each would get
+  changes ask HANDLE FILE ask for one of them (FILE like P04c or inventor-2025:P04c)
+  recheck [HANDLE]        judge stored files again from their measurements, by the booklet
+                          each was made from (also runs by itself when expect.json changes)
+  dataset [HANDLE]        every stored file as a JSON line: path, step, booklet, result
   redo HANDLE FILE [--twins] REASON...
                           ask for a file again (FILE like A01a or inventor:A01a);
                           --twins also asks for its uploaded twins, from the new a
@@ -175,6 +182,27 @@ async fn run() -> Result<(), String> {
                     None => "off (set ANTHROPIC_API_KEY to turn it on)".into(),
                 }
             );
+            // Re-judge stored files when the answer key changes (at start, and after an
+            // assets-only deploy, which reloads it without a restart).
+            let rs = state.clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+                loop {
+                    tick.tick().await;
+                    let r = rs.clone();
+                    match tokio::task::spawn_blocking(move || web::recheck_if_key_changed(&r)).await
+                    {
+                        Ok(Ok(Some(lines))) => {
+                            println!("answer key changed: {} result(s) updated", lines.len());
+                            for l in lines {
+                                println!("  {l}");
+                            }
+                        }
+                        Ok(Err(e)) => eprintln!("re-check: {}", e.1),
+                        _ => {}
+                    }
+                }
+            });
             // On SIGTERM (systemd stop) or Ctrl-C: report unhealthy, finish the requests in flight,
             // then exit. The proxy sends new requests to the other copy meanwhile.
             let shutdown = async {
@@ -286,6 +314,89 @@ async fn run() -> Result<(), String> {
             let key = web::resolve_step(&content, &v, file)?;
             for k in web::ask_redo(&conn, &content, &v, &key, &reason, twins)? {
                 println!("asked {h} to redo {k}");
+            }
+            Ok(())
+        }
+        "changes" => {
+            let admin = admin_token(&conn)?;
+            let st = app_state(conn, data, admin)?;
+            let content = st.content();
+            let c = st.conn().map_err(|e| e.1)?;
+            let sugg = web::redo_suggestions(&c, &content).map_err(|e| e.1)?;
+            match args.get(1).map(String::as_str) {
+                Some("ask") => {
+                    let h = args.get(2).ok_or("give a handle")?;
+                    let f = args.get(3).ok_or("give a file, like P04c")?;
+                    let sg = sugg
+                        .iter()
+                        .find(|sg| {
+                            &sg.handle == h && (sg.key == *f || sg.key.ends_with(&format!(":{f}")))
+                        })
+                        .ok_or_else(|| format!("no suggestion for {h} {f}"))?;
+                    let v = db::volunteer_by_handle(&c, h)?
+                        .ok_or_else(|| format!("no volunteer {h}"))?;
+                    for k in web::ask_redo(&c, &content, &v, &sg.key, &sg.redo, sg.twins)? {
+                        println!("asked {h} to redo {k}");
+                    }
+                    db::log_event(
+                        &c,
+                        v.id,
+                        "redo",
+                        &format!(
+                            "team asked for {} again (booklet v{}): {}",
+                            sg.key, sg.change, sg.redo
+                        ),
+                    )?;
+                }
+                Some(other) => return Err(format!("changes: unknown {other}")),
+                None if sugg.is_empty() => println!("no redo suggestions"),
+                None => {
+                    for sg in &sugg {
+                        println!(
+                            "{} {} (made from v{}; v{}: {})\n    would ask: {}{}",
+                            sg.handle,
+                            sg.key,
+                            sg.made,
+                            sg.change,
+                            sg.what,
+                            sg.redo,
+                            if sg.twins { " (and its twins)" } else { "" }
+                        );
+                    }
+                }
+            }
+            Ok(())
+        }
+        "recheck" | "dataset" => {
+            let only = match args.get(1) {
+                Some(h) => Some(
+                    db::volunteer_by_handle(&conn, h)?
+                        .ok_or_else(|| format!("no volunteer {h}"))?
+                        .id,
+                ),
+                None => None,
+            };
+            let admin = admin_token(&conn)?;
+            let st = app_state(conn, data.clone(), admin)?;
+            let content = st.content();
+            let c = st.conn().map_err(|e| e.1)?;
+            if cmd == "recheck" {
+                let lines = web::recheck(&c, &content, only).map_err(|e| e.1)?;
+                if lines.is_empty() {
+                    println!("no results changed");
+                }
+                for l in lines {
+                    println!("{l}");
+                }
+            } else {
+                use std::io::Write;
+                let mut out = std::io::stdout().lock();
+                for row in web::dataset(&c, &data, only).map_err(|e| e.1)? {
+                    // A closed pipe (`| head`) just ends the listing.
+                    if writeln!(out, "{row}").is_err() {
+                        break;
+                    }
+                }
             }
             Ok(())
         }

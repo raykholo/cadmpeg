@@ -59,7 +59,10 @@ pub fn open(path: &Path) -> Res<Connection> {
          CREATE INDEX IF NOT EXISTS events_by_vol ON events(volunteer_id, id);
          CREATE TABLE IF NOT EXISTS push_subs(
            id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
-           endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL);",
+           endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS change_dismissals(
+           volunteer_id INTEGER NOT NULL REFERENCES volunteers(id), step TEXT NOT NULL,
+           booklet TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(volunteer_id, step, booklet));",
     )
     .map_err(e)?;
     // Added after the first release: the booklet version each file was made with.
@@ -786,6 +789,36 @@ pub fn ic_threads(c: &Connection) -> Res<Vec<(i64, i64, i64, i64)>> {
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+/// A new check result for a stored file (the answer key or the record of changes moved on).
+pub fn set_outcome(c: &Connection, id: i64, verdict: &str, outcome: &str) -> Res<()> {
+    c.execute(
+        "UPDATE uploads SET verdict=?1, outcome=?2 WHERE id=?3",
+        params![verdict, outcome, id],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+/// "Don't ask for this one": a redo suggestion the team decided against.
+pub fn dismiss_change(c: &Connection, vid: i64, step: &str, booklet: &str) -> Res<()> {
+    c.execute(
+        "INSERT OR IGNORE INTO change_dismissals(volunteer_id, step, booklet, created) VALUES(?1, ?2, ?3, ?4)",
+        params![vid, step, booklet, now()],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+pub fn change_dismissed(c: &Connection, vid: i64, step: &str, booklet: &str) -> Res<bool> {
+    c.query_row(
+        "SELECT COUNT(*) FROM change_dismissals WHERE volunteer_id=?1 AND step=?2 AND booklet=?3",
+        params![vid, step, booklet],
+        |r| r.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+    .map_err(e)
 }
 
 /// Removes an upload row and returns where its file was stored (a test file, or one sent by
