@@ -30,6 +30,7 @@ const MAX_TEXT: usize = 4000;
 pub struct Content {
     pub booklet: Booklet,
     pub expect: HashMap<String, Expect>,
+    pub changes: Vec<crate::changes::Change>,
     stamp: (Option<SystemTime>, Option<SystemTime>),
 }
 
@@ -66,9 +67,19 @@ pub fn load_content(
         Ok(t) => serde_json::from_str(&t).map_err(|e| format!("{}: {e}", expect.display()))?,
         Err(_) => ExpectFile::default(),
     };
+    let known = |id: &str| {
+        let mut cs = id.chars();
+        let letter = cs.next_back();
+        b.recipe(cs.as_str()).is_some_and(|r| {
+            letter == Some('a') || r.twins.iter().any(|t| letter == Some(t.letter))
+        })
+    };
+    crate::changes::validate(&ex.changes, &known)
+        .map_err(|e| format!("{}: {e}", expect.display()))?;
     Ok(Content {
         booklet: b,
         expect: ex.files.into_iter().collect(),
+        changes: ex.changes,
         stamp: (mtime(booklet), mtime(expect)),
     })
 }
@@ -208,6 +219,16 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}", get(admin_home))
         .route("/admin/{atoken}/invite", post(admin_invite))
         .route("/admin/{atoken}/activity", get(admin_activity))
+        .route("/admin/{atoken}/changes", get(admin_changes))
+        .route("/admin/{atoken}/changes/ask", post(admin_changes_ask))
+        .route(
+            "/admin/{atoken}/changes/dismiss",
+            post(admin_changes_dismiss),
+        )
+        .route(
+            "/admin/{atoken}/changes/recheck",
+            post(admin_changes_recheck),
+        )
         .route("/admin/{atoken}/v/{handle}", get(admin_vol))
         .route("/admin/{atoken}/v/{handle}/redo", post(admin_redo))
         .route(
@@ -3168,36 +3189,6 @@ pub async fn store_upload(
     ));
     std::fs::write(&stored, bytes).map_err(|e| format!("storage: {e}"))?;
 
-    // Their own base file, for the "did the change save?" check.
-    let expect = content.expect.get(&s.file_id()).cloned();
-    let base: Option<(String, Measured)> =
-        match expect.as_ref().and_then(|e| e.differs_from.clone()) {
-            Some(letter) => {
-                let base_key = format!("{}:{}{}", s.app.key(), s.recipe, letter);
-                let c = st.conn()?;
-                let p = progress(&c, content, v)?;
-                p.latest
-                    .get(&base_key)
-                    .and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok())
-                    .and_then(|o| o.measured)
-                    .map(|m| (format!("{}{}", s.recipe, letter), m))
-            }
-            None => None,
-        };
-    let siblings: Vec<(String, Expect)> = content
-        .booklet
-        .recipe(&s.recipe)
-        .map(|r| {
-            std::iter::once('a')
-                .chain(r.twins.iter().map(|t| t.letter))
-                .filter_map(|l| {
-                    let id = format!("{}{}", r.id, l);
-                    content.expect.get(&id).map(|e| (id, e.clone()))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
     let work = st
         .data_dir
         .join("work")
@@ -3223,7 +3214,6 @@ pub async fn store_upload(
     .await
     .map_err(|e| format!("check task: {e}"))?;
 
-    let fid = s.file_id();
     let outcome = if s.app.kind == Kind::SolidWorks {
         Outcome {
             verdict: Verdict::Unchecked,
@@ -3238,7 +3228,7 @@ pub async fn store_upload(
                 let (verdict, summary, notes) = if s.is_assembly() {
                     (Verdict::Unchecked, "Got it. We check assemblies by hand for now.".to_string(), vec![])
                 } else {
-                    check::judge(&fid, &m, expect.as_ref(), &siblings, base.as_ref().map(|(id, m)| (id.as_str(), m)))
+                    judge_upload(&*st.conn()?, content, v, s, &m, Some(up.booklet))?
                 };
                 Outcome { verdict, summary, notes, measured: Some(m), internal: log }
             }
@@ -3284,6 +3274,54 @@ pub async fn store_upload(
         crate::intercom::send_wake(st, &crate::intercom::upload_wake_line(v, &s.key(), id));
     }
     Ok(id)
+}
+
+/// Judge a measured file: the recipe as the booklet it was made from gave it, the recipe's
+/// other variants (for "you started from the wrong file"), and the volunteer's own base file
+/// (for "did the change save?").
+fn judge_upload(
+    c: &Connection,
+    content: &Content,
+    v: &Volunteer,
+    s: &Step,
+    m: &Measured,
+    booklet: Option<&str>,
+) -> Result<(Verdict, String, Vec<String>), AppError> {
+    let expect = content.expect.get(&s.file_id());
+    let base: Option<(String, Measured)> = match expect.and_then(|e| e.differs_from.clone()) {
+        Some(letter) => {
+            let base_key = format!("{}:{}{}", s.app.key(), s.recipe, letter);
+            let p = progress(c, content, v)?;
+            p.latest
+                .get(&base_key)
+                .and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok())
+                .and_then(|o| o.measured)
+                .map(|m| (format!("{}{}", s.recipe, letter), m))
+        }
+        None => None,
+    };
+    let siblings: Vec<(String, Expect)> = content
+        .booklet
+        .recipe(&s.recipe)
+        .map(|r| {
+            std::iter::once('a')
+                .chain(r.twins.iter().map(|t| t.letter))
+                .filter_map(|l| {
+                    let id = format!("{}{}", r.id, l);
+                    content.expect.get(&id).map(|e| (id, e.clone()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(crate::changes::judge_at(
+        &s.file_id(),
+        m,
+        expect,
+        &siblings,
+        base.as_ref().map(|(id, m)| (id.as_str(), m)),
+        booklet,
+        &content.changes,
+    ))
 }
 
 #[derive(Deserialize)]
@@ -3682,6 +3720,15 @@ fn overview_html(
         )
     };
     let mut h = String::from(r#"<div id="ov">"#);
+    let sugg = redo_suggestions(c, content)?.len();
+    if sugg > 0 {
+        needs.push(format!(
+            r#"<li><span class="ev ev-redo">booklet</span> {sugg} file{} made before a booklet change {} today's recipe · <a href="{}">review the redos</a></li>"#,
+            if sugg == 1 { "" } else { "s" },
+            if sugg == 1 { "doesn't meet" } else { "don't meet" },
+            aurl(st, "/changes")
+        ));
+    }
     h.push_str(r#"<div class="kpis">"#);
     h.push_str(&kpi(online.to_string(), "online now", online > 0));
     h.push_str(&kpi(today.to_string(), "active today", false));
@@ -3745,7 +3792,7 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
     let recent_q = db::recent_questions(&c, 15)?;
     let mut by_id: HashMap<i64, Volunteer> = HashMap::new();
     let mut body = format!(
-        r#"<h1>Portal admin</h1><p class="muted">Booklet {} · AI helper {} · <a href="{ic}">Intercom</a>{ic_unread} · <a href="{act}">Activity</a></p>{overview}
+        r#"<h1>Portal admin</h1><p class="muted">Booklet {} · AI helper {} · <a href="{ic}">Intercom</a>{ic_unread} · <a href="{act}">Activity</a> · <a href="{chg}">Booklet changes</a></p>{overview}
 <script>(function(){{function times(){{var n=document.querySelector("[data-t-now]");if(n)n.textContent=new Date().toLocaleTimeString([],{{hour:"2-digit",minute:"2-digit",second:"2-digit"}});
 document.querySelectorAll("time[data-t]").forEach(function(t){{var d=new Date(1000*t.dataset.t);var today=d.toDateString()===new Date().toDateString();t.textContent=("short" in t.dataset&&today)?d.toLocaleTimeString([],{{hour:"2-digit",minute:"2-digit"}}):d.toLocaleString([],{{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}});t.title=d.toString()}})}}times();
 setInterval(function(){{if(document.hidden)return;fetch(location.href,{{cache:"no-store"}}).then(function(r){{return r.text()}}).then(function(t){{var d=new DOMParser().parseFromString(t,"text/html").getElementById("ov");if(d){{document.getElementById("ov").innerHTML=d.innerHTML;times()}}}}).catch(function(){{}})}},20000)}})();</script>
@@ -3765,6 +3812,7 @@ setInterval(function(){{if(document.hidden)return;fetch(location.href,{{cache:"n
         },
         invite = aurl(&st, "/invite"),
         act = aurl(&st, "/activity"),
+        chg = aurl(&st, "/changes"),
         overview = overview_html(&st, &c, &content, &vols)?,
     );
     for m in st.tools.missing() {
@@ -3994,6 +4042,148 @@ async fn admin_activity(
         &body,
     ))
     .into_response())
+}
+
+#[derive(Deserialize)]
+struct ChangeForm {
+    /// "*" asks for every suggestion.
+    handle: String,
+    #[serde(default)]
+    step: String,
+    #[serde(default)]
+    booklet: String,
+}
+
+async fn admin_changes(State(st): St, Path(atoken): Path<String>) -> R {
+    st.admin(&atoken)?;
+    let content = st.content();
+    let c = st.conn()?;
+    let sugg = redo_suggestions(&c, &content)?;
+    let form = |what: &str, sg: &Suggestion, label: &str, class: &str| {
+        format!(
+            r#"<form method="post" action="{}" style="display:inline"><input type="hidden" name="handle" value="{}"><input type="hidden" name="step" value="{}"><input type="hidden" name="booklet" value="{}"><button class="{class}">{label}</button></form>"#,
+            aurl(&st, &format!("/changes/{what}")),
+            esc(&sg.handle),
+            esc(&sg.key),
+            esc(&sg.change)
+        )
+    };
+    let rows: String = sugg
+        .iter()
+        .map(|sg| {
+            format!(
+                r#"<tr><td><a href="{}">{}</a></td><td><code>{}</code></td><td>v{}</td><td>v{}: {}</td><td>{}{}</td><td style="white-space:nowrap">{} {}</td></tr>"#,
+                aurl(&st, &format!("/v/{}", esc(&sg.handle))),
+                esc(&sg.handle),
+                esc(&sg.key),
+                esc(&sg.made),
+                esc(&sg.change),
+                esc(&sg.what),
+                esc(&sg.redo),
+                if sg.twins { " <span class=\"muted\">(and its twins)</span>" } else { "" },
+                form("ask", sg, "Ask", ""),
+                form("dismiss", sg, "Don't ask", "ghost")
+            )
+        })
+        .collect();
+    let suggestions = if sugg.is_empty() {
+        "<p>None. Every file made before a change either still meets the recipe, has a redo open, or was turned down.</p>".to_string()
+    } else {
+        format!(
+            r#"<form method="post" action="{}"><input type="hidden" name="handle" value="*"><button>Ask for all {}</button></form>
+<table><tr><th>Who</th><th>File</th><th>Made from</th><th>Change</th><th>They'd be asked</th><th></th></tr>{rows}</table>"#,
+            aurl(&st, "/changes/ask"),
+            sugg.len()
+        )
+    };
+    let mut record: Vec<&crate::changes::Change> = content.changes.iter().collect();
+    record.sort_by_key(|ch| std::cmp::Reverse(crate::changes::ver(&ch.booklet)));
+    let record: String = record
+        .iter()
+        .map(|ch| {
+            let kind = match ch.kind {
+                crate::changes::Kind::Wording => "wording only",
+                crate::changes::Kind::Remake => "new file",
+            };
+            let files: Vec<String> = ch
+                .files
+                .iter()
+                .map(|(id, f)| {
+                    let mut t = esc(id);
+                    if !f.also.is_empty() {
+                        t.push_str(" <span class=\"muted\">(older answer kept)</span>");
+                    }
+                    if f.unchecked_before {
+                        t.push_str(" <span class=\"muted\">(older files by hand)</span>");
+                    }
+                    t
+                })
+                .collect();
+            format!(
+                r#"<tr><td>v{}</td><td>{kind}</td><td>{}</td><td>{}</td></tr>"#,
+                esc(&ch.booklet),
+                esc(&ch.what),
+                files.join(", ")
+            )
+        })
+        .collect();
+    let body = format!(
+        r#"<h1>Booklet changes</h1>
+<p class="muted">Every file keeps the booklet version it was made from and is judged by the recipe as that booklet gave it, so an older file stays a data point. A change is either wording only (files made before it are still right) or a new file (the recipe now asks for something different). A file made before a new-file change is suggested for a redo only when it doesn't also meet today's recipe.</p>
+<h2>Redo suggestions</h2>{suggestions}
+<h2>Re-check stored files</h2><p class="muted">Judges every stored file again from its measurements, by its own booklet version. Runs by itself when the answer key changes; nothing is decoded again.</p>
+<form method="post" action="{}"><input type="hidden" name="handle" value="*"><button class="ghost">Re-check now</button></form>
+<h2>The record</h2><table><tr><th>Booklet</th><th>Kind</th><th>What changed</th><th>Files</th></tr>{record}</table>"#,
+        aurl(&st, "/changes/recheck")
+    );
+    Ok(Html(crate::html::page_with(
+        "Booklet changes",
+        &format!(r#"<a href="{}">Admin</a>"#, aurl(&st, "")),
+        &body,
+        true,
+    ))
+    .into_response())
+}
+
+async fn admin_changes_ask(
+    State(st): St,
+    Path(atoken): Path<String>,
+    Form(f): Form<ChangeForm>,
+) -> R {
+    st.admin(&atoken)?;
+    let content = st.content();
+    let c = st.conn()?;
+    for sg in redo_suggestions(&c, &content)?.iter().filter(|sg| {
+        f.handle == "*" || (sg.handle == f.handle && sg.key == f.step && sg.change == f.booklet)
+    }) {
+        // A twin may already have been asked for with its base file.
+        let v = db::volunteer_by_handle(&c, &sg.handle)?.ok_or_else(not_found)?;
+        if progress(&c, &content, &v)?.redos.contains_key(&sg.key) {
+            continue;
+        }
+        ask_suggested(&c, &content, sg)?;
+    }
+    Ok(Redirect::to(&aurl(&st, "/changes")).into_response())
+}
+
+async fn admin_changes_dismiss(
+    State(st): St,
+    Path(atoken): Path<String>,
+    Form(f): Form<ChangeForm>,
+) -> R {
+    st.admin(&atoken)?;
+    let c = st.conn()?;
+    let v = db::volunteer_by_handle(&c, &f.handle)?.ok_or_else(not_found)?;
+    db::dismiss_change(&c, v.id, &f.step, &f.booklet)?;
+    Ok(Redirect::to(&aurl(&st, "/changes")).into_response())
+}
+
+async fn admin_changes_recheck(State(st): St, Path(atoken): Path<String>) -> R {
+    st.admin(&atoken)?;
+    let content = st.content();
+    let c = st.conn()?;
+    recheck(&c, &content, None)?;
+    Ok(Redirect::to(&aurl(&st, "/changes")).into_response())
 }
 
 async fn admin_invite(State(st): St, Path(atoken): Path<String>, Form(f): Form<InviteForm>) -> R {
@@ -4278,6 +4468,193 @@ pub fn ask_redo(
             asked.push(t.key());
         }
     }
+    Ok(asked)
+}
+
+/// A file made before a booklet change that asks for a new one, and that doesn't meet today's
+/// recipe either: what we'd ask the volunteer to do.
+pub struct Suggestion {
+    pub handle: String,
+    pub key: String,
+    /// The booklet it was made from, and the change since.
+    pub made: String,
+    pub change: String,
+    pub what: String,
+    pub redo: String,
+    pub twins: bool,
+}
+
+/// Redo suggestions from the record of booklet changes. Left out: test accounts, files that also
+/// meet today's recipe, files with a redo already open, and suggestions the team turned down.
+pub fn redo_suggestions(c: &Connection, content: &Content) -> Result<Vec<Suggestion>, AppError> {
+    let tests: Vec<String> = db::setting(c, "test_accounts")?
+        .unwrap_or_default()
+        .split(',')
+        .map(str::to_string)
+        .collect();
+    let mut out = Vec::new();
+    for v in db::volunteers(c)? {
+        if tests.contains(&v.handle) {
+            continue;
+        }
+        let p = progress(c, content, &v)?;
+        for s in &p.steps {
+            let (Some(u), false) = (p.latest.get(&s.key()), p.redos.contains_key(&s.key())) else {
+                continue;
+            };
+            let fid = s.file_id();
+            let Some(made) = u.booklet.as_deref() else {
+                continue;
+            };
+            let Some((ch, fc)) = crate::changes::since(&content.changes, &fid, Some(made))
+                .into_iter()
+                .filter(|(ch, _)| ch.kind == crate::changes::Kind::Remake)
+                .next_back()
+            else {
+                continue;
+            };
+            let meets_today = serde_json::from_str::<Outcome>(&u.outcome)
+                .ok()
+                .and_then(|o| o.measured)
+                .is_some_and(|m| {
+                    check::judge(&fid, &m, content.expect.get(&fid), &[], None).0 == Verdict::Match
+                });
+            if meets_today || db::change_dismissed(c, v.id, &s.key(), &ch.booklet)? {
+                continue;
+            }
+            out.push(Suggestion {
+                handle: v.handle.clone(),
+                key: s.key(),
+                made: made.to_string(),
+                change: ch.booklet.clone(),
+                what: ch.what.clone(),
+                redo: fc.redo.clone().unwrap_or_default(),
+                twins: fc.twins,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Judge every stored file again from its measurements (no decoding), by the booklet it was made
+/// from. Returns a line per file whose result changed.
+pub fn recheck(
+    c: &Connection,
+    content: &Content,
+    only: Option<i64>,
+) -> Result<Vec<String>, AppError> {
+    let mut changed = Vec::new();
+    for v in db::volunteers(c)? {
+        if only.is_some_and(|id| id != v.id) {
+            continue;
+        }
+        for u in db::uploads_for(c, v.id)? {
+            let Some(s) = Step::parse(&u.step) else {
+                continue;
+            };
+            if s.app.kind == Kind::SolidWorks || s.is_assembly() {
+                continue;
+            }
+            let Ok(mut o) = serde_json::from_str::<Outcome>(&u.outcome) else {
+                continue;
+            };
+            let Some(m) = o.measured.clone() else {
+                continue;
+            };
+            let (verdict, summary, notes) =
+                judge_upload(c, content, &v, &s, &m, u.booklet.as_deref())?;
+            if verdict == o.verdict && summary == o.summary && notes == o.notes {
+                continue;
+            }
+            let was = u.verdict.clone();
+            (o.verdict, o.summary, o.notes) = (verdict, summary, notes);
+            let name = serde_json::to_value(o.verdict)
+                .ok()
+                .and_then(|x| x.as_str().map(str::to_string))
+                .unwrap_or_else(|| "unchecked".into());
+            let json = serde_json::to_string(&o).map_err(|e| format!("outcome: {e}"))?;
+            db::set_outcome(c, u.id, &name, &json)?;
+            changed.push(format!(
+                "{} {} (booklet v{}): {was} -> {name}",
+                v.handle,
+                u.step,
+                u.booklet.as_deref().unwrap_or("?")
+            ));
+        }
+    }
+    Ok(changed)
+}
+
+/// When the answer key (expect.json, with its record of changes) or the booklet changed since
+/// the last re-check, judge every stored file again. Both copies of the portal may run it; it
+/// gives the same result twice.
+pub fn recheck_if_key_changed(st: &AppState) -> Result<Option<Vec<String>>, AppError> {
+    let content = st.content();
+    let key = std::fs::read(&st.expect_path).unwrap_or_default();
+    let stamp = format!(
+        "{}:{}",
+        hex(&Sha256::digest(&key)).chars().take(16).collect::<String>(),
+        content.booklet.version
+    );
+    let c = st.conn()?;
+    if db::setting(&c, "rechecked_key")?.as_deref() == Some(stamp.as_str()) {
+        return Ok(None);
+    }
+    let changed = recheck(&c, &content, None)?;
+    db::set_setting(&c, "rechecked_key", &stamp)?;
+    Ok(Some(changed))
+}
+
+/// Every stored file as a data point: where it is, what it was made from, and what it is.
+pub fn dataset(
+    c: &Connection,
+    data_dir: &std::path::Path,
+    only: Option<i64>,
+) -> Result<Vec<serde_json::Value>, AppError> {
+    let mut out = Vec::new();
+    for v in db::volunteers(c)? {
+        if only.is_some_and(|id| id != v.id) {
+            continue;
+        }
+        for u in db::uploads_for(c, v.id)? {
+            let o = serde_json::from_str::<Outcome>(&u.outcome).ok();
+            out.push(serde_json::json!({
+                "upload": u.id,
+                "volunteer": v.handle,
+                "step": u.step,
+                "path": data_dir.join(&u.stored_path),
+                "booklet": u.booklet,
+                "app_version": u.app_version,
+                "verdict": u.verdict,
+                "summary": o.as_ref().map(|o| o.summary.clone()),
+                "notes": o.as_ref().map(|o| o.notes.clone()),
+                "measured": o.and_then(|o| o.measured),
+                "note": u.note,
+            }));
+        }
+    }
+    Ok(out)
+}
+
+/// Ask for one suggested redo, and log it.
+fn ask_suggested(
+    c: &Connection,
+    content: &Content,
+    sg: &Suggestion,
+) -> Result<Vec<String>, AppError> {
+    let v = db::volunteer_by_handle(c, &sg.handle)?.ok_or_else(not_found)?;
+    let asked = ask_redo(c, content, &v, &sg.key, &sg.redo, sg.twins).map_err(|e| bad(&e))?;
+    let _ = db::log_event(
+        c,
+        v.id,
+        "redo",
+        &format!(
+            "team asked for {} again (booklet v{}): {}",
+            asked.join(", "),
+            sg.change,
+            truncate(&sg.redo, 100)
+        ),
+    );
     Ok(asked)
 }
 
@@ -4636,6 +5013,61 @@ mod tests {
             "no handles"
         );
         assert!(!html.contains("helperq") && !html.contains("helperz"));
+    }
+
+    #[test]
+    fn an_old_file_is_judged_by_its_booklet_and_its_redo_suggested() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "early", &"9".repeat(64)).unwrap();
+        let v = db::volunteer_by_handle(&c, "early").unwrap().unwrap();
+        db::set_apps(&c, v.id, "inventor-2025").unwrap();
+        // P04c made from P04b, as booklet v1.2 allowed: both edges R3.
+        let o = Outcome {
+            verdict: Verdict::Mismatch,
+            summary: String::new(),
+            notes: vec![],
+            measured: Some(Measured {
+                volume: 5961.36,
+                bbox: [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]],
+                bodies: 1,
+                faces: 10,
+            }),
+            internal: String::new(),
+        };
+        let json = serde_json::to_string(&o).unwrap();
+        let u = db::NewUpload {
+            volunteer_id: v.id,
+            step: "inventor-2025:P04c",
+            original_name: "P04c.ipt",
+            stored_path: "x",
+            sha256: "x",
+            size: 1,
+            verdict: "mismatch",
+            outcome: &json,
+            note: None,
+            booklet: "1.2",
+            app_version: None,
+        };
+        db::insert_upload(&c, &u).unwrap();
+        let lines = recheck(&c, &content, None).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].ends_with("mismatch -> match"), "{}", lines[0]);
+        assert!(recheck(&c, &content, None).unwrap().is_empty(), "settled");
+        let sg = redo_suggestions(&c, &content).unwrap();
+        assert_eq!(
+            sg.iter()
+                .map(|s| (s.key.as_str(), s.change.as_str()))
+                .collect::<Vec<_>>(),
+            [("inventor-2025:P04c", "1.3")],
+            "v1.3 asks for it from a"
+        );
+        db::dismiss_change(&c, v.id, "inventor-2025:P04c", "1.3").unwrap();
+        assert!(redo_suggestions(&c, &content).unwrap().is_empty());
     }
 
     #[test]

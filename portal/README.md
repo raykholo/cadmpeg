@@ -35,6 +35,13 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
 The site reads `../recipes.html` directly (and re-reads it when it changes), so the booklet and
 the site always agree. Expected values live in `../expect.json`, keyed by file id.
 
+Every file keeps the booklet version it was made from and is judged by the recipe as that booklet
+gave it (`changes` in `expect.json`), so an older file stays a data point after the booklet moves
+on. When the answer key changes, stored files are judged again from their measurements. Files made
+before a change that asks for a new one, and that don't meet today's recipe either, show up as redo
+suggestions on the admin page's Booklet changes (or `fixture-portal changes`). `fixture-portal
+dataset` lists every stored file with its path, booklet, and result.
+
 ## Run it locally
 
 ```sh
