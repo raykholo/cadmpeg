@@ -1039,11 +1039,11 @@ fn version_check_html(v: &Volunteer, app: App, back: &str) -> String {
     let card = card_json(v);
     let detail = card.pointer(&format!("/details/{}", app.key())).and_then(|x| x.as_str()).unwrap_or("").to_string();
     format!(
-        r#"<div class="dropzone vcheck"><div class="big">Still {label} {d}?</div>
-<p>{label} updates itself, so before you start: open <b>Help → About</b> and check the build. We note it on every file, so we know if a set was made with two builds.</p>
-<form method="post" action="{act}" class="vform"><input type="hidden" name="back" value="{back}"><label for="vver">{label} build</label><input type="text" id="vver" name="version" required maxlength="200" value="{d}" placeholder="e.g. 2705.1.30"><button>That's my build</button></form></div>"#,
+        r#"<div class="dropzone vcheck"><div class="big">Did {label} update since your last visit?</div>
+<p>It updates itself, so to be sure: open <b>Help → About</b>, copy the build and paste it here. We note it on every file. Once a session, about ten seconds.</p>
+<form method="post" action="{act}" class="vform"><input type="hidden" name="back" value="{back}"><label for="vver">{label} build, from Help → About{last}</label><input type="text" id="vver" name="version" required maxlength="200" autocomplete="off" placeholder="paste it here"><button>Save and continue</button></form></div>"#,
         label = app.kind.label(),
-        d = esc(&detail),
+        last = if detail.is_empty() { String::new() } else { format!(r#" <span class="muted">(last time: {})</span>"#, esc(&detail)) },
         act = vurl(v, &format!("/flow/{}/check", app.key())),
         back = esc(back),
     )
@@ -2926,7 +2926,8 @@ mod tests {
         v.card = Some(format!(r#"{{"checked":{{"fusion":{}}}}}"#, db::now() - VERSION_SESSION_SECS - 1));
         assert!(version_stale(&v, fusion), "a new session asks again");
         let html = version_check_html(&v, fusion, "fusion:F12a");
-        assert!(html.contains("Help → About") && html.contains("/me/flow/fusion/check"));
+        assert!(html.contains("Help → About") && html.contains("/me/flow/fusion/check") && html.contains("update since your last visit"));
+        assert!(!html.contains(r#"value="2705"#), "the build is pasted fresh, not pre-filled");
     }
 
     #[test]
