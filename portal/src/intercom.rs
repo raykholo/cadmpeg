@@ -203,7 +203,7 @@ async fn vol_thread(State(st): St, Path(token): Path<String>, Query(q): Query<Af
     let c = st.conn()?;
     let msgs = db::ic_messages(&c, v.id, q.after.unwrap_or(0))?;
     let unread = db::ic_unread(&c, v.id, "team")?;
-    let base = format!("/v/{}", v.token);
+    let base = "/me";
     Ok(Json(serde_json::json!({
         "muted": v.ic_muted,
         "unread": unread,
@@ -291,7 +291,7 @@ async fn vol_send(State(st): St, Path(token): Path<String>, mp: Multipart) -> R 
     let m = db::ic_message(&c, id)?.ok_or_else(web::not_found)?;
     drop(c);
     wake(&st, &v);
-    let base = format!("/v/{}", v.token);
+    let base = "/me";
     Ok(Json(msg_json(&m, |id| format!("{base}/ic/file/{id}"))).into_response())
 }
 
@@ -299,10 +299,9 @@ async fn vol_send(State(st): St, Path(token): Path<String>, mp: Multipart) -> R 
 /// written from the command line (another process) arrive too.
 async fn vol_events(State(st): St, Path(token): Path<String>, Query(q): Query<After>) -> R {
     let v = trusted(&st, &token)?;
-    let base = format!("/v/{}", v.token);
+    let base = "/me";
     let start = q.after.unwrap_or(0);
     let stream = futures_util::stream::unfold((st, start), move |(st, mut last)| {
-        let base = base.clone();
         async move {
             loop {
                 let fresh = st.conn().ok().and_then(|c| db::ic_messages(&c, v.id, last).ok()).unwrap_or_default();
@@ -353,15 +352,15 @@ async fn vol_file(State(st): St, Path((token, mid)): Path<(String, i64)>) -> R {
 }
 
 async fn vol_js(State(st): St, Path(token): Path<String>) -> R {
-    let v = trusted(&st, &token)?;
-    let js = DOCK_JS.replace("__BASE__", &serde_json::to_string(&format!("/v/{}", v.token)).unwrap_or_default());
+    trusted(&st, &token)?;
+    let js = DOCK_JS.replace("__BASE__", "\"/me\"");
     Ok(([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], js).into_response())
 }
 
 /// The loader every page of a trusted volunteer carries (in the header).
 pub fn loader(v: &Volunteer) -> String {
     if v.trusted {
-        format!(r#"<script defer src="/v/{}/ic.js"></script>"#, v.token)
+        r#"<script defer src="/me/ic.js"></script>"#.to_string()
     } else {
         String::new()
     }
@@ -373,7 +372,7 @@ const DOCK_JS: &str = r#"(function(){
 var BASE=__BASE__,last=0,seen={},open=false,unread=0,es=null,poll=null;
 var root=document.createElement("div");root.id="ic";
 root.innerHTML='<button type="button" id="ic-btn" aria-controls="ic-panel">Team chat <span class="ic-badge" hidden></span></button>'+
-'<section id="ic-panel" hidden aria-label="Team chat"><div class="ic-head"><div><b>Team chat</b> <small>· we'll answer here</small></div><span><button type="button" class="ic-notify" id="ic-test" hidden title="Shows one notification now, and sends one through the push service in 10 seconds">Test</button><button type="button" class="ic-notify" id="ic-notify" hidden>Notify me</button><button type="button" id="ic-close" aria-label="Close">×</button></span></div>'+
+'<section id="ic-panel" hidden aria-label="Team chat"><div class="ic-head"><div><b>Team chat</b> <small>· we&#39;ll answer here</small></div><span><button type="button" class="ic-notify" id="ic-test" hidden title="Shows one notification now, and sends one through the push service in 10 seconds">Test</button><button type="button" class="ic-notify" id="ic-notify" hidden>Notify me</button><button type="button" id="ic-close" aria-label="Close">×</button></span></div>'+
 '<div id="ic-list" aria-live="polite"></div><p id="ic-muted" class="ic-note" hidden>The team has paused this chat for now.</p>'+
 '<form id="ic-form"><textarea id="ic-text" maxlength="4096" rows="3" placeholder="Write to the team. Enter sends, Shift+Enter: new line."></textarea>'+
 '<div class="ic-row"><label class="ic-attach">Attach<input type="file" id="ic-file" hidden></label><span id="ic-fname" class="muted"></span><span class="ic-err" id="ic-err"></span><button type="submit">Send</button></div></form></section>';
@@ -531,7 +530,7 @@ async fn push_to(c: &std::sync::Mutex<rusqlite::Connection>, v: &Volunteer, body
         (subs, key, public)
     };
     let subject = std::env::var("FH_BASE_URL").unwrap_or_else(|_| "https://fixtures.invalid".into());
-    let payload = serde_json::json!({"title": "Team chat", "body": body, "url": format!("/v/{}/", v.token)}).to_string();
+    let payload = serde_json::json!({"title": "Team chat", "body": body, "url": "/me/"}).to_string();
     let (sent, gone) = crate::push::notify(subs, &key, &public, &subject, &payload).await;
     let c = c.lock().map_err(|_| "database lock".to_string())?;
     for g in gone {
@@ -943,6 +942,88 @@ mod tests {
         assert!(auth_header.starts_with("vapid t=") && auth_header.contains(", k="), "{auth_header}");
         let plain = String::from_utf8(browser_decrypt(&body, &ua, &auth)).unwrap();
         assert!(plain.contains(r#""body":"The team replied.""#) && !plain.contains("private"), "{plain}");
+    }
+
+    #[tokio::test]
+    async fn a_link_signs_the_browser_in_and_leaves_the_address_bar() {
+        let st = state(&tmp("signin"));
+        let t = "9".repeat(64);
+        let v = volunteer(&st, "sig", &t, true);
+        db::set_card(&st.conn().unwrap(), v.id, r#"{"credit":"sig","cc0":false}"#).unwrap();
+        db::set_apps(&st.conn().unwrap(), v.id, "inventor").unwrap();
+        let page = |uri: String, cookie: Option<&str>| {
+            let mut b = Request::get(uri).header("accept", "text/html").header("host", "fixtures.example.net");
+            if let Some(c) = cookie {
+                b = b.header("cookie", c);
+            }
+            b.body(Body::empty()).unwrap()
+        };
+        // The link: a session cookie and a redirect to the same page under /me.
+        let r = web::router(st.clone()).oneshot(page(format!("/v/{t}/toc/inventor?x=1"), None)).await.unwrap();
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        assert_eq!(r.headers()["location"], "/me/toc/inventor?x=1");
+        let set = r.headers()["set-cookie"].to_str().unwrap().to_string();
+        assert!(set.contains("HttpOnly") && set.contains("Secure") && set.contains("SameSite=Lax"), "{set}");
+        let cookie = set.split(';').next().unwrap().to_string();
+        // Signed in: their page, with no trace of the link in it.
+        let (code, body) = call(&st, page("/me/".into(), Some(&cookie))).await;
+        assert_eq!(code, StatusCode::OK);
+        assert!(!body.contains(&t), "the page must not carry the link");
+        assert!(body.contains("/me/ic.js"));
+        let (code, _) = call(&st, Request::get("/me/ic").header("cookie", &cookie).body(Body::empty()).unwrap()).await;
+        assert_eq!(code, StatusCode::OK);
+        // Not signed in, or a made-up cookie: asked for the link.
+        assert_eq!(call(&st, page("/me/".into(), None)).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(call(&st, page("/me/".into(), Some(&format!("fx_session={}", "0".repeat(64))))).await.0, StatusCode::UNAUTHORIZED);
+        // A wrong link isn't a sign-in.
+        let r = web::router(st.clone()).oneshot(page(format!("/v/{}/", "8".repeat(64)), None)).await.unwrap();
+        assert!(r.headers().get("set-cookie").is_none());
+        // A new link signs every browser out.
+        db::set_token(&st.conn().unwrap(), v.id, &"7".repeat(64)).unwrap();
+        assert_eq!(call(&st, page("/me/".into(), Some(&cookie))).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn signing_out_ends_the_session() {
+        let st = state(&tmp("signout"));
+        let t = "a".repeat(64);
+        volunteer(&st, "so", &t, false);
+        let r = web::router(st.clone())
+            .oneshot(Request::get(format!("/v/{t}/")).header("accept", "text/html").header("host", "127.0.0.1:8787").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let set = r.headers()["set-cookie"].to_str().unwrap().to_string();
+        assert!(!set.contains("Secure"), "plain-http loopback for local testing: {set}");
+        let cookie = set.split(';').next().unwrap().to_string();
+        let r = web::router(st.clone()).oneshot(Request::get("/me/signout").header("cookie", &cookie).body(Body::empty()).unwrap()).await.unwrap();
+        assert!(r.headers()["set-cookie"].to_str().unwrap().contains("Max-Age=0"));
+        assert_eq!(call(&st, Request::get("/me/").header("cookie", &cookie).body(Body::empty()).unwrap()).await.0, StatusCode::UNAUTHORIZED);
+        // Untrusted: still no intercom under /me.
+        let r = web::router(st.clone())
+            .oneshot(Request::get(format!("/v/{t}/")).header("accept", "text/html").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        let cookie = r.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_string();
+        assert_eq!(call(&st, Request::get("/me/ic").header("cookie", &cookie).body(Body::empty()).unwrap()).await.0, StatusCode::NOT_FOUND);
+    }
+
+    /// The chat's scripts must parse: a stray quote once stopped the whole drawer from loading.
+    #[test]
+    fn the_chat_scripts_parse() {
+        let Ok(node) = which_node() else { return };
+        let dir = tmp("js");
+        for (name, src) in [("dock.js", DOCK_JS.replace("__BASE__", "\"/me\"")), ("sw.js", SW_JS.to_string())] {
+            let p = dir.join(name);
+            std::fs::write(&p, src).unwrap();
+            let out = std::process::Command::new(&node).arg("--check").arg(&p).output().unwrap();
+            assert!(out.status.success(), "{name}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+    }
+
+    fn which_node() -> Result<std::path::PathBuf, ()> {
+        std::env::var_os("PATH")
+            .and_then(|p| std::env::split_paths(&p).map(|d| d.join("node")).find(|n| n.is_file()))
+            .ok_or(())
     }
 
     #[test]

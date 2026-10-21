@@ -47,6 +47,9 @@ pub fn open(path: &Path) -> Res<Connection> {
            sender TEXT NOT NULL, text TEXT NOT NULL, context TEXT, file TEXT, file_name TEXT,
            file_size INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
          CREATE INDEX IF NOT EXISTS intercom_by_vol ON intercom(volunteer_id, id);
+         CREATE TABLE IF NOT EXISTS sessions(
+           sid_hash TEXT PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+           created INTEGER NOT NULL, last_used INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS push_subs(
            id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
            endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL);",
@@ -147,7 +150,46 @@ pub fn create_volunteer(c: &Connection, handle: &str, token: &str) -> Res<()> {
     Ok(())
 }
 
+/// A browser signed in by a volunteer's link. Only a hash of the cookie is stored.
+pub fn session_create(c: &Connection, vid: i64, sid: &str) -> Res<()> {
+    c.execute(
+        "INSERT INTO sessions(sid_hash, volunteer_id, created, last_used) VALUES(?1, ?2, ?3, ?3)",
+        params![sid_hash(sid), vid, now()],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+/// The volunteer a session cookie belongs to.
+pub fn session_volunteer(c: &Connection, sid: &str) -> Res<Option<Volunteer>> {
+    let h = sid_hash(sid);
+    let v = c
+        .query_row(
+            &format!("SELECT {} FROM volunteers WHERE id=(SELECT volunteer_id FROM sessions WHERE sid_hash=?1)", VOL_COLS),
+            [&h],
+            vol_row,
+        )
+        .optional()
+        .map_err(e)?;
+    if v.is_some() {
+        c.execute("UPDATE sessions SET last_used=?1 WHERE sid_hash=?2", params![now(), h]).map_err(e)?;
+    }
+    Ok(v)
+}
+
+pub fn session_end(c: &Connection, sid: &str) -> Res<()> {
+    c.execute("DELETE FROM sessions WHERE sid_hash=?1", [sid_hash(sid)]).map_err(e)?;
+    Ok(())
+}
+
+fn sid_hash(sid: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(sid.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A new link signs every browser out (the old link and its sessions stop working).
 pub fn set_token(c: &Connection, id: i64, token: &str) -> Res<()> {
+    c.execute("DELETE FROM sessions WHERE volunteer_id=?1", [id]).map_err(e)?;
     c.execute("UPDATE volunteers SET token=?1 WHERE id=?2", params![token, id]).map_err(e)?;
     Ok(())
 }
