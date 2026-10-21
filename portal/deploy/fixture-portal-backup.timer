@@ -1,0 +1,10 @@
+[Unit]
+Description=Back up the fixture portal every night
+
+[Timer]
+OnCalendar=*-*-* 03:30
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

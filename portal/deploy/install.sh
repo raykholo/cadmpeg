@@ -48,8 +48,13 @@ for k in FH_CADMPEG_INVENTOR FH_CADMPEG_F3D FH_SOLIDCRAFT_CLI; do
 done
 
 install -m 644 "$REPO/portal/deploy/fixture-portal.service" "$UNIT"
+# Nightly backups (aurora pulls them).
+install -d -m 750 -o fixtures -g fixtures /var/backups/fixture-portal
+install -m 644 "$REPO/portal/deploy/fixture-portal-backup.service" /etc/systemd/system/fixture-portal-backup.service
+install -m 644 "$REPO/portal/deploy/fixture-portal-backup.timer" /etc/systemd/system/fixture-portal-backup.timer
 systemctl daemon-reload
 systemctl enable fixture-portal >/dev/null
+systemctl enable --now fixture-portal-backup.timer >/dev/null
 systemctl restart fixture-portal
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do
