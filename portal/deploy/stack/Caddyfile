@@ -13,7 +13,7 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	request_body {
 		max_size 60MB
 	}
-	@public path / /v/* /me /me/* /booklet.pdf
+	@public path / /v/* /me /me/* /booklet.pdf /og.png
 	handle @public {
 		reverse_proxy 127.0.0.1:{$FIXTURES_PORTAL_PORT:8787}
 	}

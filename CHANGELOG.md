@@ -24,7 +24,7 @@
 - P09: the How line now names the XZ plane, matching the recipe.
 
 ## v1.4 — 2026-10-20
-- New SolidWorks section: the P, S and A recipes with the SolidWorks tool for each step, saved as .sldprt / .sldasm. Any SolidWorks year; note which on the card.
+- New SolidWorks section: the P, S, and A recipes with the SolidWorks tool for each step, saved as .sldprt / .sldasm. Any SolidWorks year; note which on the card.
 
 ## v1.3 — 2026-10-20
 - Twins: every twin starts from **a** (open a, change one thing, Save As); not a chain a→b→c. Chained sets already made are still useful; note them on the card.
@@ -32,7 +32,7 @@
 - S02d: change only Height Extents → Measurement, keep height 20 and 90°; note which option.
 
 ## v1.2 — 2026-10-19
-- Every edge, face and position is named by coordinates (block x −10…10, y −15…15, z 0…10; sheet x 0…100, y 0…60), so every volunteer picks the same geometry.
+- Every edge, face, and position is named by coordinates (block x −10…10, y −15…15, z 0…10; sheet x 0…100, y 0…60), so every volunteer picks the same geometry.
 - P09 mirror plane corrected to XZ to match the +Y boss.
 
 ## v1.1 — 2026-10-19

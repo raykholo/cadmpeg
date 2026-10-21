@@ -1,4 +1,4 @@
-//! Page shell, escaping and small formatting helpers.
+//! Page shell, escaping, and small formatting helpers.
 
 pub fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
@@ -35,7 +35,7 @@ pub fn strip_tags(s: &str) -> String {
     o.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
 }
 
-/// The file screen: steps, figure and drop zone side by side, no scrolling on a wide monitor;
+/// The file screen: steps, figure, and drop zone side by side, no scrolling on a wide monitor;
 /// the file's questions under the drop zone.
 const WIDE: &str = r#"
 body.wide .wrap{max-width:none;padding:10px 22px 0}
@@ -256,10 +256,17 @@ figcaption b{color:var(--fg)}
 .years{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 10px}
 .yearbox{margin:0;font-variant-numeric:tabular-nums}
 .yeardetail[hidden]{display:none}
-.covs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
-.cov{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:.92rem;background:var(--panel)}
-.cov.mine{border:2px solid var(--accent)}
-.wanted{margin:6px 0 0;font-size:.92rem}
+.capp{margin:14px 0 0}.capp h3{margin:0 0 8px;font-size:1.05rem}.capp h3 .muted{font-weight:400;font-size:.9rem;margin-left:6px}
+.ctiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px}
+.ctile{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel);display:flex;flex-direction:column;gap:3px;font-size:.88rem}
+.ctile b{font-size:1rem;font-variant-numeric:tabular-nums}
+.ctile.wanted{border-style:dashed;background:transparent;color:var(--muted)}
+.ctile.mine,.capp.mine .cset{outline:2px solid var(--accent);outline-offset:-1px}
+.cbar{display:block;height:6px;border-radius:3px;background:var(--line);overflow:hidden}.cbar i{display:block;height:100%;background:var(--accent)}
+.cnum{font-size:.8rem;color:var(--muted)}
+.cset{display:grid;grid-template-columns:70px 1fr 90px;align-items:center;gap:10px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;margin:6px 0;background:var(--panel);font-size:.9rem}
+.cset .clabel{font-weight:600}.cset .cnum{text-align:right}
+.cnote{font-size:.88rem;color:var(--muted);margin:6px 0 0}
 table.activity td.when{white-space:nowrap}
 .ev{display:inline-block;padding:0 8px;border-radius:999px;font-size:.8rem;background:var(--line);white-space:nowrap}
 .ev-upload{background:var(--accent-soft)}.ev-chat,.ev-question{background:var(--warn-soft)}.ev-reply,.ev-redo{background:var(--redo-soft)}.ev-sign-in,.ev-sign-out{background:#e8eef7}
@@ -335,8 +342,13 @@ pub fn page(title: &str, top_right: &str, body: &str) -> String {
 
 /// `wide` pages use the whole window (the file screens on a big monitor).
 pub fn page_with(title: &str, top_right: &str, body: &str, wide: bool) -> String {
+    page_full(title, "", top_right, body, wide)
+}
+
+/// A page with extra tags in its head (the front page's social preview).
+pub fn page_full(title: &str, head: &str, top_right: &str, body: &str, wide: bool) -> String {
     format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>{t}</title>
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>{t}</title>{head}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
 <style>{CSS}{WIDE}</style></head><body class="{cls}"><div class="wrap"><header class="top"><span><b>CAD Fixture Recipes</b> <span class="muted">· portal</span></span><span>{top_right}</span></header>
 {body}</div></body></html>"#,
