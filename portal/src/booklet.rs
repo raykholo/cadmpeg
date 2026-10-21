@@ -201,7 +201,7 @@ mod tests {
         assert!(s02.figs.contains(&3) && s02.figs.contains(&4));
         let twin_figs: Vec<Vec<u32>> = s02.twins.iter().map(|t| t.figs.clone()).collect();
         assert_eq!(twin_figs, [vec![], vec![], vec![3], vec![4]]);
-        assert_eq!(b.figures.len(), 5);
+        assert_eq!(b.figures.len(), 6);
         assert!(b.fig_defs.contains("lshape"));
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(!b.sheet_intro.is_empty() && !b.asm_intro.is_empty());

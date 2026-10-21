@@ -555,6 +555,30 @@ pub fn backfill_events(c: &Connection) -> Res<usize> {
     Ok((after - before) as usize)
 }
 
+/// Before link previews were told apart, a chat app fetching a volunteer's link made a session
+/// and a "sign-in" event, though nobody opened it (`last_seen` stays empty: no page was ever
+/// shown). Once: relabel those events as previews and drop the sessions the fetcher got.
+pub fn relabel_preview_signins(c: &Connection) -> Res<usize> {
+    if setting(c, "preview_signins_relabelled")?.is_some() {
+        return Ok(0);
+    }
+    let n = c
+        .execute(
+            "UPDATE events SET kind = 'preview', detail = 'a chat app fetched their link for a preview'
+             WHERE kind = 'sign-in'
+               AND volunteer_id IN (SELECT id FROM volunteers WHERE last_seen IS NULL)",
+            [],
+        )
+        .map_err(e)?;
+    c.execute(
+        "DELETE FROM sessions WHERE volunteer_id IN (SELECT id FROM volunteers WHERE last_seen IS NULL)",
+        [],
+    )
+    .map_err(e)?;
+    set_setting(c, "preview_signins_relabelled", &now().to_string())?;
+    Ok(n)
+}
+
 /// The newest events first: all volunteers, or one.
 pub fn events(c: &Connection, vid: Option<i64>, limit: i64) -> Res<Vec<Event>> {
     let mut s = c
