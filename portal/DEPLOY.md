@@ -6,7 +6,7 @@ server runs from a checkout of this repo.
 
 ## What the box needs
 
-- Debian 12 (or a Proxmox VM with it), on the tailnet, with Caddy in front.
+- Debian 12 (or a Proxmox VM with it) with Docker and the compose plugin.
 - `apt install bubblewrap build-essential pkg-config curl git rsync`, and Rust from rustup
   (`curl https://sh.rustup.rs -sSf | sh`).
 - Unprivileged user namespaces for bubblewrap (the default on Debian 12). Check with
@@ -30,6 +30,13 @@ server runs from a checkout of this repo.
 | `/var/lib/fixture-portal` | `FH_DATA`: `portal.db`, `uploads/`, `shots/` (owned by user `fixtures`) |
 | `/etc/fixture-portal.env` | Settings, from `deploy/fixture-portal.env.example` |
 | `fixture-portal.service` | systemd unit, from `deploy/fixture-portal.service`; listens on 127.0.0.1:8787 |
+| `/opt/stacks/fixtures/` | The front: `deploy/stack/` (tailscale sidecar + Caddy) and its `.env` |
+| `/srv/fixtures/` | The front's state: `tailscale/` (node identity), `caddy/` |
+
+The portal runs on the host, not in a container: its automatic check runs every upload under
+bubblewrap, and inside Docker that works only with seccomp, AppArmor and the `/proc` masks all
+switched off (tested on Debian 12 images). On the host it keeps the full sandbox, with the systemd
+hardening around it.
 
 Stored files are recorded relative to `FH_DATA`, so the data folder can move as it is.
 
@@ -47,11 +54,30 @@ the example if it isn't there, installs and starts the service, and prints `stat
 `FH_BASE_URL` (public name, used in volunteer links) and `FH_ADMIN_BASE_URL` (tailnet name, used in
 admin links) in the env file and `sudo systemctl restart fixture-portal`.
 
-## Caddy
+## The front: tailscale + Caddy (`deploy/stack/`)
 
-`deploy/Caddyfile.example`: the public name passes only `/v/*` (volunteer pages) and
-`/booklet.pdf`, and answers 404 to everything else, so `/admin/` is reachable only on the tailnet
-name. The request body limit is 60 MB (uploads are capped at 50 MB in the portal).
+The same pattern as the other public stacks: a `tailscale/tailscale` sidecar gives the box its own
+tailnet name, `fixtures`, and terminates TLS; Caddy gates the paths. Both use the host's network
+and listen on loopback only, so nothing is open on the LAN.
+
+| Address | Goes to | Who |
+|---|---|---|
+| `https://fixtures.<tailnet>.ts.net` (443, Funnel) | Caddy 127.0.0.1:8080: `/v/*` and `/booklet.pdf` only, 404 for the rest | everyone |
+| `https://fixtures.<tailnet>.ts.net:8443` | portal 127.0.0.1:8787, all of it (admin) | tailnet only |
+
+```sh
+sudo mkdir -p /opt/stacks/fixtures /srv/fixtures
+sudo cp /opt/fixture-portal/portal/deploy/stack/{compose.yaml,serve.json,Caddyfile,.env.example} /opt/stacks/fixtures/
+cd /opt/stacks/fixtures && sudo cp .env.example .env && sudo chmod 600 .env   # put TS_AUTHKEY in .env
+sudo docker compose up -d
+sudo docker compose exec tailscale tailscale funnel status
+```
+
+Needs, from the tailnet owner: an auth key for the node, and the Funnel attribute for it in the
+tailnet policy. Funnel covers all of :443, which is why Caddy does the gating; :8443 is not in
+`AllowFunnel`, so admin stays private. Caddy limits request bodies to 60 MB (the portal caps uploads
+at 50 MB). Tested against the running portal: volunteer pages and the PDF answer 200; `/`,
+`/admin/<token>` and unknown links answer 404; a 70 MB upload is refused.
 
 ## Move from another box
 
