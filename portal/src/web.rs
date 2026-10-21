@@ -522,7 +522,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     let qs_general: Vec<Question> = qs.iter().filter(|q| q.step == "general").cloned().collect();
     // Trusted volunteers have the team chat for anything general.
     if !v.trusted {
-        body.push_str(&widget(&v, "general", "General question", &qs_general, st.ai.is_some(), false));
+        body.push_str(&widget(&v, "general", "General question", &qs_general, false));
     }
     Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
 }
@@ -1264,7 +1264,7 @@ fn thread_html(v: &Volunteer, qs: &[Question]) -> (String, bool, usize) {
 
 /// The questions box (`ctx` is a step key or "general"): `inline` on a file's screen (a section under the drop zone), otherwise a
 /// floating button with a panel (the progress page, for volunteers without the team chat).
-fn widget(v: &Volunteer, ctx: &str, ctx_label: &str, qs: &[Question], ai_on: bool, inline: bool) -> String {
+fn widget(v: &Volunteer, ctx: &str, ctx_label: &str, qs: &[Question], inline: bool) -> String {
     let (thread, pending, answers) = thread_html(v, qs);
     let thread = if thread.is_empty() {
         r#"<p class="empty">Stuck, or something unclear? Ask here; a screenshot helps.</p>"#.to_string()
@@ -1274,7 +1274,7 @@ fn widget(v: &Volunteer, ctx: &str, ctx_label: &str, qs: &[Question], ai_on: boo
     let js = |s: String| serde_json::to_string(&s).unwrap_or_else(|_| "\"\"".into());
     format!(
         r##"<div id="hw"{cls}>{toggle}<div id="hw-panel" hidden role="{role}" aria-label="Questions">
-<div class="hw-head"><div><b>{title}</b><small>{who}</small></div>{close}</div>
+<div class="hw-head"><div><b>{title}</b> <small>· we'll answer here</small></div>{close}</div>
 <div id="hw-thread">{thread}</div>
 <form id="hw-form"><textarea id="hw-text" name="text" maxlength="{MAX_TEXT}" placeholder="What's unclear? What do you see?" required></textarea>
 <div id="hw-drop"><label class="pick">Attach a screenshot<input type="file" id="hw-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label> <span class="muted">or paste one</span></div>
@@ -1314,7 +1314,6 @@ ta.value="";shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind();er
         cls = if inline { r#" class="inline""# } else { "" },
         role = if inline { "region" } else { "dialog" },
         title = esc(ctx_label),
-        who = if ai_on { "answers in seconds" } else { "a person answers here" },
         close = if inline { "" } else { r#"<button type="button" id="hw-close" aria-label="Close">×</button>"# },
         // Inline: one quiet line that unfolds the box in place. Floating: the round button.
         toggle = if inline {
@@ -1628,7 +1627,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
                 None => String::new(),
             }
         ));
-        drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, st.ai.is_some(), true));
+        drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, true));
         drop_col.push_str("</div>");
         body.push_str(&format!(r#"<div class="stepgrid{}">{steps_col}{fig_col}{drop_col}</div>"#, if figs.is_empty() { " nofig" } else { "" }));
         
@@ -1645,7 +1644,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         folder = esc(&folder),
         acc = accept.join(","),
     ));
-    drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, st.ai.is_some(), true));
+    drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, true));
     drop_col.push_str("</div>");
 
     body.push_str(&format!(
