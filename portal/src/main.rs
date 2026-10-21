@@ -28,6 +28,9 @@ const USAGE: &str = "usage: fixture-portal <command>
                           check and record a folder of files a volunteer sent before the
                           portal (P01a.ipt, F10a.f3z, …), in booklet order; --keep-note keeps
                           the ones that don't match, with that note
+  baseline [KIND [FILE...]]
+                          the files every helper of an app makes first (fusion F01a F01b …);
+                          after them each helper gets the files the fewest others have
   test-accounts list|add|remove HANDLE...
                           accounts left out of the public coverage counts
   watch list|add|remove FILE...
@@ -160,7 +163,27 @@ async fn run() -> Result<(), String> {
                     None => "off (set ANTHROPIC_API_KEY to turn it on)".into(),
                 }
             );
-            axum::serve(listener, web::router(state)).await.map_err(|e| format!("server: {e}"))
+            // On SIGTERM (systemd stop) or Ctrl-C: report unhealthy, finish the requests in flight,
+            // then exit. The proxy sends new requests to the other copy meanwhile.
+            let shutdown = async {
+                let term = async {
+                    match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                        Ok(mut s) => {
+                            s.recv().await;
+                        }
+                        Err(_) => std::future::pending::<()>().await,
+                    }
+                };
+                tokio::select! {
+                    _ = term => {}
+                    _ = tokio::signal::ctrl_c() => {}
+                }
+                web::STOPPING.store(true, std::sync::atomic::Ordering::Relaxed);
+                println!("stopping: finishing requests in flight");
+                // Give the proxy's health check time to notice before new requests stop arriving.
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            };
+            axum::serve(listener, web::router(state)).with_graceful_shutdown(shutdown).await.map_err(|e| format!("server: {e}"))
         }
         "invite" | "relink" => {
             let h = args.get(1).ok_or("give a handle")?;
@@ -244,6 +267,27 @@ async fn run() -> Result<(), String> {
             let booklet = opt("--booklet").unwrap_or_else(|| st.content().booklet.version.clone());
             for line in web::import_folder(&st, &v, &dir, &booklet, opt("--keep-note").as_deref(), opt("--flow").as_deref()).await? {
                 println!("{line}");
+            }
+            Ok(())
+        }
+        "baseline" => {
+            // The files every helper of an app makes first.
+            let kind = args.get(1).and_then(|k| steps::Kind::from_key(k));
+            match (kind, args.len()) {
+                (Some(k), 2) => println!("{}: {}", k.label(), web::baseline_for(&conn, k).join(" ")),
+                (Some(k), _) => {
+                    let ids: Vec<&String> = args.iter().skip(2).collect();
+                    if ids.iter().any(|i| i.len() != 4 || !i.chars().all(|c| c.is_ascii_alphanumeric())) {
+                        return Err("file ids look like F01a".into());
+                    }
+                    db::set_setting(&conn, &format!("baseline_{}", k.key()), &ids.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(","))?;
+                    println!("{}: {}", k.label(), web::baseline_for(&conn, k).join(" "));
+                }
+                (None, _) => {
+                    for k in steps::Kind::ALL {
+                        println!("{}: {}", k.label(), web::baseline_for(&conn, k).join(" "));
+                    }
+                }
             }
             Ok(())
         }

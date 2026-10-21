@@ -1,12 +1,26 @@
 {
-	admin off
+	# Local only (the host network's loopback): lets `caddy reload` apply changes with no gap.
+	admin 127.0.0.1:2019
 	auto_https off
+}
+
+# Both copies of the portal; requests go to a healthy one and are retried on the other while
+# one restarts (deploy.sh restarts them one at a time).
+(portal) {
+	reverse_proxy 127.0.0.1:8787 127.0.0.1:8788 {
+		lb_policy first
+		lb_try_duration 30s
+		lb_try_interval 250ms
+		health_uri /healthz
+		health_interval 1s
+		health_timeout 2s
+	}
 }
 
 # Public front, reached through Funnel on fixtures.<tailnet>.ts.net:443 (TLS ends in the
 # tailscale container). The public get the front page (exactly "/"), volunteers their own pages
-# (their link /v/<link>/..., which signs the browser in, then /me/...), and the booklet PDF;
-# everything else, /admin/ included, is a 404 here. Admin is on :8443, tailnet only.
+# (their link /v/<link>/..., which signs the browser in, then /me/...), the booklet PDF and the
+# preview card; everything else, /admin/ included, is a 404 here. Admin is on :8443, tailnet only.
 # Any host name on this port (requests arrive as fixtures.<tailnet>.ts.net); only loopback listens.
 http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	bind 127.0.0.1
@@ -15,7 +29,7 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	}
 	@public path / /v/* /me /me/* /booklet.pdf /og.png
 	handle @public {
-		reverse_proxy 127.0.0.1:{$FIXTURES_PORTAL_PORT:8787}
+		import portal
 	}
 	handle {
 		respond "Not found" 404
@@ -24,4 +38,13 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 		output stdout
 		format console
 	}
+}
+
+# Admin and everything else, for the tailnet-only :8443 (serve.json points here).
+http://:{$FIXTURES_ADMIN_PORT:8081} {
+	bind 127.0.0.1
+	request_body {
+		max_size 60MB
+	}
+	import portal
 }

@@ -1,0 +1,31 @@
+# /etc/systemd/system/fixture-portal@.service (installed by deploy/install.sh)
+# Two copies run, fixture-portal@8787 and fixture-portal@8788, sharing the data folder. Caddy
+# sends requests to whichever is healthy, so deploy.sh can restart one at a time with no gap.
+[Unit]
+Description=CAD fixture recipes volunteer portal (port %i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=fixtures
+Group=fixtures
+EnvironmentFile=/etc/fixture-portal.env
+# The booklet (../recipes.html), its PDFs and expect.json sit next to this folder.
+WorkingDirectory=/opt/fixture-portal/portal
+# The release deploy.sh installed last (a symlink into /opt/fixture-portal/releases/).
+ExecStart=/opt/fixture-portal/current/fixture-portal serve 127.0.0.1:%i
+Restart=on-failure
+RestartSec=2
+# On stop it reports unhealthy, finishes what's in flight, then exits (a few seconds).
+TimeoutStopSec=60
+
+# Hardening. The automatic check runs each upload under bubblewrap, which needs unprivileged
+# user namespaces, so namespaces are not restricted here.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/fixture-portal
+
+[Install]
+WantedBy=multi-user.target

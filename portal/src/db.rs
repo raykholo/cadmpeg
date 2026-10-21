@@ -20,6 +20,7 @@ pub fn open(path: &Path) -> Res<Connection> {
     let c = Connection::open(path).map_err(e)?;
     c.execute_batch(
         "PRAGMA journal_mode=WAL;
+         PRAGMA busy_timeout=5000;
          PRAGMA foreign_keys=ON;
          CREATE TABLE IF NOT EXISTS volunteers(
            id INTEGER PRIMARY KEY, handle TEXT UNIQUE NOT NULL, token TEXT UNIQUE NOT NULL,
@@ -369,6 +370,19 @@ pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
 
 /// For the coverage panel: each real volunteer's id and apps list, and each (volunteer, step)
 /// they have a file for. Test accounts (setting "test_accounts", handles) are left out.
+/// For each step key: how many other real helpers (not `vid`, not test accounts) sent a file.
+pub fn step_helpers(c: &Connection, vid: i64) -> Res<std::collections::HashMap<String, usize>> {
+    let tests = setting(c, "test_accounts")?.unwrap_or_default();
+    let mut s = c
+        .prepare(
+            "SELECT u.step, COUNT(DISTINCT u.volunteer_id) FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
+             WHERE u.volunteer_id != ?1 AND instr(',' || ?2 || ',', ',' || v.handle || ',') = 0 GROUP BY u.step",
+        )
+        .map_err(e)?;
+    let rows = s.query_map(params![vid, tests], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))).map_err(e)?;
+    rows.collect::<Result<_, _>>().map_err(e)
+}
+
 /// (volunteer id, text): an apps list, or a step key.
 pub type VolRows = Vec<(i64, String)>;
 

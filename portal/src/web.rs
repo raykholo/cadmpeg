@@ -161,6 +161,7 @@ fn routes(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(root))
         .route("/robots.txt", get(|| async { "User-agent: *\nDisallow: /\n" }))
+        .route("/healthz", get(healthz))
         .route("/booklet.pdf", get(booklet_pdf))
         .route("/og.png", get(|| async { ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")], OG_CARD) }))
         .route("/v/{token}", get(vol_home))
@@ -359,6 +360,26 @@ async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::midd
     next.run(req).await
 }
 
+/// Set when this process has been asked to stop: it finishes what's in flight, reports itself
+/// unhealthy so the proxy sends new requests to the other copy, and ends its chat streams so
+/// browsers reconnect there.
+pub static STOPPING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn stopping() -> bool {
+    STOPPING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// For the proxy's health check: 200 while serving and the database answers, 503 while stopping.
+async fn healthz(State(st): St) -> Response {
+    if stopping() {
+        return (StatusCode::SERVICE_UNAVAILABLE, "stopping").into_response();
+    }
+    match st.conn().map(|c| c.query_row("SELECT 1", [], |r| r.get::<_, i64>(0)).is_ok()) {
+        Ok(true) => (StatusCode::OK, "ok").into_response(),
+        _ => (StatusCode::SERVICE_UNAVAILABLE, "database").into_response(),
+    }
+}
+
 /// The social preview card (assets/og-card.html, rendered to PNG). Our own drawing.
 const OG_CARD: &[u8] = include_bytes!("../assets/og-card.png");
 
@@ -426,6 +447,10 @@ struct Progress {
     redos: HashMap<String, Redo>,
     /// The version each redone step is on (2 after the first redo), open or answered.
     versions: HashMap<String, i64>,
+    /// The baseline every helper makes first (step keys), so builds can be compared.
+    baseline: Vec<String>,
+    /// How many other helpers have a file for each step: the least covered come first.
+    others: HashMap<String, usize>,
 }
 
 impl Progress {
@@ -465,20 +490,32 @@ impl Progress {
             .map(|i| i + 1)
             .unwrap_or(0);
         let all: Vec<&Step> = steps[start..].iter().chain(steps[..start].iter()).copied().collect();
-        // High-priority sets come first, then redos the team asked for; a twin's redo waits for
-        // its redone base.
+        let ready = |s: &&&Step, want: Status| self.of(s) == want && self.blockers(s).is_empty();
+        // 1. The baseline everyone makes, 2. high-priority sets, 3. redos the team asked for (a
+        // twin's redo waits for its redone base), 4. the files the fewest other helpers have,
+        // 5. what was skipped.
+        let base = |s: &Step| self.baseline.contains(&s.key());
         let prio = |s: &Step| self.booklet.recipe(&s.recipe).is_some_and(|r| r.priority);
-        for want in [Status::Redo, Status::Todo, Status::Attention] {
-            if let Some(s) = all.iter().find(|s| prio(s) && self.of(s) == want && self.blockers(s).is_empty()) {
-                return Some(s);
+        for pick in [&base as &dyn Fn(&Step) -> bool, &prio] {
+            for want in [Status::Redo, Status::Todo, Status::Attention] {
+                if let Some(s) = all.iter().find(|s| pick(s) && ready(s, want)) {
+                    return Some(s);
+                }
             }
         }
-        for want in [Status::Redo, Status::Todo, Status::Attention, Status::Skipped] {
-            if let Some(s) = all.iter().find(|s| self.of(s) == want && self.blockers(s).is_empty()) {
-                return Some(s);
-            }
+        if let Some(s) = all.iter().find(|s| ready(s, Status::Redo)) {
+            return Some(s);
         }
-        None
+        let least = all
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| ready(s, Status::Todo) || ready(s, Status::Attention))
+            .min_by_key(|(i, s)| (self.others.get(&s.key()).copied().unwrap_or(0), *i))
+            .map(|(_, s)| *s);
+        if least.is_some() {
+            return least;
+        }
+        all.iter().find(|s| ready(s, Status::Skipped)).copied()
     }
 
     /// The files this one starts from that aren't done yet.
@@ -557,7 +594,13 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         }
         deps.insert(s.key(), d);
     }
-    Ok(Progress { booklet: content.booklet.clone(), steps, deps, status, latest, redos, versions })
+    let baseline: Vec<String> = apps
+        .iter()
+        .flat_map(|a| baseline_for(c, a.kind).into_iter().map(move |id| format!("{}:{id}", a.key())))
+        .filter(|k| steps.iter().any(|s| s.key() == *k))
+        .collect();
+    let others = db::step_helpers(c, v.id)?;
+    Ok(Progress { booklet: content.booklet.clone(), steps, deps, status, latest, redos, versions, baseline, others })
 }
 
 fn chip_class(s: Status) -> &'static str {
@@ -699,10 +742,49 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
 }
 
+/// The baseline for an app: the few files every helper makes first, so different builds can be
+/// compared on the same parts. Set with `fixture-portal baseline KIND ID…`; these are the defaults.
+pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
+    let set = db::setting(c, &format!("baseline_{}", kind.key())).ok().flatten();
+    match set {
+        Some(s) => s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect(),
+        None => match kind {
+            Kind::Fusion => ["F01a", "F01b", "F03a", "F07a", "F10a"],
+            Kind::Inventor | Kind::SolidWorks => ["P01a", "P01b", "P03a", "S01a", "A01a"],
+        }
+        .iter()
+        .map(|x| x.to_string())
+        .collect(),
+    }
+}
+
 /// "Start here": the sets the booklet marks high priority that still have files to do.
 fn priority_panel(p: &Progress, v: &Volunteer) -> String {
     let mut rows = String::new();
     let mut start: Option<&Step> = None;
+    // The baseline: the same few files from every helper, so their builds can be compared.
+    for app in steps::parse_apps(&v.apps) {
+        let base: Vec<&Step> = p.steps.iter().filter(|s| s.app == app && p.baseline.contains(&s.key())).collect();
+        let left: Vec<&&Step> = base.iter().filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked)).collect();
+        if left.is_empty() {
+            continue;
+        }
+        start = start.or(left.iter().find(|s| p.blockers(s).is_empty()).map(|s| **s));
+        let chips: Vec<String> = base
+            .iter()
+            .map(|s| {
+                let done = matches!(p.of(s), Status::Done | Status::Unchecked);
+                format!(r#"<a class="chip {}" href="{}">{}</a>"#, if done { "done" } else { "" }, vurl(v, &format!("/step/{}", s.key())), esc(&p.fid(s)))
+            })
+            .collect();
+        rows.push_str(&format!(
+            r#"<li><b>Baseline</b> <span class="muted">{}</span>: {} {} of {} left. Everyone makes these first, so we can compare builds on the same parts.</li>"#,
+            app.label(),
+            chips.join(" "),
+            left.len(),
+            base.len()
+        ));
+    }
     for r in p.booklet.recipes.iter().filter(|r| r.priority) {
         let left: Vec<&Step> = p
             .steps
@@ -3256,7 +3338,12 @@ mod tests {
             let Ok(p) = progress(&c, &content, &v) else { panic!("progress") };
             p.next_after(fusion, after).map(|s| s.key())
         };
-        // High-priority sets (F10, F12, F13) come before the F08c redo, each file once its base is in.
+        // The baseline first (F01b and F03a are left of it), then high-priority sets (F10, F12, F13,
+        // F14) before the F08c redo, each file once its base is in.
+        assert_eq!(next(None).as_deref(), Some("fusion:F01b"));
+        fake_upload(&c, v.id, "fusion:F01b");
+        assert_eq!(next(None).as_deref(), Some("fusion:F03a"));
+        fake_upload(&c, v.id, "fusion:F03a");
         assert_eq!(next(None).as_deref(), Some("fusion:F10a"));
         fake_upload(&c, v.id, "fusion:F10a");
         assert_eq!(next(None).as_deref(), Some("fusion:F10b"));
@@ -3275,6 +3362,41 @@ mod tests {
             fake_upload(&c, v.id, &format!("fusion:F14{l}"));
         }
         assert_eq!(next(None).as_deref(), Some("fusion:F08c"), "then the redo");
+    }
+
+    #[test]
+    fn after_the_baseline_the_least_covered_files_come_first() {
+        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        let fusion = App { kind: Kind::Fusion, year: None };
+        let make = |h: &str| {
+            db::create_volunteer(&c, h, &format!("{h:0>64}")).unwrap();
+            let mut v = db::volunteer_by_handle(&c, h).unwrap().unwrap();
+            db::set_apps(&c, v.id, "fusion").unwrap();
+            v.apps = "fusion".into();
+            v
+        };
+        let (first, second) = (make("firsthelper"), make("secondhelper"));
+        // Only two of the high-priority sets, so the rest can be ordered by coverage.
+        db::set_setting(&c, "baseline_fusion", "F01a").unwrap();
+        for k in ["fusion:F01a", "fusion:F01b", "fusion:F02a", "fusion:F03a"] {
+            fake_upload(&c, first.id, k);
+        }
+        fake_upload(&c, second.id, "fusion:F01a");
+        let Ok(p) = progress(&c, &content, &second) else { panic!("progress") };
+        let order: Vec<String> = {
+            let mut done = vec![];
+            let mut p = p;
+            for _ in 0..3 {
+                let Some(n) = p.next_after(fusion, None).map(|s| s.key()) else { break };
+                done.push(n.clone());
+                p.status.insert(n, Status::Done);
+            }
+            done
+        };
+        // F01b, F02a and F03a are already covered by the first helper, so they wait.
+        assert!(order.iter().all(|k| !["fusion:F01b", "fusion:F02a", "fusion:F03a"].contains(&k.as_str())), "{order:?}");
+        assert_eq!(baseline_for(&c, Kind::Inventor), ["P01a", "P01b", "P03a", "S01a", "A01a"]);
     }
 
     #[test]
