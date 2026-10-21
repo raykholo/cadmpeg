@@ -138,6 +138,7 @@ async fn run() -> Result<(), String> {
     let conn = db::open(&data.join("portal.db"))?;
     db::relocate_paths(&conn, &data)?;
     web::migrate_flow_years(&conn)?;
+    db::backfill_events(&conn)?;
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
         "serve" => {

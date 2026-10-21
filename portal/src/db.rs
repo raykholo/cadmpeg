@@ -403,10 +403,43 @@ pub fn log_event(c: &Connection, vid: i64, kind: &str, detail: &str) -> Res<()> 
     Ok(())
 }
 
+/// Fills an empty activity log from what the database already holds (uploads, questions,
+/// chat, redo requests, sign-ins), so the log starts with the history. Runs once.
+pub fn backfill_events(c: &Connection) -> Res<usize> {
+    if setting(c, "events_backfilled")?.is_some() {
+        return Ok(0);
+    }
+    // History only from before the first logged event, so nothing is counted twice.
+    let cutoff: i64 = c.query_row("SELECT COALESCE(MIN(created), ?1 + 1) FROM events", [now()], |r| r.get(0)).map_err(e)?;
+    let before: i64 = c.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0)).map_err(e)?;
+    c.execute_batch(&format!(
+        "INSERT INTO events(volunteer_id, kind, detail, created)
+           SELECT volunteer_id, 'upload',
+                  step || ' (' || original_name || '): ' || verdict
+                    || CASE WHEN booklet IS NOT NULL THEN ', booklet ' || booklet ELSE '' END
+                    || CASE WHEN kept = 1 THEN ', kept with a note' ELSE '' END,
+                  created FROM uploads WHERE created < {cutoff};
+         INSERT INTO events(volunteer_id, kind, detail, created)
+           SELECT volunteer_id, 'question', 'asked about ' || step || ': ' || substr(text, 1, 120), created FROM questions WHERE created < {cutoff};
+         INSERT INTO events(volunteer_id, kind, detail, created)
+           SELECT volunteer_id, CASE WHEN sender = 'team' THEN 'reply' ELSE 'chat' END,
+                  CASE WHEN sender = 'team' THEN 'team replied: ' ELSE 'wrote in the team chat: ' END || substr(text, 1, 120),
+                  created FROM intercom WHERE created < {cutoff};
+         INSERT INTO events(volunteer_id, kind, detail, created)
+           SELECT volunteer_id, 'redo', 'team asked for ' || step || ' again: ' || substr(reason, 1, 100), created FROM redos WHERE created < {cutoff};
+         INSERT INTO events(volunteer_id, kind, detail, created)
+           SELECT volunteer_id, 'sign-in', 'opened their link', created FROM sessions WHERE created < {cutoff};"
+    ))
+    .map_err(e)?;
+    set_setting(c, "events_backfilled", &now().to_string())?;
+    let after: i64 = c.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0)).map_err(e)?;
+    Ok((after - before) as usize)
+}
+
 /// The newest events first: all volunteers, or one.
 pub fn events(c: &Connection, vid: Option<i64>, limit: i64) -> Res<Vec<Event>> {
     let mut s = c
-        .prepare("SELECT id, volunteer_id, kind, detail, created FROM events WHERE (?1 IS NULL OR volunteer_id = ?1) ORDER BY id DESC LIMIT ?2")
+        .prepare("SELECT id, volunteer_id, kind, detail, created FROM events WHERE (?1 IS NULL OR volunteer_id = ?1) ORDER BY created DESC, id DESC LIMIT ?2")
         .map_err(e)?;
     let rows = s
         .query_map(params![vid, limit], |r| Ok(Event { id: r.get(0)?, volunteer_id: r.get(1)?, kind: r.get(2)?, detail: r.get(3)?, created: r.get(4)? }))

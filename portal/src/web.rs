@@ -368,12 +368,12 @@ async fn root(State(st): St) -> Html<String> {
             r#"<h1>CAD Fixture Recipes</h1>
 <p class="lede">We're building open, clean-room readers for native CAD files (cadmpeg and SolidCraft). To test them we need small, known files made in the real apps: a block, a fillet, a flange, two parts with a mate, each changing one thing at a time. Volunteers make them from short recipes, and every file helps.</p>
 <div class="panel"><h2 style="margin-top:0">How it works</h2>{art}<ol class="howlist">
-<li><b>Get your personal link</b>: ask on our Discord. It signs you in; there's no account or password.</li>
+<li><b>Get your personal link</b>: ask in Discord. It signs you in; there's no account or password.</li>
 <li><b>Pick your app and year.</b> The portal walks you through each file, one per screen, with the recipe and a drawing. About 15 to 45 minutes, depending on how far you go; partial sets are welcome.</li>
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion and SolidWorks, in any year. If you use something else, tell us on Discord which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion and SolidWorks, in any year. If you use something else, tell us in Discord which program and year: we'll add recipes for it.</p></div>
 {booklet}
 <p class="muted">Already helping and lost your link? Ask in Discord for a new one.</p>"#,
             booklet = booklet_link(&st),
@@ -3168,6 +3168,21 @@ mod tests {
         assert!(html.contains(r#"<span class="cov mine"><b>Inventor 2022</b> 1 person, 0 files"#), "{html}");
         assert!(html.contains("<b>Fusion</b> 1 person, 1 file"));
         assert!(html.contains("Nobody has yet") && html.contains("2023") && !html.contains("one") && !html.contains("two"));
+    }
+
+    #[test]
+    fn the_activity_log_starts_with_the_history_once() {
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "h", &"6".repeat(64)).unwrap();
+        let v = db::volunteer_by_handle(&c, "h").unwrap().unwrap();
+        fake_upload(&c, v.id, "inventor:P01a");
+        c.execute("UPDATE uploads SET created = created - 100", []).unwrap();
+        db::log_event(&c, v.id, "sign-in", "opened their link (Chrome on macOS)").unwrap();
+        assert_eq!(db::backfill_events(&c).unwrap(), 1, "the older upload");
+        assert_eq!(db::backfill_events(&c).unwrap(), 0, "only once");
+        let ev = db::events(&c, Some(v.id), 10).unwrap();
+        assert_eq!(ev.iter().map(|e| e.kind.as_str()).collect::<Vec<_>>(), ["sign-in", "upload"]);
+        assert_eq!(ev[1].detail, "inventor:P01a (x): match, booklet v1.2");
     }
 
     #[test]
