@@ -61,7 +61,7 @@ impl Step {
     }
 
     pub fn is_assembly(&self) -> bool {
-        self.recipe.starts_with('A') || self.recipe == "F10"
+        self.recipe.starts_with('A') || matches!(self.recipe.as_str(), "F10" | "F12")
     }
 
     /// Accepted file extensions (lower case), the first one is what we ask for.
@@ -176,6 +176,7 @@ pub fn title(recipe: &str) -> &'static str {
         "F09" => "Flat pattern",
         "F10" => "Joints",
         "F11" => "Appearance",
+        "F12" => "Joint motion and limits",
         _ => "",
     }
 }
@@ -186,7 +187,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('S') => "Sheet metal",
         Some('A') => "Assemblies",
         Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
-        Some('F') if recipe == "F10" => "Assemblies",
+        Some('F') if matches!(recipe, "F10" | "F12") => "Assemblies",
         _ => "Parts",
     }
 }
@@ -235,6 +236,10 @@ mod tests {
         assert_eq!(keys("inventor:A01a"), ["inventor:P01a", "inventor:P02a"]);
         assert_eq!(keys("inventor:A05a"), ["inventor:P03a", "inventor:P16a"]);
         assert_eq!(keys("fusion:F09a"), ["fusion:F08c"]);
+        assert_eq!(keys("fusion:F12a"), ["fusion:F10a"]);
+        assert_eq!(keys("fusion:F12l"), ["fusion:F12a"]);
+        assert!(b.recipe("F12").is_some_and(|r| r.priority && r.twins.len() == 11 && r.make_html.starts_with("Copy of F10a")));
+        assert!(Step::parse("fusion:F12l").is_some_and(|s| s.file_name(1) == "F12l.f3z"));
         assert_eq!(keys("solidworks:P09a"), ["solidworks:P01a"]);
     }
 

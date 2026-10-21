@@ -22,6 +22,8 @@ pub struct Recipe {
     pub twins: Vec<Twin>,
     /// Figure numbers the recipe points to.
     pub figs: Vec<u32>,
+    /// Marked "High priority" in the booklet: the files we need most right now.
+    pub priority: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -81,6 +83,9 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
             None => (cell, ""),
         };
         let how = how.strip_prefix("How: ").unwrap_or(how);
+        const PRIO: &str = r#"<span class="prio">High priority</span>"#;
+        let priority = make.contains(PRIO);
+        let make = make.replace(PRIO, "");
         let mut figs = Vec::new();
         for f in fig_ref.captures_iter(cell).chain(fig_ref.captures_iter(twins_cell)) {
             for g in [f.get(1), f.get(2)].into_iter().flatten() {
@@ -112,6 +117,7 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
             how_html: how.trim().to_string(),
             twins,
             figs,
+            priority,
         });
     }
     if b.recipes.is_empty() {
