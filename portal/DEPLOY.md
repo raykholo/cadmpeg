@@ -42,8 +42,14 @@ Stored files are recorded relative to `FH_DATA`, so the data folder can move as 
 
 ## Install
 
+The box is on its own tailnet (`tailb5574c.ts.net`) and can't reach Forgejo, so the code goes
+over from aurora, which reaches the box on the LAN (`BOX` below is its ssh name):
+
 ```sh
-sudo git clone https://git.tail2663b7.ts.net/SolidCraft/cad-fixture-recipes.git /opt/fixture-portal
+# on aurora, from the checkout of main
+rsync -a --delete --exclude target --exclude data --exclude incoming --exclude TRACKER.md \
+  ~/Documents/cad-fixture-recipes/ BOX:/opt/fixture-portal/
+# on the box
 cd /opt/fixture-portal/portal && cargo build --release
 sudo deploy/install.sh                      # fresh, empty data
 sudo deploy/install.sh --data /tmp/fx-move  # or: bring in a backup (see "Move")
@@ -113,8 +119,9 @@ Stop the old site once the new one answers, so nobody uploads to both.
 ## Update
 
 ```sh
-cd /opt/fixture-portal && sudo -u <owner> git pull
-cd portal && cargo build --release && sudo systemctl restart fixture-portal
+# on aurora: the same rsync as in Install (only main, never a feature branch)
+# on the box
+cd /opt/fixture-portal/portal && cargo build --release && sudo systemctl restart fixture-portal
 ```
 
 A booklet-only change (new `recipes.html` and PDF) needs no restart: the site reloads the booklet
