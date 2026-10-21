@@ -68,7 +68,8 @@ pub fn open(path: &Path) -> Res<Connection> {
         .and_then(|mut s| s.exists([]))
         .map_err(e)?;
     if !has_booklet {
-        c.execute_batch("ALTER TABLE uploads ADD COLUMN booklet TEXT").map_err(e)?;
+        c.execute_batch("ALTER TABLE uploads ADD COLUMN booklet TEXT")
+            .map_err(e)?;
     }
     // Added later: the app version each file was made with ("Fusion 2705.1.30").
     let has_app_version: bool = c
@@ -76,16 +77,23 @@ pub fn open(path: &Path) -> Res<Connection> {
         .and_then(|mut s| s.exists([]))
         .map_err(e)?;
     if !has_app_version {
-        c.execute_batch("ALTER TABLE uploads ADD COLUMN app_version TEXT").map_err(e)?;
+        c.execute_batch("ALTER TABLE uploads ADD COLUMN app_version TEXT")
+            .map_err(e)?;
     }
     // Added later: the intercom flags on volunteers.
-    for (col, def) in [("trusted", "INTEGER NOT NULL DEFAULT 0"), ("ic_muted", "INTEGER NOT NULL DEFAULT 0")] {
+    for (col, def) in [
+        ("trusted", "INTEGER NOT NULL DEFAULT 0"),
+        ("ic_muted", "INTEGER NOT NULL DEFAULT 0"),
+    ] {
         let has: bool = c
-            .prepare(&format!("SELECT 1 FROM pragma_table_info('volunteers') WHERE name='{col}'"))
+            .prepare(&format!(
+                "SELECT 1 FROM pragma_table_info('volunteers') WHERE name='{col}'"
+            ))
             .and_then(|mut s| s.exists([]))
             .map_err(e)?;
         if !has {
-            c.execute_batch(&format!("ALTER TABLE volunteers ADD COLUMN {col} {def}")).map_err(e)?;
+            c.execute_batch(&format!("ALTER TABLE volunteers ADD COLUMN {col} {def}"))
+                .map_err(e)?;
         }
     }
     // Added later: which version a redo asks for (2 for the first redo, then 3, …), so a redone
@@ -139,19 +147,31 @@ fn vol_row(r: &rusqlite::Row) -> rusqlite::Result<Volunteer> {
 const VOL_COLS: &str = "id, handle, token, created, card, apps, last_seen, trusted, ic_muted";
 
 pub fn volunteer_by_token(c: &Connection, token: &str) -> Res<Option<Volunteer>> {
-    c.query_row(&format!("SELECT {VOL_COLS} FROM volunteers WHERE token=?1"), [token], vol_row)
-        .optional()
-        .map_err(e)
+    c.query_row(
+        &format!("SELECT {VOL_COLS} FROM volunteers WHERE token=?1"),
+        [token],
+        vol_row,
+    )
+    .optional()
+    .map_err(e)
 }
 
 pub fn volunteer_by_handle(c: &Connection, handle: &str) -> Res<Option<Volunteer>> {
-    c.query_row(&format!("SELECT {VOL_COLS} FROM volunteers WHERE handle=?1"), [handle], vol_row)
-        .optional()
-        .map_err(e)
+    c.query_row(
+        &format!("SELECT {VOL_COLS} FROM volunteers WHERE handle=?1"),
+        [handle],
+        vol_row,
+    )
+    .optional()
+    .map_err(e)
 }
 
 pub fn volunteers(c: &Connection) -> Res<Vec<Volunteer>> {
-    let mut s = c.prepare(&format!("SELECT {VOL_COLS} FROM volunteers ORDER BY handle")).map_err(e)?;
+    let mut s = c
+        .prepare(&format!(
+            "SELECT {VOL_COLS} FROM volunteers ORDER BY handle"
+        ))
+        .map_err(e)?;
     let rows = s.query_map([], vol_row).map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
@@ -168,15 +188,26 @@ pub fn create_volunteer(c: &Connection, handle: &str, token: &str) -> Res<()> {
 /// Records an intercom wake line for whoever pulls them; drops lines older than a week.
 pub fn wake_add(c: &Connection, line: &str) -> Res<i64> {
     let t = now();
-    c.execute("DELETE FROM wakes WHERE created < ?1", [t - 7 * 24 * 3600]).map_err(e)?;
-    c.execute("INSERT INTO wakes(line, created) VALUES(?1, ?2)", params![line, t]).map_err(e)?;
+    c.execute("DELETE FROM wakes WHERE created < ?1", [t - 7 * 24 * 3600])
+        .map_err(e)?;
+    c.execute(
+        "INSERT INTO wakes(line, created) VALUES(?1, ?2)",
+        params![line, t],
+    )
+    .map_err(e)?;
     Ok(c.last_insert_rowid())
 }
 
 /// Wake lines after `after`, oldest first, at most `limit`: (id, line, created).
 pub fn wakes_after(c: &Connection, after: i64, limit: i64) -> Res<Vec<(i64, String, i64)>> {
-    let mut s = c.prepare("SELECT id, line, created FROM wakes WHERE id > ?1 ORDER BY id LIMIT ?2").map_err(e)?;
-    let rows = s.query_map(params![after, limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e)?;
+    let mut s = c
+        .prepare("SELECT id, line, created FROM wakes WHERE id > ?1 ORDER BY id LIMIT ?2")
+        .map_err(e)?;
+    let rows = s
+        .query_map(params![after, limit], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
@@ -202,35 +233,56 @@ pub fn session_volunteer(c: &Connection, sid: &str) -> Res<Option<Volunteer>> {
         .optional()
         .map_err(e)?;
     if v.is_some() {
-        c.execute("UPDATE sessions SET last_used=?1 WHERE sid_hash=?2", params![now(), h]).map_err(e)?;
+        c.execute(
+            "UPDATE sessions SET last_used=?1 WHERE sid_hash=?2",
+            params![now(), h],
+        )
+        .map_err(e)?;
     }
     Ok(v)
 }
 
 pub fn session_end(c: &Connection, sid: &str) -> Res<()> {
-    c.execute("DELETE FROM sessions WHERE sid_hash=?1", [sid_hash(sid)]).map_err(e)?;
+    c.execute("DELETE FROM sessions WHERE sid_hash=?1", [sid_hash(sid)])
+        .map_err(e)?;
     Ok(())
 }
 
 fn sid_hash(sid: &str) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(sid.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(sid.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// A new link signs every browser out (the old link and its sessions stop working).
 pub fn set_token(c: &Connection, id: i64, token: &str) -> Res<()> {
-    c.execute("DELETE FROM sessions WHERE volunteer_id=?1", [id]).map_err(e)?;
-    c.execute("UPDATE volunteers SET token=?1 WHERE id=?2", params![token, id]).map_err(e)?;
+    c.execute("DELETE FROM sessions WHERE volunteer_id=?1", [id])
+        .map_err(e)?;
+    c.execute(
+        "UPDATE volunteers SET token=?1 WHERE id=?2",
+        params![token, id],
+    )
+    .map_err(e)?;
     Ok(())
 }
 
 pub fn touch(c: &Connection, id: i64) -> Res<()> {
-    c.execute("UPDATE volunteers SET last_seen=?1 WHERE id=?2", params![now(), id]).map_err(e)?;
+    c.execute(
+        "UPDATE volunteers SET last_seen=?1 WHERE id=?2",
+        params![now(), id],
+    )
+    .map_err(e)?;
     Ok(())
 }
 
 pub fn set_card(c: &Connection, id: i64, card: &str) -> Res<()> {
-    c.execute("UPDATE volunteers SET card=?1 WHERE id=?2", params![card, id]).map_err(e)?;
+    c.execute(
+        "UPDATE volunteers SET card=?1 WHERE id=?2",
+        params![card, id],
+    )
+    .map_err(e)?;
     Ok(())
 }
 
@@ -247,7 +299,11 @@ pub fn rename_flow(c: &Connection, vid: i64, from: &str, to: &str) -> Res<()> {
 }
 
 pub fn set_apps(c: &Connection, id: i64, apps: &str) -> Res<()> {
-    c.execute("UPDATE volunteers SET apps=?1 WHERE id=?2", params![apps, id]).map_err(e)?;
+    c.execute(
+        "UPDATE volunteers SET apps=?1 WHERE id=?2",
+        params![apps, id],
+    )
+    .map_err(e)?;
     Ok(())
 }
 
@@ -316,8 +372,11 @@ pub fn insert_upload(c: &Connection, u: &NewUpload) -> Res<i64> {
         params![u.volunteer_id, u.step, u.original_name, u.stored_path, u.sha256, u.size, now(), u.verdict, u.outcome, u.note, u.booklet, u.app_version],
     )
     .map_err(e)?;
-    c.execute("DELETE FROM skips WHERE volunteer_id=?1 AND step=?2", params![u.volunteer_id, u.step])
-        .map_err(e)?;
+    c.execute(
+        "DELETE FROM skips WHERE volunteer_id=?1 AND step=?2",
+        params![u.volunteer_id, u.step],
+    )
+    .map_err(e)?;
     Ok(c.last_insert_rowid())
 }
 
@@ -333,17 +392,26 @@ pub fn relocate_paths(c: &Connection, data: &std::path::Path) -> Res<usize> {
         if let Some(r) = p.strip_prefix(&prefix) {
             return Some(r.to_string());
         }
-        ["/uploads/", "/shots/"].iter().filter_map(|m| p.rfind(m).map(|i| p[i + 1..].to_string())).next()
+        ["/uploads/", "/shots/"]
+            .iter()
+            .filter_map(|m| p.rfind(m).map(|i| p[i + 1..].to_string()))
+            .next()
     };
     let mut n = 0;
     for (table, col) in [("uploads", "stored_path"), ("questions", "screenshot")] {
         let rows: Vec<(i64, String)> = c
-            .prepare(&format!("SELECT id, {col} FROM {table} WHERE {col} IS NOT NULL"))
+            .prepare(&format!(
+                "SELECT id, {col} FROM {table} WHERE {col} IS NOT NULL"
+            ))
             .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
             .map_err(e)?;
         for (id, p) in rows {
             if let Some(r) = fix(&p) {
-                c.execute(&format!("UPDATE {table} SET {col}=?1 WHERE id=?2"), params![r, id]).map_err(e)?;
+                c.execute(
+                    &format!("UPDATE {table} SET {col}=?1 WHERE id=?2"),
+                    params![r, id],
+                )
+                .map_err(e)?;
                 n += 1;
             }
         }
@@ -353,7 +421,8 @@ pub fn relocate_paths(c: &Connection, data: &std::path::Path) -> Res<usize> {
 
 /// A consistent copy of the database at `dest` (works while the site runs).
 pub fn backup_to(c: &Connection, dest: &std::path::Path) -> Res<()> {
-    c.execute("VACUUM INTO ?1", [dest.to_string_lossy()]).map_err(e)?;
+    c.execute("VACUUM INTO ?1", [dest.to_string_lossy()])
+        .map_err(e)?;
     Ok(())
 }
 
@@ -368,8 +437,18 @@ pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
     .map_err(e)
 }
 
-/// For the coverage panel: each real volunteer's id and apps list, and each (volunteer, step)
-/// they have a file for. Test accounts (setting "test_accounts", handles) are left out.
+/// Files uploaded since `since` by real volunteers (test accounts left out).
+pub fn uploads_since(c: &Connection, since: i64) -> Res<i64> {
+    let tests = setting(c, "test_accounts")?.unwrap_or_default();
+    c.query_row(
+        "SELECT COUNT(*) FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
+         WHERE u.created >= ?1 AND instr(',' || ?2 || ',', ',' || v.handle || ',') = 0",
+        params![since, tests],
+        |r| r.get(0),
+    )
+    .map_err(e)
+}
+
 /// For each step key: how many other real helpers (not `vid`, not test accounts) sent a file.
 pub fn step_helpers(c: &Connection, vid: i64) -> Res<std::collections::HashMap<String, usize>> {
     let tests = setting(c, "test_accounts")?.unwrap_or_default();
@@ -379,13 +458,19 @@ pub fn step_helpers(c: &Connection, vid: i64) -> Res<std::collections::HashMap<S
              WHERE u.volunteer_id != ?1 AND instr(',' || ?2 || ',', ',' || v.handle || ',') = 0 GROUP BY u.step",
         )
         .map_err(e)?;
-    let rows = s.query_map(params![vid, tests], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))).map_err(e)?;
+    let rows = s
+        .query_map(params![vid, tests], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize))
+        })
+        .map_err(e)?;
     rows.collect::<Result<_, _>>().map_err(e)
 }
 
 /// (volunteer id, text): an apps list, or a step key.
 pub type VolRows = Vec<(i64, String)>;
 
+/// For the coverage panel: each real volunteer's id and apps list, and each (volunteer, step)
+/// they have a file for. Test accounts (setting "test_accounts", handles) are left out.
 pub fn coverage_rows(c: &Connection) -> Res<(VolRows, VolRows)> {
     let tests = setting(c, "test_accounts")?.unwrap_or_default();
     let apps = c
@@ -414,9 +499,16 @@ pub struct Event {
 }
 
 pub fn log_event(c: &Connection, vid: i64, kind: &str, detail: &str) -> Res<()> {
-    let detail: String = detail.chars().filter(|c| !c.is_control()).take(300).collect();
-    c.execute("INSERT INTO events(volunteer_id, kind, detail, created) VALUES(?1, ?2, ?3, ?4)", params![vid, kind, detail, now()])
-        .map_err(e)?;
+    let detail: String = detail
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(300)
+        .collect();
+    c.execute(
+        "INSERT INTO events(volunteer_id, kind, detail, created) VALUES(?1, ?2, ?3, ?4)",
+        params![vid, kind, detail, now()],
+    )
+    .map_err(e)?;
     Ok(())
 }
 
@@ -427,8 +519,16 @@ pub fn backfill_events(c: &Connection) -> Res<usize> {
         return Ok(0);
     }
     // History only from before the first logged event, so nothing is counted twice.
-    let cutoff: i64 = c.query_row("SELECT COALESCE(MIN(created), ?1 + 1) FROM events", [now()], |r| r.get(0)).map_err(e)?;
-    let before: i64 = c.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0)).map_err(e)?;
+    let cutoff: i64 = c
+        .query_row(
+            "SELECT COALESCE(MIN(created), ?1 + 1) FROM events",
+            [now()],
+            |r| r.get(0),
+        )
+        .map_err(e)?;
+    let before: i64 = c
+        .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
+        .map_err(e)?;
     c.execute_batch(&format!(
         "INSERT INTO events(volunteer_id, kind, detail, created)
            SELECT volunteer_id, 'upload',
@@ -449,7 +549,9 @@ pub fn backfill_events(c: &Connection) -> Res<usize> {
     ))
     .map_err(e)?;
     set_setting(c, "events_backfilled", &now().to_string())?;
-    let after: i64 = c.query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0)).map_err(e)?;
+    let after: i64 = c
+        .query_row("SELECT COUNT(*) FROM events", [], |r| r.get(0))
+        .map_err(e)?;
     Ok((after - before) as usize)
 }
 
@@ -459,18 +561,34 @@ pub fn events(c: &Connection, vid: Option<i64>, limit: i64) -> Res<Vec<Event>> {
         .prepare("SELECT id, volunteer_id, kind, detail, created FROM events WHERE (?1 IS NULL OR volunteer_id = ?1) ORDER BY created DESC, id DESC LIMIT ?2")
         .map_err(e)?;
     let rows = s
-        .query_map(params![vid, limit], |r| Ok(Event { id: r.get(0)?, volunteer_id: r.get(1)?, kind: r.get(2)?, detail: r.get(3)?, created: r.get(4)? }))
+        .query_map(params![vid, limit], |r| {
+            Ok(Event {
+                id: r.get(0)?,
+                volunteer_id: r.get(1)?,
+                kind: r.get(2)?,
+                detail: r.get(3)?,
+                created: r.get(4)?,
+            })
+        })
         .map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
 pub fn set_trusted(c: &Connection, vid: i64, on: bool) -> Res<()> {
-    c.execute("UPDATE volunteers SET trusted=?1 WHERE id=?2", params![on as i64, vid]).map_err(e)?;
+    c.execute(
+        "UPDATE volunteers SET trusted=?1 WHERE id=?2",
+        params![on as i64, vid],
+    )
+    .map_err(e)?;
     Ok(())
 }
 
 pub fn set_ic_muted(c: &Connection, vid: i64, on: bool) -> Res<()> {
-    c.execute("UPDATE volunteers SET ic_muted=?1 WHERE id=?2", params![on as i64, vid]).map_err(e)?;
+    c.execute(
+        "UPDATE volunteers SET ic_muted=?1 WHERE id=?2",
+        params![on as i64, vid],
+    )
+    .map_err(e)?;
     Ok(())
 }
 
@@ -492,7 +610,8 @@ pub struct IcMessage {
     pub seen: bool,
 }
 
-const IC_COLS: &str = "id, volunteer_id, sender, text, context, file, file_name, file_size, created, seen";
+const IC_COLS: &str =
+    "id, volunteer_id, sender, text, context, file, file_name, file_size, created, seen";
 
 fn ic_row(r: &rusqlite::Row) -> rusqlite::Result<IcMessage> {
     Ok(IcMessage {
@@ -532,16 +651,22 @@ pub fn ic_insert(c: &Connection, m: &NewIc) -> Res<i64> {
 /// A volunteer's thread, oldest first, after message `after` (0 for all).
 pub fn ic_messages(c: &Connection, vid: i64, after: i64) -> Res<Vec<IcMessage>> {
     let mut s = c
-        .prepare(&format!("SELECT {IC_COLS} FROM intercom WHERE volunteer_id=?1 AND id>?2 ORDER BY id"))
+        .prepare(&format!(
+            "SELECT {IC_COLS} FROM intercom WHERE volunteer_id=?1 AND id>?2 ORDER BY id"
+        ))
         .map_err(e)?;
     let rows = s.query_map(params![vid, after], ic_row).map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
 pub fn ic_message(c: &Connection, id: i64) -> Res<Option<IcMessage>> {
-    c.query_row(&format!("SELECT {IC_COLS} FROM intercom WHERE id=?1"), [id], ic_row)
-        .optional()
-        .map_err(e)
+    c.query_row(
+        &format!("SELECT {IC_COLS} FROM intercom WHERE id=?1"),
+        [id],
+        ic_row,
+    )
+    .optional()
+    .map_err(e)
 }
 
 /// Messages a volunteer sent since `since` (for the rate limit).
@@ -556,8 +681,11 @@ pub fn ic_sent_since(c: &Connection, vid: i64, since: i64) -> Res<i64> {
 
 /// Marks what `sender` wrote in this thread as read by the other side.
 pub fn ic_mark_seen(c: &Connection, vid: i64, sender: &str) -> Res<()> {
-    c.execute("UPDATE intercom SET seen=1 WHERE volunteer_id=?1 AND sender=?2 AND seen=0", params![vid, sender])
-        .map_err(e)?;
+    c.execute(
+        "UPDATE intercom SET seen=1 WHERE volunteer_id=?1 AND sender=?2 AND seen=0",
+        params![vid, sender],
+    )
+    .map_err(e)?;
     Ok(())
 }
 
@@ -591,19 +719,34 @@ pub fn push_add(c: &Connection, vid: i64, s: &PushSub) -> Res<()> {
 }
 
 pub fn push_remove(c: &Connection, vid: i64, endpoint: &str) -> Res<()> {
-    c.execute("DELETE FROM push_subs WHERE volunteer_id=?1 AND endpoint=?2", params![vid, endpoint]).map_err(e)?;
+    c.execute(
+        "DELETE FROM push_subs WHERE volunteer_id=?1 AND endpoint=?2",
+        params![vid, endpoint],
+    )
+    .map_err(e)?;
     Ok(())
 }
 
 /// Drops an endpoint the push service says no longer exists.
 pub fn push_gone(c: &Connection, endpoint: &str) -> Res<()> {
-    c.execute("DELETE FROM push_subs WHERE endpoint=?1", [endpoint]).map_err(e)?;
+    c.execute("DELETE FROM push_subs WHERE endpoint=?1", [endpoint])
+        .map_err(e)?;
     Ok(())
 }
 
 pub fn push_subs(c: &Connection, vid: i64) -> Res<Vec<PushSub>> {
-    let mut s = c.prepare("SELECT endpoint, p256dh, auth FROM push_subs WHERE volunteer_id=?1 ORDER BY id").map_err(e)?;
-    let rows = s.query_map([vid], |r| Ok(PushSub { endpoint: r.get(0)?, p256dh: r.get(1)?, auth: r.get(2)? })).map_err(e)?;
+    let mut s = c
+        .prepare("SELECT endpoint, p256dh, auth FROM push_subs WHERE volunteer_id=?1 ORDER BY id")
+        .map_err(e)?;
+    let rows = s
+        .query_map([vid], |r| {
+            Ok(PushSub {
+                endpoint: r.get(0)?,
+                p256dh: r.get(1)?,
+                auth: r.get(2)?,
+            })
+        })
+        .map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
@@ -615,7 +758,9 @@ pub fn ic_threads(c: &Connection) -> Res<Vec<(i64, i64, i64, i64)>> {
              FROM intercom GROUP BY volunteer_id ORDER BY MAX(created) DESC",
         )
         .map_err(e)?;
-    let rows = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(e)?;
+    let rows = s
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
@@ -623,13 +768,16 @@ pub fn ic_threads(c: &Connection) -> Res<Vec<(i64, i64, i64, i64)>> {
 /// mistake). Redos that pointed at it keep pointing at the upload before it.
 pub fn delete_upload(c: &Connection, id: i64) -> Res<Option<(i64, String, String)>> {
     let row: Option<(i64, String, String)> = c
-        .query_row("SELECT volunteer_id, step, stored_path FROM uploads WHERE id=?1", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })
+        .query_row(
+            "SELECT volunteer_id, step, stored_path FROM uploads WHERE id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
         .optional()
         .map_err(e)?;
     if row.is_some() {
-        c.execute("DELETE FROM uploads WHERE id=?1", [id]).map_err(e)?;
+        c.execute("DELETE FROM uploads WHERE id=?1", [id])
+            .map_err(e)?;
     }
     Ok(row)
 }
@@ -645,21 +793,29 @@ pub fn keep_upload(c: &Connection, vid: i64, upload_id: i64, note: &str) -> Res<
 
 pub fn uploads_for(c: &Connection, vid: i64) -> Res<Vec<Upload>> {
     let mut s = c
-        .prepare(&format!("SELECT {UP_COLS} FROM uploads WHERE volunteer_id=?1 ORDER BY id"))
+        .prepare(&format!(
+            "SELECT {UP_COLS} FROM uploads WHERE volunteer_id=?1 ORDER BY id"
+        ))
         .map_err(e)?;
     let rows = s.query_map([vid], up_row).map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
 pub fn upload(c: &Connection, id: i64) -> Res<Option<Upload>> {
-    c.query_row(&format!("SELECT {UP_COLS} FROM uploads WHERE id=?1"), [id], up_row)
-        .optional()
-        .map_err(e)
+    c.query_row(
+        &format!("SELECT {UP_COLS} FROM uploads WHERE id=?1"),
+        [id],
+        up_row,
+    )
+    .optional()
+    .map_err(e)
 }
 
 pub fn recent_uploads(c: &Connection, limit: i64) -> Res<Vec<Upload>> {
     let mut s = c
-        .prepare(&format!("SELECT {UP_COLS} FROM uploads ORDER BY id DESC LIMIT ?1"))
+        .prepare(&format!(
+            "SELECT {UP_COLS} FROM uploads ORDER BY id DESC LIMIT ?1"
+        ))
         .map_err(e)?;
     let rows = s.query_map([limit], up_row).map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
@@ -675,7 +831,9 @@ pub fn skip(c: &Connection, vid: i64, step: &str) -> Res<()> {
 }
 
 pub fn skips_for(c: &Connection, vid: i64) -> Res<Vec<String>> {
-    let mut s = c.prepare("SELECT step FROM skips WHERE volunteer_id=?1").map_err(e)?;
+    let mut s = c
+        .prepare("SELECT step FROM skips WHERE volunteer_id=?1")
+        .map_err(e)?;
     let rows = s.query_map([vid], |r| r.get(0)).map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
@@ -694,7 +852,13 @@ pub struct Redo {
 }
 
 /// Records a redo, one version up from the last one asked for this step (the first redo is 2).
-pub fn insert_redo(c: &Connection, vid: i64, step: &str, reason: &str, after_upload: Option<i64>) -> Res<i64> {
+pub fn insert_redo(
+    c: &Connection,
+    vid: i64,
+    step: &str,
+    reason: &str,
+    after_upload: Option<i64>,
+) -> Res<i64> {
     c.execute(
         "INSERT INTO redos(volunteer_id, step, reason, after_upload, created, version)
          VALUES(?1, ?2, ?3, ?4, ?5,
@@ -754,7 +918,8 @@ pub struct Question {
     pub answered_at: Option<i64>,
 }
 
-const Q_COLS: &str = "id, volunteer_id, step, text, screenshot, created, status, ai_answer, answer, answered_at";
+const Q_COLS: &str =
+    "id, volunteer_id, step, text, screenshot, created, status, ai_answer, answer, answered_at";
 
 fn q_row(r: &rusqlite::Row) -> rusqlite::Result<Question> {
     Ok(Question {
@@ -771,7 +936,14 @@ fn q_row(r: &rusqlite::Row) -> rusqlite::Result<Question> {
     })
 }
 
-pub fn insert_question(c: &Connection, vid: i64, step: &str, text: &str, shot: Option<&str>, status: &str) -> Res<i64> {
+pub fn insert_question(
+    c: &Connection,
+    vid: i64,
+    step: &str,
+    text: &str,
+    shot: Option<&str>,
+    status: &str,
+) -> Res<i64> {
     c.execute(
         "INSERT INTO questions(volunteer_id, step, text, screenshot, created, status) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
         params![vid, step, text, shot, now(), status],
@@ -781,9 +953,13 @@ pub fn insert_question(c: &Connection, vid: i64, step: &str, text: &str, shot: O
 }
 
 pub fn question(c: &Connection, id: i64) -> Res<Option<Question>> {
-    c.query_row(&format!("SELECT {Q_COLS} FROM questions WHERE id=?1"), [id], q_row)
-        .optional()
-        .map_err(e)
+    c.query_row(
+        &format!("SELECT {Q_COLS} FROM questions WHERE id=?1"),
+        [id],
+        q_row,
+    )
+    .optional()
+    .map_err(e)
 }
 
 pub fn questions_for(c: &Connection, vid: i64, step: Option<&str>) -> Res<Vec<Question>> {
@@ -799,7 +975,9 @@ pub fn questions_for(c: &Connection, vid: i64, step: Option<&str>) -> Res<Vec<Qu
 /// Questions waiting for a person, oldest first.
 pub fn open_questions(c: &Connection) -> Res<Vec<Question>> {
     let mut s = c
-        .prepare(&format!("SELECT {Q_COLS} FROM questions WHERE status='open' ORDER BY id"))
+        .prepare(&format!(
+            "SELECT {Q_COLS} FROM questions WHERE status='open' ORDER BY id"
+        ))
         .map_err(e)?;
     let rows = s.query_map([], q_row).map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
@@ -807,7 +985,9 @@ pub fn open_questions(c: &Connection) -> Res<Vec<Question>> {
 
 pub fn recent_questions(c: &Connection, limit: i64) -> Res<Vec<Question>> {
     let mut s = c
-        .prepare(&format!("SELECT {Q_COLS} FROM questions ORDER BY id DESC LIMIT ?1"))
+        .prepare(&format!(
+            "SELECT {Q_COLS} FROM questions ORDER BY id DESC LIMIT ?1"
+        ))
         .map_err(e)?;
     let rows = s.query_map([limit], q_row).map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
@@ -843,9 +1023,11 @@ pub fn answer(c: &Connection, id: i64, text: &str) -> Res<bool> {
 }
 
 pub fn setting(c: &Connection, key: &str) -> Res<Option<String>> {
-    c.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| r.get(0))
-        .optional()
-        .map_err(e)
+    c.query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
+        r.get(0)
+    })
+    .optional()
+    .map_err(e)
 }
 
 pub fn set_setting(c: &Connection, key: &str, value: &str) -> Res<()> {

@@ -68,7 +68,9 @@ fn base_url() -> String {
 
 /// Where the admin pages are reached (the private tailnet name when the volunteer pages are public).
 fn admin_base_url() -> String {
-    std::env::var("FH_ADMIN_BASE_URL").map(|u| u.trim_end_matches('/').to_string()).unwrap_or_else(|_| base_url())
+    std::env::var("FH_ADMIN_BASE_URL")
+        .map(|u| u.trim_end_matches('/').to_string())
+        .unwrap_or_else(|_| base_url())
 }
 
 fn admin_token(c: &rusqlite::Connection) -> Result<String, String> {
@@ -108,7 +110,11 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> Result<usize, Stri
     Ok(n)
 }
 
-fn app_state(conn: rusqlite::Connection, data: PathBuf, admin: String) -> Result<web::AppState, String> {
+fn app_state(
+    conn: rusqlite::Connection,
+    data: PathBuf,
+    admin: String,
+) -> Result<web::AppState, String> {
     let booklet_path = env_path("FH_BOOKLET", "../recipes.html");
     let expect_path = env_path("FH_EXPECT", "../expect.json");
     let content = web::load_content(&booklet_path, &expect_path)?;
@@ -127,7 +133,9 @@ fn app_state(conn: rusqlite::Connection, data: PathBuf, admin: String) -> Result
         ai: ai::Ai::from_env(),
         admin_token: admin,
         checks: tokio::sync::Semaphore::new(web::MAX_CHECKS),
-        wake_cmd: std::env::var_os("FH_WAKE_CMD").map(PathBuf::from).filter(|p| !p.as_os_str().is_empty()),
+        wake_cmd: std::env::var_os("FH_WAKE_CMD")
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty()),
         last_wake: Mutex::new(std::collections::HashMap::new()),
     })
 }
@@ -145,7 +153,10 @@ async fn run() -> Result<(), String> {
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
         "serve" => {
-            let addr = args.get(1).cloned().unwrap_or_else(|| "127.0.0.1:8787".into());
+            let addr = args
+                .get(1)
+                .cloned()
+                .unwrap_or_else(|| "127.0.0.1:8787".into());
             let admin = admin_token(&conn)?;
             let state = Arc::new(app_state(conn, data, admin.clone())?);
             let listener = tokio::net::TcpListener::bind(&addr)
@@ -167,7 +178,8 @@ async fn run() -> Result<(), String> {
             // then exit. The proxy sends new requests to the other copy meanwhile.
             let shutdown = async {
                 let term = async {
-                    match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                    match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    {
                         Ok(mut s) => {
                             s.recv().await;
                         }
@@ -183,7 +195,10 @@ async fn run() -> Result<(), String> {
                 // Give the proxy's health check time to notice before new requests stop arriving.
                 tokio::time::sleep(std::time::Duration::from_secs(3)).await;
             };
-            axum::serve(listener, web::router(state)).with_graceful_shutdown(shutdown).await.map_err(|e| format!("server: {e}"))
+            axum::serve(listener, web::router(state))
+                .with_graceful_shutdown(shutdown)
+                .await
+                .map_err(|e| format!("server: {e}"))
         }
         "invite" | "relink" => {
             let h = args.get(1).ok_or("give a handle")?;
@@ -208,8 +223,10 @@ async fn run() -> Result<(), String> {
             Ok(())
         }
         "questions" => {
-            let vols: std::collections::HashMap<i64, String> =
-                db::volunteers(&conn)?.into_iter().map(|v| (v.id, v.handle)).collect();
+            let vols: std::collections::HashMap<i64, String> = db::volunteers(&conn)?
+                .into_iter()
+                .map(|v| (v.id, v.handle))
+                .collect();
             let open = db::open_questions(&conn)?;
             if open.is_empty() {
                 println!("nothing waiting");
@@ -222,14 +239,21 @@ async fn run() -> Result<(), String> {
                     q.step,
                     html::ago(q.created),
                     q.text.replace('\n', "\n     "),
-                    q.screenshot.map(|s| format!("\n  screenshot: {s}")).unwrap_or_default(),
-                    q.ai_answer.map(|a| format!("\n  AI said: {a}")).unwrap_or_default()
+                    q.screenshot
+                        .map(|s| format!("\n  screenshot: {s}"))
+                        .unwrap_or_default(),
+                    q.ai_answer
+                        .map(|a| format!("\n  AI said: {a}"))
+                        .unwrap_or_default()
                 );
             }
             Ok(())
         }
         "answer" => {
-            let id: i64 = args.get(1).and_then(|s| s.parse().ok()).ok_or("give a question number")?;
+            let id: i64 = args
+                .get(1)
+                .and_then(|s| s.parse().ok())
+                .ok_or("give a question number")?;
             let text = args[2.min(args.len())..].join(" ");
             if text.trim().is_empty() {
                 return Err("give the answer text".into());
@@ -245,8 +269,15 @@ async fn run() -> Result<(), String> {
             let h = args.get(1).ok_or("give a handle")?;
             let file = args.get(2).ok_or("give a file, like A01a")?;
             let twins = args.iter().skip(3).any(|a| a == "--twins");
-            let reason = args.iter().skip(3).filter(|a| *a != "--twins").cloned().collect::<Vec<_>>().join(" ");
-            let v = db::volunteer_by_handle(&conn, h)?.ok_or_else(|| format!("no volunteer {h}"))?;
+            let reason = args
+                .iter()
+                .skip(3)
+                .filter(|a| *a != "--twins")
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let v =
+                db::volunteer_by_handle(&conn, h)?.ok_or_else(|| format!("no volunteer {h}"))?;
             let content = web::load_content(
                 &env_path("FH_BOOKLET", "../recipes.html"),
                 &env_path("FH_EXPECT", "../expect.json"),
@@ -260,12 +291,27 @@ async fn run() -> Result<(), String> {
         "import" => {
             let h = args.get(1).ok_or("give a handle")?;
             let dir = PathBuf::from(args.get(2).ok_or("give the folder of files")?);
-            let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
-            let v = db::volunteer_by_handle(&conn, h)?.ok_or_else(|| format!("no volunteer {h}"))?;
+            let opt = |name: &str| {
+                args.iter()
+                    .position(|a| a == name)
+                    .and_then(|i| args.get(i + 1))
+                    .cloned()
+            };
+            let v =
+                db::volunteer_by_handle(&conn, h)?.ok_or_else(|| format!("no volunteer {h}"))?;
             let admin = admin_token(&conn)?;
             let st = app_state(conn, data, admin)?;
             let booklet = opt("--booklet").unwrap_or_else(|| st.content().booklet.version.clone());
-            for line in web::import_folder(&st, &v, &dir, &booklet, opt("--keep-note").as_deref(), opt("--flow").as_deref()).await? {
+            for line in web::import_folder(
+                &st,
+                &v,
+                &dir,
+                &booklet,
+                opt("--keep-note").as_deref(),
+                opt("--flow").as_deref(),
+            )
+            .await?
+            {
                 println!("{line}");
             }
             Ok(())
@@ -274,13 +320,22 @@ async fn run() -> Result<(), String> {
             // The files every helper of an app makes first.
             let kind = args.get(1).and_then(|k| steps::Kind::from_key(k));
             match (kind, args.len()) {
-                (Some(k), 2) => println!("{}: {}", k.label(), web::baseline_for(&conn, k).join(" ")),
+                (Some(k), 2) => {
+                    println!("{}: {}", k.label(), web::baseline_for(&conn, k).join(" "))
+                }
                 (Some(k), _) => {
                     let ids: Vec<&String> = args.iter().skip(2).collect();
-                    if ids.iter().any(|i| i.len() != 4 || !i.chars().all(|c| c.is_ascii_alphanumeric())) {
+                    if ids
+                        .iter()
+                        .any(|i| i.len() != 4 || !i.chars().all(|c| c.is_ascii_alphanumeric()))
+                    {
                         return Err("file ids look like F01a".into());
                     }
-                    db::set_setting(&conn, &format!("baseline_{}", k.key()), &ids.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(","))?;
+                    db::set_setting(
+                        &conn,
+                        &format!("baseline_{}", k.key()),
+                        &ids.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(","),
+                    )?;
                     println!("{}: {}", k.label(), web::baseline_for(&conn, k).join(" "));
                 }
                 (None, _) => {
@@ -293,37 +348,72 @@ async fn run() -> Result<(), String> {
         }
         "test-accounts" => {
             // Handles left out of the public "who's making what" counts (demo and test accounts).
-            let mut list: Vec<String> = db::setting(&conn, "test_accounts")?.unwrap_or_default().split(',').filter(|x| !x.is_empty()).map(str::to_string).collect();
+            let mut list: Vec<String> = db::setting(&conn, "test_accounts")?
+                .unwrap_or_default()
+                .split(',')
+                .filter(|x| !x.is_empty())
+                .map(str::to_string)
+                .collect();
             let given: Vec<String> = args.iter().skip(2).cloned().collect();
             match args.get(1).map(String::as_str).unwrap_or("list") {
-                "add" => list.extend(given.into_iter().filter(|g| !list.contains(g)).collect::<Vec<_>>()),
+                "add" => list.extend(
+                    given
+                        .into_iter()
+                        .filter(|g| !list.contains(g))
+                        .collect::<Vec<_>>(),
+                ),
                 "remove" => list.retain(|h| !given.contains(h)),
                 "list" => {}
                 _ => return Err("test-accounts list | add HANDLE… | remove HANDLE…".into()),
             }
             db::set_setting(&conn, "test_accounts", &list.join(","))?;
-            println!("test accounts: {}", if list.is_empty() { "none".into() } else { list.join(" ") });
+            println!(
+                "test accounts: {}",
+                if list.is_empty() {
+                    "none".into()
+                } else {
+                    list.join(" ")
+                }
+            );
             Ok(())
         }
         "watch" => {
             let sub = args.get(1).map(String::as_str).unwrap_or("list");
             let mut ids = intercom::watched(&conn);
             let given: Vec<String> = args.iter().skip(2).map(|a| a.trim().to_string()).collect();
-            if given.iter().any(|g| g.len() != 4 || !g.chars().all(|c| c.is_ascii_alphanumeric())) {
+            if given
+                .iter()
+                .any(|g| g.len() != 4 || !g.chars().all(|c| c.is_ascii_alphanumeric()))
+            {
                 return Err("file ids look like F13a".into());
             }
             match sub {
-                "add" => ids.extend(given.into_iter().filter(|g| !ids.contains(g)).collect::<Vec<_>>()),
+                "add" => ids.extend(
+                    given
+                        .into_iter()
+                        .filter(|g| !ids.contains(g))
+                        .collect::<Vec<_>>(),
+                ),
                 "remove" => ids.retain(|i| !given.contains(i)),
                 "list" => {}
                 _ => return Err("watch list | add F13a F13b … | remove F13a …".into()),
             }
             db::set_setting(&conn, "watch_files", &ids.join(","))?;
-            println!("watching: {}", if ids.is_empty() { "nothing".into() } else { ids.join(" ") });
+            println!(
+                "watching: {}",
+                if ids.is_empty() {
+                    "nothing".into()
+                } else {
+                    ids.join(" ")
+                }
+            );
             Ok(())
         }
         "delete-upload" => {
-            let id: i64 = args.get(1).and_then(|s| s.parse().ok()).ok_or("give an upload number")?;
+            let id: i64 = args
+                .get(1)
+                .and_then(|s| s.parse().ok())
+                .ok_or("give an upload number")?;
             match db::delete_upload(&conn, id)? {
                 Some((_, step, path)) => {
                     let _ = std::fs::remove_file(data.join(&path));
@@ -336,7 +426,10 @@ async fn run() -> Result<(), String> {
         "backup" => {
             let dest = PathBuf::from(args.get(1).ok_or("give a folder to back up into")?);
             if dest.join("portal.db").exists() {
-                return Err(format!("{} already has a portal.db; pick an empty folder", dest.display()));
+                return Err(format!(
+                    "{} already has a portal.db; pick an empty folder",
+                    dest.display()
+                ));
             }
             std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
             db::backup_to(&conn, &dest.join("portal.db"))?;
@@ -344,7 +437,10 @@ async fn run() -> Result<(), String> {
             for sub in ["uploads", "shots", "intercom"] {
                 files += copy_tree(&data.join(sub), &dest.join(sub))?;
             }
-            println!("backed up the database and {files} files to {}", dest.display());
+            println!(
+                "backed up the database and {files} files to {}",
+                dest.display()
+            );
             Ok(())
         }
         "intercom" => {
@@ -408,7 +504,10 @@ async fn run() -> Result<(), String> {
         "status" => {
             for v in db::volunteers(&conn)? {
                 let ups = db::uploads_for(&conn, v.id)?;
-                let mismatch = ups.iter().filter(|u| u.verdict == "mismatch" && !u.kept).count();
+                let mismatch = ups
+                    .iter()
+                    .filter(|u| u.verdict == "mismatch" && !u.kept)
+                    .count();
                 println!(
                     "{:<16} apps={:<26} uploads={:<4} mismatches={:<3} card={} last_seen={}",
                     v.handle,

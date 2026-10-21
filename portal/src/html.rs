@@ -32,7 +32,10 @@ pub fn strip_tags(s: &str) -> String {
             _ => {}
         }
     }
-    o.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+    o.replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
 }
 
 /// The file screen: steps, figure, and drop zone side by side, no scrolling on a wide monitor;
@@ -268,8 +271,29 @@ figcaption b{color:var(--fg)}
 .cset .clabel{font-weight:600}.cset .cnum{text-align:right}
 .cnote{font-size:.88rem;color:var(--muted);margin:6px 0 0}
 table.activity td.when{white-space:nowrap}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column}
+.kpi b{font-family:var(--display);font-size:2rem;line-height:1.1}.kpi span{color:var(--muted);font-size:.9rem}
+.kpi.hot{border-color:var(--accent);background:var(--accent-soft)}
+.needs ul{margin:0;padding-left:0;list-style:none}.needs li{padding:6px 0;border-top:1px solid var(--line)}.needs li:first-child{border-top:0}
+.vcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.vcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px}
+.vcard.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.vhead{display:flex;align-items:center;gap:8px}.vhead b{font-size:1.08rem}.vstate{margin-left:auto;font-size:.85rem}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}.dot.on{background:#2e9e62;box-shadow:0 0 0 3px #d4f0df}.dot.today{background:#d9a62e}.dot.away{background:#b9c2be}
+.vstage{margin:0;font-size:.9rem;color:var(--muted)}
+.vset{display:grid;grid-template-columns:120px 1fr auto;align-items:center;gap:8px;font-size:.88rem}.vapp{font-weight:600}
+.vbadges{display:flex;flex-wrap:wrap;gap:6px}.vb{font-size:.78rem;padding:1px 8px;border-radius:999px;background:var(--line)}
+.vb.chat,.vb.q{background:var(--warn-soft);color:var(--warn);font-weight:600}.vb.redo{background:var(--redo-soft)}.vb.attn{background:var(--bad-soft)}.vb.plain{background:transparent;border:1px solid var(--line)}
+.vlast{margin:0;font-size:.85rem}
+.ovcols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:start}
+@media (max-width:1100px){.ovcols{grid-template-columns:1fr}}
+.feed{list-style:none;margin:0;padding:0}.feed li{display:grid;grid-template-columns:62px 110px 92px 1fr;gap:8px;align-items:baseline;padding:5px 0;border-top:1px solid var(--line);font-size:.88rem}
+.feed li:first-child{border-top:0}.feed time{color:var(--muted);font-variant-numeric:tabular-nums}.feed .ev{justify-self:start}
+.tests{margin:10px 0}.tests summary{cursor:pointer;color:var(--muted)}
+.ovtime{font-size:.8rem;margin-top:10px}
 .ev{display:inline-block;padding:0 8px;border-radius:999px;font-size:.8rem;background:var(--line);white-space:nowrap}
-.ev-upload{background:var(--accent-soft)}.ev-chat,.ev-question{background:var(--warn-soft)}.ev-reply,.ev-redo{background:var(--redo-soft)}.ev-sign-in,.ev-sign-out{background:#e8eef7}
+.ev-upload{background:var(--accent-soft)}.ev-chat,.ev-question{background:var(--warn-soft)}.ev-reply,.ev-redo{background:var(--redo-soft)}.ev-sign-in,.ev-sign-out{background:#e8eef7}.ev-preview{background:transparent;border:1px dashed var(--line)}
 .howlist{margin:6px 0;padding-left:22px}.howlist li{margin:6px 0}
 .dropcol .dropzone.vcheck{border-style:solid;border-color:var(--warn);background:var(--warn-soft)}
 .vcheck p{max-width:42ch}
@@ -363,7 +387,10 @@ mod tests {
 
     #[test]
     fn escapes_and_dates() {
-        assert_eq!(esc("<a href=\"x\">&'"), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;");
+        assert_eq!(
+            esc("<a href=\"x\">&'"),
+            "&lt;a href=&quot;x&quot;&gt;&amp;&#39;"
+        );
         assert_eq!(date(0), "1970-01-01");
         assert_eq!(date(1_792_454_400), "2026-10-20");
         assert_eq!(strip_tags("a <b>b</b> &amp; c"), "a b & c");

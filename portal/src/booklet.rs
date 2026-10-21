@@ -156,12 +156,24 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_string())
         .unwrap_or_default();
-    b.coords_html = first(&re(r#"(?s)<div class="note"><b>Coordinates\.</b>(.*?)</div>"#)?, src);
-    b.inventor_intro = first(&re(r#"(?s)<h2 id="inventor">Inventor</h2>\s*<p>(.*?)</p>"#)?, src);
-    b.fusion_intro = first(&re(r#"(?s)<h2 id="fusion">Fusion</h2>\s*<p>(.*?)</p>"#)?, src);
+    b.coords_html = first(
+        &re(r#"(?s)<div class="note"><b>Coordinates\.</b>(.*?)</div>"#)?,
+        src,
+    );
+    b.inventor_intro = first(
+        &re(r#"(?s)<h2 id="inventor">Inventor</h2>\s*<p>(.*?)</p>"#)?,
+        src,
+    );
+    b.fusion_intro = first(
+        &re(r#"(?s)<h2 id="fusion">Fusion</h2>\s*<p>(.*?)</p>"#)?,
+        src,
+    );
     b.sheet_intro = first(&re(r#"(?s)<h3>Sheet metal</h3>\s*<p>(.*?)</p>"#)?, src);
     b.asm_intro = first(&re(r#"(?s)<h3>Assemblies</h3>\s*<p>(.*?)</p>"#)?, src);
-    b.sw_intro = first(&re(r#"(?s)<h2 id="solidworks">SolidWorks</h2>\s*<p>(.*?)</p>"#)?, src);
+    b.sw_intro = first(
+        &re(r#"(?s)<h2 id="solidworks">SolidWorks</h2>\s*<p>(.*?)</p>"#)?,
+        src,
+    );
     b.sw_table = re(r#"(?s)<h2 id="solidworks">.*?(<div class="tbl"><table>.*?</table></div>)"#)?
         .captures(src)
         .and_then(|c| c.get(1))
