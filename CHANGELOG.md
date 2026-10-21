@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.9 — 2026-10-21
+- New, high priority: F13, a right-hand coil and its left-hand twin (Fusion Coil), with every value given, so the two hands can be told apart.
+- F10, high priority: two new twins. F10f drives the slider of F10c 5 mm up, and F10g turns the revolute of F10b 90° (Drive Joints, position not captured), to show where Fusion keeps a moved joint.
+
 ## v1.8 — 2026-10-21
 - New, high priority: F12, Fusion joint types and limits. Twelve files from F10a, each changing only the joint's motion (revolute, slider, cylindrical, pin-slot, planar, ball) or its limits. Export .f3z, and .f3d if you can.
 

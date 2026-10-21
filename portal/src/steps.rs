@@ -228,6 +228,7 @@ pub fn title(recipe: &str) -> &'static str {
         "F10" => "Joints",
         "F11" => "Appearance",
         "F12" => "Joint motion and limits",
+        "F13" => "Coil handedness",
         _ => "",
     }
 }
@@ -248,7 +249,7 @@ pub fn section(recipe: &str) -> &'static str {
 pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {
     let Some(r) = b.recipe(&s.recipe) else { return vec![] };
     if s.variant != 'a' {
-        return vec![Step { app: s.app, recipe: s.recipe.clone(), variant: 'a' }];
+        return vec![Step { app: s.app, recipe: s.recipe.clone(), variant: twin_base(r, s.variant) }];
     }
     let Ok(re) = regex::Regex::new(r"\b([PSAF]\d\d)([a-z])?\b") else { return vec![] };
     let text = crate::html::strip_tags(&r.make_html);
@@ -262,6 +263,18 @@ pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {
         }
     }
     out
+}
+
+/// The file a twin starts from: its `a`, unless the booklet says "from <b>c</b>" (F10f starts
+/// from the slider in F10c).
+pub fn twin_base(r: &Recipe, letter: char) -> char {
+    r.twins
+        .iter()
+        .find(|t| t.letter == letter)
+        .and_then(|t| t.html.strip_prefix("from <b>"))
+        .and_then(|rest| rest.chars().next())
+        .filter(|c| c.is_ascii_lowercase() && *c != letter && (*c == 'a' || r.twins.iter().any(|t| t.letter == *c)))
+        .unwrap_or('a')
 }
 
 pub fn parse_apps(csv: &str) -> Vec<App> {
@@ -289,6 +302,10 @@ mod tests {
         assert_eq!(keys("fusion:F09a"), ["fusion:F08c"]);
         assert_eq!(keys("fusion:F12a"), ["fusion:F10a"]);
         assert_eq!(keys("fusion:F12l"), ["fusion:F12a"]);
+        assert_eq!(keys("fusion:F10f"), ["fusion:F10c"]);
+        assert_eq!(keys("fusion:F10g"), ["fusion:F10b"]);
+        assert_eq!(keys("fusion:F08c"), ["fusion:F08a"]);
+        assert_eq!(keys("fusion:F13b"), ["fusion:F13a"]);
         assert!(b.recipe("F12").is_some_and(|r| r.priority && r.twins.len() == 11 && r.make_html.starts_with("Copy of F10a")));
         assert!(Step::parse("fusion:F12l").is_some_and(|s| s.file_name(1) == "F12l.f3z"));
         assert_eq!(keys("solidworks:P09a"), ["solidworks:P01a"]);
