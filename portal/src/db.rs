@@ -363,6 +363,24 @@ pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
     .map_err(e)
 }
 
+/// Every volunteer's apps list and the steps they have files for (distinct per volunteer).
+pub fn coverage_rows(c: &Connection) -> Res<(Vec<String>, Vec<String>)> {
+    // Test accounts (setting "test_accounts", handles) don't count.
+    let tests = setting(c, "test_accounts")?.unwrap_or_default();
+    let apps = c
+        .prepare("SELECT apps FROM volunteers WHERE apps != '' AND instr(',' || ?1 || ',', ',' || handle || ',') = 0")
+        .and_then(|mut s| s.query_map([&tests], |r| r.get::<_, String>(0))?.collect())
+        .map_err(e)?;
+    let steps = c
+        .prepare(
+            "SELECT DISTINCT u.volunteer_id || ' ' || u.step FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
+             WHERE instr(',' || ?1 || ',', ',' || v.handle || ',') = 0",
+        )
+        .and_then(|mut s| s.query_map([&tests], |r| r.get::<_, String>(0))?.collect())
+        .map_err(e)?;
+    Ok((apps, steps))
+}
+
 pub fn set_trusted(c: &Connection, vid: i64, on: bool) -> Res<()> {
     c.execute("UPDATE volunteers SET trusted=?1 WHERE id=?2", params![on as i64, vid]).map_err(e)?;
     Ok(())
