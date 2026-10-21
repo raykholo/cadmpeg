@@ -325,6 +325,10 @@ async fn vol_events(State(st): St, Path(token): Path<String>, Query(q): Query<Af
     let stream = futures_util::stream::unfold((st, start), move |(st, mut last)| {
         async move {
             loop {
+                // A stopping copy ends the stream; the browser reconnects to the other one.
+                if web::stopping() {
+                    return None;
+                }
                 let fresh = st.conn().ok().and_then(|c| db::ic_messages(&c, v.id, last).ok()).unwrap_or_default();
                 if let Some(m) = fresh.last() {
                     last = m.id;

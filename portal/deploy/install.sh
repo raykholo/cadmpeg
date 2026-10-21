@@ -47,15 +47,25 @@ for k in FH_CADMPEG_INVENTOR FH_CADMPEG_F3D FH_SOLIDCRAFT_CLI; do
 	[[ -x ${!k:-} ]] || echo "warning: $k (${!k:-unset}) is not an executable; uploads will read \"couldn't open\""
 done
 
-install -m 644 "$REPO/portal/deploy/fixture-portal.service" "$UNIT"
+# Two copies (8787, 8788) behind Caddy, so deploys restart one at a time (deploy.sh). The
+# binary is a release under /opt/fixture-portal/releases, linked from /opt/fixture-portal/current.
+if [[ ! -e $REPO/current ]]; then
+	install -d "$REPO/releases/initial"
+	install -m 755 "$BIN" "$REPO/releases/initial/fixture-portal"
+	ln -sfn "$REPO/releases/initial" "$REPO/current"
+fi
+rm -f "$UNIT"
+install -m 644 "$REPO/portal/deploy/fixture-portal@.service" /etc/systemd/system/fixture-portal@.service
 # Nightly backups (aurora pulls them).
 install -d -m 750 -o fixtures -g fixtures /var/backups/fixture-portal
 install -m 644 "$REPO/portal/deploy/fixture-portal-backup.service" /etc/systemd/system/fixture-portal-backup.service
 install -m 644 "$REPO/portal/deploy/fixture-portal-backup.timer" /etc/systemd/system/fixture-portal-backup.timer
 systemctl daemon-reload
-systemctl enable fixture-portal >/dev/null
 systemctl enable --now fixture-portal-backup.timer >/dev/null
-systemctl restart fixture-portal
+for p in 8787 8788; do
+	systemctl enable fixture-portal@$p >/dev/null
+	systemctl restart fixture-portal@$p
+done
 
 for _ in 1 2 3 4 5 6 7 8 9 10; do
 	if curl -fsS -o /dev/null http://127.0.0.1:8787/; then
@@ -65,5 +75,5 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 	fi
 	sleep 1
 done
-journalctl -u fixture-portal -n 30 --no-pager
+journalctl -u 'fixture-portal@*' -n 30 --no-pager
 die "the service did not answer on 127.0.0.1:8787"
