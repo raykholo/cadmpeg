@@ -3347,7 +3347,7 @@ mod tests {
         assert_eq!(next(None).as_deref(), Some("fusion:F10a"));
         fake_upload(&c, v.id, "fusion:F10a");
         assert_eq!(next(None).as_deref(), Some("fusion:F10b"));
-        for k in ["fusion:F10b", "fusion:F10c", "fusion:F10d", "fusion:F10e", "fusion:F10f", "fusion:F10g"] {
+        for k in ["fusion:F10b", "fusion:F10c", "fusion:F10d", "fusion:F10e", "fusion:F10f", "fusion:F10g", "fusion:F10h"] {
             fake_upload(&c, v.id, k);
         }
         assert_eq!(next(None).as_deref(), Some("fusion:F12a"));
