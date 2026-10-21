@@ -1260,7 +1260,16 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             items.push(format!("Save as {name} in your {folder} folder."));
         }
     } else {
-        // Most twins start from a; a few say "from <b>c</b>" (F10f), and the steps follow.
+        // Most twins start from a; a few say "from <b>c</b>" (F10f) or "new design" (F14b).
+        let twin_html = r.twins.iter().find(|t| t.letter == s.variant).map(|t| t.html.as_str()).unwrap_or("");
+        if steps::twin_is_fresh(r, s.variant) {
+            let what = twin_html.trim_start_matches("new design").trim_start_matches([':', ',', ' ']);
+            goal = format!(r#"A new design, related to <b class="mono">{}a</b> (step 2)."#, esc(&r.id));
+            items.push("Start a new design (File → New Design), units mm.".to_string());
+            items.push(format!("Make this: <b>{what}</b>."));
+            items.push(format!("Save as {name} in your {folder} folder."));
+            return (goal, items);
+        }
         let base = steps::twin_base(r, s.variant);
         let twin = r.twins.iter().find(|t| t.letter == s.variant).map(|t| t.html.as_str()).unwrap_or("");
         let twin = twin.strip_prefix(&format!("from <b>{base}</b>")).map(|t| t.trim_start_matches([':', ',', ' '])).unwrap_or(twin);
@@ -2975,6 +2984,10 @@ mod tests {
         assert_eq!(next(None).as_deref(), Some("fusion:F13a"));
         fake_upload(&c, v.id, "fusion:F13a");
         fake_upload(&c, v.id, "fusion:F13b");
+        assert_eq!(next(None).as_deref(), Some("fusion:F14a"));
+        for l in "abcd".chars() {
+            fake_upload(&c, v.id, &format!("fusion:F14{l}"));
+        }
         assert_eq!(next(None).as_deref(), Some("fusion:F08c"), "then the redo");
     }
 
