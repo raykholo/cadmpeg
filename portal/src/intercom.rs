@@ -41,6 +41,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/v/{token}/push/test", post(push_test))
         .route("/v/{token}/sw.js", get(service_worker))
         .route("/admin/{atoken}/intercom", get(admin_threads))
+        .route("/admin/{atoken}/intercom/wakes", get(admin_wakes))
         .route("/admin/{atoken}/intercom/{handle}", get(admin_thread).post(admin_reply))
         .route("/admin/{atoken}/intercom/{handle}/mute", post(admin_mute))
         .route("/admin/{atoken}/intercom/{handle}/trust", post(admin_trust))
@@ -150,9 +151,10 @@ pub fn wake_line(v: &Volunteer) -> String {
     format!("intercom: {h} sent a message (thread {})", v.id)
 }
 
-/// Wakes whoever answers the intercom: runs `FH_WAKE_CMD` with the wake line, at most once per
-/// thread every 30 seconds. If there is no command or it fails, the line is queued in
-/// `FH_DATA/intercom-wake.queue` instead.
+/// Wakes whoever answers the intercom, at most once per thread every 30 seconds: records the
+/// wake line for `GET /admin/<token>/intercom/wakes` (pulled from another machine), and runs
+/// `FH_WAKE_CMD` with it if set. If the command fails, the line is also queued in
+/// `FH_DATA/intercom-wake.queue`.
 pub fn wake(st: &Arc<AppState>, v: &Volunteer) {
     {
         let Ok(mut last) = st.last_wake.lock() else { return };
@@ -163,16 +165,17 @@ pub fn wake(st: &Arc<AppState>, v: &Volunteer) {
         last.insert(v.id, now);
     }
     let line = wake_line(v);
+    if let Ok(c) = st.conn() {
+        let _ = db::wake_add(&c, &line);
+    }
+    let Some(cmd) = st.wake_cmd.clone() else { return };
     let st = st.clone();
     tokio::spawn(async move {
-        let ok = match &st.wake_cmd {
-            Some(cmd) => tokio::time::timeout(Duration::from_secs(30), tokio::process::Command::new(cmd).arg(&line).output())
-                .await
-                .ok()
-                .and_then(|r| r.ok())
-                .is_some_and(|o| o.status.success()),
-            None => false,
-        };
+        let ok = tokio::time::timeout(Duration::from_secs(30), tokio::process::Command::new(&cmd).arg(&line).output())
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+            .is_some_and(|o| o.status.success());
         if !ok {
             use std::io::Write;
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(st.data_dir.join("intercom-wake.queue")) {
@@ -598,6 +601,15 @@ fn admin_msg_html(st: &AppState, m: &IcMessage) -> String {
     )
 }
 
+/// Wake lines after `?after=N` (oldest first, at most 100), for a machine that can reach the
+/// admin port but that the portal can't reach: `deploy/intercom-wake-pull.sh` polls this.
+async fn admin_wakes(State(st): St, Path(atoken): Path<String>, Query(q): Query<After>) -> R {
+    st.admin(&atoken)?;
+    let rows = db::wakes_after(&*st.conn()?, q.after.unwrap_or(0), 100)?;
+    let out: Vec<serde_json::Value> = rows.into_iter().map(|(id, line, created)| serde_json::json!({"id": id, "line": line, "created": created})).collect();
+    Ok(Json(out).into_response())
+}
+
 async fn admin_threads(State(st): St, Path(atoken): Path<String>) -> R {
     st.admin(&atoken)?;
     let c = st.conn()?;
@@ -826,6 +838,36 @@ mod tests {
         let got = std::fs::read_to_string(&woken).unwrap();
         assert_eq!(got, format!("intercom: Cam_V-1 sent a message (thread {})\n", v.id), "one wake per burst, no text");
         assert!(!dir.join("intercom-wake.queue").exists());
+    }
+
+    #[tokio::test]
+    async fn wakes_are_recorded_for_pulling_and_only_admin_reads_them() {
+        let st = state(&tmp("pull"));
+        let t = "b".repeat(64);
+        let v = volunteer(&st, "pull_me", &t, true);
+        let u = "c".repeat(64);
+        let w = volunteer(&st, "other", &u, true);
+        for text in ["first, with private words", "second, same burst"] {
+            assert_eq!(call(&st, at(format!("/v/{t}/ic"), multipart(text))).await.0, StatusCode::OK);
+        }
+        assert_eq!(call(&st, at(format!("/v/{u}/ic"), multipart("hello"))).await.0, StatusCode::OK);
+        let admin = "a".repeat(64);
+        let (code, body) = call(&st, Request::get(format!("/admin/{admin}/intercom/wakes")).body(Body::empty()).unwrap()).await;
+        assert_eq!(code, StatusCode::OK);
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&body).unwrap();
+        let lines: Vec<&str> = rows.iter().map(|r| r["line"].as_str().unwrap()).collect();
+        assert_eq!(
+            lines,
+            [format!("intercom: pull_me sent a message (thread {})", v.id), format!("intercom: other sent a message (thread {})", w.id)],
+            "one per burst per thread, no text"
+        );
+        assert!(!body.contains("private"));
+        let first = rows[0]["id"].as_i64().unwrap();
+        let (_, body) = call(&st, Request::get(format!("/admin/{admin}/intercom/wakes?after={first}")).body(Body::empty()).unwrap()).await;
+        assert_eq!(serde_json::from_str::<Vec<serde_json::Value>>(&body).unwrap().len(), 1);
+        // Not for volunteers or anyone without the admin link.
+        assert_eq!(call(&st, Request::get(format!("/admin/{}/intercom/wakes", "d".repeat(64))).body(Body::empty()).unwrap()).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(call(&st, Request::get(format!("/admin/{t}/intercom/wakes")).body(Body::empty()).unwrap()).await.0, StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

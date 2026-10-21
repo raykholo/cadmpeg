@@ -108,7 +108,11 @@ volunteer chose. Gone subscriptions are dropped when the push service says so.
 itself never travels. `deploy/intercom-wake.sh` pushes that line onto the cross-session socket of
 the Claude session named in `FIXTURES_AGENT_SESSION` (default "solidcraft parts"), found with
 `aurora-fleet-account.sh status`, and accepts nothing but that exact shape. If the command fails
-or isn't set, the line is appended to `FH_DATA/intercom-wake.queue`.
+or isn't set, the line is appended to `FH_DATA/intercom-wake.queue`. Every wake line is also
+recorded in the database for `GET /admin/<token>/intercom/wakes?after=N` (admin only, ids above
+N, oldest first): when the portal runs where it can't reach the answering machine,
+`deploy/intercom-wake-pull.sh` on that machine pulls them every 15 seconds instead
+(`deploy/fixtures-wake-pull.service`; DEPLOY.md, "Intercom wake").
 
 ## Bring in files sent before the portal
 

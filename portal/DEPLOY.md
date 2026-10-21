@@ -99,13 +99,11 @@ Stop the old site once the new one answers, so nobody uploads to both.
 1. On the new box: decoders built into `/opt/fixture-portal/bin/`, portal built, `bwrap --ro-bind / / true` passes.
 2. Old box: `fixture-portal backup /tmp/fx-move`; copy it over; `sudo deploy/install.sh --data /tmp/fx-move`.
 3. `/etc/fixture-portal.env`: `FH_BASE_URL`, `FH_ADMIN_BASE_URL`, decoder paths.
-4. **Intercom wake forwarder.** The answering session runs on aurora, so set `FH_WAKE_CMD` to a
-   forwarder that runs `ssh aurora <repo>/portal/deploy/intercom-wake.sh "$1"`, with a key that
-   aurora's `authorized_keys` limits to that one command (`command="…/intercom-wake.sh
-   \"$SSH_ORIGINAL_COMMAND\"",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding`; the
-   script itself refuses anything but `intercom: HANDLE sent a message (thread N)`). Test: send a
-   chat message from a trusted test volunteer and see the session wake. Lines that couldn't be
-   sent before this was set are in `FH_DATA/intercom-wake.queue`.
+4. **Intercom wake pull.** The portal is on its own tailnet, so it can't reach aurora; aurora
+   pulls instead (see "Intercom wake"). Share the `fixtures` machine into the main tailnet, put
+   the admin page address on aurora, enable `fixtures-wake-pull`, leave `FH_WAKE_CMD` unset on the
+   box. Test: send a chat message from a trusted test volunteer and see the session wake within
+   about 15 seconds.
 5. The front: `deploy/stack/` up, `tailscale funnel status` shows :443 only; from outside the
    tailnet, a volunteer link and `/booklet.pdf` load and `/admin/…` is a 404.
 6. Fresh links: `invite HANDLE` (prints the existing link with the new host) for each volunteer
@@ -137,11 +135,25 @@ are private unless the volunteer chose CC0; keep backups on our own machines.
 
 ## Intercom wake
 
-The session that answers the intercom runs on aurora, so on the new box `FH_WAKE_CMD` points at a
-small script that forwards the line there, e.g. `ssh aurora ~/…/portal/deploy/intercom-wake.sh
-"$1"` with a key restricted to that one command (`command=` in authorized_keys). The script on
-aurora rejects anything that isn't exactly `intercom: HANDLE sent a message (thread N)`. Without
-it, lines wait in `FH_DATA/intercom-wake.queue`.
+The session that answers the intercom runs on aurora, and the portal box is on its own tailnet
+with its machine shared into the main one: aurora can reach the box's admin port, the box can't
+reach aurora. So the portal records each wake line (`intercom: HANDLE sent a message (thread N)`,
+never the text) and aurora pulls them from `GET /admin/<token>/intercom/wakes?after=N`:
+
+```sh
+# on aurora, once
+mkdir -p ~/.config/fixture-portal && chmod 700 ~/.config/fixture-portal
+printf '%s\n' 'https://fixtures.<tailnet>.ts.net:8443/admin/<token>' > ~/.config/fixture-portal/admin-url
+chmod 600 ~/.config/fixture-portal/admin-url      # the admin address is a secret
+~/Documents/cad-fixture-recipes/portal/deploy/intercom-wake-pull.sh --once   # quiet = fine
+cp ~/Documents/cad-fixture-recipes/portal/deploy/fixtures-wake-pull.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now fixtures-wake-pull
+```
+
+`intercom-wake-pull.sh` asks every 15 seconds, hands each new line to `intercom-wake.sh` (which
+accepts only that exact shape), and remembers the last one in
+`~/.local/state/fixture-portal/wake-last-id`, moving on only when the wake went through, so a
+missed one is tried again. It never prints the admin address (curl reads it from stdin).
 
 ## Commands on the box
 
