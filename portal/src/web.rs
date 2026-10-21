@@ -385,6 +385,24 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             label = app.label(),
             folder = esc(&folder_name(&v, app))
         ));
+        // Sets the booklet marks high priority that this app still has files left in.
+        for r in p.booklet.recipes.iter().filter(|r| r.priority) {
+            let left: Vec<&Step> = p
+                .app_steps(app)
+                .into_iter()
+                .filter(|s| s.recipe == r.id && !matches!(p.of(s), Status::Done | Status::Unchecked))
+                .collect();
+            if let Some(first) = left.first() {
+                body.push_str(&format!(
+                    r#"<p><span class="prio">High priority</span><a href="{}"><b>{} {}</b></a>: {} file{} left. These help us most right now.</p>"#,
+                    vurl(&v, &format!("/step/{}", first.key())),
+                    esc(&r.id),
+                    steps::title(&r.id),
+                    left.len(),
+                    if left.len() == 1 { "" } else { "s" }
+                ));
+            }
+        }
         match p.next_after(app, None) {
             Some(n) => body.push_str(&format!(
                 r#"<div class="row"><a class="btn" href="{}">{} {}: {}</a></div>"#,
@@ -886,7 +904,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         if s.app == App::SolidWorks {
             items.extend(sw_items(b, r));
         } else {
-            items.extend(how_steps(&r.how_html));
+            items.extend(how_steps(&r.how_html).into_iter().take_while(|x| !x.starts_with(TWIN_HOW)));
         }
         if base.is_some() {
             items.push(format!("Save {name}."));
@@ -901,6 +919,15 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             esc(&theirs(&format!("{}a", r.id)))
         ));
         items.push(format!("Change only this: <b>{twin}</b>."));
+        // A recipe whose How says "For each twin, …" (F12): those steps belong on the twins' screens.
+        if s.app != App::SolidWorks {
+            items.extend(
+                how_steps(&r.how_html)
+                    .into_iter()
+                    .skip_while(|x| !x.starts_with(TWIN_HOW))
+                    .map(|x| format!(r#"<span class="muted">How:</span> {x}"#)),
+            );
+        }
         items.push(format!("<i>Save As</i> {name} in the same folder."));
     }
     (goal, items)
@@ -948,6 +975,9 @@ fn sw_items(b: &Booklet, r: &crate::booklet::Recipe) -> Vec<String> {
     }
     out
 }
+
+/// Where a recipe's How turns from the `a` file to its twins.
+const TWIN_HOW: &str = "For each twin";
 
 fn how_steps(how: &str) -> Vec<String> {
     how.split(". ")
@@ -1324,7 +1354,10 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     );
 
     // Column 1: the goal and numbered steps.
-    let (goal, items) = step_items(&p, &s, &folder);
+    let (mut goal, items) = step_items(&p, &s, &folder);
+    if b.recipe(&s.recipe).is_some_and(|r| r.priority) {
+        goal = format!(r#"<span class="prio">High priority</span>{goal}"#);
+    }
     let r = b.recipe(&s.recipe);
     let group = r.map(|r| r.group).unwrap_or('P');
     let mut list = String::new();

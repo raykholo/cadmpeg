@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.8 — 2026-10-21
+- New, high priority: F12, Fusion joint types and limits. Twelve files from F10a, each changing only the joint's motion (revolute, slider, cylindrical, pin-slot, planar, ball) or its limits. Export .f3z, and .f3d if you can.
+
 ## v1.7 — 2026-10-20
 - P12 / F02 / SolidWorks: the user parameter is now `plate_w` (some apps reject `W`, the unit symbol for watts). Same values: 20, b: 25, extrude `plate_w/2`. Files already made with another name are fine; note the name on the card.
 
