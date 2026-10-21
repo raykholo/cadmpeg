@@ -64,6 +64,15 @@ export FH_SOLIDCRAFT_CLI=~/.local/bin/solidcraft-cli
 `--twins` also asks for the twins already uploaded, made again from the new `a`. A file id
 that exists in two of the volunteer's apps needs the app: `inventor:P04c`.
 
+## Signing in
+
+Each volunteer has one private link, `/v/<64 hex>`. Opening it signs that browser in (a random
+session cookie, HttpOnly, Secure, SameSite=Lax; only its hash is stored) and redirects to the same
+page under `/me/…`, so the link never shows in the address bar, history or screenshots. The link
+works again on another device. "Sign out" (top right) ends that browser's session;
+`fixture-portal relink HANDLE` makes a new link and signs every browser out. A `/me` page without
+a session asks for the link.
+
 ## Intercom (team chat for trusted volunteers)
 
 A volunteer marked trusted (`fixture-portal intercom trust HANDLE on`, or the button on the admin

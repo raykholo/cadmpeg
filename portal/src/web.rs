@@ -150,6 +150,14 @@ impl AppState {
 }
 
 pub fn router(state: Arc<AppState>) -> Router {
+    // The sign-in layer wraps the whole router, so it can map /me/… to the volunteer before
+    // routing.
+    Router::new()
+        .fallback_service(routes(state.clone()))
+        .layer(axum::middleware::from_fn_with_state(state, signin))
+}
+
+fn routes(state: Arc<AppState>) -> Router {
     Router::new()
         .route("/", get(root))
         .route("/robots.txt", get(|| async { "User-agent: *\nDisallow: /\n" }))
@@ -222,6 +230,96 @@ async fn booklet_pdf(State(st): St) -> R {
         bytes,
     )
         .into_response())
+}
+
+/// The browser's sign-in cookie: a random session id (only its hash is stored).
+const COOKIE: &str = "fx_session";
+
+fn cookie_value(req: &axum::extract::Request, name: &str) -> Option<String> {
+    req.headers()
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|h| h.to_str().ok())
+        .flat_map(|h| h.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v.to_string())
+        .filter(|v| v.len() == 64 && v.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+/// Secure cookies everywhere except plain-http loopback (local testing).
+fn cookie_attrs(req: &axum::extract::Request) -> &'static str {
+    let host = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
+    if host.starts_with("127.0.0.1") || host.starts_with("localhost") {
+        "Path=/; HttpOnly; SameSite=Lax"
+    } else {
+        "Path=/; HttpOnly; Secure; SameSite=Lax"
+    }
+}
+
+fn signed_out(status: StatusCode, msg: &str) -> Response {
+    let body = page("Sign in", "", &format!("<h1>Open your personal link</h1><p>{msg}</p>"));
+    (status, Html(body)).into_response()
+}
+
+/// Volunteers sign in by opening their private link: `/v/<link>/…` makes a session, sets a
+/// cookie and redirects to the same page under `/me/…`, so the link leaves the address bar.
+/// `/me/…` is then served as that volunteer's `/v/<link>/…`. Requests that aren't page loads
+/// (scripts, the chat's data, uploads from a page opened before) still work under `/v/`.
+async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+    if path == "/me/signout" {
+        if let (Some(sid), Ok(c)) = (cookie_value(&req, COOKIE), st.conn()) {
+            let _ = db::session_end(&c, &sid);
+        }
+        let mut r = signed_out(StatusCode::OK, "You're signed out on this browser. Your personal link signs you in again.");
+        if let Ok(v) = format!("{COOKIE}=; Max-Age=0; {}", cookie_attrs(&req)).parse() {
+            r.headers_mut().insert(header::SET_COOKIE, v);
+        }
+        return r;
+    }
+    if path == "/me" || path.starts_with("/me/") {
+        // "/me/" is the progress page, like "/me".
+        let rest = if path == "/me/" { "" } else { &path[3..] };
+        let token = cookie_value(&req, COOKIE)
+            .and_then(|sid| st.conn().ok().and_then(|c| db::session_volunteer(&c, &sid).ok().flatten()))
+            .map(|v| v.token);
+        let Some(token) = token else {
+            return signed_out(
+                StatusCode::UNAUTHORIZED,
+                "This browser isn't signed in. Open the personal link we sent you; it signs you in here and takes you back to your pages.",
+            );
+        };
+        if let Ok(u) = format!("/v/{token}{rest}{query}").parse() {
+            *req.uri_mut() = u;
+        }
+        return next.run(req).await;
+    }
+    if let Some(after) = path.strip_prefix("/v/") {
+        let (token, rest) = after
+            .split_once('/')
+            .map(|(t, r)| (t, if r.is_empty() { String::new() } else { format!("/{r}") }))
+            .unwrap_or((after, String::new()));
+        let page_load = req.method() == axum::http::Method::GET
+            && req.headers().get(header::ACCEPT).and_then(|a| a.to_str().ok()).is_some_and(|a| a.contains("text/html"));
+        if page_load && token.len() >= 32 {
+            let made = st.conn().ok().and_then(|c| {
+                let v = db::volunteer_by_token(&c, token).ok().flatten()?;
+                let sid = new_token();
+                db::session_create(&c, v.id, &sid).ok()?;
+                Some(sid)
+            });
+            if let Some(sid) = made {
+                let mut r = Redirect::to(&format!("/me{rest}{query}")).into_response();
+                if let Ok(v) = format!("{COOKIE}={sid}; Max-Age=31536000; {}", cookie_attrs(&req)).parse() {
+                    r.headers_mut().insert(header::SET_COOKIE, v);
+                }
+                return r;
+            }
+        }
+    }
+    next.run(req).await
 }
 
 async fn root(State(st): St) -> Html<String> {
@@ -405,13 +503,15 @@ fn chip_class(s: Status) -> &'static str {
 
 // ---------- volunteer pages ----------
 
-fn vurl(v: &Volunteer, rest: &str) -> String {
-    format!("/v/{}{}", v.token, rest)
+/// A volunteer's page address. Pages live under /me (the browser is signed in by a cookie),
+/// so the private link never shows in the address bar, history or screenshots.
+fn vurl(_v: &Volunteer, rest: &str) -> String {
+    format!("/me{rest}")
 }
 
 fn top_right(v: &Volunteer) -> String {
     format!(
-        r#"<a href="/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a>{}"#,
+        r#"<a href="/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
         vurl(v, ""),
         crate::intercom::loader(v)
     )
@@ -1290,7 +1390,7 @@ function seen(){{try{{return parseInt(localStorage.getItem("hw-seen")||"0",10)}}
 function markSeen(){{try{{localStorage.setItem("hw-seen",String(answers))}}catch(e){{}}W.classList.remove("unread")}}
 function badge(){{if(panel.hidden&&answers>seen())W.classList.add("unread");else if(!panel.hidden)markSeen()}}
 function open(o){{if(!btn){{if(o)ta.focus();return}}panel.hidden=!o;btn.setAttribute("aria-expanded",o?"true":"false");try{{localStorage.setItem("hw-open",o?"1":"0")}}catch(e){{}}if(o){{markSeen();th.scrollTop=th.scrollHeight;ta.focus()}}}}
-if(btn){{btn.onclick=function(){{open(panel.hidden)}};document.getElementById("hw-close").onclick=function(){{open(false)}}}}
+if(btn){{btn.onclick=function(){{open(panel.hidden)}};var hc=document.getElementById("hw-close");if(hc)hc.onclick=function(){{open(false)}}}}
 th.scrollTop=th.scrollHeight;
 if(location.hash==="#questions")open(true);else if(btn&&!W.classList.contains("inline"))try{{if(localStorage.getItem("hw-open")==="1")open(true)}}catch(e){{}}
 badge();

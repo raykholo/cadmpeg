@@ -4,14 +4,15 @@
 }
 
 # Public front, reached through Funnel on fixtures.<tailnet>.ts.net:443 (TLS ends in the
-# tailscale container). Volunteers get only their own pages (/v/<their link>/...) and the
-# booklet PDF; everything else, /admin/ included, is a 404 here. Admin is on :8443, tailnet only.
+# tailscale container). Volunteers get only their own pages (their link /v/<link>/..., which
+# signs the browser in, then /me/...) and the booklet PDF; everything else, /admin/ included,
+# is a 404 here. Admin is on :8443, tailnet only.
 http://127.0.0.1:{$FIXTURES_PUBLIC_PORT:8080} {
 	bind 127.0.0.1
 	request_body {
 		max_size 60MB
 	}
-	@public path /v/* /booklet.pdf
+	@public path /v/* /me /me/* /booklet.pdf
 	handle @public {
 		reverse_proxy 127.0.0.1:{$FIXTURES_PORTAL_PORT:8787}
 	}
