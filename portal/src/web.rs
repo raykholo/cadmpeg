@@ -291,6 +291,25 @@ pub fn log(st: &AppState, vid: i64, kind: &str, detail: &str) {
     }
 }
 
+/// The link-preview fetcher behind a user agent, if it is one ("Discord").
+fn preview_bot(ua: &str) -> Option<&'static str> {
+    [
+        ("Discordbot", "Discord"),
+        ("Slackbot", "Slack"),
+        ("Twitterbot", "Twitter"),
+        ("facebookexternalhit", "Facebook"),
+        ("TelegramBot", "Telegram"),
+        ("WhatsApp", "WhatsApp"),
+        ("LinkedInBot", "LinkedIn"),
+        ("SkypeUriPreview", "Skype"),
+        ("Iframely", "a link previewer"),
+        ("bot", "a bot"),
+    ]
+    .iter()
+    .find(|(k, _)| ua.to_ascii_lowercase().contains(&k.to_ascii_lowercase()))
+    .map(|(_, n)| *n)
+}
+
 /// A short description of the browser, from its user agent ("Chrome on macOS").
 fn browser(req: &axum::extract::Request) -> String {
     let ua = req
@@ -434,6 +453,36 @@ async fn signin(
                 .get(header::ACCEPT)
                 .and_then(|a| a.to_str().ok())
                 .is_some_and(|a| a.contains("text/html"));
+        // A chat app building a link preview (Discord, Slack, …) gets a plain page with the
+        // front page's card: no sign-in, nothing about the volunteer.
+        let agent = req
+            .headers()
+            .get(header::USER_AGENT)
+            .and_then(|h| h.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        if let Some(bot) = preview_bot(&agent) {
+            if token.len() >= 32 {
+                if let Ok(c) = st.conn() {
+                    if let Ok(Some(v)) = db::volunteer_by_token(&c, token) {
+                        let _ = db::log_event(
+                            &c,
+                            v.id,
+                            "preview",
+                            &format!("{bot} fetched their link for a preview"),
+                        );
+                    }
+                }
+            }
+            return Html(crate::html::page_full(
+                "CAD Fixture Recipes",
+                &preview_tags(),
+                "",
+                "<h1>CAD Fixture Recipes</h1><p>A personal link to the CAD Fixture Recipes portal.</p>",
+                false,
+            ))
+            .into_response();
+        }
         if page_load && token.len() >= 32 {
             let ua = browser(&req);
             let made = st.conn().ok().and_then(|c| {
@@ -3479,6 +3528,213 @@ pub fn aurl(st: &AppState, rest: &str) -> String {
     format!("/admin/{}{}", st.admin_token, rest)
 }
 
+/// The admin overview: what's happening right now, in one view. Five numbers, what needs the
+/// team, a card per volunteer (status, stage, progress per set, what's next, last action),
+/// coverage and the latest events. The page refreshes it in place every 20 seconds.
+fn overview_html(
+    st: &AppState,
+    c: &Connection,
+    content: &Content,
+    vols: &[Volunteer],
+) -> Result<String, AppError> {
+    let now = db::now();
+    let tests: Vec<String> = db::setting(c, "test_accounts")?
+        .unwrap_or_default()
+        .split(',')
+        .map(str::to_string)
+        .collect();
+    let open_q = db::open_questions(c)?;
+    let watched = crate::intercom::watched(c);
+    let mut needs = Vec::new();
+    let mut cards: Vec<(i64, String)> = Vec::new();
+    let mut test_cards = String::new();
+    let (mut online, mut today, mut waiting, mut redos_open) = (0, 0, 0usize, 0usize);
+    for v in vols {
+        let p = progress(c, content, v)?;
+        let is_test = tests.contains(&v.handle);
+        let seen = v.last_seen.map(|t| now - t);
+        let unread = db::ic_unread(c, v.id, "vol")? as usize;
+        let qs = open_q.iter().filter(|q| q.volunteer_id == v.id).count();
+        let attn: Vec<&Step> = p
+            .steps
+            .iter()
+            .filter(|s| p.of(s) == Status::Attention)
+            .collect();
+        if !is_test {
+            online += seen.is_some_and(|s| s < 300) as usize;
+            today += seen.is_some_and(|s| s < 86_400) as usize;
+            waiting += unread + qs;
+            redos_open += p.redos.len();
+            let who = format!(
+                r#"<a href="{}">{}</a>"#,
+                aurl(st, &format!("/v/{}", esc(&v.handle))),
+                esc(&v.handle)
+            );
+            if unread > 0 {
+                needs.push(format!(
+                    r#"<li><span class="ev ev-chat">chat</span> {who}: {unread} unread message{} · <a href="{}">answer</a></li>"#,
+                    if unread == 1 { "" } else { "s" },
+                    aurl(st, &format!("/intercom/{}", esc(&v.handle)))
+                ));
+            }
+            if qs > 0 {
+                needs.push(format!(r#"<li><span class="ev ev-question">question</span> {who}: {qs} waiting for a person (below)</li>"#));
+            }
+            for s in &attn {
+                if p.latest
+                    .get(&s.key())
+                    .is_some_and(|u| now - u.created < 86_400)
+                {
+                    needs.push(format!(r#"<li><span class="ev ev-upload">check</span> {who}: {} doesn't match the recipe yet (they can redo or keep it)</li>"#, esc(&s.key())));
+                }
+            }
+            for u in p.latest.values().filter(|u| now - u.created < 86_400) {
+                if Step::parse(&u.step).is_some_and(|s| watched.contains(&s.file_id())) {
+                    needs.push(format!(r#"<li><span class="ev ev-redo">watched</span> {who} sent {} ({}) · {}</li>"#, esc(&u.step), esc(&u.verdict), ago(u.created)));
+                }
+            }
+        }
+        // Where they are.
+        let uploads = p.latest.len();
+        let all_done = !p.steps.is_empty() && p.done_count() == p.steps.len();
+        let stage = match (v.card.is_some(), v.apps.is_empty(), uploads, all_done) {
+            (_, _, _, true) => "all done",
+            (false, _, _, _) if v.last_seen.is_none() => "invited, link not opened",
+            (false, _, _, _) => "opened the link",
+            (true, true, _, _) => "picking apps",
+            (true, false, 0, _) => "set up, no files yet",
+            _ => "making files",
+        };
+        let (dot, state) = match seen {
+            Some(s) if s < 300 => ("on", "online now".to_string()),
+            Some(s) if s < 86_400 => ("today", format!("seen {}", ago(now - s))),
+            Some(s) => ("away", format!("seen {}", ago(now - s))),
+            None => ("never", "not yet".to_string()),
+        };
+        let mut sets = String::new();
+        for app in steps::parse_apps(&v.apps) {
+            let all = p.app_steps(app);
+            let done = p.app_done(app);
+            let pct = if all.is_empty() {
+                0
+            } else {
+                done * 100 / all.len()
+            };
+            let next = p
+                .next_after(app, None)
+                .map(|n| format!(r#" · next <span class="mono">{}</span>"#, esc(&p.fid(n))))
+                .unwrap_or_default();
+            sets.push_str(&format!(
+                r#"<div class="vset"><span class="vapp">{}</span><span class="cbar"><i style="width:{pct}%"></i></span><span class="cnum">{done} of {} done{next}</span></div>"#,
+                esc(&app.label()),
+                all.len()
+            ));
+        }
+        let last = db::events(c, Some(v.id), 1)?
+            .into_iter()
+            .next()
+            .map(|e| format!(r#"<p class="vlast"><span class="ev ev-{k}">{k}</span> {} <span class="muted">· {}</span></p>"#, esc(&truncate(&e.detail, 110)), ago(e.created), k = esc(&e.kind)))
+            .unwrap_or_default();
+        let mut badges = String::new();
+        if unread > 0 {
+            badges.push_str(&format!(r#"<span class="vb chat">{unread} unread</span>"#));
+        }
+        if qs > 0 {
+            badges.push_str(&format!(
+                r#"<span class="vb q">{qs} question{}</span>"#,
+                if qs == 1 { "" } else { "s" }
+            ));
+        }
+        if !p.redos.is_empty() {
+            badges.push_str(&format!(
+                r#"<span class="vb redo">{} redo{} open</span>"#,
+                p.redos.len(),
+                if p.redos.len() == 1 { "" } else { "s" }
+            ));
+        }
+        if !attn.is_empty() {
+            badges.push_str(&format!(
+                r#"<span class="vb attn">{} to look at</span>"#,
+                attn.len()
+            ));
+        }
+        if v.trusted {
+            badges.push_str(r#"<span class="vb plain">chat on</span>"#);
+        }
+        let card = format!(
+            r#"<div class="vcard {dot}"><div class="vhead"><span class="dot {dot}"></span><a href="{link}"><b>{h}</b></a><span class="muted vstate">{state}</span></div><p class="vstage">{stage} · {uploads} file{s} sent</p>{sets}<div class="vbadges">{badges}</div>{last}</div>"#,
+            link = aurl(st, &format!("/v/{}", esc(&v.handle))),
+            h = esc(&v.handle),
+            s = if uploads == 1 { "" } else { "s" },
+        );
+        if is_test {
+            test_cards.push_str(&card);
+        } else {
+            cards.push((seen.unwrap_or(i64::MAX), card));
+        }
+    }
+    cards.sort_by_key(|(s, _)| *s);
+    let files_today = db::uploads_since(c, now - 86_400)?;
+    let kpi = |n: String, label: &str, hot: bool| {
+        format!(
+            r#"<div class="kpi{}"><b>{n}</b><span>{label}</span></div>"#,
+            if hot { " hot" } else { "" }
+        )
+    };
+    let mut h = String::from(r#"<div id="ov">"#);
+    h.push_str(r#"<div class="kpis">"#);
+    h.push_str(&kpi(online.to_string(), "online now", online > 0));
+    h.push_str(&kpi(today.to_string(), "active today", false));
+    h.push_str(&kpi(files_today.to_string(), "files today", false));
+    h.push_str(&kpi(waiting.to_string(), "waiting on you", waiting > 0));
+    h.push_str(&kpi(redos_open.to_string(), "redos open", false));
+    h.push_str("</div>");
+    h.push_str(&format!(
+        r#"<div class="panel needs"><h2 style="margin-top:0">Needs you</h2>{}</div>"#,
+        if needs.is_empty() {
+            r#"<p class="muted">Nothing right now.</p>"#.to_string()
+        } else {
+            format!("<ul>{}</ul>", needs.join(""))
+        }
+    ));
+    h.push_str(&format!(
+        r#"<h2>Volunteers</h2><div class="vcards">{}</div>"#,
+        cards.into_iter().map(|(_, c)| c).collect::<String>()
+    ));
+    if !test_cards.is_empty() {
+        h.push_str(&format!(r#"<details class="tests"><summary>Test accounts</summary><div class="vcards">{test_cards}</div></details>"#));
+    }
+    // The latest events as a compact feed: time, who, what.
+    let mut feed = String::from(r#"<ul class="feed">"#);
+    for e in db::events(c, None, 18)? {
+        let who = vols
+            .iter()
+            .find(|v| v.id == e.volunteer_id)
+            .map(|v| v.handle.as_str())
+            .unwrap_or("?");
+        feed.push_str(&format!(
+            r#"<li><time data-t="{t}" data-short>{a}</time><a href="{l}">{w}</a><span class="ev ev-{k}">{k}</span><span class="fd">{d}</span></li>"#,
+            t = e.created,
+            a = ago(e.created),
+            l = aurl(st, &format!("/v/{}", esc(who))),
+            w = esc(who),
+            k = esc(&e.kind),
+            d = esc(&truncate(&e.detail, 140)),
+        ));
+    }
+    feed.push_str("</ul>");
+    h.push_str(&format!(
+        r#"<div class="ovcols"><div class="panel"><h2 style="margin-top:0">Latest <a class="muted" style="font-size:.9rem" href="{}">all activity</a></h2>{feed}</div><div>{}</div></div>"#,
+        aurl(st, "/activity"),
+        coverage_html(c, &content.booklet, &[])
+    ));
+    h.push_str(&format!(
+        r#"<p class="muted ovtime">Updated {} · refreshes every 20 seconds</p></div>"#,
+        r#"<time data-t-now></time>"#
+    ));
+    Ok(h)
+}
+
 async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
     st.admin(&atoken)?;
     let content = st.content();
@@ -3489,7 +3745,11 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
     let recent_q = db::recent_questions(&c, 15)?;
     let mut by_id: HashMap<i64, Volunteer> = HashMap::new();
     let mut body = format!(
-        r#"<h1>Portal admin</h1><p class="muted">Booklet {} · AI helper {} · <a href="{ic}">Intercom</a>{ic_unread}</p>
+        r#"<h1>Portal admin</h1><p class="muted">Booklet {} · AI helper {} · <a href="{ic}">Intercom</a>{ic_unread} · <a href="{act}">Activity</a></p>{overview}
+<script>(function(){{function times(){{var n=document.querySelector("[data-t-now]");if(n)n.textContent=new Date().toLocaleTimeString([],{{hour:"2-digit",minute:"2-digit",second:"2-digit"}});
+document.querySelectorAll("time[data-t]").forEach(function(t){{var d=new Date(1000*t.dataset.t);var today=d.toDateString()===new Date().toDateString();t.textContent=("short" in t.dataset&&today)?d.toLocaleTimeString([],{{hour:"2-digit",minute:"2-digit"}}):d.toLocaleString([],{{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}});t.title=d.toString()}})}}times();
+setInterval(function(){{if(document.hidden)return;fetch(location.href,{{cache:"no-store"}}).then(function(r){{return r.text()}}).then(function(t){{var d=new DOMParser().parseFromString(t,"text/html").getElementById("ov");if(d){{document.getElementById("ov").innerHTML=d.innerHTML;times()}}}}).catch(function(){{}})}},20000)}})();</script>
+<h2>Details</h2>
 <form method="post" action="{invite}" class="panel"><label for="h">Invite a volunteer (handle)</label><input type="text" id="h" name="handle" required maxlength="40" pattern="[A-Za-z0-9_\-]+">
 <div class="row"><button>Create link</button></div></form>"#,
         esc(&content.booklet.version),
@@ -3503,7 +3763,9 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
             0 => String::new(),
             n => format!(" <b>({n} unread)</b>"),
         },
-        invite = aurl(&st, "/invite")
+        invite = aurl(&st, "/invite"),
+        act = aurl(&st, "/activity"),
+        overview = overview_html(&st, &c, &content, &vols)?,
     );
     for m in st.tools.missing() {
         body.push_str(&format!(
@@ -3511,11 +3773,6 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
             esc(&m)
         ));
     }
-    body.push_str(&format!(
-        r#"<h2>Latest activity <a class="muted" style="font-size:.9rem" href="{}">all</a></h2>{}"#,
-        aurl(&st, "/activity"),
-        activity_table(&st, &db::events(&c, None, 20)?, &vols, true)
-    ));
     body.push_str(r#"<h2>Volunteers</h2><div class="tbl"><table><thead><tr><th>Handle</th><th>Apps</th><th>Public</th><th>Done</th><th>Needs a look</th><th>Redos open</th><th>Unreadable</th><th>Open Qs</th><th>Last seen</th></tr></thead><tbody>"#);
     for v in &vols {
         let p = progress(&c, &content, v)?;
@@ -3598,7 +3855,7 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
         ));
     }
     body.push_str("</tbody></table></div>");
-    Ok(Html(page("Admin", "", &body)).into_response())
+    Ok(Html(page_with("Admin", "", &body, true)).into_response())
 }
 
 fn admin_question(st: &AppState, q: &Question, v: Option<&Volunteer>) -> String {

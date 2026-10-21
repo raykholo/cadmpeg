@@ -437,8 +437,18 @@ pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
     .map_err(e)
 }
 
-/// For the coverage panel: each real volunteer's id and apps list, and each (volunteer, step)
-/// they have a file for. Test accounts (setting "test_accounts", handles) are left out.
+/// Files uploaded since `since` by real volunteers (test accounts left out).
+pub fn uploads_since(c: &Connection, since: i64) -> Res<i64> {
+    let tests = setting(c, "test_accounts")?.unwrap_or_default();
+    c.query_row(
+        "SELECT COUNT(*) FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
+         WHERE u.created >= ?1 AND instr(',' || ?2 || ',', ',' || v.handle || ',') = 0",
+        params![since, tests],
+        |r| r.get(0),
+    )
+    .map_err(e)
+}
+
 /// For each step key: how many other real helpers (not `vid`, not test accounts) sent a file.
 pub fn step_helpers(c: &Connection, vid: i64) -> Res<std::collections::HashMap<String, usize>> {
     let tests = setting(c, "test_accounts")?.unwrap_or_default();
@@ -459,6 +469,8 @@ pub fn step_helpers(c: &Connection, vid: i64) -> Res<std::collections::HashMap<S
 /// (volunteer id, text): an apps list, or a step key.
 pub type VolRows = Vec<(i64, String)>;
 
+/// For the coverage panel: each real volunteer's id and apps list, and each (volunteer, step)
+/// they have a file for. Test accounts (setting "test_accounts", handles) are left out.
 pub fn coverage_rows(c: &Connection) -> Res<(VolRows, VolRows)> {
     let tests = setting(c, "test_accounts")?.unwrap_or_default();
     let apps = c

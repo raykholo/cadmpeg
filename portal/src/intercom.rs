@@ -1542,6 +1542,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_chat_apps_link_preview_does_not_sign_in() {
+        let st = state(&tmp("preview"));
+        let t = "c".repeat(64);
+        let v = volunteer(&st, "pv", &t, true);
+        let r = web::router(st.clone())
+            .oneshot(
+                Request::get(format!("/v/{t}/"))
+                    .header("accept", "text/html")
+                    .header(
+                        "user-agent",
+                        "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(
+            r.headers().get("set-cookie").is_none(),
+            "no session for a preview bot"
+        );
+        let body = String::from_utf8(
+            axum::body::to_bytes(r.into_body(), 1 << 20)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(
+            body.contains("og:image") && !body.contains("pv"),
+            "the generic card, nothing about them"
+        );
+        let ev = db::events(&st.conn().unwrap(), Some(v.id), 5).unwrap();
+        assert_eq!(
+            (ev[0].kind.as_str(), ev[0].detail.as_str()),
+            ("preview", "Discord fetched their link for a preview")
+        );
+    }
+
+    #[tokio::test]
+    async fn the_admin_overview_puts_an_unread_message_under_needs_you() {
+        let st = state(&tmp("overview"));
+        let t = "d".repeat(64);
+        volunteer(&st, "ov_me", &t, true);
+        assert_eq!(
+            call(&st, at(format!("/v/{t}/ic"), multipart("a question")))
+                .await
+                .0,
+            StatusCode::OK
+        );
+        let admin = "a".repeat(64);
+        let (code, body) = call(
+            &st,
+            Request::get(format!("/admin/{admin}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK);
+        let needs = &body[body.find("Needs you").unwrap()..];
+        assert!(needs.contains("ov_me") && needs.contains("1 unread message"));
+        assert!(body.contains("class=\"vcard"), "a card per volunteer");
+    }
+
+    #[tokio::test]
     async fn signing_out_ends_the_session() {
         let st = state(&tmp("signout"));
         let t = "a".repeat(64);
