@@ -372,7 +372,7 @@ const DOCK_JS: &str = r#"(function(){
 var BASE=__BASE__,last=0,seen={},open=false,unread=0,es=null,poll=null;
 var root=document.createElement("div");root.id="ic";
 root.innerHTML='<button type="button" id="ic-btn" aria-controls="ic-panel">Team chat <span class="ic-badge" hidden></span></button>'+
-'<section id="ic-panel" hidden aria-label="Team chat"><div class="ic-head"><div><b>Team chat</b><small>We usually answer within minutes.</small></div><span><button type="button" class="ic-notify" id="ic-notify" hidden>Notify me</button><button type="button" id="ic-close" aria-label="Close">×</button></span></div>'+
+'<section id="ic-panel" hidden aria-label="Team chat"><div class="ic-head"><div><b>Team chat</b> <small>· we'll answer here</small></div><span><button type="button" class="ic-notify" id="ic-notify" hidden>Notify me</button><button type="button" id="ic-close" aria-label="Close">×</button></span></div>'+
 '<div id="ic-list" aria-live="polite"></div><p id="ic-muted" class="ic-note" hidden>The team has paused this chat for now.</p>'+
 '<form id="ic-form"><textarea id="ic-text" maxlength="4096" rows="3" placeholder="Write to the team. **bold**, `code` and links work."></textarea>'+
 '<div class="ic-row"><label class="ic-attach">Attach<input type="file" id="ic-file" hidden></label><span id="ic-fname" class="muted"></span><span class="ic-err" id="ic-err"></span><button type="submit">Send</button></div></form></section>';
