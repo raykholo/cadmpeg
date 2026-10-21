@@ -138,6 +138,12 @@ with 503, finishes what's in flight (an upload being checked completes), ends it
 each only after the other answers healthy. It keeps the last five releases; rolling back is
 `ln -sfn releases/<rev> current` and the same one-at-a-time restart.
 
+Each release carries its own `recipes.html`, `expect.json` and booklet PDF next to the binary, and
+the portal reads those (unless `FH_BOOKLET` / `FH_EXPECT` are set). So a copy still running the old
+code never sees a booklet its code can't read, and code and content switch together at its restart.
+The checkout in `/opt/fixture-portal` is synced after both restarts. `--assets` puts the booklet,
+answer key and PDF into the running release instead (for changes the running code can read).
+
 Caddy's admin listens on loopback (`127.0.0.1:2019`), so a Caddyfile change is applied with
 `docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`, no restart. Restarting
 the `tailscale` container drops the public site for a few seconds: avoid it while volunteers are

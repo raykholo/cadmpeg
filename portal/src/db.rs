@@ -83,6 +83,15 @@ pub fn open(path: &Path) -> Res<Connection> {
         c.execute_batch("ALTER TABLE uploads ADD COLUMN app_version TEXT")
             .map_err(e)?;
     }
+    // Added later: the recipe revision each file was made from ("r3" under the ID in the booklet).
+    let has_rev: bool = c
+        .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='rev'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_rev {
+        c.execute_batch("ALTER TABLE uploads ADD COLUMN rev INTEGER")
+            .map_err(e)?;
+    }
     // Added later: the intercom flags on volunteers.
     for (col, def) in [
         ("trusted", "INTEGER NOT NULL DEFAULT 0"),
@@ -330,10 +339,13 @@ pub struct Upload {
     pub booklet: Option<String>,
     /// The app version they told us when it was uploaded.
     pub app_version: Option<String>,
+    /// The revision of the step's recipe it was made from (empty only until the start-up
+    /// backfill has run).
+    pub rev: Option<u32>,
 }
 
 const UP_COLS: &str =
-    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet, app_version";
+    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet, app_version, rev";
 
 fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
     Ok(Upload {
@@ -351,6 +363,7 @@ fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
         kept: r.get::<_, i64>(11)? != 0,
         booklet: r.get(12)?,
         app_version: r.get(13)?,
+        rev: r.get(14)?,
     })
 }
 
@@ -366,13 +379,15 @@ pub struct NewUpload<'a> {
     pub note: Option<&'a str>,
     pub booklet: &'a str,
     pub app_version: Option<&'a str>,
+    /// The revision of the step's recipe it was made from.
+    pub rev: u32,
 }
 
 pub fn insert_upload(c: &Connection, u: &NewUpload) -> Res<i64> {
     c.execute(
-        "INSERT INTO uploads(volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, booklet, app_version)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
-        params![u.volunteer_id, u.step, u.original_name, u.stored_path, u.sha256, u.size, now(), u.verdict, u.outcome, u.note, u.booklet, u.app_version],
+        "INSERT INTO uploads(volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, booklet, app_version, rev)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![u.volunteer_id, u.step, u.original_name, u.stored_path, u.sha256, u.size, now(), u.verdict, u.outcome, u.note, u.booklet, u.app_version, u.rev],
     )
     .map_err(e)?;
     c.execute(
@@ -789,6 +804,25 @@ pub fn ic_threads(c: &Connection) -> Res<Vec<(i64, i64, i64, i64)>> {
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .map_err(e)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+/// Uploads made before revisions were recorded: (id, step key, booklet version).
+pub fn uploads_without_rev(c: &Connection) -> Res<Vec<(i64, String, Option<String>)>> {
+    let mut s = c
+        .prepare("SELECT id, step, booklet FROM uploads WHERE rev IS NULL")
+        .map_err(e)?;
+    let rows = s
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(e)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(e)?;
+    Ok(rows)
+}
+
+pub fn set_rev(c: &Connection, id: i64, rev: u32) -> Res<()> {
+    c.execute("UPDATE uploads SET rev=?1 WHERE id=?2", params![rev, id])
+        .map_err(e)?;
+    Ok(())
 }
 
 /// A new check result for a stored file (the answer key or the record of changes moved on).

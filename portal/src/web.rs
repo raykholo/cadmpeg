@@ -30,7 +30,7 @@ const MAX_TEXT: usize = 4000;
 pub struct Content {
     pub booklet: Booklet,
     pub expect: HashMap<String, Expect>,
-    pub changes: Vec<crate::changes::Change>,
+    pub revisions: crate::changes::History,
     stamp: (Option<SystemTime>, Option<SystemTime>),
 }
 
@@ -74,12 +74,25 @@ pub fn load_content(
             letter == Some('a') || r.twins.iter().any(|t| letter == Some(t.letter))
         })
     };
-    crate::changes::validate(&ex.changes, &known)
+    let shown = |id: &str| b.recipe(id).map(|r| r.rev);
+    crate::changes::validate(&ex.revisions, &shown, &known)
         .map_err(|e| format!("{}: {e}", expect.display()))?;
+    if let Some(r) = b
+        .recipes
+        .iter()
+        .find(|r| r.rev != crate::changes::current(&ex.revisions, &r.id))
+    {
+        return Err(format!(
+            "{}: the booklet shows {} as r{}, but expect.json has no history up to it",
+            expect.display(),
+            r.id,
+            r.rev
+        ));
+    }
     Ok(Content {
         booklet: b,
         expect: ex.files.into_iter().collect(),
-        changes: ex.changes,
+        revisions: ex.revisions,
         stamp: (mtime(booklet), mtime(expect)),
     })
 }
@@ -2206,7 +2219,7 @@ fn step_text(p: &Progress, s: &Step) -> String {
     t
 }
 
-fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, booklet: &str) -> String {
+fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, content: &Content) -> String {
     let (cls, head) = match o.verdict {
         Verdict::Match => ("ok", "Matches the recipe"),
         Verdict::Mismatch if u.kept => ("note", "Kept as it is, with your note"),
@@ -2214,9 +2227,12 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, booklet: &str)
         Verdict::Unchecked => ("ok", "Received"),
         Verdict::Unreadable => ("note", "Received; our reader couldn't open it"),
     };
-    let made = match u.booklet.as_deref() {
-        Some(b) if b != booklet => format!(" · made with booklet {}", esc(b)),
-        _ => String::new(),
+    let rev = made_rev(content, s, u);
+    let newer = crate::changes::after(&content.revisions, &s.recipe, rev);
+    let made = if newer.is_empty() {
+        String::new()
+    } else {
+        format!(" · made from {} r{rev}", esc(&s.recipe))
     };
     let mut h = format!(
         r#"<div class="result {cls}" id="result"><b>{head}.</b> {}<br><span class="muted">{} · uploaded {}{made}</span>"#,
@@ -2230,6 +2246,16 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, booklet: &str)
             h.push_str(&format!("<li>{}</li>", esc(n)));
         }
         h.push_str("</ul>");
+    }
+    if let Some(last) = newer.last() {
+        h.push_str(&format!(
+            r#"<p style="margin:8px 0 2px"><b>Updated since your file</b> (r{rev} to r{}):</p><ul>"#,
+            last.rev
+        ));
+        for r in &newer {
+            h.push_str(&format!("<li>r{}: {}</li>", r.rev, esc(&r.what)));
+        }
+        h.push_str("</ul><p class=\"muted\" style=\"margin:2px 0 6px\">Your file still counts. If an update needs a new file, we'll ask for it here.</p>");
     }
     if o.verdict == Verdict::Mismatch && !u.kept {
         h.push_str(&format!(
@@ -2712,7 +2738,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     if let Some(u) = p.latest.get(&s.key()) {
         if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
             if redo.is_none() {
-                drop_col.push_str(&outcome_html(u, &o, &v, &s, &b.version));
+                drop_col.push_str(&outcome_html(u, &o, &v, &s, &content));
                 done_ok = o.verdict != Verdict::Mismatch || u.kept;
             }
         }
@@ -3170,6 +3196,8 @@ pub async fn store_upload(
     up: Incoming<'_>,
 ) -> Result<i64, AppError> {
     let (orig, bytes) = (up.orig, up.bytes);
+    // The recipe revision it was made from: today's, or the one an older booklet had.
+    let rev = crate::changes::rev_at(&content.revisions, &s.recipe, up.booklet);
     // A few checks at a time; the rest wait their turn.
     let _permit = st
         .checks
@@ -3228,7 +3256,7 @@ pub async fn store_upload(
                 let (verdict, summary, notes) = if s.is_assembly() {
                     (Verdict::Unchecked, "Got it. We check assemblies by hand for now.".to_string(), vec![])
                 } else {
-                    judge_upload(&*st.conn()?, content, v, s, &m, Some(up.booklet))?
+                    judge_upload(&*st.conn()?, content, v, s, &m, rev)?
                 };
                 Outcome { verdict, summary, notes, measured: Some(m), internal: log }
             }
@@ -3267,6 +3295,7 @@ pub async fn store_upload(
             note: up.note,
             booklet: up.booklet,
             app_version: card_versions(v).get(&s.app.key()).map(String::as_str),
+            rev,
         },
     )?;
     // A file the team is waiting for: wake them (handle, step, and upload number only).
@@ -3276,7 +3305,7 @@ pub async fn store_upload(
     Ok(id)
 }
 
-/// Judge a measured file: the recipe as the booklet it was made from gave it, the recipe's
+/// Judge a measured file: the recipe as the revision it was made from gave it, the recipe's
 /// other variants (for "you started from the wrong file"), and the volunteer's own base file
 /// (for "did the change save?").
 fn judge_upload(
@@ -3285,7 +3314,7 @@ fn judge_upload(
     v: &Volunteer,
     s: &Step,
     m: &Measured,
-    booklet: Option<&str>,
+    made: u32,
 ) -> Result<(Verdict, String, Vec<String>), AppError> {
     let expect = content.expect.get(&s.file_id());
     let base: Option<(String, Measured)> = match expect.and_then(|e| e.differs_from.clone()) {
@@ -3319,8 +3348,9 @@ fn judge_upload(
         expect,
         &siblings,
         base.as_ref().map(|(id, m)| (id.as_str(), m)),
-        booklet,
-        &content.changes,
+        &s.recipe,
+        made,
+        &content.revisions,
     ))
 }
 
@@ -3723,7 +3753,7 @@ fn overview_html(
     let sugg = redo_suggestions(c, content)?.len();
     if sugg > 0 {
         needs.push(format!(
-            r#"<li><span class="ev ev-redo">booklet</span> {sugg} file{} made before a booklet change {} today's recipe · <a href="{}">review the redos</a></li>"#,
+            r#"<li><span class="ev ev-redo">booklet</span> {sugg} file{} made from an earlier recipe revision {} today's recipe · <a href="{}">review the redos</a></li>"#,
             if sugg == 1 { "" } else { "s" },
             if sugg == 1 { "doesn't meet" } else { "don't meet" },
             aurl(st, "/changes")
@@ -3792,7 +3822,7 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
     let recent_q = db::recent_questions(&c, 15)?;
     let mut by_id: HashMap<i64, Volunteer> = HashMap::new();
     let mut body = format!(
-        r#"<h1>Portal admin</h1><p class="muted">Booklet {} · AI helper {} · <a href="{ic}">Intercom</a>{ic_unread} · <a href="{act}">Activity</a> · <a href="{chg}">Booklet changes</a></p>{overview}
+        r#"<h1>Portal admin</h1><p class="muted">Booklet {} · AI helper {} · <a href="{ic}">Intercom</a>{ic_unread} · <a href="{act}">Activity</a> · <a href="{chg}">Recipe revisions</a></p>{overview}
 <script>(function(){{function times(){{var n=document.querySelector("[data-t-now]");if(n)n.textContent=new Date().toLocaleTimeString([],{{hour:"2-digit",minute:"2-digit",second:"2-digit"}});
 document.querySelectorAll("time[data-t]").forEach(function(t){{var d=new Date(1000*t.dataset.t);var today=d.toDateString()===new Date().toDateString();t.textContent=("short" in t.dataset&&today)?d.toLocaleTimeString([],{{hour:"2-digit",minute:"2-digit"}}):d.toLocaleString([],{{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}});t.title=d.toString()}})}}times();
 setInterval(function(){{if(document.hidden)return;fetch(location.href,{{cache:"no-store"}}).then(function(r){{return r.text()}}).then(function(t){{var d=new DOMParser().parseFromString(t,"text/html").getElementById("ov");if(d){{document.getElementById("ov").innerHTML=d.innerHTML;times()}}}}).catch(function(){{}})}},20000)}})();</script>
@@ -4050,8 +4080,9 @@ struct ChangeForm {
     handle: String,
     #[serde(default)]
     step: String,
+    /// The revision that asks for the new file.
     #[serde(default)]
-    booklet: String,
+    rev: u32,
 }
 
 async fn admin_changes(State(st): St, Path(atoken): Path<String>) -> R {
@@ -4061,23 +4092,23 @@ async fn admin_changes(State(st): St, Path(atoken): Path<String>) -> R {
     let sugg = redo_suggestions(&c, &content)?;
     let form = |what: &str, sg: &Suggestion, label: &str, class: &str| {
         format!(
-            r#"<form method="post" action="{}" style="display:inline"><input type="hidden" name="handle" value="{}"><input type="hidden" name="step" value="{}"><input type="hidden" name="booklet" value="{}"><button class="{class}">{label}</button></form>"#,
+            r#"<form method="post" action="{}" style="display:inline"><input type="hidden" name="handle" value="{}"><input type="hidden" name="step" value="{}"><input type="hidden" name="rev" value="{}"><button class="{class}">{label}</button></form>"#,
             aurl(&st, &format!("/changes/{what}")),
             esc(&sg.handle),
             esc(&sg.key),
-            esc(&sg.change)
+            sg.change
         )
     };
     let rows: String = sugg
         .iter()
         .map(|sg| {
             format!(
-                r#"<tr><td><a href="{}">{}</a></td><td><code>{}</code></td><td>v{}</td><td>v{}: {}</td><td>{}{}</td><td style="white-space:nowrap">{} {}</td></tr>"#,
+                r#"<tr><td><a href="{}">{}</a></td><td><code>{}</code></td><td>r{}</td><td>r{}: {}</td><td>{}{}</td><td style="white-space:nowrap">{} {}</td></tr>"#,
                 aurl(&st, &format!("/v/{}", esc(&sg.handle))),
                 esc(&sg.handle),
                 esc(&sg.key),
-                esc(&sg.made),
-                esc(&sg.change),
+                sg.made,
+                sg.change,
                 esc(&sg.what),
                 esc(&sg.redo),
                 if sg.twins { " <span class=\"muted\">(and its twins)</span>" } else { "" },
@@ -4087,57 +4118,56 @@ async fn admin_changes(State(st): St, Path(atoken): Path<String>) -> R {
         })
         .collect();
     let suggestions = if sugg.is_empty() {
-        "<p>None. Every file made before a change either still meets the recipe, has a redo open, or was turned down.</p>".to_string()
+        "<p>None. Every file made from an earlier revision either still meets the recipe, has a redo open, or was turned down.</p>".to_string()
     } else {
         format!(
             r#"<form method="post" action="{}"><input type="hidden" name="handle" value="*"><button>Ask for all {}</button></form>
-<table><tr><th>Who</th><th>File</th><th>Made from</th><th>Change</th><th>They'd be asked</th><th></th></tr>{rows}</table>"#,
+<table><tr><th>Who</th><th>File</th><th>Made from</th><th>Revision since</th><th>They'd be asked</th><th></th></tr>{rows}</table>"#,
             aurl(&st, "/changes/ask"),
             sugg.len()
         )
     };
-    let mut record: Vec<&crate::changes::Change> = content.changes.iter().collect();
-    record.sort_by_key(|ch| std::cmp::Reverse(crate::changes::ver(&ch.booklet)));
-    let record: String = record
+    let record: String = content
+        .revisions
         .iter()
-        .map(|ch| {
-            let kind = match ch.kind {
-                crate::changes::Kind::Wording => "wording only",
-                crate::changes::Kind::Remake => "new file",
-            };
-            let files: Vec<String> = ch
+        .flat_map(|(recipe, revs)| revs.iter().map(move |r| (recipe, r)))
+        .map(|(recipe, r)| {
+            let files: Vec<String> = r
                 .files
                 .iter()
                 .map(|(id, f)| {
                     let mut t = esc(id);
                     if !f.also.is_empty() {
-                        t.push_str(" <span class=\"muted\">(older answer kept)</span>");
+                        t.push_str(" <span class=\"muted\">(earlier answer kept)</span>");
                     }
                     if f.unchecked_before {
-                        t.push_str(" <span class=\"muted\">(older files by hand)</span>");
+                        t.push_str(" <span class=\"muted\">(earlier files by hand)</span>");
                     }
                     t
                 })
                 .collect();
             format!(
-                r#"<tr><td>v{}</td><td>{kind}</td><td>{}</td><td>{}</td></tr>"#,
-                esc(&ch.booklet),
-                esc(&ch.what),
+                r#"<tr><td><b>{}</b> r{}</td><td>{}</td><td>v{}</td><td>{}</td><td>{}</td></tr>"#,
+                esc(recipe),
+                r.rev,
+                r.kind.label(),
+                esc(&r.booklet),
+                esc(&r.what),
                 files.join(", ")
             )
         })
         .collect();
     let body = format!(
-        r#"<h1>Booklet changes</h1>
-<p class="muted">Every file keeps the booklet version it was made from and is judged by the recipe as that booklet gave it, so an older file stays a data point. A change is either wording only (files made before it are still right) or a new file (the recipe now asks for something different). A file made before a new-file change is suggested for a redo only when it doesn't also meet today's recipe.</p>
+        r#"<h1>Recipe revisions</h1>
+<p class="muted">Each recipe has its own revision (r2, r3 under its ID in the booklet); the others are r1. Every file keeps the revision it was made from and is judged by the recipe as that revision gave it, so an older file stays a data point, and a change to one recipe never dates the others. A revision is wording only (files made before it are still right), a new file (the recipe now asks for something different), or new twins. A file made before a new-file revision is suggested for a redo only when it doesn't also meet today's recipe.</p>
 <h2>Redo suggestions</h2>{suggestions}
-<h2>Re-check stored files</h2><p class="muted">Judges every stored file again from its measurements, by its own booklet version. Runs by itself when the answer key changes; nothing is decoded again.</p>
+<h2>Re-check stored files</h2><p class="muted">Judges every stored file again from its measurements, by the revision it was made from. Runs by itself when the answer key changes; nothing is decoded again.</p>
 <form method="post" action="{}"><input type="hidden" name="handle" value="*"><button class="ghost">Re-check now</button></form>
-<h2>The record</h2><table><tr><th>Booklet</th><th>Kind</th><th>What changed</th><th>Files</th></tr>{record}</table>"#,
+<h2>Every revision</h2><table><tr><th>Recipe</th><th>Kind</th><th>Booklet</th><th>What changed</th><th>Files</th></tr>{record}</table>"#,
         aurl(&st, "/changes/recheck")
     );
     Ok(Html(crate::html::page_with(
-        "Booklet changes",
+        "Recipe revisions",
         &format!(r#"<a href="{}">Admin</a>"#, aurl(&st, "")),
         &body,
         true,
@@ -4154,7 +4184,7 @@ async fn admin_changes_ask(
     let content = st.content();
     let c = st.conn()?;
     for sg in redo_suggestions(&c, &content)?.iter().filter(|sg| {
-        f.handle == "*" || (sg.handle == f.handle && sg.key == f.step && sg.change == f.booklet)
+        f.handle == "*" || (sg.handle == f.handle && sg.key == f.step && sg.change == f.rev)
     }) {
         // A twin may already have been asked for with its base file.
         let v = db::volunteer_by_handle(&c, &sg.handle)?.ok_or_else(not_found)?;
@@ -4174,7 +4204,7 @@ async fn admin_changes_dismiss(
     st.admin(&atoken)?;
     let c = st.conn()?;
     let v = db::volunteer_by_handle(&c, &f.handle)?.ok_or_else(not_found)?;
-    db::dismiss_change(&c, v.id, &f.step, &f.booklet)?;
+    db::dismiss_change(&c, v.id, &f.step, &format!("r{}", f.rev))?;
     Ok(Redirect::to(&aurl(&st, "/changes")).into_response())
 }
 
@@ -4476,15 +4506,23 @@ pub fn ask_redo(
 pub struct Suggestion {
     pub handle: String,
     pub key: String,
-    /// The booklet it was made from, and the change since.
-    pub made: String,
-    pub change: String,
+    /// The recipe revision it was made from, and the revision since that asks for a new file.
+    pub made: u32,
+    pub change: u32,
     pub what: String,
     pub redo: String,
     pub twins: bool,
 }
 
-/// Redo suggestions from the record of booklet changes. Left out: test accounts, files that also
+/// The recipe revision a stored file was made from.
+fn made_rev(content: &Content, s: &Step, u: &Upload) -> u32 {
+    u.rev.unwrap_or_else(|| match u.booklet.as_deref() {
+        Some(b) => crate::changes::rev_at(&content.revisions, &s.recipe, b),
+        None => crate::changes::current(&content.revisions, &s.recipe),
+    })
+}
+
+/// Redo suggestions from the recipes' revisions. Left out: test accounts, files that also
 /// meet today's recipe, files with a redo already open, and suggestions the team turned down.
 pub fn redo_suggestions(c: &Connection, content: &Content) -> Result<Vec<Suggestion>, AppError> {
     let tests: Vec<String> = db::setting(c, "test_accounts")?
@@ -4503,13 +4541,12 @@ pub fn redo_suggestions(c: &Connection, content: &Content) -> Result<Vec<Suggest
                 continue;
             };
             let fid = s.file_id();
-            let Some(made) = u.booklet.as_deref() else {
-                continue;
-            };
-            let Some((ch, fc)) = crate::changes::since(&content.changes, &fid, Some(made))
-                .into_iter()
-                .filter(|(ch, _)| ch.kind == crate::changes::Kind::Remake)
-                .next_back()
+            let made = made_rev(content, s, u);
+            let Some((ch, fc)) =
+                crate::changes::touching(&content.revisions, &s.recipe, &fid, made)
+                    .into_iter()
+                    .filter(|(ch, _)| ch.kind == crate::changes::Kind::Remake)
+                    .next_back()
             else {
                 continue;
             };
@@ -4519,14 +4556,14 @@ pub fn redo_suggestions(c: &Connection, content: &Content) -> Result<Vec<Suggest
                 .is_some_and(|m| {
                     check::judge(&fid, &m, content.expect.get(&fid), &[], None).0 == Verdict::Match
                 });
-            if meets_today || db::change_dismissed(c, v.id, &s.key(), &ch.booklet)? {
+            if meets_today || db::change_dismissed(c, v.id, &s.key(), &format!("r{}", ch.rev))? {
                 continue;
             }
             out.push(Suggestion {
                 handle: v.handle.clone(),
                 key: s.key(),
-                made: made.to_string(),
-                change: ch.booklet.clone(),
+                made,
+                change: ch.rev,
                 what: ch.what.clone(),
                 redo: fc.redo.clone().unwrap_or_default(),
                 twins: fc.twins,
@@ -4536,8 +4573,8 @@ pub fn redo_suggestions(c: &Connection, content: &Content) -> Result<Vec<Suggest
     Ok(out)
 }
 
-/// Judge every stored file again from its measurements (no decoding), by the booklet it was made
-/// from. Returns a line per file whose result changed.
+/// Judge every stored file again from its measurements (no decoding), by the recipe revision it
+/// was made from. Returns a line per file whose result changed.
 pub fn recheck(
     c: &Connection,
     content: &Content,
@@ -4561,8 +4598,8 @@ pub fn recheck(
             let Some(m) = o.measured.clone() else {
                 continue;
             };
-            let (verdict, summary, notes) =
-                judge_upload(c, content, &v, &s, &m, u.booklet.as_deref())?;
+            let made = made_rev(content, &s, &u);
+            let (verdict, summary, notes) = judge_upload(c, content, &v, &s, &m, made)?;
             if verdict == o.verdict && summary == o.summary && notes == o.notes {
                 continue;
             }
@@ -4575,17 +4612,15 @@ pub fn recheck(
             let json = serde_json::to_string(&o).map_err(|e| format!("outcome: {e}"))?;
             db::set_outcome(c, u.id, &name, &json)?;
             changed.push(format!(
-                "{} {} (booklet v{}): {was} -> {name}",
-                v.handle,
-                u.step,
-                u.booklet.as_deref().unwrap_or("?")
+                "{} {} (r{made}): {was} -> {name}",
+                v.handle, u.step
             ));
         }
     }
     Ok(changed)
 }
 
-/// When the answer key (expect.json, with its record of changes) or the booklet changed since
+/// When the answer key (expect.json, with the recipes' revisions) or the booklet changed since
 /// the last re-check, judge every stored file again. Both copies of the portal may run it; it
 /// gives the same result twice.
 pub fn recheck_if_key_changed(st: &AppState) -> Result<Option<Vec<String>>, AppError> {
@@ -4593,10 +4628,14 @@ pub fn recheck_if_key_changed(st: &AppState) -> Result<Option<Vec<String>>, AppE
     let key = std::fs::read(&st.expect_path).unwrap_or_default();
     let stamp = format!(
         "{}:{}",
-        hex(&Sha256::digest(&key)).chars().take(16).collect::<String>(),
+        hex(&Sha256::digest(&key))
+            .chars()
+            .take(16)
+            .collect::<String>(),
         content.booklet.version
     );
     let c = st.conn()?;
+    backfill_revs(&c, &content)?;
     if db::setting(&c, "rechecked_key")?.as_deref() == Some(stamp.as_str()) {
         return Ok(None);
     }
@@ -4605,9 +4644,27 @@ pub fn recheck_if_key_changed(st: &AppState) -> Result<Option<Vec<String>>, AppE
     Ok(Some(changed))
 }
 
+/// Records the recipe revision of files stored before revisions were (from their booklet
+/// version and the recipes' history). Safe to run at every start.
+pub fn backfill_revs(c: &Connection, content: &Content) -> Result<usize, AppError> {
+    let rows = db::uploads_without_rev(c)?;
+    for (id, step, booklet) in &rows {
+        let Some(s) = Step::parse(step) else {
+            continue;
+        };
+        let rev = match booklet.as_deref() {
+            Some(b) => crate::changes::rev_at(&content.revisions, &s.recipe, b),
+            None => crate::changes::current(&content.revisions, &s.recipe),
+        };
+        db::set_rev(c, *id, rev)?;
+    }
+    Ok(rows.len())
+}
+
 /// Every stored file as a data point: where it is, what it was made from, and what it is.
 pub fn dataset(
     c: &Connection,
+    content: &Content,
     data_dir: &std::path::Path,
     only: Option<i64>,
 ) -> Result<Vec<serde_json::Value>, AppError> {
@@ -4618,11 +4675,13 @@ pub fn dataset(
         }
         for u in db::uploads_for(c, v.id)? {
             let o = serde_json::from_str::<Outcome>(&u.outcome).ok();
+            let rev = Step::parse(&u.step).map(|s| made_rev(content, &s, &u));
             out.push(serde_json::json!({
                 "upload": u.id,
                 "volunteer": v.handle,
                 "step": u.step,
                 "path": data_dir.join(&u.stored_path),
+                "rev": rev,
                 "booklet": u.booklet,
                 "app_version": u.app_version,
                 "verdict": u.verdict,
@@ -4649,7 +4708,7 @@ fn ask_suggested(
         v.id,
         "redo",
         &format!(
-            "team asked for {} again (booklet v{}): {}",
+            "team asked for {} again (r{}): {}",
             asked.join(", "),
             sg.change,
             truncate(&sg.redo, 100)
@@ -4810,6 +4869,7 @@ mod tests {
             note: None,
             booklet: "v1.2",
             app_version: None,
+            rev: 1,
         };
         assert!(db::insert_upload(c, &u).is_ok());
     }
@@ -4837,6 +4897,7 @@ mod tests {
                 note: None,
                 booklet: "1.8",
                 app_version: None,
+                rev: 1,
             };
             db::insert_upload(&c, &u).unwrap();
         }
@@ -5016,7 +5077,7 @@ mod tests {
     }
 
     #[test]
-    fn an_old_file_is_judged_by_its_booklet_and_its_redo_suggested() {
+    fn an_old_file_is_judged_by_its_revision_and_its_redo_suggested() {
         let content = load_content(
             std::path::Path::new("../recipes.html"),
             std::path::Path::new("../expect.json"),
@@ -5052,6 +5113,7 @@ mod tests {
             note: None,
             booklet: "1.2",
             app_version: None,
+            rev: crate::changes::rev_at(&content.revisions, "P04", "1.2"),
         };
         db::insert_upload(&c, &u).unwrap();
         let lines = recheck(&c, &content, None).unwrap();
@@ -5061,13 +5123,26 @@ mod tests {
         let sg = redo_suggestions(&c, &content).unwrap();
         assert_eq!(
             sg.iter()
-                .map(|s| (s.key.as_str(), s.change.as_str()))
+                .map(|s| (s.key.as_str(), s.change))
                 .collect::<Vec<_>>(),
-            [("inventor-2025:P04c", "1.3")],
-            "v1.3 asks for it from a"
+            [("inventor-2025:P04c", 2)],
+            "r2 asks for it from a"
         );
-        db::dismiss_change(&c, v.id, "inventor-2025:P04c", "1.3").unwrap();
+        db::dismiss_change(&c, v.id, "inventor-2025:P04c", "r2").unwrap();
         assert!(redo_suggestions(&c, &content).unwrap().is_empty());
+        // Their page lists what changed in P04 since the revision they made it from.
+        db::set_apps(&c, v.id, "inventor-2025").unwrap();
+        let v = db::volunteer_by_handle(&c, "early").unwrap().unwrap();
+        let u = db::uploads_for(&c, v.id).unwrap().remove(0);
+        assert_eq!(u.rev, Some(1));
+        let o: Outcome = serde_json::from_str(&u.outcome).unwrap();
+        let s = Step::parse("inventor-2025:P04c").unwrap();
+        let html = outcome_html(&u, &o, &v, &s, &content);
+        assert!(
+            html.contains("Updated since your file</b> (r1 to r3)"),
+            "{html}"
+        );
+        assert!(html.contains("<li>r2: Every twin starts from a"));
     }
 
     #[test]

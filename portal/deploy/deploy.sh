@@ -5,6 +5,10 @@
 # The binary is built here in a Debian 13 container (the VM's glibc), not on the VM, so the
 # VM's two cores keep serving. Each copy is restarted only after the other is healthy; Caddy
 # sends requests to the healthy one meanwhile.
+#
+# A release carries its own booklet, answer key and PDFs next to the binary, so a running copy
+# never reads content its code can't parse: the old copy keeps its own until it is restarted.
+# The checkout in /opt/fixture-portal (docs, scripts) is synced last.
 set -euo pipefail
 
 host=${FIXTURES_HOST:-fixtures-vm}
@@ -19,11 +23,41 @@ cd "$repo"
 [[ -z $(git status --porcelain -- portal recipes.html expect.json '*.pdf') ]] || die "uncommitted changes"
 rev=$(git rev-parse --short HEAD)
 
-echo "deploy: booklet and assets ($rev)"
-rsync -a --delete --exclude target --exclude data --exclude incoming --exclude TRACKER.md \
-	--exclude /bin --exclude /releases --exclude /current --exclude .git --exclude 'grabcad-*' \
-	"$repo/" "$host:/opt/fixture-portal/"
-[[ ${1:-} == --assets ]] && { echo "deploy: assets done (the portal reloads the booklet itself)"; exit 0; }
+sync_checkout() {
+	rsync -a --delete --exclude target --exclude data --exclude incoming --exclude TRACKER.md \
+		--exclude /bin --exclude /releases --exclude /current --exclude .git --exclude 'grabcad-*' \
+		"$repo/" "$host:/opt/fixture-portal/"
+}
+# Copies the booklet, answer key and PDFs into a release folder. Each file lands in a temporary
+# folder and is then renamed into place, so a copy reloading meanwhile reads whole files; PDFs of
+# older booklets are removed only after the new one is in.
+install_content() {
+	local dst=$1 pdfs
+	pdfs=$(cd "$repo" && ls -1 cad-fixture-recipes-v*.pdf)
+	ssh "$host" "rm -rf '$dst/content.new' && mkdir -p '$dst/content.new'"
+	# shellcheck disable=SC2086 # one PDF name per word
+	(cd "$repo" && scp -q recipes.html expect.json $pdfs "$host:$dst/content.new/")
+	# shellcheck disable=SC2086
+	ssh "$host" bash -s -- "$dst" $pdfs <<'EOF'
+set -euo pipefail
+cd "$1"; shift
+mv -f content.new/* . && rmdir content.new
+for f in cad-fixture-recipes-v*.pdf; do
+	keep=0
+	for k in "$@"; do [[ $f == "$k" ]] && keep=1; done
+	[[ $keep == 1 ]] || rm -f "$f"
+done
+EOF
+}
+
+if [[ ${1:-} == --assets ]]; then
+	live=$(ssh "$host" "readlink -f /opt/fixture-portal/current")
+	echo "deploy: booklet and answer key into the running release ($live)"
+	install_content "$live"
+	sync_checkout
+	echo "deploy: assets done (the portal reloads the booklet itself)"
+	exit 0
+fi
 
 echo "deploy: building $rev in rust:1-trixie"
 mkdir -p "$cache/target-portal" "$cache/cargo-home"
@@ -36,6 +70,7 @@ bin=$cache/target-portal/release/fixture-portal
 echo "deploy: installing release $rev"
 ssh "$host" "install -d /opt/fixture-portal/releases/$rev"
 scp -q "$bin" "$host:/opt/fixture-portal/releases/$rev/fixture-portal"
+install_content "/opt/fixture-portal/releases/$rev"
 ssh "$host" "ln -sfn /opt/fixture-portal/releases/$rev /opt/fixture-portal/current.new && mv -T /opt/fixture-portal/current.new /opt/fixture-portal/current"
 
 healthy() { ssh "$host" "curl -fsS -m 2 http://127.0.0.1:$1/healthz" >/dev/null 2>&1; }
@@ -47,6 +82,9 @@ for p in "${ports[@]}"; do
 	for _ in $(seq 1 60); do healthy "$p" && break; sleep 0.5; done
 	healthy "$p" || die "the copy on $p didn't come back; the one on $other is still serving"
 done
+
+echo "deploy: syncing the checkout"
+sync_checkout
 
 # Keep the last five releases.
 ssh "$host" 'cd /opt/fixture-portal/releases && ls -1t | tail -n +6 | xargs -r rm -rf'

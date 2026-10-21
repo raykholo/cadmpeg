@@ -31,9 +31,9 @@ pub struct Hint {
 #[derive(Debug, Default, Deserialize)]
 pub struct ExpectFile {
     pub files: BTreeMap<String, Expect>,
-    /// What each booklet revision means for files made from an older one.
+    /// Each recipe's revisions, and what they mean for files made from an earlier one.
     #[serde(default)]
-    pub changes: Vec<crate::changes::Change>,
+    pub revisions: crate::changes::History,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
