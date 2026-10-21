@@ -44,6 +44,11 @@ pub struct AppState {
     pub admin_token: String,
     /// Limits how many automatic checks run at once (each decodes a CAD file).
     pub checks: tokio::sync::Semaphore,
+    /// Run with one line ("intercom: <handle> sent a message (thread N)") when a volunteer
+    /// writes on the intercom, to wake whoever answers. Never given the message itself.
+    pub wake_cmd: Option<PathBuf>,
+    /// When each thread last woke someone, so a burst of messages wakes once.
+    pub last_wake: Mutex<HashMap<i64, std::time::Instant>>,
 }
 
 fn mtime(p: &std::path::Path) -> Option<SystemTime> {

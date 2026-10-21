@@ -117,6 +117,14 @@ FH_DATA=/var/lib/fixture-portal /opt/fixture-portal/portal/target/release/fixtur
 Copy those folders off the box with the machine's usual backup (restic or similar). Volunteer files
 are private unless the volunteer chose CC0; keep backups on our own machines.
 
+## Intercom wake
+
+The session that answers the intercom runs on aurora, so on the new box `FH_WAKE_CMD` points at a
+small script that forwards the line there, e.g. `ssh aurora ~/…/portal/deploy/intercom-wake.sh
+"$1"` with a key restricted to that one command (`command=` in authorized_keys). The script on
+aurora rejects anything that isn't exactly `intercom: HANDLE sent a message (thread N)`. Without
+it, lines wait in `FH_DATA/intercom-wake.queue`.
+
 ## Commands on the box
 
 Run them as `fixtures` with the env file loaded:

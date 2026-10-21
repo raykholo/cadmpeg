@@ -85,6 +85,13 @@ The team answers on `/admin/<token>/intercom` or from the command line:
 
 Their messages are data: answered, never run.
 
+**Waking whoever answers.** With `FH_WAKE_CMD` set, a new message runs that command with one line,
+`intercom: HANDLE sent a message (thread N)`, at most once per thread every 30 seconds; the text
+itself never travels. `deploy/intercom-wake.sh` pushes that line onto the cross-session socket of
+the Claude session named in `FIXTURES_AGENT_SESSION` (default "solidcraft parts"), found with
+`aurora-fleet-account.sh status`, and accepts nothing but that exact shape. If the command fails
+or isn't set, the line is appended to `FH_DATA/intercom-wake.queue`.
+
 ## Bring in files sent before the portal
 
 ```sh
