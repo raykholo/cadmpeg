@@ -4639,6 +4639,30 @@ mod tests {
     }
 
     #[test]
+    fn old_link_previews_stop_reading_as_sign_ins() {
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "seen", &"7".repeat(64)).unwrap();
+        db::create_volunteer(&c, "never", &"8".repeat(64)).unwrap();
+        let seen = db::volunteer_by_handle(&c, "seen").unwrap().unwrap();
+        let never = db::volunteer_by_handle(&c, "never").unwrap().unwrap();
+        c.execute(
+            "UPDATE volunteers SET last_seen = 1 WHERE id = ?1",
+            [seen.id],
+        )
+        .unwrap();
+        for v in [seen.id, never.id] {
+            db::log_event(&c, v, "sign-in", "opened their link").unwrap();
+        }
+        assert_eq!(db::relabel_preview_signins(&c).unwrap(), 1);
+        assert_eq!(db::relabel_preview_signins(&c).unwrap(), 0, "only once");
+        assert_eq!(db::events(&c, Some(seen.id), 1).unwrap()[0].kind, "sign-in");
+        assert_eq!(
+            db::events(&c, Some(never.id), 1).unwrap()[0].kind,
+            "preview"
+        );
+    }
+
+    #[test]
     fn the_activity_log_starts_with_the_history_once() {
         let c = db::open(std::path::Path::new(":memory:")).unwrap();
         db::create_volunteer(&c, "h", &"6".repeat(64)).unwrap();
