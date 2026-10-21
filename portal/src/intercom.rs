@@ -38,6 +38,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/v/{token}/ic/events", get(vol_events))
         .route("/v/{token}/ic/file/{mid}", get(vol_file))
         .route("/v/{token}/push", get(push_key).post(push_subscribe).delete(push_unsubscribe))
+        .route("/v/{token}/push/test", post(push_test))
         .route("/v/{token}/sw.js", get(service_worker))
         .route("/admin/{atoken}/intercom", get(admin_threads))
         .route("/admin/{atoken}/intercom/{handle}", get(admin_thread).post(admin_reply))
@@ -372,7 +373,7 @@ const DOCK_JS: &str = r#"(function(){
 var BASE=__BASE__,last=0,seen={},open=false,unread=0,es=null,poll=null;
 var root=document.createElement("div");root.id="ic";
 root.innerHTML='<button type="button" id="ic-btn" aria-controls="ic-panel">Team chat <span class="ic-badge" hidden></span></button>'+
-'<section id="ic-panel" hidden aria-label="Team chat"><div class="ic-head"><div><b>Team chat</b> <small>· we'll answer here</small></div><span><button type="button" class="ic-notify" id="ic-notify" hidden>Notify me</button><button type="button" id="ic-close" aria-label="Close">×</button></span></div>'+
+'<section id="ic-panel" hidden aria-label="Team chat"><div class="ic-head"><div><b>Team chat</b> <small>· we'll answer here</small></div><span><button type="button" class="ic-notify" id="ic-test" hidden title="Shows one notification now, and sends one through the push service in 10 seconds">Test</button><button type="button" class="ic-notify" id="ic-notify" hidden>Notify me</button><button type="button" id="ic-close" aria-label="Close">×</button></span></div>'+
 '<div id="ic-list" aria-live="polite"></div><p id="ic-muted" class="ic-note" hidden>The team has paused this chat for now.</p>'+
 '<form id="ic-form"><textarea id="ic-text" maxlength="4096" rows="3" placeholder="Write to the team. Enter sends, Shift+Enter: new line."></textarea>'+
 '<div class="ic-row"><label class="ic-attach">Attach<input type="file" id="ic-file" hidden></label><span id="ic-fname" class="muted"></span><span class="ic-err" id="ic-err"></span><button type="submit">Send</button></div></form></section>';
@@ -414,7 +415,14 @@ var p=new DOMParser().parseFromString(t,"text/html").querySelector("p");throw ne
 // Notifications API while a portal tab is open.
 var nb=document.getElementById("ic-notify"),pushSub=null;
 var canPush="serviceWorker" in navigator&&"PushManager" in window&&window.isSecureContext;
-function nlabel(){if(!("Notification" in window)){nb.hidden=true;return}nb.hidden=false;
+var tb=document.getElementById("ic-test");
+tb.onclick=function(){err.textContent="";
+// 1. Shown right here: if this doesn't appear, the computer is blocking notifications from the browser.
+navigator.serviceWorker.getRegistration(BASE+"/").then(function(reg){if(reg)return reg.showNotification("Team chat",{body:"Test: this one was shown by the page itself.",tag:"ic-local"})});
+// 2. Through the push service, in 10 seconds: switch away or close the tab to see it.
+fetch(BASE+"/push/test",{method:"POST"}).then(function(r){if(r.ok)return r.json();return r.text().then(function(t){var p=new DOMParser().parseFromString(t,"text/html").querySelector("p");throw new Error(p?p.textContent:"Test failed.")})})
+.then(function(j){err.textContent="Two tests: one now, one through the push service in "+j.delay+" s. Close this tab or switch away to see the second."}).catch(function(x){err.textContent=x.message})};
+function nlabel(){tb.hidden=!pushSub;if(!("Notification" in window)){nb.hidden=true;return}nb.hidden=false;
 nb.textContent=Notification.permission==="denied"?"Notifications blocked":pushSub?"Notifications on":Notification.permission==="granted"?"Notifications on (this tab)":"Notify me";
 nb.title=pushSub?"Click to turn them off":Notification.permission==="denied"?"Allow notifications for this site in your browser settings":"Get a notification when the team replies"}
 function b64u(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";var r=atob(s),a=new Uint8Array(r.length);for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a}
@@ -482,6 +490,37 @@ async fn push_unsubscribe(State(st): St, Path(token): Path<String>, Json(s): Jso
 /// Tells the volunteer's subscribed browsers the team replied. The notification says only
 /// that; the reply itself is read in the portal.
 pub async fn push_reply(c: &std::sync::Mutex<rusqlite::Connection>, v: &Volunteer) -> Result<usize, String> {
+    push_to(c, v, "The team replied.").await
+}
+
+/// Seconds a test push waits, so there's time to switch tabs or close the portal.
+const TEST_DELAY: u64 = 10;
+
+/// "Send a test": a push to the volunteer's own browsers after a short wait, at most once a
+/// minute, so they can check notifications without anyone on the team.
+async fn push_test(State(st): St, Path(token): Path<String>) -> R {
+    let v = trusted(&st, &token)?;
+    {
+        let c = st.conn()?;
+        let key = format!("push_test:{}", v.id);
+        let last = db::setting(&c, &key)?.and_then(|t| t.parse::<i64>().ok()).unwrap_or(0);
+        if db::now() - last < 60 {
+            return Err(AppError(StatusCode::BAD_REQUEST, "One test a minute, please.".into()));
+        }
+        if db::push_subs(&c, v.id)?.is_empty() {
+            return Err(AppError(StatusCode::BAD_REQUEST, "Turn notifications on first.".into()));
+        }
+        db::set_setting(&c, &key, &db::now().to_string())?;
+    }
+    let st2 = st.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(TEST_DELAY)).await;
+        let _ = push_to(&st2.db, &v, "Test notification: they work.").await;
+    });
+    Ok(Json(serde_json::json!({"delay": TEST_DELAY})).into_response())
+}
+
+async fn push_to(c: &std::sync::Mutex<rusqlite::Connection>, v: &Volunteer, body: &str) -> Result<usize, String> {
     let (subs, key, public) = {
         let c = c.lock().map_err(|_| "database lock".to_string())?;
         let subs = db::push_subs(&c, v.id)?;
@@ -492,7 +531,7 @@ pub async fn push_reply(c: &std::sync::Mutex<rusqlite::Connection>, v: &Voluntee
         (subs, key, public)
     };
     let subject = std::env::var("FH_BASE_URL").unwrap_or_else(|_| "https://fixtures.invalid".into());
-    let payload = serde_json::json!({"title": "Team chat", "body": "The team replied.", "url": format!("/v/{}/", v.token)}).to_string();
+    let payload = serde_json::json!({"title": "Team chat", "body": body, "url": format!("/v/{}/", v.token)}).to_string();
     let (sent, gone) = crate::push::notify(subs, &key, &public, &subject, &payload).await;
     let c = c.lock().map_err(|_| "database lock".to_string())?;
     for g in gone {
