@@ -1,0 +1,16 @@
+# A systemd user unit on aurora: pulls intercom wake lines from the portal on its own tailnet.
+#   cp portal/deploy/fixtures-wake-pull.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now fixtures-wake-pull
+# Needs ~/.config/fixture-portal/admin-url (mode 600) with the admin page address on the
+# portal's tailnet name, port 8443. Linger keeps it running when nobody is logged in.
+[Unit]
+Description=Pull intercom wakes from the fixtures portal
+After=network-online.target
+
+[Service]
+ExecStart=%h/Documents/cad-fixture-recipes/portal/deploy/intercom-wake-pull.sh
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=default.target

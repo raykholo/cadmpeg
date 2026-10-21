@@ -47,6 +47,8 @@ pub fn open(path: &Path) -> Res<Connection> {
            sender TEXT NOT NULL, text TEXT NOT NULL, context TEXT, file TEXT, file_name TEXT,
            file_size INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
          CREATE INDEX IF NOT EXISTS intercom_by_vol ON intercom(volunteer_id, id);
+         CREATE TABLE IF NOT EXISTS wakes(
+           id INTEGER PRIMARY KEY, line TEXT NOT NULL, created INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS sessions(
            sid_hash TEXT PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
            created INTEGER NOT NULL, last_used INTEGER NOT NULL);
@@ -148,6 +150,21 @@ pub fn create_volunteer(c: &Connection, handle: &str, token: &str) -> Res<()> {
     )
     .map_err(e)?;
     Ok(())
+}
+
+/// Records an intercom wake line for whoever pulls them; drops lines older than a week.
+pub fn wake_add(c: &Connection, line: &str) -> Res<i64> {
+    let t = now();
+    c.execute("DELETE FROM wakes WHERE created < ?1", [t - 7 * 24 * 3600]).map_err(e)?;
+    c.execute("INSERT INTO wakes(line, created) VALUES(?1, ?2)", params![line, t]).map_err(e)?;
+    Ok(c.last_insert_rowid())
+}
+
+/// Wake lines after `after`, oldest first, at most `limit`: (id, line, created).
+pub fn wakes_after(c: &Connection, after: i64, limit: i64) -> Res<Vec<(i64, String, i64)>> {
+    let mut s = c.prepare("SELECT id, line, created FROM wakes WHERE id > ?1 ORDER BY id LIMIT ?2").map_err(e)?;
+    let rows = s.query_map(params![after, limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
 /// A browser signed in by a volunteer's link. Only a hash of the cookie is stored.
