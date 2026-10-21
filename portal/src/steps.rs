@@ -229,6 +229,7 @@ pub fn title(recipe: &str) -> &'static str {
         "F11" => "Appearance",
         "F12" => "Joint motion and limits",
         "F13" => "Coil handedness",
+        "F14" => "Box and cylinder primitives",
         _ => "",
     }
 }
@@ -249,6 +250,9 @@ pub fn section(recipe: &str) -> &'static str {
 pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {
     let Some(r) = b.recipe(&s.recipe) else { return vec![] };
     if s.variant != 'a' {
+        if twin_is_fresh(r, s.variant) {
+            return vec![];
+        }
         return vec![Step { app: s.app, recipe: s.recipe.clone(), variant: twin_base(r, s.variant) }];
     }
     let Ok(re) = regex::Regex::new(r"\b([PSAF]\d\d)([a-z])?\b") else { return vec![] };
@@ -275,6 +279,12 @@ pub fn twin_base(r: &Recipe, letter: char) -> char {
         .and_then(|rest| rest.chars().next())
         .filter(|c| c.is_ascii_lowercase() && *c != letter && (*c == 'a' || r.twins.iter().any(|t| t.letter == *c)))
         .unwrap_or('a')
+}
+
+/// A twin made in a new design rather than from a file (the booklet writes "new design: …"),
+/// e.g. a primitive placed on a sketch point.
+pub fn twin_is_fresh(r: &Recipe, letter: char) -> bool {
+    r.twins.iter().find(|t| t.letter == letter).is_some_and(|t| t.html.starts_with("new design"))
 }
 
 pub fn parse_apps(csv: &str) -> Vec<App> {
@@ -306,6 +316,7 @@ mod tests {
         assert_eq!(keys("fusion:F10g"), ["fusion:F10b"]);
         assert_eq!(keys("fusion:F08c"), ["fusion:F08a"]);
         assert_eq!(keys("fusion:F13b"), ["fusion:F13a"]);
+        assert!(keys("fusion:F14b").is_empty() && keys("fusion:F14d").is_empty());
         assert!(b.recipe("F12").is_some_and(|r| r.priority && r.twins.len() == 11 && r.make_html.starts_with("Copy of F10a")));
         assert!(Step::parse("fusion:F12l").is_some_and(|s| s.file_name(1) == "F12l.f3z"));
         assert_eq!(keys("solidworks:P09a"), ["solidworks:P01a"]);

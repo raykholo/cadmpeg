@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.10 — 2026-10-21
+- New, high priority: F14, Fusion's Box and Cylinder primitives: a box at the origin, the same box on a sketch point at (5, −7), the same box on XZ, and a cylinder centred at (5, −7, 3). Each says the extents it should span. b–d are new designs, not edits of a.
+
 ## v1.9 — 2026-10-21
 - New, high priority: F13, a right-hand coil and its left-hand twin (Fusion Coil), with every value given, so the two hands can be told apart.
 - F10, high priority: two new twins. F10f drives the slider of F10c 5 mm up, and F10g turns the revolute of F10b 90° (Drive Joints, position not captured), to show where Fusion keeps a moved joint.
