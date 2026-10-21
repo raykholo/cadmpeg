@@ -229,6 +229,7 @@ figure svg text.a{fill:#1f6f5c}
 figcaption{font-size:.88rem;color:var(--muted);margin-top:6px}
 figcaption b{color:var(--fg)}
 .fig{font-family:var(--mono);font-size:.85em;color:var(--accent);white-space:nowrap}
+.booklet{margin:6px 0 12px}
 .prio{display:inline-block;font-size:.8rem;font-weight:600;color:#fff;background:var(--warn);border-radius:4px;padding:0 6px;margin-right:6px;white-space:nowrap}
 .rules{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:12px 0}
 .rule{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}

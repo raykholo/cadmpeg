@@ -22,6 +22,11 @@ const USAGE: &str = "usage: fixture-portal <command>
   questions               list questions waiting for a person
   answer ID TEXT...       answer a question
   status                  one line per volunteer
+  import HANDLE DIR [--booklet VER] [--keep-note TEXT]
+                          check and record a folder of files a volunteer sent before the
+                          portal (P01a.ipt, F10a.f3z, …), in booklet order; --keep-note keeps
+                          the ones that don't match, with that note
+  delete-upload ID        remove an upload and its file (a test, or one sent by mistake)
   redo HANDLE FILE [--twins] REASON...
                           ask for a file again (FILE like A01a or inventor:A01a);
                           --twins also asks for its uploaded twins, from the new a
@@ -60,6 +65,28 @@ async fn main() {
     }
 }
 
+fn app_state(conn: rusqlite::Connection, data: PathBuf, admin: String) -> Result<web::AppState, String> {
+    let booklet_path = env_path("FH_BOOKLET", "../recipes.html");
+    let expect_path = env_path("FH_EXPECT", "../expect.json");
+    let content = web::load_content(&booklet_path, &expect_path)?;
+    Ok(web::AppState {
+        db: Mutex::new(conn),
+        booklet_path,
+        expect_path,
+        content: RwLock::new(Arc::new(content)),
+        data_dir: data,
+        tools: check::Tools {
+            cadmpeg_inventor: env_path("FH_CADMPEG_INVENTOR", "cadmpeg"),
+            cadmpeg_f3d: env_path("FH_CADMPEG_F3D", "cadmpeg"),
+            solidcraft_cli: env_path("FH_SOLIDCRAFT_CLI", "solidcraft-cli"),
+            timeout_secs: 60,
+        },
+        ai: ai::Ai::from_env(),
+        admin_token: admin,
+        checks: tokio::sync::Semaphore::new(web::MAX_CHECKS),
+    })
+}
+
 async fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = env_path("FH_DATA", "data");
@@ -71,26 +98,8 @@ async fn run() -> Result<(), String> {
     match cmd {
         "serve" => {
             let addr = args.get(1).cloned().unwrap_or_else(|| "127.0.0.1:8787".into());
-            let booklet_path = env_path("FH_BOOKLET", "../recipes.html");
-            let expect_path = env_path("FH_EXPECT", "../expect.json");
-            let content = web::load_content(&booklet_path, &expect_path)?;
             let admin = admin_token(&conn)?;
-            let ai = ai::Ai::from_env();
-            let state = Arc::new(web::AppState {
-                db: Mutex::new(conn),
-                booklet_path,
-                expect_path,
-                content: RwLock::new(Arc::new(content)),
-                data_dir: data,
-                tools: check::Tools {
-                    cadmpeg_inventor: env_path("FH_CADMPEG_INVENTOR", "cadmpeg"),
-                    cadmpeg_f3d: env_path("FH_CADMPEG_F3D", "cadmpeg"),
-                    solidcraft_cli: env_path("FH_SOLIDCRAFT_CLI", "solidcraft-cli"),
-                    timeout_secs: 60,
-                },
-                ai,
-                admin_token: admin.clone(),
-            });
+            let state = Arc::new(app_state(conn, data, admin.clone())?);
             let listener = tokio::net::TcpListener::bind(&addr)
                 .await
                 .map_err(|e| format!("bind {addr}: {e}"))?;
@@ -179,6 +188,30 @@ async fn run() -> Result<(), String> {
                 println!("asked {h} to redo {k}");
             }
             Ok(())
+        }
+        "import" => {
+            let h = args.get(1).ok_or("give a handle")?;
+            let dir = PathBuf::from(args.get(2).ok_or("give the folder of files")?);
+            let opt = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
+            let v = db::volunteer_by_handle(&conn, h)?.ok_or_else(|| format!("no volunteer {h}"))?;
+            let admin = admin_token(&conn)?;
+            let st = app_state(conn, data, admin)?;
+            let booklet = opt("--booklet").unwrap_or_else(|| st.content().booklet.version.clone());
+            for line in web::import_folder(&st, &v, &dir, &booklet, opt("--keep-note").as_deref()).await? {
+                println!("{line}");
+            }
+            Ok(())
+        }
+        "delete-upload" => {
+            let id: i64 = args.get(1).and_then(|s| s.parse().ok()).ok_or("give an upload number")?;
+            match db::delete_upload(&conn, id)? {
+                Some((_, step, path)) => {
+                    let _ = std::fs::remove_file(&path);
+                    println!("deleted upload #{id} ({step}) and its file");
+                    Ok(())
+                }
+                None => Err(format!("no upload #{id}")),
+            }
         }
         "status" => {
             for v in db::volunteers(&conn)? {

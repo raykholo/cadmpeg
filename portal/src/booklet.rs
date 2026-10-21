@@ -29,6 +29,8 @@ pub struct Recipe {
 #[derive(Clone, Debug, Default)]
 pub struct Booklet {
     pub version: String,
+    /// The date on the version line, e.g. "2026-10-21".
+    pub date: String,
     pub recipes: Vec<Recipe>,
     pub figures: BTreeMap<u32, String>,
     /// The hidden `<svg id="figdefs">` every figure refers to.
@@ -63,6 +65,7 @@ fn first(re: &Regex, s: &str) -> String {
 pub fn parse(src: &str) -> Result<Booklet, String> {
     let mut b = Booklet {
         version: first(&re(r#"<div class="ver">Version ([0-9.]+)"#)?, src),
+        date: first(&re(r#"<div class="ver">Version [0-9.]+ · ([0-9-]+)"#)?, src),
         ..Default::default()
     };
     if b.version.is_empty() {

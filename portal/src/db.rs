@@ -209,6 +209,27 @@ pub fn insert_upload(c: &Connection, u: &NewUpload) -> Res<i64> {
     Ok(c.last_insert_rowid())
 }
 
+/// Bytes stored for a volunteer.
+pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
+    c.query_row("SELECT COALESCE(SUM(size), 0) FROM uploads WHERE volunteer_id=?1", [vid], |r| r.get(0))
+        .map_err(e)
+}
+
+/// Removes an upload row and returns where its file was stored (a test file, or one sent by
+/// mistake). Redos that pointed at it keep pointing at the upload before it.
+pub fn delete_upload(c: &Connection, id: i64) -> Res<Option<(i64, String, String)>> {
+    let row: Option<(i64, String, String)> = c
+        .query_row("SELECT volunteer_id, step, stored_path FROM uploads WHERE id=?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .optional()
+        .map_err(e)?;
+    if row.is_some() {
+        c.execute("DELETE FROM uploads WHERE id=?1", [id]).map_err(e)?;
+    }
+    Ok(row)
+}
+
 pub fn keep_upload(c: &Connection, vid: i64, upload_id: i64, note: &str) -> Res<()> {
     c.execute(
         "UPDATE uploads SET kept=1, note=?1 WHERE id=?2 AND volunteer_id=?3",
