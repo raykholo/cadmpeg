@@ -11,12 +11,14 @@ server runs from a checkout of this repo.
   (`curl https://sh.rustup.rs -sSf | sh`).
 - Unprivileged user namespaces for bubblewrap (the default on Debian 12 and 13). Check with
   `bwrap --ro-bind / / true`; it must print nothing.
-- The decoders the automatic check runs, built on the box from their repos (a binary built on a
-  newer distro may not start on an older Debian):
-  - `cadmpeg`: `cargo build --release`, then copy `target/release/cadmpeg` to
-    `/opt/fixture-portal/bin/cadmpeg`.
-  - `solidcraft-cli`: from the SolidCraft repo, `cargo build --release -p solidcraft-cli`, then copy
-    it to `/opt/fixture-portal/bin/solidcraft-cli`.
+- The decoders the automatic check runs, in `/opt/fixture-portal/bin/`, each with a `.VERSION` note
+  saying where it came from. A binary must match the VM's glibc (2.41 on Debian 13) or be older:
+  - `solidcraft-cli`: from SolidCraft's GitHub release tarball (`solidcraft-X-linux-x86_64.tar.gz`,
+    built for glibc 2.35); check it against the release's `SHA256SUMS.txt`.
+  - `cadmpeg`: its GitHub release binary (`cadmpeg-x86_64-unknown-linux-gnu.tar.xz`) when the
+    fixes we need are released; otherwise main, built on aurora in a Debian 13 container
+    (`docker run --rm -v SRC:/b rust:1-trixie cargo build --release -p cadmpeg`) and copied over.
+    Building on the VM also works (rustup is there), only slower on 2 vCPU.
 
   Without them the site still runs, but every upload reads "couldn't open"; the service log and the
   admin page say which one is missing.
