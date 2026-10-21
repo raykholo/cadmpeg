@@ -309,6 +309,7 @@ async fn vol_send(State(st): St, Path(token): Path<String>, mp: Multipart) -> R 
         },
     )?;
     let m = db::ic_message(&c, id)?.ok_or_else(web::not_found)?;
+    let _ = db::log_event(&c, v.id, "chat", &format!("wrote in the team chat{}: {}", stored.as_ref().map(|f| format!(" (attached {})", f.1)).unwrap_or_default(), web::truncate(&text, 120)));
     drop(c);
     wake(&st, &v);
     let base = "/me";
@@ -497,12 +498,15 @@ async fn push_subscribe(State(st): St, Path(token): Path<String>, Json(s): Json<
     }
     let sub = db::PushSub { endpoint: s.endpoint, p256dh: keys.p256dh.trim_end_matches('=').into(), auth: keys.auth.trim_end_matches('=').into() };
     db::push_add(&c, v.id, &sub)?;
+    let _ = db::log_event(&c, v.id, "notifications", "turned notifications on in a browser");
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 async fn push_unsubscribe(State(st): St, Path(token): Path<String>, Json(s): Json<Subscription>) -> R {
     let v = trusted(&st, &token)?;
-    db::push_remove(&*st.conn()?, v.id, &s.endpoint)?;
+    let c = st.conn()?;
+    db::push_remove(&c, v.id, &s.endpoint)?;
+    let _ = db::log_event(&c, v.id, "notifications", "turned notifications off in a browser");
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -590,6 +594,7 @@ pub fn team_reply(c: &rusqlite::Connection, v: &Volunteer, text: &str) -> Result
         &db::NewIc { volunteer_id: v.id, sender: "team", text, context: None, file: None, file_name: None, file_size: 0 },
     )?;
     db::ic_mark_seen(c, v.id, "vol")?;
+    let _ = db::log_event(c, v.id, "reply", &format!("team replied: {}", web::truncate(text, 120)));
     Ok(id)
 }
 

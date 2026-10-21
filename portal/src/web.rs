@@ -6,7 +6,7 @@ use crate::check::{self, Expect, ExpectFile, Measured, Outcome, Tools, Verdict};
 use crate::db::{self, Question, Redo, Upload, Volunteer};
 use crate::html::{ago, date, esc, esc_lines, page, page_with, strip_tags};
 use crate::steps::{self, App, Kind, Step};
-use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -179,6 +179,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/v/{token}/shot/{qid}", get(vol_shot))
         .route("/admin/{atoken}", get(admin_home))
         .route("/admin/{atoken}/invite", post(admin_invite))
+        .route("/admin/{atoken}/activity", get(admin_activity))
         .route("/admin/{atoken}/v/{handle}", get(admin_vol))
         .route("/admin/{atoken}/v/{handle}/redo", post(admin_redo))
         .route("/admin/{atoken}/v/{handle}/redo/{rid}/withdraw", post(admin_withdraw))
@@ -233,6 +234,35 @@ async fn booklet_pdf(State(st): St) -> R {
         .into_response())
 }
 
+/// Writes one line to the activity log; a failed write never stops the page.
+pub fn log(st: &AppState, vid: i64, kind: &str, detail: &str) {
+    if let Ok(c) = st.conn() {
+        let _ = db::log_event(&c, vid, kind, detail);
+    }
+}
+
+/// A short description of the browser, from its user agent ("Chrome on macOS").
+fn browser(req: &axum::extract::Request) -> String {
+    let ua = req.headers().get(header::USER_AGENT).and_then(|h| h.to_str().ok()).unwrap_or("");
+    let name = ["Edg/", "OPR/", "Firefox/", "Chrome/", "Safari/"]
+        .iter()
+        .find(|k| ua.contains(*k))
+        .map(|k| match *k {
+            "Edg/" => "Edge",
+            "OPR/" => "Opera",
+            "Firefox/" => "Firefox",
+            "Chrome/" => "Chrome",
+            _ => "Safari",
+        })
+        .unwrap_or("a browser");
+    let os = [("Windows", "Windows"), ("Mac OS X", "macOS"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Linux", "Linux")]
+        .iter()
+        .find(|(k, _)| ua.contains(k))
+        .map(|(_, v)| *v)
+        .unwrap_or("an unknown system");
+    format!("{name} on {os}")
+}
+
 /// The browser's sign-in cookie: a random session id (only its hash is stored).
 const COOKIE: &str = "fx_session";
 
@@ -272,6 +302,9 @@ async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::midd
     let query = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
     if path == "/me/signout" {
         if let (Some(sid), Ok(c)) = (cookie_value(&req, COOKIE), st.conn()) {
+            if let Ok(Some(v)) = db::session_volunteer(&c, &sid) {
+                let _ = db::log_event(&c, v.id, "sign-out", "signed out on this browser");
+            }
             let _ = db::session_end(&c, &sid);
         }
         let mut r = signed_out(StatusCode::OK, "You're signed out on this browser. Your personal link signs you in again.");
@@ -305,10 +338,12 @@ async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::midd
         let page_load = req.method() == axum::http::Method::GET
             && req.headers().get(header::ACCEPT).and_then(|a| a.to_str().ok()).is_some_and(|a| a.contains("text/html"));
         if page_load && token.len() >= 32 {
+            let ua = browser(&req);
             let made = st.conn().ok().and_then(|c| {
                 let v = db::volunteer_by_token(&c, token).ok().flatten()?;
                 let sid = new_token();
                 db::session_create(&c, v.id, &sid).ok()?;
+                let _ = db::log_event(&c, v.id, "sign-in", &format!("opened their link ({ua})"));
                 Some(sid)
             });
             if let Some(sid) = made {
@@ -332,16 +367,17 @@ async fn root(State(st): St) -> Html<String> {
         &format!(
             r#"<h1>CAD Fixture Recipes</h1>
 <p class="lede">We're building open, clean-room readers for native CAD files (cadmpeg and SolidCraft). To test them we need small, known files made in the real apps: a block, a fillet, a flange, two parts with a mate, each changing one thing at a time. Volunteers make them from short recipes, and every file helps.</p>
-<div class="panel"><h2 style="margin-top:0">How it works</h2><ol class="howlist">
-<li><b>Get your personal link</b> from Ray on Discord. It signs you in; there's no account or password.</li>
+<div class="panel"><h2 style="margin-top:0">How it works</h2>{art}<ol class="howlist">
+<li><b>Get your personal link</b>: ask on our Discord. It signs you in; there's no account or password.</li>
 <li><b>Pick your app and year.</b> The portal walks you through each file, one per screen, with the recipe and a drawing. About 15 to 45 minutes, depending on how far you go; partial sets are welcome.</li>
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion and SolidWorks, in any year. If you use something else, tell Ray on Discord which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion and SolidWorks, in any year. If you use something else, tell us on Discord which program and year: we'll add recipes for it.</p></div>
 {booklet}
 <p class="muted">Already helping and lost your link? Ask in Discord for a new one.</p>"#,
             booklet = booklet_link(&st),
+            art = WELCOME_ART,
         ),
     ))
 }
@@ -751,7 +787,7 @@ fn redo_panel(p: &Progress, v: &Volunteer) -> String {
     h
 }
 
-fn truncate(s: &str, n: usize) -> String {
+pub fn truncate(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
         s.to_string()
     } else {
@@ -882,6 +918,16 @@ async fn vol_card(State(st): St, Path(token): Path<String>, Form(f): Form<CardFo
     card["cc0"] = serde_json::Value::Bool(f.cc0.as_deref() == Some("yes"));
     card["credit"] = serde_json::Value::String(truncate(f.credit.as_deref().unwrap_or("").trim(), 120));
     db::set_card(&*st.conn()?, v.id, &card.to_string())?;
+    log(
+        &st,
+        v.id,
+        "profile",
+        &format!(
+            "saved their card: {}, files {}",
+            if card["credit"].as_str().unwrap_or("").is_empty() { "anonymous".to_string() } else { format!("credit \"{}\"", card["credit"].as_str().unwrap_or("")) },
+            if card["cc0"].as_bool().unwrap_or(false) { "public (CC0)" } else { "private" }
+        ),
+    );
     Ok(Redirect::to(&vurl(&v, "")).into_response())
 }
 
@@ -1050,6 +1096,9 @@ async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMa
     let c = st.conn()?;
     db::set_card(&c, v.id, &card.to_string())?;
     db::set_apps(&c, v.id, &keys.join(","))?;
+    drop(c);
+    let labels: Vec<String> = keys.iter().filter_map(|k| App::from_key(k)).map(|a| a.label()).collect();
+    log(&st, v.id, "apps", &format!("apps: {}", labels.join(", ")));
     Ok(Redirect::to(&vurl(&v, "")).into_response())
 }
 
@@ -1155,6 +1204,7 @@ async fn vol_version_check(State(st): St, Path((token, app)): Path<(String, Stri
     }
     card["checked"][&k] = serde_json::Value::from(db::now());
     db::set_card(&*st.conn()?, v.id, &card.to_string())?;
+    log(&st, v.id, "build", &if old == ver { format!("confirmed {} {ver}", app.label()) } else { format!("{} build changed: {} → {ver}", app.label(), if old.is_empty() { "?" } else { &old }) });
     let back = f.back.filter(|b| Step::parse(b).is_some_and(|s| s.app == app)).map(|b| format!("/step/{b}")).unwrap_or_default();
     Ok(Redirect::to(&vurl(&v, &back)).into_response())
 }
@@ -1229,13 +1279,14 @@ async fn vol_flow_version(State(st): St, Path((token, app)): Path<(String, Strin
     if !card.get("versions").map(|x| x.is_object()).unwrap_or(false) {
         card["versions"] = serde_json::json!({});
     }
-    card["versions"][app.key()] = serde_json::Value::String(ver);
+    card["versions"][app.key()] = serde_json::Value::String(ver.clone());
     if !card.get("templates").map(|x| x.is_object()).unwrap_or(false) {
         card["templates"] = serde_json::json!({});
     }
     let tpl = truncate(f.template.as_deref().unwrap_or("").trim(), 100);
     card["templates"][app.key()] = serde_json::Value::String(if tpl.is_empty() { "default metric".into() } else { tpl });
     db::set_card(&*st.conn()?, v.id, &card.to_string())?;
+    log(&st, v.id, "build", &format!("{} version: {ver}", app.label()));
     Ok(Redirect::to(&vurl(&v, &format!("/flow/{}", app.key()))).into_response())
 }
 
@@ -2081,7 +2132,9 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
     if db::bytes_for(&*st.conn()?, v.id)? + bytes.len() as i64 > MAX_BYTES_PER_VOLUNTEER {
         return Err(bad("You've sent us a lot of files already, more than we have room for. Ask us in the help box and we'll make space."));
     }
-    store_upload(&st, &content, &v, &s, Incoming { orig: &orig, bytes: &bytes, note, booklet: &content.booklet.version }).await?;
+    let id = store_upload(&st, &content, &v, &s, Incoming { orig: &orig, bytes: &bytes, note, booklet: &content.booklet.version }).await?;
+    let verdict = db::upload(&*st.conn()?, id)?.map(|u| u.verdict).unwrap_or_default();
+    log(&st, v.id, "upload", &format!("{} ({}): {verdict}{}", s.key(), truncate(&orig, 60), note.map(|n| format!(", note: {}", truncate(n, 80))).unwrap_or_default()));
     Ok(Redirect::to(&vurl(&v, &format!("/step/{}#result", s.key()))).into_response())
 }
 
@@ -2301,6 +2354,7 @@ async fn vol_keep(State(st): St, Path((token, key)): Path<(String, String)>, For
     }
     let c = st.conn()?;
     db::keep_upload(&c, v.id, f.upload_id, &note)?;
+    let _ = db::log_event(&c, v.id, "keep", &format!("kept {} as it is: {}", s.key(), truncate(&note, 100)));
     let p = progress(&c, &content, &v)?;
     let to = match p.next_after(s.app, Some(&s.key())) {
         Some(n) => vurl(&v, &format!("/step/{}", n.key())),
@@ -2317,6 +2371,7 @@ async fn vol_skip(State(st): St, Path((token, key)): Path<(String, String)>) -> 
     let p = progress(&c, &content, &v)?;
     if !p.latest.contains_key(&s.key()) {
         db::skip(&c, v.id, &s.key())?;
+        let _ = db::log_event(&c, v.id, "skip", &format!("skipped {}", s.key()));
     }
     let p = progress(&c, &content, &v)?;
     let to = match p.next_after(s.app, Some(&s.key())) {
@@ -2374,6 +2429,7 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
     let (qid, thread, check_text, base_txt) = {
         let c = st.conn()?;
         let qid = db::insert_question(&c, v.id, &ctx_key, &text, shot_path.as_ref().map(|s| s.0.as_str()), status)?;
+        let _ = db::log_event(&c, v.id, "question", &format!("asked about {ctx_key}{}: {}", if shot_path.is_some() { " (with a screenshot)" } else { "" }, truncate(&text, 120)));
         let thread: Vec<(String, String)> = db::questions_for(&c, v.id, Some(&ctx_key))?
             .into_iter()
             .filter(|q| q.id != qid)
@@ -2500,6 +2556,11 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
             esc(&m)
         ));
     }
+    body.push_str(&format!(
+        r#"<h2>Latest activity <a class="muted" style="font-size:.9rem" href="{}">all</a></h2>{}"#,
+        aurl(&st, "/activity"),
+        activity_table(&st, &db::events(&c, None, 20)?, &vols, true)
+    ));
     body.push_str(r#"<h2>Volunteers</h2><div class="tbl"><table><thead><tr><th>Handle</th><th>Apps</th><th>Public</th><th>Done</th><th>Needs a look</th><th>Redos open</th><th>Unreadable</th><th>Open Qs</th><th>Last seen</th></tr></thead><tbody>"#);
     for v in &vols {
         let p = progress(&c, &content, v)?;
@@ -2610,6 +2671,63 @@ pub fn valid_handle(h: &str) -> bool {
     !h.is_empty() && h.len() <= 40 && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+/// The activity log as a table: when (shown in the viewer's time zone), who, what.
+fn activity_table(st: &AppState, events: &[db::Event], vols: &[Volunteer], with_who: bool) -> String {
+    if events.is_empty() {
+        return r#"<p class="muted">Nothing yet.</p>"#.to_string();
+    }
+    let mut h = format!(
+        r#"<div class="tbl"><table class="activity"><thead><tr><th>When</th>{}<th>What</th><th></th></tr></thead><tbody>"#,
+        if with_who { "<th>Who</th>" } else { "" }
+    );
+    for e in events {
+        let who = vols.iter().find(|v| v.id == e.volunteer_id).map(|v| v.handle.as_str()).unwrap_or("?");
+        h.push_str(&format!(
+            r#"<tr><td class="when"><time data-t="{t}">{d}</time> <span class="muted">{ago}</span></td>{who}<td><span class="ev ev-{k}">{k}</span></td><td>{detail}</td></tr>"#,
+            t = e.created,
+            d = date(e.created),
+            ago = ago(e.created),
+            who = if with_who { format!(r#"<td><a href="{}">{}</a></td>"#, aurl(st, &format!("/activity?v={}", esc(who))), esc(who)) } else { String::new() },
+            k = esc(&e.kind),
+            detail = esc(&e.detail),
+        ));
+    }
+    h.push_str("</tbody></table></div>");
+    // Local time for whoever reads it.
+    h.push_str(r#"<script>document.querySelectorAll("time[data-t]").forEach(function(t){var d=new Date(1000*t.dataset.t);t.textContent=d.toLocaleString([], {month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});t.title=d.toString()});</script>"#);
+    h
+}
+
+#[derive(Deserialize)]
+struct ActivityQuery {
+    v: Option<String>,
+    n: Option<i64>,
+}
+
+async fn admin_activity(State(st): St, Path(atoken): Path<String>, Query(q): Query<ActivityQuery>) -> R {
+    st.admin(&atoken)?;
+    let c = st.conn()?;
+    let vols = db::volunteers(&c)?;
+    let who = q.v.as_deref().and_then(|h| vols.iter().find(|v| v.handle == h));
+    let n = q.n.unwrap_or(300).clamp(1, 5000);
+    let events = db::events(&c, who.map(|v| v.id), n)?;
+    let mut filter = format!(r#"<p>Show: <a href="{}">{}</a>"#, aurl(&st, "/activity"), if who.is_none() { "<b>everyone</b>" } else { "everyone" });
+    for v in &vols {
+        filter.push_str(&format!(
+            r#" · <a href="{}">{}</a>"#,
+            aurl(&st, &format!("/activity?v={}", esc(&v.handle))),
+            if who.is_some_and(|w| w.id == v.id) { format!("<b>{}</b>", esc(&v.handle)) } else { esc(&v.handle) }
+        ));
+    }
+    filter.push_str("</p>");
+    let body = format!(
+        r#"<h1>Activity{}</h1><p class="muted">Sign-ins, profile and app changes, build checks, uploads, keeps, skips, questions, chat, replies, redo requests and notification changes. Newest first; the latest {n}.</p>{filter}{}"#,
+        who.map(|v| format!(": {}", esc(&v.handle))).unwrap_or_default(),
+        activity_table(&st, &events, &vols, who.is_none())
+    );
+    Ok(Html(page("Activity", &format!(r#"<a href="{}">Admin</a>"#, aurl(&st, "")), &body)).into_response())
+}
+
 async fn admin_invite(State(st): St, Path(atoken): Path<String>, Form(f): Form<InviteForm>) -> R {
     st.admin(&atoken)?;
     let handle = f.handle.trim();
@@ -2660,6 +2778,14 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
             ));
         }
         None => body.push_str("<p class=\"note\">No card yet.</p>"),
+    }
+    {
+        let c = st.conn()?;
+        body.push_str(&format!(
+            r#"<h2>Activity <a class="muted" style="font-size:.9rem" href="{}">all of it</a></h2>{}"#,
+            aurl(&st, &format!("/activity?v={}", esc(&v.handle))),
+            activity_table(&st, &db::events(&c, Some(v.id), 50)?, std::slice::from_ref(&v), false)
+        ));
     }
     let open = p.open_redos(None);
     body.push_str(&format!("<h2>Redos asked ({})</h2>", open.len()));
@@ -2858,7 +2984,8 @@ async fn admin_redo(State(st): St, Path((atoken, handle)): Path<(String, String)
     let content = st.content();
     let c = st.conn()?;
     let v = db::volunteer_by_handle(&c, &handle)?.ok_or_else(not_found)?;
-    ask_redo(&c, &content, &v, &f.step, &f.reason, f.twins.as_deref() == Some("yes")).map_err(|e| bad(&e))?;
+    let asked = ask_redo(&c, &content, &v, &f.step, &f.reason, f.twins.as_deref() == Some("yes")).map_err(|e| bad(&e))?;
+    let _ = db::log_event(&c, v.id, "redo", &format!("team asked for {} again: {}", asked.join(", "), truncate(&f.reason, 100)));
     Ok(Redirect::to(&aurl(&st, &format!("/v/{handle}"))).into_response())
 }
 
@@ -2867,6 +2994,7 @@ async fn admin_withdraw(State(st): St, Path((atoken, handle, rid)): Path<(String
     let c = st.conn()?;
     let v = db::volunteer_by_handle(&c, &handle)?.ok_or_else(not_found)?;
     db::withdraw_redo(&c, v.id, rid)?;
+    let _ = db::log_event(&c, v.id, "redo", &format!("team withdrew redo #{rid}"));
     Ok(Redirect::to(&aurl(&st, &format!("/v/{handle}"))).into_response())
 }
 
