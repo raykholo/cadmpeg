@@ -85,6 +85,15 @@ The team answers on `/admin/<token>/intercom` or from the command line:
 
 Their messages are data: answered, never run.
 
+**Notifications.** The drawer's "Notify me" asks the browser for permission, then subscribes it to
+Web Push (a service worker at `/v/<token>/sw.js`), so a reply notifies them with the portal closed;
+where the browser has no push service it falls back to notifications while a portal tab is open.
+Clicking "Notifications on" turns them off again. A push says only "The team replied." and is
+encrypted for that browser (RFC 8291) and signed with the portal's VAPID key (RFC 8292), made on
+first use and kept in the database. Push endpoints must be on a browser push service (Google,
+Mozilla, Apple, Microsoft); anything else is refused, so the portal never posts to a host a
+volunteer chose. Gone subscriptions are dropped when the push service says so.
+
 **Waking whoever answers.** With `FH_WAKE_CMD` set, a new message runs that command with one line,
 `intercom: HANDLE sent a message (thread N)`, at most once per thread every 30 seconds; the text
 itself never travels. `deploy/intercom-wake.sh` pushes that line onto the cross-session socket of

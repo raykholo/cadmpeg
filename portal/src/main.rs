@@ -9,6 +9,7 @@ mod check;
 mod db;
 mod html;
 mod intercom;
+mod push;
 mod steps;
 mod web;
 
@@ -299,7 +300,10 @@ async fn run() -> Result<(), String> {
                     let v = vol(args.get(2))?;
                     let text = args.get(3..).map(|a| a.join(" ")).unwrap_or_default();
                     let id = intercom::team_reply(&conn, &v, &text)?;
-                    println!("replied to {} (#{id})", v.handle);
+                    let conn = Mutex::new(conn);
+                    let pushed = intercom::push_reply(&conn, &v).await?;
+                    println!("replied to {} (#{id}){}", v.handle, if pushed > 0 { format!(", notified {pushed} browser(s)") } else { String::new() });
+                    return Ok(());
                 }
                 "trust" | "mute" => {
                     let v = vol(args.get(2))?;

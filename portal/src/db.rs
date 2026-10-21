@@ -46,7 +46,10 @@ pub fn open(path: &Path) -> Res<Connection> {
            id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
            sender TEXT NOT NULL, text TEXT NOT NULL, context TEXT, file TEXT, file_name TEXT,
            file_size INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
-         CREATE INDEX IF NOT EXISTS intercom_by_vol ON intercom(volunteer_id, id);",
+         CREATE INDEX IF NOT EXISTS intercom_by_vol ON intercom(volunteer_id, id);
+         CREATE TABLE IF NOT EXISTS push_subs(
+           id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+           endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL);",
     )
     .map_err(e)?;
     // Added after the first release: the booklet version each file was made with.
@@ -382,6 +385,42 @@ pub fn ic_unread(c: &Connection, vid: i64, sender: &str) -> Res<i64> {
         |r| r.get(0),
     )
     .map_err(e)
+}
+
+/// A browser a volunteer asked us to notify (Web Push).
+#[derive(Clone, Debug)]
+pub struct PushSub {
+    pub endpoint: String,
+    pub p256dh: String,
+    pub auth: String,
+}
+
+/// Adds a subscription, or moves an endpoint to this volunteer with fresh keys.
+pub fn push_add(c: &Connection, vid: i64, s: &PushSub) -> Res<()> {
+    c.execute(
+        "INSERT INTO push_subs(volunteer_id, endpoint, p256dh, auth, created) VALUES(?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(endpoint) DO UPDATE SET volunteer_id=?1, p256dh=?3, auth=?4, created=?5",
+        params![vid, s.endpoint, s.p256dh, s.auth, now()],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+pub fn push_remove(c: &Connection, vid: i64, endpoint: &str) -> Res<()> {
+    c.execute("DELETE FROM push_subs WHERE volunteer_id=?1 AND endpoint=?2", params![vid, endpoint]).map_err(e)?;
+    Ok(())
+}
+
+/// Drops an endpoint the push service says no longer exists.
+pub fn push_gone(c: &Connection, endpoint: &str) -> Res<()> {
+    c.execute("DELETE FROM push_subs WHERE endpoint=?1", [endpoint]).map_err(e)?;
+    Ok(())
+}
+
+pub fn push_subs(c: &Connection, vid: i64) -> Res<Vec<PushSub>> {
+    let mut s = c.prepare("SELECT endpoint, p256dh, auth FROM push_subs WHERE volunteer_id=?1 ORDER BY id").map_err(e)?;
+    let rows = s.query_map([vid], |r| Ok(PushSub { endpoint: r.get(0)?, p256dh: r.get(1)?, auth: r.get(2)? })).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
 /// One row per thread: volunteer id, messages, unread from the volunteer, last message time.
