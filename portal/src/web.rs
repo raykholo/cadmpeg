@@ -984,6 +984,37 @@ fn step_of(content: &Content, key: &str) -> Result<Step, AppError> {
     Ok(s)
 }
 
+/// The figures one file needs: a twin's own (S02d: Fig. 3), else its recipe's.
+fn step_figs(r: Option<&crate::booklet::Recipe>, s: &Step) -> Vec<u32> {
+    let Some(r) = r else { return vec![] };
+    if s.variant != 'a' {
+        if let Some(t) = r.twins.iter().find(|t| t.letter == s.variant).filter(|t| !t.figs.is_empty()) {
+            return t.figs.clone();
+        }
+    }
+    r.figs.clone()
+}
+
+/// The part of the booklet's coordinates note that applies to this file: the sheet for sheet
+/// metal, the block when the recipe names positions, else nothing.
+fn coords_for(b: &Booklet, s: &Step) -> Option<String> {
+    let r = b.recipe(&s.recipe)?;
+    let (block, sheet) = match b.coords_html.find("The sheet") {
+        Some(i) => (b.coords_html[..i].trim(), b.coords_html[i..].trim()),
+        None => (b.coords_html.trim(), ""),
+    };
+    if steps::section(&r.id) == "Sheet metal" {
+        return Some(sheet.to_string()).filter(|x| !x.is_empty());
+    }
+    if r.group == 'A' {
+        return None;
+    }
+    let twins: String = r.twins.iter().map(|t| t.html.as_str()).collect::<Vec<_>>().join(" ");
+    let text = strip_tags(&format!("{} {} {twins}", r.make_html, r.how_html));
+    let named = regex::Regex::new(r"[xyz] = |[xyz] [−+\-]?\d|\(-?−?\d+, ").is_ok_and(|re| re.is_match(&text));
+    Some(block.to_string()).filter(|x| named && !x.is_empty())
+}
+
 /// The goal line and the numbered steps for one file, as HTML (from the trusted booklet).
 fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
     let b = &p.booklet;
@@ -1042,15 +1073,6 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             esc(&theirs(&format!("{}a", r.id)))
         ));
         items.push(format!("Change only this: <b>{twin}</b>."));
-        // A recipe whose How says "For each twin, …" (F12): those steps belong on the twins' screens.
-        if s.app != App::SolidWorks {
-            items.extend(
-                how_steps(&r.how_html)
-                    .into_iter()
-                    .skip_while(|x| !x.starts_with(TWIN_HOW))
-                    .map(|x| format!(r#"<span class="muted">How:</span> {x}"#)),
-            );
-        }
         items.push(format!("<i>Save As</i> {name} in the same folder."));
     }
     (goal, items)
@@ -1101,6 +1123,28 @@ fn sw_items(b: &Booklet, r: &crate::booklet::Recipe) -> Vec<String> {
 
 /// Where a recipe's How turns from the `a` file to its twins.
 const TWIN_HOW: &str = "For each twin";
+
+/// On a twin's screen, the recipe's "For each twin, …" part of How (F12) as one short note,
+/// without the "open the a file" the numbered steps already say.
+fn twin_how(b: &Booklet, s: &Step) -> Option<String> {
+    if s.variant == 'a' || s.app == App::SolidWorks {
+        return None;
+    }
+    let r = b.recipe(&s.recipe)?;
+    let parts: Vec<String> = how_steps(&r.how_html).into_iter().skip_while(|x| !x.starts_with(TWIN_HOW)).collect();
+    let mut text = parts.join(" ");
+    if text.is_empty() {
+        return None;
+    }
+    // "For each twin, open F12a, right-click …" → "Right-click …"
+    if let Some(rest) = text.strip_prefix(TWIN_HOW).and_then(|t| t.trim_start_matches(',').trim_start().strip_prefix("open ")) {
+        if let Some((_, after)) = rest.split_once(", ") {
+            let mut c = after.chars();
+            text = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+        }
+    }
+    Some(text)
+}
 
 fn how_steps(how: &str) -> Vec<String> {
     // "Fig. 1" is a reference, not the end of a step.
@@ -1223,17 +1267,17 @@ fn thread_html(v: &Volunteer, qs: &[Question]) -> (String, bool, usize) {
 fn widget(v: &Volunteer, ctx: &str, ctx_label: &str, qs: &[Question], ai_on: bool, inline: bool) -> String {
     let (thread, pending, answers) = thread_html(v, qs);
     let thread = if thread.is_empty() {
-        r#"<p class="empty">Stuck, or something unclear? Ask here. A screenshot helps: drop it below or paste it with Ctrl+V.</p>"#.to_string()
+        r#"<p class="empty">Stuck, or something unclear? Ask here; a screenshot helps.</p>"#.to_string()
     } else {
         thread
     };
     let js = |s: String| serde_json::to_string(&s).unwrap_or_else(|_| "\"\"".into());
     format!(
-        r##"<div id="hw"{cls}><div id="hw-panel"{hidden} role="{role}" aria-label="Questions">
+        r##"<div id="hw"{cls}>{toggle}<div id="hw-panel" hidden role="{role}" aria-label="Questions">
 <div class="hw-head"><div><b>{title}</b><small>{who}</small></div>{close}</div>
 <div id="hw-thread">{thread}</div>
 <form id="hw-form"><textarea id="hw-text" name="text" maxlength="{MAX_TEXT}" placeholder="What's unclear? What do you see?" required></textarea>
-<div id="hw-drop">Drop a screenshot here, paste it, or <label style="display:inline;margin:0;font-weight:600;color:var(--accent);cursor:pointer">choose one<input type="file" id="hw-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label></div>
+<div id="hw-drop"><label class="pick">Attach a screenshot<input type="file" id="hw-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label> <span class="muted">or paste one</span></div>
 <div class="err" id="hw-err"></div>
 <div class="row"><span class="muted" style="font-size:.82rem">Enter sends · Shift+Enter: new line</span><button>Send</button></div></form></div>
 {button}</div>
@@ -1248,7 +1292,7 @@ function badge(){{if(panel.hidden&&answers>seen())W.classList.add("unread");else
 function open(o){{if(!btn){{if(o)ta.focus();return}}panel.hidden=!o;btn.setAttribute("aria-expanded",o?"true":"false");try{{localStorage.setItem("hw-open",o?"1":"0")}}catch(e){{}}if(o){{markSeen();th.scrollTop=th.scrollHeight;ta.focus()}}}}
 if(btn){{btn.onclick=function(){{open(panel.hidden)}};document.getElementById("hw-close").onclick=function(){{open(false)}}}}
 th.scrollTop=th.scrollHeight;
-if(location.hash==="#questions")open(true);else if(btn)try{{if(localStorage.getItem("hw-open")==="1")open(true)}}catch(e){{}}
+if(location.hash==="#questions")open(true);else if(btn&&!W.classList.contains("inline"))try{{if(localStorage.getItem("hw-open")==="1")open(true)}}catch(e){{}}
 badge();
 function setShot(f){{if(!f||!/^image\//.test(f.type)){{err.textContent="Screenshots must be images.";return}}shot=f;err.textContent="";dz.classList.add("has");dz.textContent="Screenshot attached: "+(f.name||"pasted image")+" · click to remove";}}
 dz.addEventListener("click",function(e){{if(shot&&e.target===dz){{shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind()}}}});
@@ -1268,11 +1312,19 @@ ta.value="";shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind();er
 }})();
 </script>"##,
         cls = if inline { r#" class="inline""# } else { "" },
-        hidden = if inline { "" } else { " hidden" },
         role = if inline { "region" } else { "dialog" },
         title = esc(ctx_label),
         who = if ai_on { "answers in seconds" } else { "a person answers here" },
         close = if inline { "" } else { r#"<button type="button" id="hw-close" aria-label="Close">×</button>"# },
+        // Inline: one quiet line that unfolds the box in place. Floating: the round button.
+        toggle = if inline {
+            format!(
+                r#"<button type="button" id="hw-btn" class="hw-toggle" aria-expanded="false">{}<span class="dot"></span></button>"#,
+                if qs.is_empty() { "Question about this file?".to_string() } else { format!("Your questions about this file ({})", qs.len()) }
+            )
+        } else {
+            String::new()
+        },
         button = if inline { "" } else { r#"<button type="button" id="hw-btn" aria-expanded="false">Questions? Ask us<span class="dot"></span></button>"# },
         ask = js(vurl(v, &format!("/step/{ctx}/ask"))),
         turl = js(vurl(v, &format!("/step/{ctx}/thread"))),
@@ -1440,7 +1492,6 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
     let app_steps = p.app_steps(s.app);
     let pos = app_steps.iter().position(|x| x.key() == s.key()).unwrap_or(0);
     let folder = folder_name(&v, s.app);
-    let ver = card_versions(&v).get(s.app.key()).cloned().unwrap_or_else(|| s.app.label().to_string());
 
     // Header: file, where we are, this recipe's files, previous/next, skip.
     let mut chips = String::new();
@@ -1465,7 +1516,7 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
         format!(r#"<form method="post" action="{}"><button class="ghost" title="Skips this file and the ones that start from it">Skip for now</button></form>"#, vurl(&v, &format!("/step/{}/skip", s.key())))
     };
     let mut body = format!(
-        r##"<div class="stephead"><button type="button" class="ghost" id="toc-open" aria-controls="tocd" title="All files (C)">☰ Contents</button><h1>{fid}</h1><span class="where">{ver} · file {n} of {total}</span><span class="chips">{chips}</span><span class="spacer"></span>{prev}{next}{skip}</div>
+        r##"<div class="stephead"><button type="button" class="ghost" id="toc-open" aria-controls="tocd" title="All files (C)">☰ Contents</button><h1>{fid}</h1><span class="where">{app} · file {n} of {total}</span><span class="chips">{chips}</span><span class="spacer"></span>{prev}{next}{skip}</div>
 <div id="tocback" hidden></div><aside id="tocd" hidden aria-label="Contents"><div class="tochead"><b>{app} contents</b><a href="{toc}">Open as a page</a><button type="button" class="ghost" id="toc-close" aria-label="Close">×</button></div>{legend}{tree}</aside>
 <script>
 (function(){{var d=document.getElementById("tocd"),bk=document.getElementById("tocback");
@@ -1479,7 +1530,6 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         legend = TOC_LEGEND,
         tree = toc_html(&p, &v, s.app, Some(&s.key())),
         fid = esc(&s.file_id()),
-        ver = esc(&ver),
         n = pos + 1,
         total = app_steps.len(),
         prev = prev.unwrap_or_default(),
@@ -1488,27 +1538,38 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
 
     // Column 1: the goal and numbered steps.
     let (mut goal, items) = step_items(&p, &s, &folder);
+    let how_note = twin_how(b, &s).map(|h| format!(r#"<p class="how-note"><b>How:</b> {h}</p>"#)).unwrap_or_default();
     if b.recipe(&s.recipe).is_some_and(|r| r.priority) {
         goal = format!(r#"<span class="prio">High priority</span>{goal}"#);
     }
     let r = b.recipe(&s.recipe);
-    let group = r.map(|r| r.group).unwrap_or('P');
     let mut list = String::new();
     for it in &items {
         list.push_str(&format!("<li>{it}</li>"));
     }
-    list.push_str(&format!(r#"<li class="drop">Drop <b class="mono">{}</b> in the box on the right (or anywhere on this page).</li>"#, esc(&p.name(&s))));
-    let coords = if matches!(group, 'P' | 'F' | 'S') && !b.coords_html.is_empty() {
-        format!(r#"<p class="coords"><b>Coordinates.</b> {}</p>"#, b.coords_html)
-    } else {
-        String::new()
-    };
+    // A redo: why, in one line above the steps (the steps already say what to make).
+    let redo = p.redos.get(&s.key());
+    let redo_line = redo
+        .map(|r| {
+            let first = p
+                .latest
+                .get(&s.key())
+                .map(|u| format!(" · first version {}{}", esc(&p.prev_fid(&s)), u.booklet.as_deref().map(|b| format!(", booklet {}", esc(b))).unwrap_or_default()))
+                .unwrap_or_default();
+            format!(r#"<p class="redo-line"><b>We'd like this one again:</b> {} <span class="muted">Asked {}{first}.</span></p>"#, esc(&r.reason), ago(r.created))
+        })
+        .unwrap_or_default();
+    let figs_for = step_figs(r, &s);
+    let coords = coords_for(b, &s)
+        .map(|c| format!(r#"<p class="coords"><b>Coordinates.</b> {c}</p>"#))
+        .unwrap_or_default();
     let steps_col = format!(
-        r#"<div class="col"><div class="card2"><p class="goal">{goal}</p><ol class="bigsteps">{list}</ol></div>{coords}</div>"#
+        r#"<div class="col"><div class="card2">{redo_line}<p class="goal">{goal}</p><ol class="bigsteps">{list}</ol>{how_note}</div>{}</div>"#,
+        if figs_for.is_empty() { coords.as_str() } else { "" }
     );
 
-    // Column 2: the booklet's figures for this recipe, if any.
-    let figs: Vec<&String> = r.map(|r| r.figs.iter().filter_map(|n| b.figures.get(n)).collect()).unwrap_or_default();
+    // Column 2: the figures this file needs, if any.
+    let figs: Vec<&String> = figs_for.iter().filter_map(|n| b.figures.get(n)).collect();
     let fig_col = if figs.is_empty() {
         String::new()
     } else {
@@ -1517,33 +1578,17 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         for x in &figs {
             f.push_str(x);
         }
+        f.push_str(&coords);
         f.push_str("</div>");
         f
     };
 
-    // Column 3: result (if uploaded) and the drop zone.
+    // Column 3: the result (if uploaded) and the drop zone; questions fold up underneath.
     let mut drop_col = String::from(r#"<div class="col dropcol">"#);
     let mut done_ok = false;
-    let redo = p.redos.get(&s.key());
-    if let Some(r) = redo {
-        drop_col.push_str(&format!(
-            r#"<div class="result redo" id="result"><b>We'd like this one again.</b> {}<br>Save it as <b class="mono">{}</b>, a new name, so your <span class="mono">{}</span> stays as it is.<br><span class="muted">Asked {}. Your first version stays with us too.</span></div>"#,
-            esc(&r.reason),
-            esc(&p.name(&s)),
-            esc(&p.prev_fid(&s)),
-            ago(r.created)
-        ));
-    }
     if let Some(u) = p.latest.get(&s.key()) {
         if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
-            if redo.is_some() {
-                drop_col.push_str(&format!(
-                    r#"<p class="muted earlier">First version: {} · uploaded {}{}</p>"#,
-                    esc(&u.original_name),
-                    ago(u.created),
-                    u.booklet.as_deref().map(|b| format!(" · booklet {}", esc(b))).unwrap_or_default()
-                ));
-            } else {
+            if redo.is_none() {
                 drop_col.push_str(&outcome_html(u, &o, &v, &s, &b.version));
                 done_ok = o.verdict != Verdict::Mismatch || u.kept;
             }
@@ -1578,7 +1623,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
             why = esc(&why),
             go = vurl(&v, &format!("/step/{}", first.key())),
             first = esc(&first.file_id()),
-            skip = match p.next_after(s.app, Some(&s.key())) {
+            skip = match p.next_after(s.app, Some(&s.key())).filter(|n| n.key() != first.key()) {
                 Some(n) => format!(r#"<a class="btn ghost" href="{}">Do {} instead</a>"#, vurl(&v, &format!("/step/{}", n.key())), esc(&n.file_id())),
                 None => String::new(),
             }
@@ -1590,11 +1635,11 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
     }
     let accept: Vec<String> = s.extensions().iter().map(|e| format!(".{e}")).collect();
-    drop_col.push_str(r#"<input type="text" id="cad-note" maxlength="1000" placeholder="Did anything differently? Note it here before you drop the file (optional)">"#);
     drop_col.push_str(&format!(
         r#"<div class="dropzone" id="drop">{UPLOAD_ICON}<div class="big">{verb}</div><div class="name">{name}</div>
 <div class="muted">from your {folder} folder · checked in seconds</div>
-<label class="pick">or choose the file: <input type="file" id="cad-file" accept="{acc}"></label><div class="err" id="drop-err"></div></div>"#,
+<div class="dz-actions"><label class="pick">Choose the file<input type="file" id="cad-file" accept="{acc}" hidden></label><span class="muted">·</span><button type="button" class="linkish" id="note-open">Add a note</button></div>
+<input type="text" id="cad-note" maxlength="1000" hidden placeholder="Did anything differently? Say so here, then drop the file"><div class="err" id="drop-err"></div></div>"#,
         verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
         name = esc(&p.name(&s)),
         folder = esc(&folder),
@@ -1616,6 +1661,7 @@ document.addEventListener("dragleave",function(e){{if(!hasFiles(e))return;depth=
 document.addEventListener("dragover",function(e){{if(hasFiles(e))e.preventDefault()}});
 document.addEventListener("drop",function(e){{if(!hasFiles(e))return;e.preventDefault();depth=0;document.body.classList.remove("dragging");if(inWidget(e))return;send(e.dataTransfer.files[0])}});
 input.onchange=function(){{send(input.files[0])}};
+document.getElementById("note-open").onclick=function(){{note.hidden=false;this.hidden=true;note.focus()}};
 function send(f){{if(!f||busy)return;var ext=(f.name.split(".").pop()||"").toLowerCase();
 if(exts.indexOf(ext)<0){{err.textContent="This screen needs a ."+exts.join(" or .")+" file; that one is ."+ext+".";return}}
 busy=true;err.textContent="";zone.classList.add("busy");zone.querySelector(".big").textContent="Uploading and checking…";
@@ -2586,6 +2632,22 @@ mod tests {
         let paths: Vec<String> = db::uploads_for(&c, v.id).unwrap().into_iter().map(|u| u.stored_path).collect();
         assert_eq!(paths, ["uploads/m/1-a-P01a.ipt", "uploads/m/2-b-P01b.ipt", "uploads/m/3-c-P02a.ipt", "uploads/m/4-d-P02b.ipt"]);
         assert_eq!(db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_file_shows_only_its_own_figures_coordinates_and_twin_note() {
+        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let b = &content.booklet;
+        let st = |k: &str| Step::parse(k).unwrap();
+        assert_eq!(step_figs(b.recipe("S02"), &st("inventor:S02d")), [3]);
+        assert_eq!(step_figs(b.recipe("S02"), &st("inventor:S02e")), [4]);
+        assert_eq!(step_figs(b.recipe("S02"), &st("inventor:S02a")), [3, 4]);
+        assert!(coords_for(b, &st("inventor:S02d")).is_some_and(|c| c.starts_with("The sheet") && !c.contains("block")));
+        assert!(coords_for(b, &st("inventor:P04c")).is_some_and(|c| c.contains("block") && !c.contains("sheet")));
+        assert!(coords_for(b, &st("inventor:A02a")).is_none());
+        let note = twin_how(b, &st("fusion:F12c")).unwrap();
+        assert!(note.starts_with("Right-click the joint") && !note.contains("For each twin"), "{note}");
+        assert!(twin_how(b, &st("fusion:F12a")).is_none() && twin_how(b, &st("inventor:P04b")).is_none());
     }
 
     #[test]
