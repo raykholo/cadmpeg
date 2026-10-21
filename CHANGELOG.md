@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.11 — 2026-10-21
+- F10h, high priority: F10a's rigid joint with Offset Z 5 mm and Angle 30°, to show the order Fusion applies a fixed joint's offset and angle.
+- F13: says plainly that the wire is 2 mm thick (Section Size 2). Fusion's default section is thicker than the pitch, so the turns collide.
+
 ## v1.10 — 2026-10-21
 - New, high priority: F14, Fusion's Box and Cylinder primitives: a box at the origin, the same box on a sketch point at (5, −7), the same box on XZ, and a cylinder centred at (5, −7, 3). Each says the extents it should span. b–d are new designs, not edits of a.
 
