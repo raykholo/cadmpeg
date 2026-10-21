@@ -64,7 +64,8 @@ pub fn load_content(booklet: &std::path::Path, expect: &std::path::Path) -> Resu
     })
 }
 
-pub struct AppError(StatusCode, String);
+#[derive(Debug)]
+pub struct AppError(pub StatusCode, pub String);
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
@@ -83,7 +84,7 @@ impl From<String> for AppError {
     }
 }
 
-fn not_found() -> AppError {
+pub fn not_found() -> AppError {
     AppError(StatusCode::NOT_FOUND, "This link isn't valid. Ask for a new one.".into())
 }
 
@@ -95,7 +96,7 @@ type St = State<Arc<AppState>>;
 type R = Result<Response, AppError>;
 
 impl AppState {
-    fn conn(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
+    pub fn conn(&self) -> Result<MutexGuard<'_, Connection>, AppError> {
         self.db.lock().map_err(|_| AppError(StatusCode::INTERNAL_SERVER_ERROR, "database lock".into()))
     }
 
@@ -124,7 +125,7 @@ impl AppState {
         }
     }
 
-    fn volunteer(&self, token: &str) -> Result<Volunteer, AppError> {
+    pub fn volunteer(&self, token: &str) -> Result<Volunteer, AppError> {
         if token.len() < 32 {
             return Err(not_found());
         }
@@ -134,7 +135,7 @@ impl AppState {
         Ok(v)
     }
 
-    fn admin(&self, token: &str) -> Result<(), AppError> {
+    pub fn admin(&self, token: &str) -> Result<(), AppError> {
         if token.len() >= 32 && token == self.admin_token {
             Ok(())
         } else {
@@ -170,6 +171,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}/q/{qid}/answer", post(admin_answer))
         .route("/admin/{atoken}/shot/{qid}", get(admin_shot))
         .route("/admin/{atoken}/file/{uid}", get(admin_file))
+        .merge(crate::intercom::routes())
         .layer(DefaultBodyLimit::max(MAX_CAD_BYTES + 1024 * 1024))
         .with_state(state)
 }
@@ -403,7 +405,11 @@ fn vurl(v: &Volunteer, rest: &str) -> String {
 }
 
 fn top_right(v: &Volunteer) -> String {
-    format!(r#"<a href="/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a>"#, vurl(v, ""))
+    format!(
+        r#"<a href="/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a>{}"#,
+        vurl(v, ""),
+        crate::intercom::loader(v)
+    )
 }
 
 async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
@@ -1641,20 +1647,20 @@ fn ext_of(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
 }
 
-fn safe_handle(h: &str) -> String {
+pub fn safe_handle(h: &str) -> String {
     h.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect()
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-struct Parts {
-    file: Option<(String, Vec<u8>)>,
-    fields: HashMap<String, String>,
+pub struct Parts {
+    pub file: Option<(String, Vec<u8>)>,
+    pub fields: HashMap<String, String>,
 }
 
-async fn read_multipart(mut mp: Multipart, file_field: &str, cap: usize) -> Result<Parts, AppError> {
+pub async fn read_multipart(mut mp: Multipart, file_field: &str, cap: usize) -> Result<Parts, AppError> {
     let mut out = Parts { file: None, fields: HashMap::new() };
     while let Some(field) = mp.next_field().await.map_err(|e| bad(&format!("upload failed: {e}")))? {
         let name = field.name().unwrap_or("").to_string();
@@ -1955,7 +1961,7 @@ async fn vol_skip(State(st): St, Path((token, key)): Path<(String, String)>) -> 
     Ok(Redirect::to(&to).into_response())
 }
 
-fn sniff_image(b: &[u8]) -> Option<(&'static str, &'static str)> {
+pub fn sniff_image(b: &[u8]) -> Option<(&'static str, &'static str)> {
     if b.starts_with(&[0x89, b'P', b'N', b'G']) {
         Some(("image/png", "png"))
     } else if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
@@ -2097,7 +2103,7 @@ async fn vol_shot(State(st): St, Path((token, qid)): Path<(String, i64)>) -> R {
 
 // ---------- admin ----------
 
-fn aurl(st: &AppState, rest: &str) -> String {
+pub fn aurl(st: &AppState, rest: &str) -> String {
     format!("/admin/{}{}", st.admin_token, rest)
 }
 
@@ -2111,12 +2117,17 @@ async fn admin_home(State(st): St, Path(atoken): Path<String>) -> R {
     let recent_q = db::recent_questions(&c, 15)?;
     let mut by_id: HashMap<i64, Volunteer> = HashMap::new();
     let mut body = format!(
-        r#"<h1>Portal admin</h1><p class="muted">Booklet {} · AI helper {}</p>
-<form method="post" action="{}" class="panel"><label for="h">Invite a volunteer (handle)</label><input type="text" id="h" name="handle" required maxlength="40" pattern="[A-Za-z0-9_\-]+">
+        r#"<h1>Portal admin</h1><p class="muted">Booklet {} · AI helper {} · <a href="{ic}">Intercom</a>{ic_unread}</p>
+<form method="post" action="{invite}" class="panel"><label for="h">Invite a volunteer (handle)</label><input type="text" id="h" name="handle" required maxlength="40" pattern="[A-Za-z0-9_\-]+">
 <div class="row"><button>Create link</button></div></form>"#,
         esc(&content.booklet.version),
         if st.ai.is_some() { "on" } else { "off (questions go to the queue)" },
-        aurl(&st, "/invite")
+        ic = aurl(&st, "/intercom"),
+        ic_unread = match db::ic_threads(&c)?.iter().map(|t| t.2).sum::<i64>() {
+            0 => String::new(),
+            n => format!(" <b>({n} unread)</b>"),
+        },
+        invite = aurl(&st, "/invite")
     );
     for m in st.tools.missing() {
         body.push_str(&format!(

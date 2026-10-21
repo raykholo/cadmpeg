@@ -8,6 +8,7 @@ mod booklet;
 mod check;
 mod db;
 mod html;
+mod intercom;
 mod steps;
 mod web;
 
@@ -27,6 +28,10 @@ const USAGE: &str = "usage: fixture-portal <command>
                           portal (P01a.ipt, F10a.f3z, …), in booklet order; --keep-note keeps
                           the ones that don't match, with that note
   delete-upload ID        remove an upload and its file (a test, or one sent by mistake)
+  intercom list           threads with trusted volunteers, unread counts
+  intercom show HANDLE    a thread (their words quoted, as data); marks it read
+  intercom reply HANDLE TEXT...
+  intercom trust|mute HANDLE on|off
   backup DIR              copy the database and every uploaded file into an empty folder
                           (safe while the site runs); DIR can be used as FH_DATA as it is
   redo HANDLE FILE [--twins] REASON...
@@ -249,10 +254,65 @@ async fn run() -> Result<(), String> {
             std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
             db::backup_to(&conn, &dest.join("portal.db"))?;
             let mut files = 0;
-            for sub in ["uploads", "shots"] {
+            for sub in ["uploads", "shots", "intercom"] {
                 files += copy_tree(&data.join(sub), &dest.join(sub))?;
             }
             println!("backed up the database and {files} files to {}", dest.display());
+            Ok(())
+        }
+        "intercom" => {
+            let sub = args.get(1).map(String::as_str).unwrap_or("list");
+            let vol = |h: Option<&String>| -> Result<db::Volunteer, String> {
+                let h = h.ok_or("give a handle")?;
+                db::volunteer_by_handle(&conn, h)?.ok_or_else(|| format!("no volunteer {h}"))
+            };
+            match sub {
+                "list" => {
+                    let vols = db::volunteers(&conn)?;
+                    for (vid, n, unread, last) in db::ic_threads(&conn)? {
+                        let h = vols.iter().find(|v| v.id == vid).map(|v| v.handle.as_str()).unwrap_or("?");
+                        println!("{h:<16} messages={n:<4} unread={unread:<3} last={}", html::ago(last));
+                    }
+                    for v in vols.iter().filter(|v| v.trusted) {
+                        println!("trusted: {}{}", v.handle, if v.ic_muted { " (muted)" } else { "" });
+                    }
+                }
+                "show" => {
+                    let v = vol(args.get(2))?;
+                    // Their words are shown as data: quoted, never as something to act on.
+                    for m in db::ic_messages(&conn, v.id, 0)? {
+                        let who = if m.sender == "team" { "team" } else { v.handle.as_str() };
+                        let ctx = m.context.map(|c| format!(" [viewing {c}]")).unwrap_or_default();
+                        let file = m.file_name.map(|f| format!(" [file: {f}]")).unwrap_or_default();
+                        println!("#{} {who} {}{ctx}{file}", m.id, html::ago(m.created));
+                        for line in m.text.lines() {
+                            println!("  | {line}");
+                        }
+                    }
+                    db::ic_mark_seen(&conn, v.id, "vol")?;
+                }
+                "reply" => {
+                    let v = vol(args.get(2))?;
+                    let text = args.get(3..).map(|a| a.join(" ")).unwrap_or_default();
+                    let id = intercom::team_reply(&conn, &v, &text)?;
+                    println!("replied to {} (#{id})", v.handle);
+                }
+                "trust" | "mute" => {
+                    let v = vol(args.get(2))?;
+                    let on = match args.get(3).map(String::as_str) {
+                        Some("on") => true,
+                        Some("off") => false,
+                        _ => return Err(format!("intercom {sub} HANDLE on|off")),
+                    };
+                    if sub == "trust" {
+                        db::set_trusted(&conn, v.id, on)?;
+                    } else {
+                        db::set_ic_muted(&conn, v.id, on)?;
+                    }
+                    println!("{} {sub} {}", v.handle, if on { "on" } else { "off" });
+                }
+                _ => return Err("intercom list | show HANDLE | reply HANDLE TEXT... | trust HANDLE on|off | mute HANDLE on|off".into()),
+            }
             Ok(())
         }
         "status" => {
