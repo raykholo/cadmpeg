@@ -27,13 +27,15 @@ const USAGE: &str = "usage: fixture-portal <command>
                           portal (P01a.ipt, F10a.f3z, …), in booklet order; --keep-note keeps
                           the ones that don't match, with that note
   delete-upload ID        remove an upload and its file (a test, or one sent by mistake)
+  backup DIR              copy the database and every uploaded file into an empty folder
+                          (safe while the site runs); DIR can be used as FH_DATA as it is
   redo HANDLE FILE [--twins] REASON...
                           ask for a file again (FILE like A01a or inventor:A01a);
                           --twins also asks for its uploaded twins, from the new a
 
 Environment (defaults in brackets):
   FH_DATA [./data]  FH_BOOKLET [../recipes.html]  FH_EXPECT [../expect.json]
-  FH_BASE_URL [http://127.0.0.1:8787]
+  FH_BASE_URL [http://127.0.0.1:8787]  FH_ADMIN_BASE_URL [FH_BASE_URL]
   FH_CADMPEG_INVENTOR, FH_CADMPEG_F3D [cadmpeg]  FH_SOLIDCRAFT_CLI [solidcraft-cli]
   ANTHROPIC_API_KEY (turns on the AI helper), FH_MODEL [claude-opus-5-5], FH_EFFORT [medium]";
 
@@ -46,6 +48,11 @@ fn base_url() -> String {
         .unwrap_or_else(|_| "http://127.0.0.1:8787".into())
         .trim_end_matches('/')
         .to_string()
+}
+
+/// Where the admin pages are reached (the private tailnet name when the volunteer pages are public).
+fn admin_base_url() -> String {
+    std::env::var("FH_ADMIN_BASE_URL").map(|u| u.trim_end_matches('/').to_string()).unwrap_or_else(|_| base_url())
 }
 
 fn admin_token(c: &rusqlite::Connection) -> Result<String, String> {
@@ -63,6 +70,26 @@ async fn main() {
         eprintln!("error: {e}");
         std::process::exit(1);
     }
+}
+
+/// Copies a folder tree (files only; existing files are overwritten). Returns the file count.
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> Result<usize, String> {
+    if !from.is_dir() {
+        return Ok(0);
+    }
+    std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    let mut n = 0;
+    for e in std::fs::read_dir(from).map_err(|e| format!("{}: {e}", from.display()))? {
+        let p = e.map_err(|e| e.to_string())?.path();
+        let target = to.join(p.file_name().unwrap_or_default());
+        if p.is_dir() {
+            n += copy_tree(&p, &target)?;
+        } else if p.is_file() {
+            std::fs::copy(&p, &target).map_err(|e| format!("{}: {e}", p.display()))?;
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 fn app_state(conn: rusqlite::Connection, data: PathBuf, admin: String) -> Result<web::AppState, String> {
@@ -94,6 +121,7 @@ async fn run() -> Result<(), String> {
     // Absolute, so the decoder sandbox can bind the work folder.
     let data = std::fs::canonicalize(&data).map_err(|e| format!("{}: {e}", data.display()))?;
     let conn = db::open(&data.join("portal.db"))?;
+    db::relocate_paths(&conn, &data)?;
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
         "serve" => {
@@ -104,7 +132,7 @@ async fn run() -> Result<(), String> {
                 .await
                 .map_err(|e| format!("bind {addr}: {e}"))?;
             println!("portal on http://{addr}");
-            println!("admin: {}/admin/{admin}", base_url());
+            println!("admin: {}/admin/{admin}", admin_base_url());
             for m in state.tools.missing() {
                 println!("WARNING: decoder not found: {m} (uploads will read \"couldn't open\")");
             }
@@ -136,7 +164,7 @@ async fn run() -> Result<(), String> {
             Ok(())
         }
         "admin-url" => {
-            println!("{}/admin/{}", base_url(), admin_token(&conn)?);
+            println!("{}/admin/{}", admin_base_url(), admin_token(&conn)?);
             Ok(())
         }
         "questions" => {
@@ -206,12 +234,26 @@ async fn run() -> Result<(), String> {
             let id: i64 = args.get(1).and_then(|s| s.parse().ok()).ok_or("give an upload number")?;
             match db::delete_upload(&conn, id)? {
                 Some((_, step, path)) => {
-                    let _ = std::fs::remove_file(&path);
+                    let _ = std::fs::remove_file(data.join(&path));
                     println!("deleted upload #{id} ({step}) and its file");
                     Ok(())
                 }
                 None => Err(format!("no upload #{id}")),
             }
+        }
+        "backup" => {
+            let dest = PathBuf::from(args.get(1).ok_or("give a folder to back up into")?);
+            if dest.join("portal.db").exists() {
+                return Err(format!("{} already has a portal.db; pick an empty folder", dest.display()));
+            }
+            std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+            db::backup_to(&conn, &dest.join("portal.db"))?;
+            let mut files = 0;
+            for sub in ["uploads", "shots"] {
+                files += copy_tree(&data.join(sub), &dest.join(sub))?;
+            }
+            println!("backed up the database and {files} files to {}", dest.display());
+            Ok(())
         }
         "status" => {
             for v in db::volunteers(&conn)? {

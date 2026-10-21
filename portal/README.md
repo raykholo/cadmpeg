@@ -93,4 +93,11 @@ wait. Every page except the landing page and the booklet PDF needs a volunteer's
 
 Everything lives under `FH_DATA` (default `./data`, gitignored): `portal.db` (SQLite),
 `uploads/<handle>/` (every version of every file, never served publicly) and `shots/<handle>/`.
-Volunteer files stay on this machine.
+Volunteer files stay on this machine. Stored files are recorded relative to `FH_DATA`, so the
+folder can move; `fixture-portal backup DIR` copies the database and every file while the site
+runs.
+
+## Deploy on a server
+
+[DEPLOY.md](DEPLOY.md): a Debian box with Caddy in front (public only for `/v/` and
+`/booklet.pdf`), a systemd unit, and moving the data with `backup` + `deploy/install.sh --data`.
