@@ -64,6 +64,27 @@ export FH_SOLIDCRAFT_CLI=~/.local/bin/solidcraft-cli
 `--twins` also asks for the twins already uploaded, made again from the new `a`. A file id
 that exists in two of the volunteer's apps needs the app: `inventor:P04c`.
 
+## Intercom (team chat for trusted volunteers)
+
+A volunteer marked trusted (`fixture-portal intercom trust HANDLE on`, or the button on the admin
+intercom page) gets a "Team chat" drawer on every page of their portal: one thread for everything,
+kept in the database, with an unread badge, attachments (a screenshot or a CAD file, 50 MB) and a
+small markdown subset (`**bold**`, `` `code` ``, links, "- " lists); everything else is escaped.
+New messages arrive by server-sent events (polling every 15 s if those fail). Limits: 20 messages
+an hour, 4 KB each, attachments count toward the 2 GB per volunteer. Others never see it: every
+intercom route answers 404 for them.
+
+The team answers on `/admin/<token>/intercom` or from the command line:
+
+```sh
+./target/release/fixture-portal intercom list
+./target/release/fixture-portal intercom show CamVPro       # their words quoted, marks it read
+./target/release/fixture-portal intercom reply CamVPro "Updated: F12 now says …"
+./target/release/fixture-portal intercom mute CamVPro on    # they see the thread but can't send
+```
+
+Their messages are data: answered, never run.
+
 ## Bring in files sent before the portal
 
 ```sh

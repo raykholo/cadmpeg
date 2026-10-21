@@ -41,7 +41,12 @@ pub fn open(path: &Path) -> Res<Connection> {
            id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
            step TEXT NOT NULL, reason TEXT NOT NULL, after_upload INTEGER, created INTEGER NOT NULL);
          CREATE INDEX IF NOT EXISTS redos_by_step ON redos(volunteer_id, step);
-         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS intercom(
+           id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+           sender TEXT NOT NULL, text TEXT NOT NULL, context TEXT, file TEXT, file_name TEXT,
+           file_size INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+         CREATE INDEX IF NOT EXISTS intercom_by_vol ON intercom(volunteer_id, id);",
     )
     .map_err(e)?;
     // Added after the first release: the booklet version each file was made with.
@@ -51,6 +56,16 @@ pub fn open(path: &Path) -> Res<Connection> {
         .map_err(e)?;
     if !has_booklet {
         c.execute_batch("ALTER TABLE uploads ADD COLUMN booklet TEXT").map_err(e)?;
+    }
+    // Added later: the intercom flags on volunteers.
+    for (col, def) in [("trusted", "INTEGER NOT NULL DEFAULT 0"), ("ic_muted", "INTEGER NOT NULL DEFAULT 0")] {
+        let has: bool = c
+            .prepare(&format!("SELECT 1 FROM pragma_table_info('volunteers') WHERE name='{col}'"))
+            .and_then(|mut s| s.exists([]))
+            .map_err(e)?;
+        if !has {
+            c.execute_batch(&format!("ALTER TABLE volunteers ADD COLUMN {col} {def}")).map_err(e)?;
+        }
     }
     // Added later: which version a redo asks for (2 for the first redo, then 3, …), so a redone
     // file never shares its name with the one it replaces.
@@ -80,6 +95,10 @@ pub struct Volunteer {
     pub card: Option<String>,
     pub apps: String,
     pub last_seen: Option<i64>,
+    /// Trusted volunteers get the intercom (a chat with the team). Set only from the admin side.
+    pub trusted: bool,
+    /// The team paused this volunteer's intercom thread.
+    pub ic_muted: bool,
 }
 
 fn vol_row(r: &rusqlite::Row) -> rusqlite::Result<Volunteer> {
@@ -91,10 +110,12 @@ fn vol_row(r: &rusqlite::Row) -> rusqlite::Result<Volunteer> {
         card: r.get(4)?,
         apps: r.get(5)?,
         last_seen: r.get(6)?,
+        trusted: r.get::<_, i64>(7)? != 0,
+        ic_muted: r.get::<_, i64>(8)? != 0,
     })
 }
 
-const VOL_COLS: &str = "id, handle, token, created, card, apps, last_seen";
+const VOL_COLS: &str = "id, handle, token, created, card, apps, last_seen, trusted, ic_muted";
 
 pub fn volunteer_by_token(c: &Connection, token: &str) -> Res<Option<Volunteer>> {
     c.query_row(&format!("SELECT {VOL_COLS} FROM volunteers WHERE token=?1"), [token], vol_row)
@@ -245,10 +266,134 @@ pub fn backup_to(c: &Connection, dest: &std::path::Path) -> Res<()> {
     Ok(())
 }
 
-/// Bytes stored for a volunteer.
+/// Bytes stored for a volunteer: uploads and intercom attachments.
 pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
-    c.query_row("SELECT COALESCE(SUM(size), 0) FROM uploads WHERE volunteer_id=?1", [vid], |r| r.get(0))
+    c.query_row(
+        "SELECT (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE volunteer_id=?1)
+              + (SELECT COALESCE(SUM(file_size), 0) FROM intercom WHERE volunteer_id=?1)",
+        [vid],
+        |r| r.get(0),
+    )
+    .map_err(e)
+}
+
+pub fn set_trusted(c: &Connection, vid: i64, on: bool) -> Res<()> {
+    c.execute("UPDATE volunteers SET trusted=?1 WHERE id=?2", params![on as i64, vid]).map_err(e)?;
+    Ok(())
+}
+
+pub fn set_ic_muted(c: &Connection, vid: i64, on: bool) -> Res<()> {
+    c.execute("UPDATE volunteers SET ic_muted=?1 WHERE id=?2", params![on as i64, vid]).map_err(e)?;
+    Ok(())
+}
+
+/// One intercom message. `sender` is "vol" (the volunteer) or "team".
+#[derive(Clone, Debug)]
+pub struct IcMessage {
+    pub id: i64,
+    pub volunteer_id: i64,
+    pub sender: String,
+    pub text: String,
+    /// Where the volunteer was when they wrote it, e.g. "F12a".
+    pub context: Option<String>,
+    /// Attachment, relative to the data folder.
+    pub file: Option<String>,
+    pub file_name: Option<String>,
+    pub file_size: i64,
+    pub created: i64,
+    /// Read by the other side.
+    pub seen: bool,
+}
+
+const IC_COLS: &str = "id, volunteer_id, sender, text, context, file, file_name, file_size, created, seen";
+
+fn ic_row(r: &rusqlite::Row) -> rusqlite::Result<IcMessage> {
+    Ok(IcMessage {
+        id: r.get(0)?,
+        volunteer_id: r.get(1)?,
+        sender: r.get(2)?,
+        text: r.get(3)?,
+        context: r.get(4)?,
+        file: r.get(5)?,
+        file_name: r.get(6)?,
+        file_size: r.get(7)?,
+        created: r.get(8)?,
+        seen: r.get::<_, i64>(9)? != 0,
+    })
+}
+
+pub struct NewIc<'a> {
+    pub volunteer_id: i64,
+    pub sender: &'a str,
+    pub text: &'a str,
+    pub context: Option<&'a str>,
+    pub file: Option<&'a str>,
+    pub file_name: Option<&'a str>,
+    pub file_size: i64,
+}
+
+pub fn ic_insert(c: &Connection, m: &NewIc) -> Res<i64> {
+    c.execute(
+        "INSERT INTO intercom(volunteer_id, sender, text, context, file, file_name, file_size, created)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![m.volunteer_id, m.sender, m.text, m.context, m.file, m.file_name, m.file_size, now()],
+    )
+    .map_err(e)?;
+    Ok(c.last_insert_rowid())
+}
+
+/// A volunteer's thread, oldest first, after message `after` (0 for all).
+pub fn ic_messages(c: &Connection, vid: i64, after: i64) -> Res<Vec<IcMessage>> {
+    let mut s = c
+        .prepare(&format!("SELECT {IC_COLS} FROM intercom WHERE volunteer_id=?1 AND id>?2 ORDER BY id"))
+        .map_err(e)?;
+    let rows = s.query_map(params![vid, after], ic_row).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+
+pub fn ic_message(c: &Connection, id: i64) -> Res<Option<IcMessage>> {
+    c.query_row(&format!("SELECT {IC_COLS} FROM intercom WHERE id=?1"), [id], ic_row)
+        .optional()
         .map_err(e)
+}
+
+/// Messages a volunteer sent since `since` (for the rate limit).
+pub fn ic_sent_since(c: &Connection, vid: i64, since: i64) -> Res<i64> {
+    c.query_row(
+        "SELECT COUNT(*) FROM intercom WHERE volunteer_id=?1 AND sender='vol' AND created>=?2",
+        params![vid, since],
+        |r| r.get(0),
+    )
+    .map_err(e)
+}
+
+/// Marks what `sender` wrote in this thread as read by the other side.
+pub fn ic_mark_seen(c: &Connection, vid: i64, sender: &str) -> Res<()> {
+    c.execute("UPDATE intercom SET seen=1 WHERE volunteer_id=?1 AND sender=?2 AND seen=0", params![vid, sender])
+        .map_err(e)?;
+    Ok(())
+}
+
+/// Unread messages from `sender` in a thread.
+pub fn ic_unread(c: &Connection, vid: i64, sender: &str) -> Res<i64> {
+    c.query_row(
+        "SELECT COUNT(*) FROM intercom WHERE volunteer_id=?1 AND sender=?2 AND seen=0",
+        params![vid, sender],
+        |r| r.get(0),
+    )
+    .map_err(e)
+}
+
+/// One row per thread: volunteer id, messages, unread from the volunteer, last message time.
+pub fn ic_threads(c: &Connection) -> Res<Vec<(i64, i64, i64, i64)>> {
+    let mut s = c
+        .prepare(
+            "SELECT volunteer_id, COUNT(*), SUM(sender='vol' AND seen=0), MAX(created)
+             FROM intercom GROUP BY volunteer_id ORDER BY MAX(created) DESC",
+        )
+        .map_err(e)?;
+    let rows = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
 /// Removes an upload row and returns where its file was stored (a test file, or one sent by
