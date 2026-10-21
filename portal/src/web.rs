@@ -365,7 +365,7 @@ async fn root(State(st): St) -> Html<String> {
         "CAD Fixture Recipes",
         "",
         &format!(
-            r#"<h1>CAD Fixture Recipes</h1>
+            r#"<div class="landing"><h1>CAD Fixture Recipes</h1>
 <p class="lede">We're building open, clean-room readers for native CAD files (cadmpeg and SolidCraft). To test them we need small, known files made in the real apps: a block, a fillet, a flange, two parts with a mate, each changing one thing at a time. Volunteers make them from short recipes, and every file helps.</p>
 <div class="panel"><h2 style="margin-top:0">How it works</h2>{art}<ol class="howlist">
 <li><b>Get your personal link</b>: ask in Discord. It signs you in; there's no account or password.</li>
@@ -375,7 +375,7 @@ async fn root(State(st): St) -> Html<String> {
 {coverage}
 <div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion and SolidWorks, in any year. If you use something else, tell us in Discord which program and year: we'll add recipes for it.</p></div>
 {booklet}
-<p class="muted">Already helping and lost your link? Ask in Discord for a new one.</p>"#,
+<p class="muted">Already helping and lost your link? Ask in Discord for a new one.</p></div>"#,
             booklet = booklet_link(&st),
             art = WELCOME_ART,
         ),
