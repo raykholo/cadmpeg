@@ -43,12 +43,13 @@ Stored files are recorded relative to `FH_DATA`, so the data folder can move as 
 ## Install
 
 The box is on its own tailnet (`tailb5574c.ts.net`) and can't reach Forgejo, so the code goes
-over from aurora, which reaches the box on the LAN (`BOX` below is its ssh name):
+over from aurora, which reaches the box on the LAN (`fixtures-vm` in aurora's ssh config, `ray@192.168.1.236`). `/bin` (the decoders) is left alone:
 
 ```sh
 # on aurora, from the checkout of main
 rsync -a --delete --exclude target --exclude data --exclude incoming --exclude TRACKER.md \
-  ~/Documents/cad-fixture-recipes/ BOX:/opt/fixture-portal/
+  --exclude /bin --exclude .git --exclude 'grabcad-*' \
+  ~/Documents/cad-fixture-recipes/ fixtures-vm:/opt/fixture-portal/
 # on the box
 cd /opt/fixture-portal/portal && cargo build --release
 sudo deploy/install.sh                      # fresh, empty data
