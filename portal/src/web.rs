@@ -167,6 +167,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/v/{token}/about", get(vol_about))
         .route("/v/{token}/apps", get(vol_apps_page).post(vol_apps))
         .route("/v/{token}/flow/{app}", get(vol_flow).post(vol_flow_version))
+        .route("/v/{token}/flow/{app}/check", post(vol_version_check))
         .route("/v/{token}/toc/{app}", get(vol_toc))
         .route("/v/{token}/step/{step}", get(vol_step))
         .route("/v/{token}/step/{step}/upload", post(vol_upload))
@@ -1021,6 +1022,74 @@ pub fn migrate_flow_years(c: &Connection) -> Result<usize, String> {
     Ok(moved)
 }
 
+/// How long a confirmed app build counts as this session's.
+const VERSION_SESSION_SECS: i64 = 6 * 3600;
+
+/// Whether to ask "still this build?" before the next upload: only for apps that update
+/// themselves (Fusion), once per session of work.
+fn version_stale(v: &Volunteer, app: App) -> bool {
+    if app.kind != Kind::Fusion {
+        return false;
+    }
+    let checked = card_json(v).pointer(&format!("/checked/{}", app.key())).and_then(|x| x.as_i64()).unwrap_or(0);
+    db::now() - checked > VERSION_SESSION_SECS
+}
+
+fn version_check_html(v: &Volunteer, app: App, back: &str) -> String {
+    let card = card_json(v);
+    let detail = card.pointer(&format!("/details/{}", app.key())).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    format!(
+        r#"<div class="dropzone vcheck"><div class="big">Still {label} {d}?</div>
+<p>{label} updates itself, so before you start: open <b>Help → About</b> and check the build. We note it on every file, so we know if a set was made with two builds.</p>
+<form method="post" action="{act}" class="vform"><input type="hidden" name="back" value="{back}"><label for="vver">{label} build</label><input type="text" id="vver" name="version" required maxlength="200" value="{d}" placeholder="e.g. 2705.1.30"><button>That's my build</button></form></div>"#,
+        label = app.kind.label(),
+        d = esc(&detail),
+        act = vurl(v, &format!("/flow/{}/check", app.key())),
+        back = esc(back),
+    )
+}
+
+#[derive(Deserialize)]
+struct CheckForm {
+    version: String,
+    back: Option<String>,
+}
+
+/// "That's my build": confirms (or changes) the app build for this session. A change keeps the
+/// old build in the card's history, so files made before it stay labelled with it.
+async fn vol_version_check(State(st): St, Path((token, app)): Path<(String, String)>, Form(f): Form<CheckForm>) -> R {
+    let v = st.volunteer(&token)?;
+    let app = app_of(&v, &app)?;
+    let ver = truncate(f.version.trim(), 200);
+    if ver.is_empty() {
+        return Err(bad("Please give the build from Help → About."));
+    }
+    let mut card = card_json(&v);
+    for obj in ["versions", "details", "checked", "version_history"] {
+        if !card.get(obj).map(|x| x.is_object()).unwrap_or(false) {
+            card[obj] = serde_json::json!({});
+        }
+    }
+    let k = app.key();
+    let old = card["details"].get(&k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    if old != ver {
+        if !old.is_empty() {
+            if !card["version_history"].get(&k).map(|x| x.is_array()).unwrap_or(false) {
+                card["version_history"][&k] = serde_json::json!([]);
+            }
+            if let Some(h) = card["version_history"][&k].as_array_mut() {
+                h.push(serde_json::json!({"build": old, "until": db::now()}));
+            }
+        }
+        card["details"][&k] = serde_json::Value::String(ver.clone());
+        card["versions"][&k] = serde_json::Value::String(format!("{} {ver}", app.label()));
+    }
+    card["checked"][&k] = serde_json::Value::from(db::now());
+    db::set_card(&*st.conn()?, v.id, &card.to_string())?;
+    let back = f.back.filter(|b| Step::parse(b).is_some_and(|s| s.app == app)).map(|b| format!("/step/{b}")).unwrap_or_default();
+    Ok(Redirect::to(&vurl(&v, &back)).into_response())
+}
+
 /// The backup folder we suggest for a flow, e.g. "Fixtures-Inventor-2025".
 fn folder_name(_v: &Volunteer, app: App) -> String {
     format!("Fixtures-{}", app.label().replace(' ', "-"))
@@ -1758,6 +1827,14 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         
         return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
     }
+    // Fusion updates itself: once a session, confirm the build before dropping files.
+    if version_stale(&v, s.app) {
+        drop_col.push_str(&version_check_html(&v, s.app, &s.key()));
+        drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, true));
+        drop_col.push_str("</div>");
+        body.push_str(&format!(r#"<div class="stepgrid{}">{steps_col}{fig_col}{drop_col}</div>"#, if figs.is_empty() { " nofig" } else { "" }));
+        return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
+    }
     let accept: Vec<String> = s.extensions().iter().map(|e| format!(".{e}")).collect();
     drop_col.push_str(&format!(
         r#"<div class="dropzone" id="drop">{UPLOAD_ICON}<div class="big">{verb}</div><div class="name">{name}</div>
@@ -1880,6 +1957,9 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
             let names: Vec<String> = blockers.iter().map(|b| b.file_id()).collect();
             return Err(bad(&format!("{} starts from {}. Do that first.", s.file_id(), names.join(" and "))));
         }
+    }
+    if version_stale(&v, s.app) {
+        return Err(bad(&format!("Please confirm your {} build first (Help → About), on this file's page.", s.app.kind.label())));
     }
     let parts = read_multipart(mp, "file", MAX_CAD_BYTES).await?;
     let (orig, bytes) = parts.file.ok_or_else(|| bad("Pick a file to upload."))?;
@@ -2112,6 +2192,7 @@ pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &S
             outcome: &outcome_json,
             note: up.note,
             booklet: up.booklet,
+            app_version: card_versions(v).get(&s.app.key()).map(String::as_str),
         },
     )?;
     Ok(id)
@@ -2508,6 +2589,31 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
             aurl(&st, &format!("/v/{}/redo/{}/withdraw", esc(&v.handle), r.id))
         ));
     }
+    // The builds each set was made with; more than one is worth knowing about.
+    let mut builds = String::new();
+    for app in steps::parse_apps(&v.apps) {
+        let mut seen: Vec<(String, usize)> = Vec::new();
+        for u in p.latest.values().filter(|u| Step::parse(&u.step).is_some_and(|s| s.app == app)) {
+            let b = u.app_version.clone().unwrap_or_else(|| "not recorded".into());
+            match seen.iter_mut().find(|(x, _)| *x == b) {
+                Some((_, n)) => *n += 1,
+                None => seen.push((b, 1)),
+            }
+        }
+        if seen.is_empty() {
+            continue;
+        }
+        let list: Vec<String> = seen.iter().map(|(b, n)| format!("{} ({n})", esc(b))).collect();
+        builds.push_str(&format!(
+            r#"<li><b>{}</b>: {}{}</li>"#,
+            esc(&app.label()),
+            list.join(", "),
+            if seen.iter().filter(|(b, _)| b != "not recorded").count() > 1 { r#" <span class="note">more than one build</span>"# } else { "" }
+        ));
+    }
+    if !builds.is_empty() {
+        body.push_str(&format!("<h2>Builds used</h2><ul>{builds}</ul>"));
+    }
     body.push_str(&format!(
         r#"<h2>Files ({} / {} done)</h2><div class="tbl"><table><thead><tr><th>Step</th><th>Status</th><th>Latest</th><th>Measured</th><th>Notes</th></tr></thead><tbody>"#,
         p.done_count(),
@@ -2738,6 +2844,7 @@ mod tests {
             outcome: "{}",
             note: None,
             booklet: "v1.2",
+            app_version: None,
         };
         assert!(db::insert_upload(c, &u).is_ok());
     }
@@ -2759,6 +2866,7 @@ mod tests {
                 outcome: "{}",
                 note: None,
                 booklet: "1.8",
+                app_version: None,
             };
             db::insert_upload(&c, &u).unwrap();
         }
@@ -2801,6 +2909,24 @@ mod tests {
         assert_eq!(steps, ["inventor-2025:P01a", "fusion:F01a"]);
         assert_eq!(card_versions(&v).get("inventor-2025").map(String::as_str), Some("Inventor 2025 (2025.5)"));
         assert_eq!(folder_name(&v, App::from_key("inventor-2025").unwrap()), "Fixtures-Inventor-2025");
+    }
+
+    #[test]
+    fn fusion_asks_for_its_build_once_a_session() {
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "fb", &"4".repeat(64)).unwrap();
+        let fusion = App { kind: Kind::Fusion, year: None };
+        let inv = App::from_key("inventor-2025").unwrap();
+        let mut v = db::volunteer_by_handle(&c, "fb").unwrap().unwrap();
+        v.card = Some(r#"{"details":{"fusion":"2705.1.30"}}"#.into());
+        assert!(version_stale(&v, fusion), "never confirmed");
+        assert!(!version_stale(&v, inv), "Inventor isn't asked");
+        v.card = Some(format!(r#"{{"checked":{{"fusion":{}}}}}"#, db::now() - 60));
+        assert!(!version_stale(&v, fusion));
+        v.card = Some(format!(r#"{{"checked":{{"fusion":{}}}}}"#, db::now() - VERSION_SESSION_SECS - 1));
+        assert!(version_stale(&v, fusion), "a new session asks again");
+        let html = version_check_html(&v, fusion, "fusion:F12a");
+        assert!(html.contains("Help → About") && html.contains("/me/flow/fusion/check"));
     }
 
     #[test]

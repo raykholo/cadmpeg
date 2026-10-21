@@ -256,6 +256,11 @@ figcaption b{color:var(--fg)}
 .years{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 10px}
 .yearbox{margin:0;font-variant-numeric:tabular-nums}
 .yeardetail[hidden]{display:none}
+.dropcol .dropzone.vcheck{border-style:solid;border-color:var(--warn);background:var(--warn-soft)}
+.vcheck p{max-width:42ch}
+.vform{display:flex;flex-wrap:wrap;gap:8px;align-items:end;justify-content:center}
+.vform label{width:100%;text-align:center;margin:0}
+.vform input{width:200px}
 #ic{position:fixed;right:20px;bottom:20px;z-index:51;font-size:15px}
 #ic-btn{border-radius:999px;padding:12px 18px;box-shadow:0 6px 20px rgba(0,0,0,.18);background:var(--redo);border-color:var(--redo)}
 .ic-badge{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--bad);color:#fff;font-size:.8rem;line-height:20px;text-align:center}
