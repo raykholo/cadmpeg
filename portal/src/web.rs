@@ -323,11 +323,26 @@ async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::midd
     next.run(req).await
 }
 
+/// The public front page: what the project is, how helping works, what's still needed.
 async fn root(State(st): St) -> Html<String> {
+    let coverage = st.conn().map(|c| coverage_html(&c, &[])).unwrap_or_default();
     Html(page(
-        "Portal",
+        "CAD Fixture Recipes",
         "",
-        &format!("<h1>CAD Fixture Recipes portal</h1><p>This site works with a personal link. If you are helping out and lost yours, ask in Discord for a new one.</p>{}", booklet_link(&st)),
+        &format!(
+            r#"<h1>CAD Fixture Recipes</h1>
+<p class="lede">We're building open, clean-room readers for native CAD files (cadmpeg and SolidCraft). To test them we need small, known files made in the real apps: a block, a fillet, a flange, two parts with a mate, each changing one thing at a time. Volunteers make them from short recipes, and every file helps.</p>
+<div class="panel"><h2 style="margin-top:0">How it works</h2><ol class="howlist">
+<li><b>Get your personal link</b> from Ray on Discord. It signs you in; there's no account or password.</li>
+<li><b>Pick your app and year.</b> The portal walks you through each file, one per screen, with the recipe and a drawing. About 15 to 45 minutes, depending on how far you go; partial sets are welcome.</li>
+<li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
+</ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
+{coverage}
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion and SolidWorks, in any year. If you use something else, tell Ray on Discord which program and year: we'll add recipes for it.</p></div>
+{booklet}
+<p class="muted">Already helping and lost your link? Ask in Discord for a new one.</p>"#,
+            booklet = booklet_link(&st),
+        ),
     ))
 }
 
@@ -525,7 +540,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         return Ok(Html(card_page(&v, &content.booklet)).into_response());
     }
     if steps::parse_apps(&v.apps).is_empty() {
-        return Ok(Html(apps_page(&v)).into_response());
+        return Ok(Html(apps_page(&v, &coverage_html(&*st.conn()?, &steps::parse_apps(&v.apps)))).into_response());
     }
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
@@ -620,6 +635,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             "Your files: private, testing only. Change"
         }
     ));
+    body.push_str(&coverage_html(&*st.conn()?, &steps::parse_apps(&v.apps)));
     let qs_general: Vec<Question> = qs.iter().filter(|q| q.step == "general").cloned().collect();
     // Trusted volunteers have the team chat for anything general.
     if !v.trusted {
@@ -874,7 +890,60 @@ async fn vol_about(State(st): St, Path(token): Path<String>) -> R {
     Ok(Html(card_page(&v, &st.content().booklet)).into_response())
 }
 
-fn apps_page(v: &Volunteer) -> String {
+/// Which app years the project has, across everyone: people and files per set, and the years
+/// nobody has yet. Counts only, never names.
+fn coverage_html(c: &Connection, mine: &[App]) -> String {
+    let Ok((apps, steps)) = db::coverage_rows(c) else { return String::new() };
+    let mut people: HashMap<App, usize> = HashMap::new();
+    for list in &apps {
+        for a in steps::parse_apps(list) {
+            *people.entry(a).or_default() += 1;
+        }
+    }
+    let mut files: HashMap<App, usize> = HashMap::new();
+    for row in &steps {
+        let step = row.split_once(' ').map(|(_, s)| s).unwrap_or("");
+        if let Some(s) = Step::parse(step) {
+            *files.entry(s.app).or_default() += 1;
+        }
+    }
+    let mut chips = String::new();
+    let mut wanted = Vec::new();
+    for kind in Kind::ALL {
+        let flows: Vec<App> = if kind.years().is_empty() {
+            vec![App { kind, year: None }]
+        } else {
+            kind.years().into_iter().map(|y| App { kind, year: Some(y) }).collect()
+        };
+        let mut missing = Vec::new();
+        for a in flows {
+            let (p, f) = (people.get(&a).copied().unwrap_or(0), files.get(&a).copied().unwrap_or(0));
+            if p == 0 && f == 0 {
+                missing.push(a.year.map(|y| y.to_string()).unwrap_or_else(|| a.label()));
+                continue;
+            }
+            chips.push_str(&format!(
+                r#"<span class="cov{}"><b>{}</b> {} {}, {} file{}</span>"#,
+                if mine.contains(&a) { " mine" } else { "" },
+                esc(&a.label()),
+                p,
+                if p == 1 { "person" } else { "people" },
+                f,
+                if f == 1 { "" } else { "s" }
+            ));
+        }
+        if !missing.is_empty() && !kind.years().is_empty() {
+            wanted.push(format!("<b>{}</b> {}", kind.label(), missing.join(", ")));
+        }
+    }
+    format!(
+        r#"<div class="panel coverage"><h2 style="margin-top:0">Who's making what</h2><p class="muted">Every app and year we have so far, across all helpers{}. Each year stores files a little differently, so a year nobody has yet is especially welcome.</p><div class="covs">{chips}</div>{}</div>"#,
+        if mine.is_empty() { "" } else { " (yours are outlined)" },
+        if wanted.is_empty() { String::new() } else { format!(r#"<p class="wanted"><span class="muted">Nobody has yet:</span> {}</p>"#, wanted.join(" · ")) }
+    )
+}
+
+fn apps_page(v: &Volunteer, coverage: &str) -> String {
     let have: Vec<String> = steps::parse_apps(&v.apps).into_iter().map(|a| a.key()).collect();
     let card = card_json(v);
     let field = |obj: &str, k: &str| card.pointer(&format!("/{obj}/{k}")).and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -928,7 +997,7 @@ fn apps_page(v: &Volunteer) -> String {
         &top_right(v),
         &format!(
             r#"<h1>Which apps, and which years?</h1><p>Pick each app and year you can use. The year matters a lot to us: each year stores files a little differently, and that's exactly what we're testing. If you have two years of Inventor, tick both: you'll get two separate sets, "Inventor 2022" and "Inventor 2025".</p>
-<form method="post" action="{}">{boxes}<div class="row"><button>Continue</button></div></form>
+{coverage}<form method="post" action="{}">{boxes}<div class="row"><button>Continue</button></div></form>
 <script>document.querySelectorAll("input[data-year]").forEach(function(c){{var d=document.querySelector('.yeardetail[data-for="'+c.dataset.year+'"]');c.addEventListener("change",function(){{if(d)d.hidden=!c.checked}})}});</script>"#,
             vurl(v, "/apps")
         ),
@@ -937,7 +1006,7 @@ fn apps_page(v: &Volunteer) -> String {
 
 async fn vol_apps_page(State(st): St, Path(token): Path<String>) -> R {
     let v = st.volunteer(&token)?;
-    Ok(Html(apps_page(&v)).into_response())
+    Ok(Html(apps_page(&v, &coverage_html(&*st.conn()?, &steps::parse_apps(&v.apps)))).into_response())
 }
 
 async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMap<String, String>>) -> R {
@@ -2946,6 +3015,31 @@ mod tests {
         let html = version_check_html(&v, fusion, "fusion:F12a");
         assert!(html.contains("Help → About") && html.contains("/me/flow/fusion/check") && html.contains("update since your last visit"));
         assert!(!html.contains(r#"value="2705"#), "the build is pasted fresh, not pre-filled");
+    }
+
+    #[test]
+    fn coverage_counts_people_and_files_per_app_year_without_names() {
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        for (h, apps) in [("one", "inventor-2025,fusion"), ("two", "inventor-2022,inventor-2025"), ("three", "")] {
+            db::create_volunteer(&c, h, &format!("{h:0>64}")).unwrap();
+            let v = db::volunteer_by_handle(&c, h).unwrap().unwrap();
+            db::set_apps(&c, v.id, apps).unwrap();
+        }
+        let one = db::volunteer_by_handle(&c, "one").unwrap().unwrap();
+        fake_upload(&c, one.id, "inventor-2025:P01a");
+        fake_upload(&c, one.id, "inventor-2025:P01a");
+        fake_upload(&c, one.id, "fusion:F01a");
+        db::create_volunteer(&c, "demo", &"d".repeat(64)).unwrap();
+        let demo = db::volunteer_by_handle(&c, "demo").unwrap().unwrap();
+        db::set_apps(&c, demo.id, "solidworks-2024,fusion").unwrap();
+        fake_upload(&c, demo.id, "fusion:F02a");
+        db::set_setting(&c, "test_accounts", "demo").unwrap();
+        let html = coverage_html(&c, &[App::from_key("inventor-2022").unwrap()]);
+        assert!(!html.contains("SolidWorks 2024</b>"), "test accounts don't count: {html}");
+        assert!(html.contains("<b>Inventor 2025</b> 2 people, 1 file"), "{html}");
+        assert!(html.contains(r#"<span class="cov mine"><b>Inventor 2022</b> 1 person, 0 files"#), "{html}");
+        assert!(html.contains("<b>Fusion</b> 1 person, 1 file"));
+        assert!(html.contains("Nobody has yet") && html.contains("2023") && !html.contains("one") && !html.contains("two"));
     }
 
     #[test]

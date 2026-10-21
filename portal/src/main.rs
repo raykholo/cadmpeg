@@ -28,6 +28,8 @@ const USAGE: &str = "usage: fixture-portal <command>
                           check and record a folder of files a volunteer sent before the
                           portal (P01a.ipt, F10a.f3z, …), in booklet order; --keep-note keeps
                           the ones that don't match, with that note
+  test-accounts list|add|remove HANDLE...
+                          accounts left out of the public coverage counts
   watch list|add|remove FILE...
                           files the team is waiting for (F13a …): an upload of one wakes
                           FH_WAKE_CMD with 'upload: HANDLE sent STEP (upload N)'
@@ -242,6 +244,20 @@ async fn run() -> Result<(), String> {
             for line in web::import_folder(&st, &v, &dir, &booklet, opt("--keep-note").as_deref(), opt("--flow").as_deref()).await? {
                 println!("{line}");
             }
+            Ok(())
+        }
+        "test-accounts" => {
+            // Handles left out of the public "who's making what" counts (demo and test accounts).
+            let mut list: Vec<String> = db::setting(&conn, "test_accounts")?.unwrap_or_default().split(',').filter(|x| !x.is_empty()).map(str::to_string).collect();
+            let given: Vec<String> = args.iter().skip(2).cloned().collect();
+            match args.get(1).map(String::as_str).unwrap_or("list") {
+                "add" => list.extend(given.into_iter().filter(|g| !list.contains(g)).collect::<Vec<_>>()),
+                "remove" => list.retain(|h| !given.contains(h)),
+                "list" => {}
+                _ => return Err("test-accounts list | add HANDLE… | remove HANDLE…".into()),
+            }
+            db::set_setting(&conn, "test_accounts", &list.join(","))?;
+            println!("test accounts: {}", if list.is_empty() { "none".into() } else { list.join(" ") });
             Ok(())
         }
         "watch" => {

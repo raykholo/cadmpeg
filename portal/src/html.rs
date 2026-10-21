@@ -256,6 +256,12 @@ figcaption b{color:var(--fg)}
 .years{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 10px}
 .yearbox{margin:0;font-variant-numeric:tabular-nums}
 .yeardetail[hidden]{display:none}
+.covs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.cov{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:.92rem;background:var(--panel)}
+.cov.mine{border:2px solid var(--accent)}
+.wanted{margin:6px 0 0;font-size:.92rem}
+.lede{font-size:1.08rem;max-width:62ch}
+.howlist{margin:6px 0;padding-left:22px}.howlist li{margin:6px 0}
 .dropcol .dropzone.vcheck{border-style:solid;border-color:var(--warn);background:var(--warn-soft)}
 .vcheck p{max-width:42ch}
 .vform{display:flex;flex-wrap:wrap;gap:8px;align-items:end;justify-content:center}

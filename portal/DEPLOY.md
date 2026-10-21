@@ -71,7 +71,7 @@ and listen on loopback only, so nothing is open on the LAN.
 
 | Address | Goes to | Who |
 |---|---|---|
-| `https://fixtures.<tailnet>.ts.net` (443, Funnel) | Caddy 127.0.0.1:8080: `/v/*`, `/me/*` and `/booklet.pdf` only, 404 for the rest | everyone |
+| `https://fixtures.<tailnet>.ts.net` (443, Funnel) | Caddy 127.0.0.1:8080: the front page `/`, `/v/*`, `/me/*` and `/booklet.pdf` only, 404 for the rest | everyone |
 | `https://fixtures.<tailnet>.ts.net:8443` | portal 127.0.0.1:8787, all of it (admin) | tailnet only |
 
 ```sh
