@@ -119,16 +119,29 @@ Stop the old site once the new one answers, so nobody uploads to both.
    who's been sent one, and `admin-url`.
 7. Web Push keeps working across the move (the VAPID key is in the database). Stop the old site.
 
-## Update
+## Update (no gap for volunteers)
+
+From the main checkout on aurora:
 
 ```sh
-# on aurora: the same rsync as in Install (only main, never a feature branch)
-# on the box
-cd /opt/fixture-portal/portal && cargo build --release && sudo systemctl restart fixture-portal
+portal/deploy/deploy.sh            # build, install a release, restart the two copies one at a time
+portal/deploy/deploy.sh --assets   # booklet, PDFs, expect.json only: no restart, the portal reloads them
 ```
 
-A booklet-only change (new `recipes.html` and PDF) needs no restart: the site reloads the booklet
-when the file changes, and `/booklet.pdf` serves the newest PDF.
+Two copies of the portal run, `fixture-portal@8787` and `fixture-portal@8788`, sharing the data
+folder (SQLite with a busy timeout). Caddy sends requests to a healthy one (`/healthz`, checked
+every second) and retries on the other while one restarts. On stop, a copy answers `/healthz`
+with 503, finishes what's in flight (an upload being checked completes), ends its chat streams
+(browsers reconnect to the other copy), then exits. `deploy.sh` builds the binary on aurora in a
+`rust:1-trixie` container (the VM's two cores keep serving), installs it as
+`/opt/fixture-portal/releases/<rev>` behind the `current` symlink, and restarts 8788, then 8787,
+each only after the other answers healthy. It keeps the last five releases; rolling back is
+`ln -sfn releases/<rev> current` and the same one-at-a-time restart.
+
+Caddy's admin listens on loopback (`127.0.0.1:2019`), so a Caddyfile change is applied with
+`docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`, no restart. Restarting
+the `tailscale` container drops the public site for a few seconds: avoid it while volunteers are
+active (the activity page shows who is).
 
 ## Backup
 
