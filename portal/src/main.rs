@@ -42,6 +42,8 @@ Environment (defaults in brackets):
   FH_DATA [./data]  FH_BOOKLET [../recipes.html]  FH_EXPECT [../expect.json]
   FH_BASE_URL [http://127.0.0.1:8787]  FH_ADMIN_BASE_URL [FH_BASE_URL]
   FH_CADMPEG_INVENTOR, FH_CADMPEG_F3D [cadmpeg]  FH_SOLIDCRAFT_CLI [solidcraft-cli]
+  FH_WAKE_CMD (run with the line 'intercom: HANDLE sent a message (thread N)' on a new intercom message;
+    on failure the line goes to FH_DATA/intercom-wake.queue)
   ANTHROPIC_API_KEY (turns on the AI helper), FH_MODEL [claude-opus-5-5], FH_EFFORT [medium]";
 
 fn env_path(k: &str, d: &str) -> PathBuf {
@@ -116,6 +118,8 @@ fn app_state(conn: rusqlite::Connection, data: PathBuf, admin: String) -> Result
         ai: ai::Ai::from_env(),
         admin_token: admin,
         checks: tokio::sync::Semaphore::new(web::MAX_CHECKS),
+        wake_cmd: std::env::var_os("FH_WAKE_CMD").map(PathBuf::from).filter(|p| !p.as_os_str().is_empty()),
+        last_wake: Mutex::new(std::collections::HashMap::new()),
     })
 }
 
