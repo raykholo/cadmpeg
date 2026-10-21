@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub struct Twin {
     pub letter: char,
     pub html: String,
+    /// Figure numbers this twin's change points to.
+    pub figs: Vec<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -20,7 +22,7 @@ pub struct Recipe {
     pub make_html: String,
     pub how_html: String,
     pub twins: Vec<Twin>,
-    /// Figure numbers the recipe points to.
+    /// Figure numbers the recipe's `a` points to (twins have their own).
     pub figs: Vec<u32>,
     /// Marked "High priority" in the booklet: the files we need most right now.
     pub priority: bool,
@@ -89,16 +91,20 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         const PRIO: &str = r#"<span class="prio">High priority</span>"#;
         let priority = make.contains(PRIO);
         let make = make.replace(PRIO, "");
-        let mut figs = Vec::new();
-        for f in fig_ref.captures_iter(cell).chain(fig_ref.captures_iter(twins_cell)) {
-            for g in [f.get(1), f.get(2)].into_iter().flatten() {
-                if let Ok(n) = g.as_str().parse::<u32>() {
-                    if !figs.contains(&n) {
-                        figs.push(n);
+        let figs_in = |text: &str| {
+            let mut figs = Vec::new();
+            for f in fig_ref.captures_iter(text) {
+                for g in [f.get(1), f.get(2)].into_iter().flatten() {
+                    if let Ok(n) = g.as_str().parse::<u32>() {
+                        if !figs.contains(&n) {
+                            figs.push(n);
+                        }
                     }
                 }
             }
-        }
+            figs
+        };
+        let figs = figs_in(cell);
         let mut twins = Vec::new();
         if twins_cell.trim() != "none" {
             for part in twins_cell.split(" · ") {
@@ -108,7 +114,8 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
                         .and_then(|m| m.as_str().chars().next())
                         .unwrap_or('?');
                     let html = t.get(2).map(|m| m.as_str().to_string()).unwrap_or_default();
-                    twins.push(Twin { letter, html });
+                    let figs = figs_in(&html);
+                    twins.push(Twin { letter, html, figs });
                 }
             }
         }
@@ -180,6 +187,8 @@ mod tests {
         let s02 = b.recipe("S02").expect("S02");
         assert_eq!(s02.twins.len(), 4);
         assert!(s02.figs.contains(&3) && s02.figs.contains(&4));
+        let twin_figs: Vec<Vec<u32>> = s02.twins.iter().map(|t| t.figs.clone()).collect();
+        assert_eq!(twin_figs, [vec![], vec![], vec![3], vec![4]]);
         assert_eq!(b.figures.len(), 5);
         assert!(b.fig_defs.contains("lshape"));
         assert!(b.sw_table.contains("Hole Wizard"));

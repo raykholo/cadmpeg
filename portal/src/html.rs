@@ -141,12 +141,27 @@ body.dragging #dragveil{display:block}
 #hw-drop.has{border-style:solid;border-color:var(--accent);color:var(--fg)}
 #hw-form .row{margin:0;justify-content:space-between}
 #hw-form .err{color:var(--bad);font-size:.88rem}
-#hw.inline{position:static;z-index:auto;flex:1 1 0;min-height:250px;display:flex;font-size:inherit}
-#hw.inline #hw-panel{position:static;width:auto;max-width:none;height:auto;flex:1;box-shadow:none;border-radius:12px}
-#hw.inline .hw-head{padding:8px 12px}
+#hw.inline{position:static;z-index:auto;display:flex;flex-direction:column;gap:6px;font-size:inherit}
+#hw.inline #hw-panel{position:static;width:auto;max-width:none;height:min(380px,50vh);box-shadow:none;border-radius:12px}
+#hw.inline #hw-panel[hidden]{display:none}
+#hw.inline .hw-head{display:none}
 #hw.inline #hw-text{min-height:44px}
-.dropcol .dropzone{flex:0 0 auto;min-height:170px;padding:14px;gap:6px}
-.dropcol .dropzone svg{width:44px;height:44px}
+#hw.inline .hw-toggle{align-self:flex-start;background:transparent;border:0;border-radius:0;padding:4px 0;color:var(--accent);font-weight:600;box-shadow:none;position:relative}
+.hw-toggle .dot{position:absolute;top:2px;right:-14px;width:10px;height:10px;border-radius:50%;background:var(--bad);display:none}
+#hw.inline.unread .hw-toggle .dot{display:block}
+#hw-drop{border:0;padding:0;text-align:left;font-size:.88rem}
+#hw-drop .pick{display:inline}
+#hw-drop.over{outline:2px dashed var(--accent);outline-offset:4px;background:transparent}
+#hw-drop.has{color:var(--fg)}
+.dz-actions{display:flex;gap:8px;align-items:center;justify-content:center}
+.pick{font-weight:600;color:var(--accent);cursor:pointer;margin:0}
+.linkish{background:transparent;border:0;padding:0;color:var(--accent);font-weight:600;cursor:pointer;font-size:inherit}
+#cad-note{width:min(420px,100%)}
+.redo-line{margin:0 0 10px;padding:8px 12px;border-left:4px solid var(--redo);background:var(--redo-soft);border-radius:6px}
+.redo-line .muted{font-size:.88rem}
+.how-note{margin:8px 0 0;padding-top:8px;border-top:1px solid var(--line);font-size:.95rem;color:var(--muted)}
+.how-note b{color:var(--fg)}
+.figcol .coords{margin-top:auto}
 "#;
 
 pub fn ago(t: i64) -> String {
