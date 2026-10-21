@@ -52,6 +52,10 @@ pub fn open(path: &Path) -> Res<Connection> {
          CREATE TABLE IF NOT EXISTS sessions(
            sid_hash TEXT PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
            created INTEGER NOT NULL, last_used INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS events(
+           id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+           kind TEXT NOT NULL, detail TEXT NOT NULL, created INTEGER NOT NULL);
+         CREATE INDEX IF NOT EXISTS events_by_vol ON events(volunteer_id, id);
          CREATE TABLE IF NOT EXISTS push_subs(
            id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
            endpoint TEXT UNIQUE NOT NULL, p256dh TEXT NOT NULL, auth TEXT NOT NULL, created INTEGER NOT NULL);",
@@ -379,6 +383,35 @@ pub fn coverage_rows(c: &Connection) -> Res<(Vec<String>, Vec<String>)> {
         .and_then(|mut s| s.query_map([&tests], |r| r.get::<_, String>(0))?.collect())
         .map_err(e)?;
     Ok((apps, steps))
+}
+
+/// One line in the activity log: what a volunteer (or the team, for them) did.
+#[allow(dead_code)]
+#[derive(Clone, Debug)]
+pub struct Event {
+    pub id: i64,
+    pub volunteer_id: i64,
+    pub kind: String,
+    pub detail: String,
+    pub created: i64,
+}
+
+pub fn log_event(c: &Connection, vid: i64, kind: &str, detail: &str) -> Res<()> {
+    let detail: String = detail.chars().filter(|c| !c.is_control()).take(300).collect();
+    c.execute("INSERT INTO events(volunteer_id, kind, detail, created) VALUES(?1, ?2, ?3, ?4)", params![vid, kind, detail, now()])
+        .map_err(e)?;
+    Ok(())
+}
+
+/// The newest events first: all volunteers, or one.
+pub fn events(c: &Connection, vid: Option<i64>, limit: i64) -> Res<Vec<Event>> {
+    let mut s = c
+        .prepare("SELECT id, volunteer_id, kind, detail, created FROM events WHERE (?1 IS NULL OR volunteer_id = ?1) ORDER BY id DESC LIMIT ?2")
+        .map_err(e)?;
+    let rows = s
+        .query_map(params![vid, limit], |r| Ok(Event { id: r.get(0)?, volunteer_id: r.get(1)?, kind: r.get(2)?, detail: r.get(3)?, created: r.get(4)? }))
+        .map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
 }
 
 pub fn set_trusted(c: &Connection, vid: i64, on: bool) -> Res<()> {

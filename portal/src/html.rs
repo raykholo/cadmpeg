@@ -260,6 +260,9 @@ figcaption b{color:var(--fg)}
 .cov{display:inline-block;padding:4px 10px;border:1px solid var(--line);border-radius:999px;font-size:.92rem;background:var(--panel)}
 .cov.mine{border:2px solid var(--accent)}
 .wanted{margin:6px 0 0;font-size:.92rem}
+table.activity td.when{white-space:nowrap}
+.ev{display:inline-block;padding:0 8px;border-radius:999px;font-size:.8rem;background:var(--line);white-space:nowrap}
+.ev-upload{background:var(--accent-soft)}.ev-chat,.ev-question{background:var(--warn-soft)}.ev-reply,.ev-redo{background:var(--redo-soft)}.ev-sign-in,.ev-sign-out{background:#e8eef7}
 .lede{font-size:1.08rem;max-width:62ch}
 .howlist{margin:6px 0;padding-left:22px}.howlist li{margin:6px 0}
 .dropcol .dropzone.vcheck{border-style:solid;border-color:var(--warn);background:var(--warn-soft)}
