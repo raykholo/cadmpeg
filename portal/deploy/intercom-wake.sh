@@ -8,7 +8,9 @@ set -euo pipefail
 
 line=${1:?usage: intercom-wake.sh LINE}
 # Only the shape the portal sends, so nothing else can be pushed through here.
-[[ $line =~ ^intercom:\ [A-Za-z0-9_-]+\ sent\ a\ message\ \(thread\ [0-9]+\)$ ]] || exit 2
+intercom='^intercom: [A-Za-z0-9_-]+ sent a message \(thread [0-9]+\)$'
+upload='^upload: [A-Za-z0-9_-]+ sent [a-z]+(-[0-9]{4})?:[A-Z][0-9]{2}[a-z] \(upload [0-9]+\)$'
+[[ $line =~ $intercom || $line =~ $upload ]] || exit 2
 
 session=${FIXTURES_AGENT_SESSION:-solidcraft parts}
 push=${WAKE_PUSH:-$HOME/.local/share/sc-watch/vendor/wake-push.mjs}

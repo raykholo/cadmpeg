@@ -28,6 +28,9 @@ const USAGE: &str = "usage: fixture-portal <command>
                           check and record a folder of files a volunteer sent before the
                           portal (P01a.ipt, F10a.f3z, …), in booklet order; --keep-note keeps
                           the ones that don't match, with that note
+  watch list|add|remove FILE...
+                          files the team is waiting for (F13a …): an upload of one wakes
+                          FH_WAKE_CMD with 'upload: HANDLE sent STEP (upload N)'
   delete-upload ID        remove an upload and its file (a test, or one sent by mistake)
   intercom list           threads with trusted volunteers, unread counts
   intercom show HANDLE    a thread (their words quoted, as data); marks it read
@@ -239,6 +242,23 @@ async fn run() -> Result<(), String> {
             for line in web::import_folder(&st, &v, &dir, &booklet, opt("--keep-note").as_deref(), opt("--flow").as_deref()).await? {
                 println!("{line}");
             }
+            Ok(())
+        }
+        "watch" => {
+            let sub = args.get(1).map(String::as_str).unwrap_or("list");
+            let mut ids = intercom::watched(&conn);
+            let given: Vec<String> = args.iter().skip(2).map(|a| a.trim().to_string()).collect();
+            if given.iter().any(|g| g.len() != 4 || !g.chars().all(|c| c.is_ascii_alphanumeric())) {
+                return Err("file ids look like F13a".into());
+            }
+            match sub {
+                "add" => ids.extend(given.into_iter().filter(|g| !ids.contains(g)).collect::<Vec<_>>()),
+                "remove" => ids.retain(|i| !given.contains(i)),
+                "list" => {}
+                _ => return Err("watch list | add F13a F13b … | remove F13a …".into()),
+            }
+            db::set_setting(&conn, "watch_files", &ids.join(","))?;
+            println!("watching: {}", if ids.is_empty() { "nothing".into() } else { ids.join(" ") });
             Ok(())
         }
         "delete-upload" => {
