@@ -162,6 +162,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/", get(root))
         .route("/robots.txt", get(|| async { "User-agent: *\nDisallow: /\n" }))
         .route("/booklet.pdf", get(booklet_pdf))
+        .route("/og.png", get(|| async { ([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "public, max-age=86400")], OG_CARD) }))
         .route("/v/{token}", get(vol_home))
         .route("/v/{token}/card", post(vol_card))
         .route("/v/{token}/about", get(vol_about))
@@ -358,11 +359,28 @@ async fn signin(State(st): St, mut req: axum::extract::Request, next: axum::midd
     next.run(req).await
 }
 
+/// The social preview card (assets/og-card.html, rendered to PNG). Our own drawing.
+const OG_CARD: &[u8] = include_bytes!("../assets/og-card.png");
+
+/// Link-preview tags for the front page (Discord, chat apps, social sites).
+fn preview_tags() -> String {
+    let base = std::env::var("FH_BASE_URL").unwrap_or_default().trim_end_matches('/').to_string();
+    let (title, desc) = (
+        "CAD Fixture Recipes",
+        "Make tiny, known CAD files from short recipes in Inventor, Fusion, or SolidWorks. Each one is checked in seconds and helps test open readers for native CAD files.",
+    );
+    format!(
+        r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png"><meta name="theme-color" content="#1f6f5c">"##,
+        base = esc(&base),
+    )
+}
+
 /// The public front page: what the project is, how helping works, what's still needed.
 async fn root(State(st): St) -> Html<String> {
-    let coverage = st.conn().map(|c| coverage_html(&c, &[])).unwrap_or_default();
-    Html(page(
+    let coverage = st.conn().map(|c| coverage_html(&c, &st.content().booklet, &[])).unwrap_or_default();
+    Html(crate::html::page_full(
         "CAD Fixture Recipes",
+        &preview_tags(),
         "",
         &format!(
             r#"<div class="landing"><h1>CAD Fixture Recipes</h1>
@@ -373,12 +391,13 @@ async fn root(State(st): St) -> Html<String> {
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion and SolidWorks, in any year. If you use something else, tell us in Discord which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, and SolidWorks, in any year. If you use something else, tell us in Discord which program and year: we'll add recipes for it.</p></div>
 {booklet}
 <p class="muted">Already helping and lost your link? Ask in Discord for a new one.</p></div>"#,
             booklet = booklet_link(&st),
             art = WELCOME_ART,
         ),
+        false,
     ))
 }
 
@@ -556,7 +575,7 @@ fn chip_class(s: Status) -> &'static str {
 // ---------- volunteer pages ----------
 
 /// A volunteer's page address. Pages live under /me (the browser is signed in by a cookie),
-/// so the private link never shows in the address bar, history or screenshots.
+/// so the private link never shows in the address bar, history, or screenshots.
 fn vurl(_v: &Volunteer, rest: &str) -> String {
     format!("/me{rest}")
 }
@@ -576,7 +595,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         return Ok(Html(card_page(&v, &content.booklet)).into_response());
     }
     if steps::parse_apps(&v.apps).is_empty() {
-        return Ok(Html(apps_page(&v, &coverage_html(&*st.conn()?, &steps::parse_apps(&v.apps)))).into_response());
+        return Ok(Html(apps_page(&v, &coverage_html(&*st.conn()?, &st.content().booklet, &steps::parse_apps(&v.apps)))).into_response());
     }
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
@@ -671,7 +690,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             "Your files: private, testing only. Change"
         }
     ));
-    body.push_str(&coverage_html(&*st.conn()?, &steps::parse_apps(&v.apps)));
+    body.push_str(&coverage_html(&*st.conn()?, &st.content().booklet, &steps::parse_apps(&v.apps)));
     let qs_general: Vec<Question> = qs.iter().filter(|q| q.step == "general").cloned().collect();
     // Trusted volunteers have the team chat for anything general.
     if !v.trusted {
@@ -795,7 +814,7 @@ pub fn truncate(s: &str, n: usize) -> String {
     }
 }
 
-/// Three small pictures of the whole job: build, make the twin, upload and get checked.
+/// Three small pictures of the whole job: build, make the twin, and upload it to be checked.
 /// Our own drawings; no app screenshots or icons.
 const WELCOME_ART: &str = r##"<div class="steps3">
 <figure class="art"><svg viewBox="10 72 180 150" role="img" aria-label="A small block, 20 by 30 by 10 millimetres">
@@ -936,56 +955,80 @@ async fn vol_about(State(st): St, Path(token): Path<String>) -> R {
     Ok(Html(card_page(&v, &st.content().booklet)).into_response())
 }
 
-/// Which app years the project has, across everyone: people and files per set, and the years
-/// nobody has yet. Counts only, never names.
-fn coverage_html(c: &Connection, mine: &[App]) -> String {
+/// Which app years the project has, across everyone: per app a section, with a tile per year
+/// (helpers and how complete their sets are) or, for Fusion, one bar per helper's set. Counts
+/// only, never names.
+fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
     let Ok((apps, steps)) = db::coverage_rows(c) else { return String::new() };
-    let mut people: HashMap<App, usize> = HashMap::new();
-    for list in &apps {
+    // Who has which flow, and how many of its files each has sent.
+    let mut sets: HashMap<App, Vec<(i64, usize)>> = HashMap::new();
+    for (vid, list) in &apps {
         for a in steps::parse_apps(list) {
-            *people.entry(a).or_default() += 1;
+            sets.entry(a).or_default().push((*vid, 0));
         }
     }
-    let mut files: HashMap<App, usize> = HashMap::new();
-    for row in &steps {
-        let step = row.split_once(' ').map(|(_, s)| s).unwrap_or("");
+    for (vid, step) in &steps {
         if let Some(s) = Step::parse(step) {
-            *files.entry(s.app).or_default() += 1;
+            let e = sets.entry(s.app).or_default();
+            match e.iter_mut().find(|(v, _)| v == vid) {
+                Some((_, n)) => *n += 1,
+                None => e.push((*vid, 1)),
+            }
         }
     }
-    let mut chips = String::new();
-    let mut wanted = Vec::new();
+    let total = |a: App| steps::steps_for(b, &[a]).len().max(1);
+    let bar = |n: usize, t: usize| {
+        let pct = (n * 100 / t).min(100);
+        format!(r#"<span class="cbar"><i style="width:{pct}%"></i></span><span class="cnum">{n} of {t}</span>"#)
+    };
+    let mut out = String::new();
     for kind in Kind::ALL {
-        let flows: Vec<App> = if kind.years().is_empty() {
-            vec![App { kind, year: None }]
-        } else {
-            kind.years().into_iter().map(|y| App { kind, year: Some(y) }).collect()
-        };
-        let mut missing = Vec::new();
-        for a in flows {
-            let (p, f) = (people.get(&a).copied().unwrap_or(0), files.get(&a).copied().unwrap_or(0));
-            if p == 0 && f == 0 {
-                missing.push(a.year.map(|y| y.to_string()).unwrap_or_else(|| a.label()));
+        let mut body = String::new();
+        if kind.years().is_empty() {
+            let a = App { kind, year: None };
+            let mut list: Vec<(i64, usize)> = sets.get(&a).cloned().unwrap_or_default();
+            list.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+            for (i, (_, n)) in list.iter().enumerate() {
+                body.push_str(&format!(r#"<div class="cset"><span class="clabel">Set {}</span>{}</div>"#, i + 1, bar(*n, total(a))));
+            }
+            if list.is_empty() {
+                body.push_str(r#"<p class="muted">No sets yet.</p>"#);
+            }
+            body.push_str(&format!(
+                r#"<p class="cnote">{} updates every month and each build can store files a little differently, so several sets from different people are worth more than one.</p>"#,
+                kind.label()
+            ));
+            let cls = if mine.contains(&a) { " mine" } else { "" };
+            out.push_str(&format!(r#"<section class="capp{cls}"><h3>{} <span class="muted">{} set{}</span></h3>{body}</section>"#, kind.label(), list.len(), if list.len() == 1 { "" } else { "s" }));
+            continue;
+        }
+        let mut have = 0;
+        for y in kind.years() {
+            let a = App { kind, year: Some(y) };
+            let list = sets.get(&a).cloned().unwrap_or_default();
+            let cls = if mine.contains(&a) { " mine" } else { "" };
+            if list.is_empty() {
+                body.push_str(&format!(r#"<div class="ctile wanted{cls}"><b>{y}</b><span>wanted</span></div>"#));
                 continue;
             }
-            chips.push_str(&format!(
-                r#"<span class="cov{}"><b>{}</b> {} {}, {} file{}</span>"#,
-                if mine.contains(&a) { " mine" } else { "" },
-                esc(&a.label()),
-                p,
-                if p == 1 { "person" } else { "people" },
-                f,
-                if f == 1 { "" } else { "s" }
+            have += 1;
+            let best = list.iter().map(|(_, n)| *n).max().unwrap_or(0);
+            body.push_str(&format!(
+                r#"<div class="ctile{cls}"><b>{y}</b><span>{} helper{}</span>{}</div>"#,
+                list.len(),
+                if list.len() == 1 { "" } else { "s" },
+                bar(best, total(a))
             ));
         }
-        if !missing.is_empty() && !kind.years().is_empty() {
-            wanted.push(format!("<b>{}</b> {}", kind.label(), missing.join(", ")));
-        }
+        out.push_str(&format!(
+            r#"<section class="capp"><h3>{} <span class="muted">{have} of {} years</span></h3><div class="ctiles">{body}</div></section>"#,
+            kind.label(),
+            kind.years().len()
+        ));
     }
     format!(
-        r#"<div class="panel coverage"><h2 style="margin-top:0">Who's making what</h2><p class="muted">Every app and year we have so far, across all helpers{}. Each year stores files a little differently, so a year nobody has yet is especially welcome.</p><div class="covs">{chips}</div>{}</div>"#,
-        if mine.is_empty() { "" } else { " (yours are outlined)" },
-        if wanted.is_empty() { String::new() } else { format!(r#"<p class="wanted"><span class="muted">Nobody has yet:</span> {}</p>"#, wanted.join(" · ")) }
+        r#"<div class="panel coverage"><h2 style="margin-top:0">Who's making what</h2><p class="muted">Across all helpers{}. Each year stores files a little differently, so a "wanted" year is especially welcome. Bars show the most complete set.</p>{out}</div>"#,
+        if mine.is_empty() { "" } else { " (yours are outlined)" }
     )
 }
 
@@ -1052,7 +1095,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
 
 async fn vol_apps_page(State(st): St, Path(token): Path<String>) -> R {
     let v = st.volunteer(&token)?;
-    Ok(Html(apps_page(&v, &coverage_html(&*st.conn()?, &steps::parse_apps(&v.apps)))).into_response())
+    Ok(Html(apps_page(&v, &coverage_html(&*st.conn()?, &st.content().booklet, &steps::parse_apps(&v.apps)))).into_response())
 }
 
 async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMap<String, String>>) -> R {
@@ -1103,7 +1146,7 @@ async fn vol_apps(State(st): St, Path(token): Path<String>, Form(f): Form<HashMa
 }
 
 /// Volunteers set up before years were part of a flow have "inventor" with the year on their
-/// card; this makes it "inventor-2025" (their files, redos, skips and questions move with it).
+/// card; this makes it "inventor-2025" (their files, redos, skips, and questions move with it).
 /// Safe to run at every start.
 pub fn migrate_flow_years(c: &Connection) -> Result<usize, String> {
     let mut moved = 0;
@@ -2034,7 +2077,7 @@ async fn vol_thread(State(st): St, Path((token, key)): Path<(String, String)>) -
     Ok(Json(serde_json::json!({"html": html, "pending": pending, "answers": answers})).into_response())
 }
 
-/// Whether an uploaded file's name is `want`, ignoring case, spaces, dashes and underscores
+/// Whether an uploaded file's name is `want`, ignoring case, spaces, dashes, and underscores
 /// ("p04c v2.ipt" is "P04c-v2.ipt").
 fn same_name(got: &str, want: &str) -> bool {
     let norm = |n: &str| n.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect::<String>().to_ascii_lowercase();
@@ -2217,7 +2260,7 @@ pub struct Incoming<'a> {
     pub booklet: &'a str,
 }
 
-/// Stores a file, runs the automatic check and records the upload. Returns its id.
+/// Stores a file, runs the automatic check, and records the upload. Returns its id.
 pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &Step, up: Incoming<'_>) -> Result<i64, AppError> {
     let (orig, bytes) = (up.orig, up.bytes);
     // A few checks at a time; the rest wait their turn.
@@ -2331,7 +2374,7 @@ pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &S
             app_version: card_versions(v).get(&s.app.key()).map(String::as_str),
         },
     )?;
-    // A file the team is waiting for: wake them (handle, step and upload number only).
+    // A file the team is waiting for: wake them (handle, step, and upload number only).
     if crate::intercom::watched(&*st.conn()?).contains(&s.file_id()) {
         crate::intercom::send_wake(st, &crate::intercom::upload_wake_line(v, &s.key(), id));
     }
@@ -2417,7 +2460,7 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
     }
     let mut shot_path: Option<(String, &'static str, Vec<u8>)> = None;
     if let Some((_, bytes)) = parts.file {
-        let (mime, ext) = sniff_image(&bytes).ok_or_else(|| bad("Screenshots must be PNG, JPEG, GIF or WebP."))?;
+        let (mime, ext) = sniff_image(&bytes).ok_or_else(|| bad("Screenshots must be PNG, JPEG, GIF, or WebP."))?;
         let dir = st.data_dir.join("shots").join(safe_handle(&v.handle));
         std::fs::create_dir_all(&dir).map_err(|e| format!("storage: {e}"))?;
         let sha = hex(&Sha256::digest(&bytes));
@@ -2721,7 +2764,7 @@ async fn admin_activity(State(st): St, Path(atoken): Path<String>, Query(q): Que
     }
     filter.push_str("</p>");
     let body = format!(
-        r#"<h1>Activity{}</h1><p class="muted">Sign-ins, profile and app changes, build checks, uploads, keeps, skips, questions, chat, replies, redo requests and notification changes. Newest first; the latest {n}.</p>{filter}{}"#,
+        r#"<h1>Activity{}</h1><p class="muted">Sign-ins, profile and app changes, build checks, uploads, keeps, skips, questions, chat, replies, redo requests, and notification changes. Newest first; the latest {n}.</p>{filter}{}"#,
         who.map(|v| format!(": {}", esc(&v.handle))).unwrap_or_default(),
         activity_table(&st, &events, &vols, who.is_none())
     );
@@ -2732,7 +2775,7 @@ async fn admin_invite(State(st): St, Path(atoken): Path<String>, Form(f): Form<I
     st.admin(&atoken)?;
     let handle = f.handle.trim();
     if !valid_handle(handle) {
-        return Err(bad("Handles use letters, digits, - and _ only."));
+        return Err(bad("Handles use letters, digits, -, and _ only."));
     }
     let c = st.conn()?;
     if db::volunteer_by_handle(&c, handle)?.is_none() {
@@ -3147,27 +3190,33 @@ mod tests {
 
     #[test]
     fn coverage_counts_people_and_files_per_app_year_without_names() {
+        let content = load_content(std::path::Path::new("../recipes.html"), std::path::Path::new("../expect.json")).unwrap();
+        let b = &content.booklet;
         let c = db::open(std::path::Path::new(":memory:")).unwrap();
-        for (h, apps) in [("one", "inventor-2025,fusion"), ("two", "inventor-2022,inventor-2025"), ("three", "")] {
+        for (h, apps) in [("helperq", "inventor-2025,fusion"), ("helperz", "inventor-2022,inventor-2025,fusion"), ("helperx", "")] {
             db::create_volunteer(&c, h, &format!("{h:0>64}")).unwrap();
             let v = db::volunteer_by_handle(&c, h).unwrap().unwrap();
             db::set_apps(&c, v.id, apps).unwrap();
         }
-        let one = db::volunteer_by_handle(&c, "one").unwrap().unwrap();
+        let one = db::volunteer_by_handle(&c, "helperq").unwrap().unwrap();
         fake_upload(&c, one.id, "inventor-2025:P01a");
         fake_upload(&c, one.id, "inventor-2025:P01a");
         fake_upload(&c, one.id, "fusion:F01a");
+        fake_upload(&c, one.id, "fusion:F01b");
         db::create_volunteer(&c, "demo", &"d".repeat(64)).unwrap();
         let demo = db::volunteer_by_handle(&c, "demo").unwrap().unwrap();
         db::set_apps(&c, demo.id, "solidworks-2024,fusion").unwrap();
         fake_upload(&c, demo.id, "fusion:F02a");
         db::set_setting(&c, "test_accounts", "demo").unwrap();
-        let html = coverage_html(&c, &[App::from_key("inventor-2022").unwrap()]);
-        assert!(!html.contains("SolidWorks 2024</b>"), "test accounts don't count: {html}");
-        assert!(html.contains("<b>Inventor 2025</b> 2 people, 1 file"), "{html}");
-        assert!(html.contains(r#"<span class="cov mine"><b>Inventor 2022</b> 1 person, 0 files"#), "{html}");
-        assert!(html.contains("<b>Fusion</b> 1 person, 1 file"));
-        assert!(html.contains("Nobody has yet") && html.contains("2023") && !html.contains("one") && !html.contains("two"));
+        let fusion_total = steps::steps_for(b, &[App { kind: Kind::Fusion, year: None }]).len();
+        let html = coverage_html(&c, b, &[App::from_key("inventor-2022").unwrap()]);
+        assert!(html.contains("Fusion <span class=\"muted\">2 sets</span>"), "{html}");
+        assert!(html.contains(&format!("<span class=\"clabel\">Set 1</span><span class=\"cbar\"><i style=\"width:{}%\"></i></span><span class=\"cnum\">2 of {fusion_total}</span>", 200 / fusion_total)), "{html}");
+        assert!(html.contains(r#"<div class="ctile mine"><b>2022</b><span>1 helper</span>"#), "{html}");
+        assert!(html.contains(r#"<div class="ctile"><b>2025</b><span>2 helpers</span>"#), "{html}");
+        assert!(html.contains(r#"<div class="ctile wanted"><b>2024</b>"#) && html.contains("SolidWorks <span class=\"muted\">0 of"), "test accounts don't count: {html}");
+        assert!(!html.contains("helper") || !html.contains("helperq"), "no handles");
+        assert!(!html.contains("helperq") && !html.contains("helperz"));
     }
 
     #[test]

@@ -144,7 +144,7 @@ fn msg_json(m: &IcMessage, file_url: impl Fn(i64) -> String) -> serde_json::Valu
 /// Seconds between wakes for one thread.
 const WAKE_EVERY: u64 = 30;
 
-/// The one line a wake carries. Only the handle (letters, digits, - and _) and the thread
+/// The one line a wake carries. Only the handle (letters, digits, -, and _) and the thread
 /// number: the message itself never travels, so it can't reach anyone as an instruction.
 pub fn wake_line(v: &Volunteer) -> String {
     let h: String = v.handle.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
@@ -196,7 +196,7 @@ pub fn watched(c: &rusqlite::Connection) -> Vec<String> {
     db::setting(c, "watch_files").ok().flatten().map(|s| s.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()).unwrap_or_default()
 }
 
-/// The wake line for a watched upload: handle, step key and upload number only.
+/// The wake line for a watched upload: handle, step key, and upload number only.
 pub fn upload_wake_line(v: &Volunteer, step_key: &str, upload_id: i64) -> String {
     let h: String = v.handle.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
     format!("upload: {h} sent {step_key} (upload {upload_id})")

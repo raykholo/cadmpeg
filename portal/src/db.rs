@@ -367,20 +367,23 @@ pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
     .map_err(e)
 }
 
-/// Every volunteer's apps list and the steps they have files for (distinct per volunteer).
-pub fn coverage_rows(c: &Connection) -> Res<(Vec<String>, Vec<String>)> {
-    // Test accounts (setting "test_accounts", handles) don't count.
+/// For the coverage panel: each real volunteer's id and apps list, and each (volunteer, step)
+/// they have a file for. Test accounts (setting "test_accounts", handles) are left out.
+/// (volunteer id, text): an apps list, or a step key.
+pub type VolRows = Vec<(i64, String)>;
+
+pub fn coverage_rows(c: &Connection) -> Res<(VolRows, VolRows)> {
     let tests = setting(c, "test_accounts")?.unwrap_or_default();
     let apps = c
-        .prepare("SELECT apps FROM volunteers WHERE apps != '' AND instr(',' || ?1 || ',', ',' || handle || ',') = 0")
-        .and_then(|mut s| s.query_map([&tests], |r| r.get::<_, String>(0))?.collect())
+        .prepare("SELECT id, apps FROM volunteers WHERE apps != '' AND instr(',' || ?1 || ',', ',' || handle || ',') = 0")
+        .and_then(|mut s| s.query_map([&tests], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(e)?;
     let steps = c
         .prepare(
-            "SELECT DISTINCT u.volunteer_id || ' ' || u.step FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
+            "SELECT DISTINCT u.volunteer_id, u.step FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
              WHERE instr(',' || ?1 || ',', ',' || v.handle || ',') = 0",
         )
-        .and_then(|mut s| s.query_map([&tests], |r| r.get::<_, String>(0))?.collect())
+        .and_then(|mut s| s.query_map([&tests], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(e)?;
     Ok((apps, steps))
 }

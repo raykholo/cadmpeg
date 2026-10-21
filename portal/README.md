@@ -30,7 +30,7 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
 - **High priority:** a recipe marked High priority in the booklet comes first in the flow (before
   redos), with a badge on its screens and a line on the progress page.
 - **Admin page:** volunteers and their progress, questions waiting for a person (answer in place),
-  recent uploads with results, each volunteer's card, files, measurements and decoder logs.
+  recent uploads with results, each volunteer's card, files, measurements, and decoder logs.
 
 The site reads `../recipes.html` directly (and re-reads it when it changes), so the booklet and
 the site always agree. Expected values live in `../expect.json`, keyed by file id.
@@ -77,7 +77,7 @@ a session asks for the link.
 
 A volunteer marked trusted (`fixture-portal intercom trust HANDLE on`, or the button on the admin
 intercom page) gets a "Team chat" drawer on every page of their portal: one thread for everything,
-kept in the database, with an unread badge, attachments (a screenshot or a CAD file, 50 MB) and a
+kept in the database, with an unread badge, attachments (a screenshot or a CAD file, 50 MB), and a
 small markdown subset (`**bold**`, `` `code` ``, links, "- " lists); everything else is escaped.
 New messages arrive by server-sent events (polling every 15 s if those fail). Limits: 20 messages
 an hour, 4 KB each, attachments count toward the 2 GB per volunteer. Others never see it: every

@@ -53,4 +53,4 @@ decoders (`run-local.sh` points at them); without them every upload reads "could
 - Include: the page or file, steps to reproduce, what you expected, what happened, and a
   screenshot for anything visual (from a test volunteer, never a real one).
 - Labels: `portal`, `booklet`, `checker`, `expected-values`, `docs`; plus `bug` or `idea`.
-- Never paste volunteer names, handles, links (tokens) or their files into an issue.
+- Never paste volunteer names, handles, links (tokens), or their files into an issue.
