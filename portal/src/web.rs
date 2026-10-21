@@ -520,7 +520,10 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         }
     ));
     let qs_general: Vec<Question> = qs.iter().filter(|q| q.step == "general").cloned().collect();
-    body.push_str(&widget(&v, "general", "General question", &qs_general, st.ai.is_some()));
+    // Trusted volunteers have the team chat for anything general.
+    if !v.trusted {
+        body.push_str(&widget(&v, "general", "General question", &qs_general, st.ai.is_some(), false));
+    }
     Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
 }
 
@@ -712,7 +715,7 @@ fn card_page(v: &Volunteer, b: &Booklet) -> String {
 <li>One file per screen, in order. Most take 1 to 3 minutes.</li>
 <li>Upload each file on its screen as you go, and keep a copy of every file in one folder as a backup.</li>
 <li>Do as many as you like and stop anytime. This link remembers where you were.</li>
-<li>Stuck? The <b>Questions</b> button in the bottom-right corner takes a question and a screenshot.</li>
+<li>Stuck? Each file's screen has a <b>Questions</b> box under the drop zone; it takes a question and a screenshot.</li>
 </ul></div>
 <h2>The rules</h2>{defs}{RULES}
 <h2>One last thing before you start</h2>"#,
@@ -1215,8 +1218,9 @@ fn thread_html(v: &Volunteer, qs: &[Question]) -> (String, bool, usize) {
     (h, pending, answers)
 }
 
-/// The question widget in the bottom-right corner. `ctx` is a step key or "general".
-fn widget(v: &Volunteer, ctx: &str, ctx_label: &str, qs: &[Question], ai_on: bool) -> String {
+/// The questions box (`ctx` is a step key or "general"): `inline` on a file's screen (a section under the drop zone), otherwise a
+/// floating button with a panel (the progress page, for volunteers without the team chat).
+fn widget(v: &Volunteer, ctx: &str, ctx_label: &str, qs: &[Question], ai_on: bool, inline: bool) -> String {
     let (thread, pending, answers) = thread_html(v, qs);
     let thread = if thread.is_empty() {
         r#"<p class="empty">Stuck, or something unclear? Ask here. A screenshot helps: drop it below or paste it with Ctrl+V.</p>"#.to_string()
@@ -1225,14 +1229,14 @@ fn widget(v: &Volunteer, ctx: &str, ctx_label: &str, qs: &[Question], ai_on: boo
     };
     let js = |s: String| serde_json::to_string(&s).unwrap_or_else(|_| "\"\"".into());
     format!(
-        r##"<div id="hw"><div id="hw-panel" hidden role="dialog" aria-label="Questions">
-<div class="hw-head"><div><b>Questions</b><small>{label} · {who}</small></div><button type="button" id="hw-close" aria-label="Close">×</button></div>
+        r##"<div id="hw"{cls}><div id="hw-panel"{hidden} role="{role}" aria-label="Questions">
+<div class="hw-head"><div><b>{title}</b><small>{who}</small></div>{close}</div>
 <div id="hw-thread">{thread}</div>
 <form id="hw-form"><textarea id="hw-text" name="text" maxlength="{MAX_TEXT}" placeholder="What's unclear? What do you see?" required></textarea>
 <div id="hw-drop">Drop a screenshot here, paste it, or <label style="display:inline;margin:0;font-weight:600;color:var(--accent);cursor:pointer">choose one<input type="file" id="hw-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label></div>
 <div class="err" id="hw-err"></div>
 <div class="row"><span class="muted" style="font-size:.82rem">Enter sends · Shift+Enter: new line</span><button>Send</button></div></form></div>
-<button type="button" id="hw-btn" aria-expanded="false">Questions? Ask us<span class="dot"></span></button></div>
+{button}</div>
 <script>
 (function(){{
 var W=document.getElementById("hw"),btn=document.getElementById("hw-btn"),panel=document.getElementById("hw-panel"),th=document.getElementById("hw-thread");
@@ -1241,9 +1245,10 @@ var askUrl={ask},threadUrl={turl},pending={pending},answers={answers},shot=null,
 function seen(){{try{{return parseInt(localStorage.getItem("hw-seen")||"0",10)}}catch(e){{return 0}}}}
 function markSeen(){{try{{localStorage.setItem("hw-seen",String(answers))}}catch(e){{}}W.classList.remove("unread")}}
 function badge(){{if(panel.hidden&&answers>seen())W.classList.add("unread");else if(!panel.hidden)markSeen()}}
-function open(o){{panel.hidden=!o;btn.setAttribute("aria-expanded",o?"true":"false");try{{localStorage.setItem("hw-open",o?"1":"0")}}catch(e){{}}if(o){{markSeen();th.scrollTop=th.scrollHeight;ta.focus()}}}}
-btn.onclick=function(){{open(panel.hidden)}};document.getElementById("hw-close").onclick=function(){{open(false)}};
-if(location.hash==="#questions")open(true);else try{{if(localStorage.getItem("hw-open")==="1")open(true)}}catch(e){{}}
+function open(o){{if(!btn){{if(o)ta.focus();return}}panel.hidden=!o;btn.setAttribute("aria-expanded",o?"true":"false");try{{localStorage.setItem("hw-open",o?"1":"0")}}catch(e){{}}if(o){{markSeen();th.scrollTop=th.scrollHeight;ta.focus()}}}}
+if(btn){{btn.onclick=function(){{open(panel.hidden)}};document.getElementById("hw-close").onclick=function(){{open(false)}}}}
+th.scrollTop=th.scrollHeight;
+if(location.hash==="#questions")open(true);else if(btn)try{{if(localStorage.getItem("hw-open")==="1")open(true)}}catch(e){{}}
 badge();
 function setShot(f){{if(!f||!/^image\//.test(f.type)){{err.textContent="Screenshots must be images.";return}}shot=f;err.textContent="";dz.classList.add("has");dz.textContent="Screenshot attached: "+(f.name||"pasted image")+" · click to remove";}}
 dz.addEventListener("click",function(e){{if(shot&&e.target===dz){{shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind()}}}});
@@ -1262,8 +1267,13 @@ err.textContent="Sending…";fetch(askUrl,{{method:"POST",body:fd}}).then(functi
 ta.value="";shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind();err.textContent="";refresh()}}).catch(function(x){{err.textContent=x.message}})}});
 }})();
 </script>"##,
-        label = esc(ctx_label),
+        cls = if inline { r#" class="inline""# } else { "" },
+        hidden = if inline { "" } else { " hidden" },
+        role = if inline { "region" } else { "dialog" },
+        title = esc(ctx_label),
         who = if ai_on { "answers in seconds" } else { "a person answers here" },
+        close = if inline { "" } else { r#"<button type="button" id="hw-close" aria-label="Close">×</button>"# },
+        button = if inline { "" } else { r#"<button type="button" id="hw-btn" aria-expanded="false">Questions? Ask us<span class="dot"></span></button>"# },
         ask = js(vurl(v, &format!("/step/{ctx}/ask"))),
         turl = js(vurl(v, &format!("/step/{ctx}/thread"))),
         pending = if pending { "true" } else { "false" },
@@ -1573,9 +1583,10 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
                 None => String::new(),
             }
         ));
+        drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, st.ai.is_some(), true));
         drop_col.push_str("</div>");
         body.push_str(&format!(r#"<div class="stepgrid{}">{steps_col}{fig_col}{drop_col}</div>"#, if figs.is_empty() { " nofig" } else { "" }));
-        body.push_str(&widget(&v, &s.key(), &format!("About {} ({})", s.file_id(), s.app.label()), &qs, st.ai.is_some()));
+        
         return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
     }
     let accept: Vec<String> = s.extensions().iter().map(|e| format!(".{e}")).collect();
@@ -1589,6 +1600,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         folder = esc(&folder),
         acc = accept.join(","),
     ));
+    drop_col.push_str(&widget(&v, &s.key(), &format!("Questions about {}", s.file_id()), &qs, st.ai.is_some(), true));
     drop_col.push_str("</div>");
 
     body.push_str(&format!(
@@ -1618,7 +1630,7 @@ return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/
         here = serde_json::to_string(&vurl(&v, &format!("/step/{}", s.key()))).unwrap_or_default(),
         exts = serde_json::to_string(&s.extensions()).unwrap_or_default(),
     ));
-    body.push_str(&widget(&v, &s.key(), &format!("About {} ({})", s.file_id(), s.app.label()), &qs, st.ai.is_some()));
+    
     Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response())
 }
 

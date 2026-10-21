@@ -36,7 +36,7 @@ pub fn strip_tags(s: &str) -> String {
 }
 
 /// The file screen: steps, figure and drop zone side by side, no scrolling on a wide monitor;
-/// the question widget in the bottom-right corner.
+/// the file's questions under the drop zone.
 const WIDE: &str = r#"
 body.wide .wrap{max-width:none;padding:10px 22px 0}
 body.wide header.top{margin-bottom:10px}
@@ -141,6 +141,12 @@ body.dragging #dragveil{display:block}
 #hw-drop.has{border-style:solid;border-color:var(--accent);color:var(--fg)}
 #hw-form .row{margin:0;justify-content:space-between}
 #hw-form .err{color:var(--bad);font-size:.88rem}
+#hw.inline{position:static;z-index:auto;flex:1 1 0;min-height:250px;display:flex;font-size:inherit}
+#hw.inline #hw-panel{position:static;width:auto;max-width:none;height:auto;flex:1;box-shadow:none;border-radius:12px}
+#hw.inline .hw-head{padding:8px 12px}
+#hw.inline #hw-text{min-height:44px}
+.dropcol .dropzone{flex:0 0 auto;min-height:170px;padding:14px;gap:6px}
+.dropcol .dropzone svg{width:44px;height:44px}
 "#;
 
 pub fn ago(t: i64) -> String {
@@ -231,11 +237,11 @@ figcaption b{color:var(--fg)}
 .fig{font-family:var(--mono);font-size:.85em;color:var(--accent);white-space:nowrap}
 .booklet{margin:6px 0 12px}
 .prio-panel{border-left:5px solid var(--warn)}
-#ic{position:fixed;left:20px;bottom:20px;z-index:51;font-size:15px}
+#ic{position:fixed;right:20px;bottom:20px;z-index:51;font-size:15px}
 #ic-btn{border-radius:999px;padding:12px 18px;box-shadow:0 6px 20px rgba(0,0,0,.18);background:var(--redo);border-color:var(--redo)}
 .ic-badge{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--bad);color:#fff;font-size:.8rem;line-height:20px;text-align:center}
 .ic-badge[hidden]{display:none}
-#ic-panel{position:absolute;left:0;bottom:60px;width:400px;max-width:calc(100vw - 32px);height:min(620px,calc(100vh - 110px));background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.22);display:flex;flex-direction:column;overflow:hidden}
+#ic-panel{position:absolute;right:0;bottom:60px;width:400px;max-width:calc(100vw - 32px);height:min(620px,calc(100vh - 110px));background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.22);display:flex;flex-direction:column;overflow:hidden}
 #ic-panel[hidden]{display:none}
 .ic-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;background:var(--redo);color:#fff}
 .ic-head b{display:block}.ic-head small{opacity:.9}
