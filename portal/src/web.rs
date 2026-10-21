@@ -1902,7 +1902,7 @@ pub async fn store_upload(st: &AppState, content: &Content, v: &Volunteer, s: &S
             volunteer_id: v.id,
             step: &s.key(),
             original_name: &truncate(orig, 200),
-            stored_path: &stored.to_string_lossy(),
+            stored_path: &rel_path(&st.data_dir, &stored),
             sha256: &sha,
             size: bytes.len() as i64,
             verdict: &verdict,
@@ -1997,7 +1997,7 @@ async fn vol_ask(State(st): St, Path((token, key)): Path<(String, String)>, mp: 
         let sha = hex(&Sha256::digest(&bytes));
         let p = dir.join(format!("{}-{}.{}", db::now(), &sha[..12], ext));
         std::fs::write(&p, &bytes).map_err(|e| format!("storage: {e}"))?;
-        shot_path = Some((p.to_string_lossy().to_string(), mime, bytes));
+        shot_path = Some((rel_path(&st.data_dir, &p), mime, bytes));
     }
     let status = if st.ai.is_some() { "ai_pending" } else { "open" };
     let (qid, thread, check_text, base_txt) = {
@@ -2070,8 +2070,13 @@ async fn vol_person(State(st): St, Path((token, qid)): Path<(String, i64)>) -> R
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-fn image_response(path: &str) -> R {
-    let bytes = std::fs::read(path).map_err(|_| not_found())?;
+/// A stored file's path as recorded: relative to the data folder, so the folder can move.
+fn rel_path(data_dir: &std::path::Path, p: &std::path::Path) -> String {
+    p.strip_prefix(data_dir).unwrap_or(p).to_string_lossy().into_owned()
+}
+
+fn image_response(st: &AppState, path: &str) -> R {
+    let bytes = std::fs::read(st.data_dir.join(path)).map_err(|_| not_found())?;
     Ok((
         [
             (header::CONTENT_TYPE, mime_for(path)),
@@ -2087,7 +2092,7 @@ fn image_response(path: &str) -> R {
 async fn vol_shot(State(st): St, Path((token, qid)): Path<(String, i64)>) -> R {
     let v = st.volunteer(&token)?;
     let q = db::question(&*st.conn()?, qid)?.filter(|q| q.volunteer_id == v.id).ok_or_else(not_found)?;
-    image_response(q.screenshot.as_deref().ok_or_else(not_found)?)
+    image_response(&st, q.screenshot.as_deref().ok_or_else(not_found)?)
 }
 
 // ---------- admin ----------
@@ -2482,13 +2487,13 @@ async fn admin_answer(State(st): St, Path((atoken, qid)): Path<(String, i64)>, F
 async fn admin_shot(State(st): St, Path((atoken, qid)): Path<(String, i64)>) -> R {
     st.admin(&atoken)?;
     let q = db::question(&*st.conn()?, qid)?.ok_or_else(not_found)?;
-    image_response(q.screenshot.as_deref().ok_or_else(not_found)?)
+    image_response(&st, q.screenshot.as_deref().ok_or_else(not_found)?)
 }
 
 async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> R {
     st.admin(&atoken)?;
     let u = db::upload(&*st.conn()?, uid)?.ok_or_else(not_found)?;
-    let bytes = std::fs::read(&u.stored_path).map_err(|_| not_found())?;
+    let bytes = std::fs::read(st.data_dir.join(&u.stored_path)).map_err(|_| not_found())?;
     let name = format!("{}.{}", Step::parse(&u.step).map(|s| s.file_id()).unwrap_or_default(), ext_of(&u.stored_path));
     Ok((
         [
@@ -2527,6 +2532,32 @@ mod tests {
             booklet: "v1.2",
         };
         assert!(db::insert_upload(c, &u).is_ok());
+    }
+
+    #[test]
+    fn stored_paths_become_relative_so_the_data_folder_can_move() {
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "m", &"2".repeat(64)).unwrap();
+        let v = db::volunteer_by_handle(&c, "m").unwrap().unwrap();
+        for path in ["/srv/fx/data/uploads/m/1-a-P01a.ipt", "/old/box/data/uploads/m/2-b-P01b.ipt", "data/uploads/m/3-c-P02a.ipt", "uploads/m/4-d-P02b.ipt"] {
+            let u = db::NewUpload {
+                volunteer_id: v.id,
+                step: "inventor:P01a",
+                original_name: "P01a.ipt",
+                stored_path: path,
+                sha256: "0",
+                size: 1,
+                verdict: "match",
+                outcome: "{}",
+                note: None,
+                booklet: "1.8",
+            };
+            db::insert_upload(&c, &u).unwrap();
+        }
+        assert_eq!(db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(), 3);
+        let paths: Vec<String> = db::uploads_for(&c, v.id).unwrap().into_iter().map(|u| u.stored_path).collect();
+        assert_eq!(paths, ["uploads/m/1-a-P01a.ipt", "uploads/m/2-b-P01b.ipt", "uploads/m/3-c-P02a.ipt", "uploads/m/4-d-P02b.ipt"]);
+        assert_eq!(db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(), 0);
     }
 
     #[test]

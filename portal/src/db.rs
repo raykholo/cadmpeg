@@ -209,6 +209,42 @@ pub fn insert_upload(c: &Connection, u: &NewUpload) -> Res<i64> {
     Ok(c.last_insert_rowid())
 }
 
+/// Makes stored file paths relative to the data folder ("uploads/…", "shots/…"). Older rows hold
+/// absolute paths, or paths relative to where the site was started ("data/uploads/…"); they keep
+/// the part from "uploads/" or "shots/" on. Safe to run at every start.
+pub fn relocate_paths(c: &Connection, data: &std::path::Path) -> Res<usize> {
+    let prefix = format!("{}/", data.to_string_lossy().trim_end_matches('/'));
+    let fix = |p: &str| -> Option<String> {
+        if p.starts_with("uploads/") || p.starts_with("shots/") {
+            return None;
+        }
+        if let Some(r) = p.strip_prefix(&prefix) {
+            return Some(r.to_string());
+        }
+        ["/uploads/", "/shots/"].iter().filter_map(|m| p.rfind(m).map(|i| p[i + 1..].to_string())).next()
+    };
+    let mut n = 0;
+    for (table, col) in [("uploads", "stored_path"), ("questions", "screenshot")] {
+        let rows: Vec<(i64, String)> = c
+            .prepare(&format!("SELECT id, {col} FROM {table} WHERE {col} IS NOT NULL"))
+            .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(e)?;
+        for (id, p) in rows {
+            if let Some(r) = fix(&p) {
+                c.execute(&format!("UPDATE {table} SET {col}=?1 WHERE id=?2"), params![r, id]).map_err(e)?;
+                n += 1;
+            }
+        }
+    }
+    Ok(n)
+}
+
+/// A consistent copy of the database at `dest` (works while the site runs).
+pub fn backup_to(c: &Connection, dest: &std::path::Path) -> Res<()> {
+    c.execute("VACUUM INTO ?1", [dest.to_string_lossy()]).map_err(e)?;
+    Ok(())
+}
+
 /// Bytes stored for a volunteer.
 pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
     c.query_row("SELECT COALESCE(SUM(size), 0) FROM uploads WHERE volunteer_id=?1", [vid], |r| r.get(0))
