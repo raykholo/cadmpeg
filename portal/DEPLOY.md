@@ -94,6 +94,24 @@ fresh ones with `fixture-portal invite HANDLE` (shows the existing link) and `ad
 
 Stop the old site once the new one answers, so nobody uploads to both.
 
+### Move checklist
+
+1. On the new box: decoders built into `/opt/fixture-portal/bin/`, portal built, `bwrap --ro-bind / / true` passes.
+2. Old box: `fixture-portal backup /tmp/fx-move`; copy it over; `sudo deploy/install.sh --data /tmp/fx-move`.
+3. `/etc/fixture-portal.env`: `FH_BASE_URL`, `FH_ADMIN_BASE_URL`, decoder paths.
+4. **Intercom wake forwarder.** The answering session runs on aurora, so set `FH_WAKE_CMD` to a
+   forwarder that runs `ssh aurora <repo>/portal/deploy/intercom-wake.sh "$1"`, with a key that
+   aurora's `authorized_keys` limits to that one command (`command="…/intercom-wake.sh
+   \"$SSH_ORIGINAL_COMMAND\"",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding`; the
+   script itself refuses anything but `intercom: HANDLE sent a message (thread N)`). Test: send a
+   chat message from a trusted test volunteer and see the session wake. Lines that couldn't be
+   sent before this was set are in `FH_DATA/intercom-wake.queue`.
+5. The front: `deploy/stack/` up, `tailscale funnel status` shows :443 only; from outside the
+   tailnet, a volunteer link and `/booklet.pdf` load and `/admin/…` is a 404.
+6. Fresh links: `invite HANDLE` (prints the existing link with the new host) for each volunteer
+   who's been sent one, and `admin-url`.
+7. Web Push keeps working across the move (the VAPID key is in the database). Stop the old site.
+
 ## Update
 
 ```sh
