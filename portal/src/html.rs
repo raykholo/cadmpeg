@@ -252,6 +252,10 @@ figcaption b{color:var(--fg)}
 .fig{font-family:var(--mono);font-size:.85em;color:var(--accent);white-space:nowrap}
 .booklet{margin:6px 0 12px}
 .prio-panel{border-left:5px solid var(--warn)}
+.apphead{font-size:1.15rem}
+.years{display:flex;flex-wrap:wrap;gap:6px 14px;margin:4px 0 10px}
+.yearbox{margin:0;font-variant-numeric:tabular-nums}
+.yeardetail[hidden]{display:none}
 #ic{position:fixed;right:20px;bottom:20px;z-index:51;font-size:15px}
 #ic-btn{border-radius:999px;padding:12px 18px;box-shadow:0 6px 20px rgba(0,0,0,.18);background:var(--redo);border-color:var(--redo)}
 .ic-badge{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:999px;background:var(--bad);color:#fff;font-size:.8rem;line-height:20px;text-align:center}
@@ -293,7 +297,8 @@ label.check input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:v
 ul{padding-left:1.2em;margin:6px 0}
 .appcard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 16px 12px;margin:10px 0}
 .appcard:has(input[type=checkbox]:checked){border-color:var(--accent)}
-.appcard:has(input[type=checkbox]:not(:checked)) .appfields{display:none}
+.appcard:not(.yearcard):has(input[type=checkbox]:not(:checked)) .appfields{display:none}
+.yearcard:not(:has(input[data-year]:checked)) .appfields{display:none}
 .appfields{padding-left:28px}
 label.check.big{font-weight:600;font-size:1.1rem;margin:8px 0}
 .rulebox{display:grid;gap:10px;margin:10px 0}
