@@ -44,18 +44,18 @@ const USAGE: &str = "usage: fixture-portal <command>
   intercom trust|mute HANDLE on|off
   backup DIR              copy the database and every uploaded file into an empty folder
                           (safe while the site runs); DIR can be used as FH_DATA as it is
-  changes                 files made before a booklet change that asks for a new one, which
-                          don't meet today's recipe either: the redo each would get
+  changes                 files made from an earlier recipe revision that asks for a new file,
+                          which don't meet today's recipe either: the redo each would get
   changes ask HANDLE FILE ask for one of them (FILE like P04c or inventor-2025:P04c)
-  recheck [HANDLE]        judge stored files again from their measurements, by the booklet
-                          each was made from (also runs by itself when expect.json changes)
-  dataset [HANDLE]        every stored file as a JSON line: path, step, booklet, result
+  recheck [HANDLE]        judge stored files again from their measurements, by the recipe
+                          revision each was made from (also runs by itself when expect.json changes)
+  dataset [HANDLE]        every stored file as a JSON line: path, step, revision, result
   redo HANDLE FILE [--twins] REASON...
                           ask for a file again (FILE like A01a or inventor:A01a);
                           --twins also asks for its uploaded twins, from the new a
 
 Environment (defaults in brackets):
-  FH_DATA [./data]  FH_BOOKLET [../recipes.html]  FH_EXPECT [../expect.json]
+  FH_DATA [./data]  FH_BOOKLET, FH_EXPECT [recipes.html / expect.json next to the binary, else ../]
   FH_BASE_URL [http://127.0.0.1:8787]  FH_ADMIN_BASE_URL [FH_BASE_URL]
   FH_CADMPEG_INVENTOR, FH_CADMPEG_F3D [cadmpeg]  FH_SOLIDCRAFT_CLI [solidcraft-cli]
   FH_WAKE_CMD (run with the line 'intercom: HANDLE sent a message (thread N)' on a new intercom message;
@@ -64,6 +64,19 @@ Environment (defaults in brackets):
 
 fn env_path(k: &str, d: &str) -> PathBuf {
     PathBuf::from(std::env::var(k).unwrap_or_else(|_| d.to_string()))
+}
+
+/// The booklet or answer key: the env setting, else the copy installed next to this binary (a
+/// release carries its own, so code and content always change together), else the repo checkout.
+fn content_path(k: &str, name: &str) -> PathBuf {
+    if let Ok(p) = std::env::var(k) {
+        return PathBuf::from(p);
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.join(name)))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| PathBuf::from("..").join(name))
 }
 
 fn base_url() -> String {
@@ -122,8 +135,8 @@ fn app_state(
     data: PathBuf,
     admin: String,
 ) -> Result<web::AppState, String> {
-    let booklet_path = env_path("FH_BOOKLET", "../recipes.html");
-    let expect_path = env_path("FH_EXPECT", "../expect.json");
+    let booklet_path = content_path("FH_BOOKLET", "recipes.html");
+    let expect_path = content_path("FH_EXPECT", "expect.json");
     let content = web::load_content(&booklet_path, &expect_path)?;
     Ok(web::AppState {
         db: Mutex::new(conn),
@@ -308,8 +321,8 @@ async fn run() -> Result<(), String> {
             let v =
                 db::volunteer_by_handle(&conn, h)?.ok_or_else(|| format!("no volunteer {h}"))?;
             let content = web::load_content(
-                &env_path("FH_BOOKLET", "../recipes.html"),
-                &env_path("FH_EXPECT", "../expect.json"),
+                &content_path("FH_BOOKLET", "recipes.html"),
+                &content_path("FH_EXPECT", "expect.json"),
             )?;
             let key = web::resolve_step(&content, &v, file)?;
             for k in web::ask_redo(&conn, &content, &v, &key, &reason, twins)? {
@@ -343,7 +356,7 @@ async fn run() -> Result<(), String> {
                         v.id,
                         "redo",
                         &format!(
-                            "team asked for {} again (booklet v{}): {}",
+                            "team asked for {} again (r{}): {}",
                             sg.key, sg.change, sg.redo
                         ),
                     )?;
@@ -353,7 +366,7 @@ async fn run() -> Result<(), String> {
                 None => {
                     for sg in &sugg {
                         println!(
-                            "{} {} (made from v{}; v{}: {})\n    would ask: {}{}",
+                            "{} {} (made from r{}; r{}: {})\n    would ask: {}{}",
                             sg.handle,
                             sg.key,
                             sg.made,
@@ -391,7 +404,7 @@ async fn run() -> Result<(), String> {
             } else {
                 use std::io::Write;
                 let mut out = std::io::stdout().lock();
-                for row in web::dataset(&c, &data, only).map_err(|e| e.1)? {
+                for row in web::dataset(&c, &content, &data, only).map_err(|e| e.1)? {
                     // A closed pipe (`| head`) just ends the listing.
                     if writeln!(out, "{row}").is_err() {
                         break;

@@ -9,7 +9,7 @@ For an agent (or person) reviewing this repo and filing issues on it.
 | `recipes.html` | The recipe booklet source (print-styled HTML). The portal reads it directly. |
 | `cad-fixture-recipes-vX.Y.pdf` | The booklet as sent to volunteers (built from `recipes.html`, see README). |
 | `CHANGELOG.md` | One entry per booklet version. No names, ever. |
-| `expect.json` | Analytic expected values per file id (volume, bounding box, size, hints for known mistakes). |
+| `expect.json` | Analytic expected values per file id (volume, bounding box, size, hints for known mistakes), and each recipe's revisions after r1. |
 | `portal/` | `fixture-portal`: the volunteer website (Rust, axum, SQLite). See `portal/README.md`. |
 | `PORTAL-PLAN.md` | The plan and the decisions behind the portal. |
 

@@ -8,7 +8,9 @@ Recipes for tiny, one-change-at-a-time Inventor and Fusion test files used for c
 
 Bump the version line in `recipes.html`, note it in CHANGELOG.md, rebuild, commit, tag `vX.Y`.
 
-When a version changes a recipe someone may already have made, add an entry to `changes` in
-`expect.json`: `wording` (files made before are still right) or `remake` (the recipe now asks for a
-different file, with the `redo` text the volunteer will see). If the older wording allowed another
-result, keep it as `also`, so files made from it are still judged right. New recipes need no entry.
+Each recipe has its own revision. When a version changes a recipe, bump the `r` number under its
+ID in `recipes.html` (`<td class="id">P04<span class="rev">r3</span></td>`; none means r1) and add
+the revision to `revisions` in `expect.json`: `wording` (files made before are still right),
+`remake` (the recipe now asks for a different file, with the `redo` text the volunteer will see;
+answers the older wording also allowed go in `also`), or `added` (new twins). The portal refuses to
+load if the two disagree. A new recipe starts at r1 and needs no entry.

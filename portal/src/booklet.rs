@@ -26,6 +26,8 @@ pub struct Recipe {
     pub figs: Vec<u32>,
     /// Marked "High priority" in the booklet: the files we need most right now.
     pub priority: bool,
+    /// The recipe's own revision ("r3" under its ID; 1 when it has none).
+    pub rev: u32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -75,14 +77,18 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
     }
 
     let row = re(
-        r#"(?s)<tr><td class="chk">.*?</td><td class="id">([A-Z]\d\d)</td><td>(.*?)</td><td class="twin">(.*?)</td></tr>"#,
+        r#"(?s)<tr><td class="chk">.*?</td><td class="id">([A-Z]\d\d)(?:<span class="rev">r(\d+)</span>)?</td><td>(.*?)</td><td class="twin">(.*?)</td></tr>"#,
     )?;
     let fig_ref = re(r"Fig\. (\d+)(?:, (\d+))?")?;
     let twin_re = re(r"(?s)^([a-z]): (.*)$")?;
     for c in row.captures_iter(src) {
         let id = c.get(1).map(|m| m.as_str()).unwrap_or_default().to_string();
-        let cell = c.get(2).map(|m| m.as_str()).unwrap_or_default();
-        let twins_cell = c.get(3).map(|m| m.as_str()).unwrap_or_default();
+        let rev = c
+            .get(2)
+            .and_then(|m| m.as_str().parse::<u32>().ok())
+            .unwrap_or(1);
+        let cell = c.get(3).map(|m| m.as_str()).unwrap_or_default();
+        let twins_cell = c.get(4).map(|m| m.as_str()).unwrap_or_default();
         let (make, how) = match cell.split_once(r#"<span class="how">"#) {
             Some((m, h)) => (m, h.strip_suffix("</span>").unwrap_or(h)),
             None => (cell, ""),
@@ -128,6 +134,7 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
             twins,
             figs,
             priority,
+            rev,
         });
     }
     if b.recipes.is_empty() {

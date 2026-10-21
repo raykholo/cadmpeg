@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.13 — 2026-10-21
+- Each recipe that has changed shows its own revision under its ID (r2, r3), and a note explains it. A change to one recipe no longer makes files from the others look out of date. No recipe changed.
+
 ## v1.12 — 2026-10-21
 - F13 rewritten so the two hands can't be mixed up: F13a is the right-hand coil (looking down from above, the wire turns counter-clockwise as it climbs, like a standard screw), F13b the left-hand one. Each names Fusion's rotation checkbox (as it comes for a, ticked for b), and a new Fig. 6 shows both.
 

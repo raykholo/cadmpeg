@@ -1,5 +1,5 @@
 {
- "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. Assemblies have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'changes' = what each booklet revision means for files made from an older one (from v1.2, the oldest booklet anyone made files from): 'wording' (files made before are still right) or 'remake' (the recipe now asks for a different file); 'also' = answers that were also right under the older wording; 'unchecked_before' = the older booklet left a value open, so those files are checked by hand; 'redo' = what the volunteer is asked to do. New recipes need no entry.",
+ "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. Assemblies have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'revisions' = each recipe's history after r1 (r1 = the recipe as of booklet v1.2, the oldest anyone made files from, or as first published), oldest first, matching the r-number on the recipe's row in recipes.html: 'wording' (files made before are still right), 'remake' (the recipe now asks for a different file; per file: 'redo' = what the volunteer is asked, 'also' = answers the older wording also allowed, 'unchecked_before' = the older wording left a value open), or 'added' (new twins; existing files unaffected). 'booklet' = the booklet version it shipped in.",
  "files": {
   "P01a": {
    "volume": 6000,
@@ -1133,173 +1133,311 @@
    ]
   }
  },
- "changes": [
-  {
-   "booklet": "1.3",
-   "kind": "remake",
-   "what": "Every twin starts from a, not a chain a, b, c.",
-   "files": {
-    "P04c": {
-     "also": [
-      {
-       "volume": 5961.36,
-       "bbox": [
-        [
-         -10,
-         -15,
-         0
-        ],
-        [
-         10,
-         15,
-         10
+ "revisions": {
+  "P01": [
+   {
+    "rev": 2,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "Fig. 1 shows the block's orientation."
+   }
+  ],
+  "P02": [
+   {
+    "rev": 2,
+    "booklet": "1.5",
+    "kind": "wording",
+    "what": "The ring sits above the XY plane (z 0 to 40); check the XZ sketch's vertical points to +Z before revolving."
+   },
+   {
+    "rev": 3,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "Fig. 2 shows how to keep the ring above XY."
+   }
+  ],
+  "P04": [
+   {
+    "rev": 2,
+    "booklet": "1.3",
+    "kind": "remake",
+    "what": "Every twin starts from a, not from the twin before it.",
+    "files": {
+     "P04c": {
+      "also": [
+       {
+        "volume": 5961.36,
+        "bbox": [
+         [
+          -10,
+          -15,
+          0
+         ],
+         [
+          10,
+          15,
+          10
+         ]
         ]
-       ]
-      }
-     ],
-     "redo": "Start from P04a, not P04b: open P04a and add the second edge to the same R2 fillet."
-    },
-    "S02c": {
-     "redo": "Start from S02a: open it and change only the angle to 60°."
-    },
-    "S02d": {
-     "redo": "Start from S02a: change only the height datum (Fig. 3), and note which option you picked."
-    },
-    "S02e": {
-     "redo": "Start from S02a: change only the bend position (Fig. 4), and note which option you picked."
-    },
-    "S03d": {
-     "redo": "Start from S03a: change only the relief size, to 5."
-    },
-    "S03e": {
-     "redo": "Start from S03a: change only the corner gap, to 0.8."
-    },
-    "F08c": {
-     "also": [
-      {
-       "bbox": [
-        [
-         0,
-         0,
-         0
-        ],
-        [
-         null,
-         null,
-         25
-        ]
-       ]
-      }
-     ],
-     "redo": "Start from F08a (height 20), not F08b: flanges on the edges at y = 60 and x = 100, meeting at (100, 60)."
-    },
-    "F09a": {
-     "also": [
-      {
-       "bbox": [
-        [
-         0,
-         0,
-         0
-        ],
-        [
-         null,
-         null,
-         25
-        ]
-       ]
-      }
-     ],
-     "redo": "Once your new F08c is in, make the flat pattern on top of it again."
-    },
-    "A01d": {
-     "redo": "Start from A01a: change only P02a's visibility (off)."
-    },
-    "A01e": {
-     "redo": "Start from A01a: change only one thing, suppress P02a."
-    },
-    "F10d": {
-     "redo": "Start from F10a: unground the block and change nothing else."
-    },
-    "F10e": {
-     "redo": "Start from F10a: hide the pin and change nothing else."
+       }
+      ],
+      "redo": "Start from P04a, not P04b: open P04a and add the second edge to the same R2 fillet."
+     }
+    }
+   },
+   {
+    "rev": 3,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "Fig. 1 shows the block's orientation."
+   }
+  ],
+  "P05": [
+   {
+    "rev": 2,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "Fig. 1 shows the block's orientation."
+   }
+  ],
+  "P09": [
+   {
+    "rev": 2,
+    "booklet": "1.5",
+    "kind": "wording",
+    "what": "The How line names the XZ plane, matching the recipe."
+   },
+   {
+    "rev": 3,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "b: the 6 runs along X."
+   }
+  ],
+  "P12": [
+   {
+    "rev": 2,
+    "booklet": "1.7",
+    "kind": "wording",
+    "what": "The user parameter is plate_w, not W; files made with another name are fine."
+   }
+  ],
+  "S02": [
+   {
+    "rev": 2,
+    "booklet": "1.3",
+    "kind": "remake",
+    "what": "Every twin starts from a, not from the twin before it. d: change only Height Extents to Measurement, keep 20 and 90°.",
+    "files": {
+     "S02c": {
+      "redo": "Start from S02a: open it and change only the angle to 60°."
+     },
+     "S02d": {
+      "redo": "Start from S02a: change only the height datum (Fig. 3), and note which option you picked."
+     },
+     "S02e": {
+      "redo": "Start from S02a: change only the bend position (Fig. 4), and note which option you picked."
+     }
+    }
+   },
+   {
+    "rev": 3,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "d and e say in plain words what the height datum and bend position change (Figs. 3 and 4); note the option for both."
+   }
+  ],
+  "S03": [
+   {
+    "rev": 2,
+    "booklet": "1.3",
+    "kind": "remake",
+    "what": "Every twin starts from a, not from the twin before it.",
+    "files": {
+     "S03d": {
+      "redo": "Start from S03a: change only the relief size, to 5."
+     },
+     "S03e": {
+      "redo": "Start from S03a: change only the corner gap, to 0.8."
+     }
+    }
+   },
+   {
+    "rev": 3,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "Bend radius 1 stated; Fig. 5 shows the corner."
+   }
+  ],
+  "A01": [
+   {
+    "rev": 2,
+    "booklet": "1.3",
+    "kind": "remake",
+    "what": "Every twin starts from a, not from the twin before it.",
+    "files": {
+     "A01d": {
+      "redo": "Start from A01a: change only P02a's visibility (off)."
+     },
+     "A01e": {
+      "redo": "Start from A01a: change only one thing, suppress P02a."
+     }
     }
    }
-  },
-  {
-   "booklet": "1.3",
-   "kind": "wording",
-   "what": "Rule card: fully constrain sketches. S02d: change only Height Extents to Measurement.",
-   "files": {
-    "S02d": {}
+  ],
+  "F01": [
+   {
+    "rev": 2,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "The 30 runs along Y (Fig. 1)."
    }
-  },
-  {
-   "booklet": "1.5",
-   "kind": "wording",
-   "what": "P02 / F06: the ring sits above XY (z 0 to 40), as v1.2 already said; P09's How line names the XZ plane.",
-   "files": {
-    "P02a": {},
-    "P02b": {},
-    "F06a": {},
-    "F06b": {},
-    "P09a": {},
-    "P09b": {}
+  ],
+  "F02": [
+   {
+    "rev": 2,
+    "booklet": "1.7",
+    "kind": "wording",
+    "what": "The user parameter is plate_w, not W; files made with another name are fine."
    }
-  },
-  {
-   "booklet": "1.6",
-   "kind": "wording",
-   "what": "Figures 1 to 5; F01: the 30 runs along Y; F03: the vertical corner edge; P09b: the 6 is along X; S02d/e and S03 wording; bend radius 1 restated.",
-   "files": {
-    "F01a": {},
-    "F01b": {},
-    "F03a": {},
-    "F03b": {},
-    "P09b": {},
-    "S02d": {},
-    "S02e": {},
-    "S03a": {},
-    "S03b": {},
-    "S03c": {},
-    "S03d": {},
-    "S03e": {}
+  ],
+  "F03": [
+   {
+    "rev": 2,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "The fillet edge is the vertical corner edge."
    }
-  },
-  {
-   "booklet": "1.7",
-   "kind": "wording",
-   "what": "The user parameter is plate_w, not W; files made with another name are fine.",
-   "files": {
-    "P12a": {},
-    "P12b": {},
-    "F02a": {},
-    "F02b": {}
+  ],
+  "F06": [
+   {
+    "rev": 2,
+    "booklet": "1.5",
+    "kind": "wording",
+    "what": "The ring sits above the XY plane (z 0 to 40); check the XZ sketch's vertical points to +Z before revolving."
+   },
+   {
+    "rev": 3,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "Fig. 2 shows how to keep the ring above XY."
    }
-  },
-  {
-   "booklet": "1.11",
-   "kind": "remake",
-   "what": "F13: the wire is 2 mm thick (Section Size 2); before, the section was left to Fusion's default.",
-   "files": {
-    "F13a": {
-     "unchecked_before": true,
-     "redo": "Make it again with the wire 2 mm thick (Section Size 2), as the recipe now says."
-    },
-    "F13b": {
-     "unchecked_before": true,
-     "redo": "Make it again with the wire 2 mm thick (Section Size 2), as the recipe now says."
+  ],
+  "F08": [
+   {
+    "rev": 2,
+    "booklet": "1.3",
+    "kind": "remake",
+    "what": "Every twin starts from a, not from the twin before it.",
+    "files": {
+     "F08c": {
+      "also": [
+       {
+        "bbox": [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          null,
+          null,
+          25
+         ]
+        ]
+       }
+      ],
+      "redo": "Start from F08a (height 20), not F08b: flanges on the edges at y = 60 and x = 100, meeting at (100, 60)."
+     }
+    }
+   },
+   {
+    "rev": 3,
+    "booklet": "1.6",
+    "kind": "wording",
+    "what": "c says it starts from a (height 20); Figs. 3 and 4."
+   }
+  ],
+  "F09": [
+   {
+    "rev": 2,
+    "booklet": "1.3",
+    "kind": "remake",
+    "what": "F09 sits on F08c, which now starts from F08a.",
+    "files": {
+     "F09a": {
+      "also": [
+       {
+        "bbox": [
+         [
+          0,
+          0,
+          0
+         ],
+         [
+          null,
+          null,
+          25
+         ]
+        ]
+       }
+      ],
+      "redo": "Once your new F08c is in, make the flat pattern on top of it again."
+     }
     }
    }
-  },
-  {
-   "booklet": "1.12",
-   "kind": "wording",
-   "what": "F13 rewritten so the two hands can't be mixed up, with Fig. 6.",
-   "files": {
-    "F13a": {},
-    "F13b": {}
+  ],
+  "F10": [
+   {
+    "rev": 2,
+    "booklet": "1.3",
+    "kind": "remake",
+    "what": "Every twin starts from a, not from the twin before it.",
+    "files": {
+     "F10d": {
+      "redo": "Start from F10a: unground the block and change nothing else."
+     },
+     "F10e": {
+      "redo": "Start from F10a: hide the pin and change nothing else."
+     }
+    }
+   },
+   {
+    "rev": 3,
+    "booklet": "1.9",
+    "kind": "added",
+    "what": "New twins f and g: the slider driven 5 mm, the revolute driven 90°."
+   },
+   {
+    "rev": 4,
+    "booklet": "1.11",
+    "kind": "added",
+    "what": "New twin h: the rigid joint with an offset and an angle."
    }
-  }
- ]
+  ],
+  "F13": [
+   {
+    "rev": 2,
+    "booklet": "1.11",
+    "kind": "remake",
+    "what": "The wire is 2 mm thick (Section Size 2); before, the section was left to Fusion's default.",
+    "files": {
+     "F13a": {
+      "unchecked_before": true,
+      "redo": "Make it again with the wire 2 mm thick (Section Size 2), as the recipe now says."
+     },
+     "F13b": {
+      "unchecked_before": true,
+      "redo": "Make it again with the wire 2 mm thick (Section Size 2), as the recipe now says."
+     }
+    }
+   },
+   {
+    "rev": 3,
+    "booklet": "1.12",
+    "kind": "wording",
+    "what": "Rewritten so the two hands can't be mixed up, with Fig. 6."
+   }
+  ]
+ }
 }
