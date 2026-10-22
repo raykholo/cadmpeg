@@ -29,6 +29,9 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   Each upload records the booklet version it was made with.
 - **High priority:** a recipe marked High priority in the booklet comes first in the flow (before
   redos), with a badge on its screens and a line on the progress page.
+- **A volunteer's own batch:** `fixture-portal focus HANDLE S01 S02 …` puts those recipes first in
+  that volunteer's flow, in that order, ahead of the baseline and the high-priority sets; their
+  Start here panel lists them marked "For you". `focus HANDLE --clear` ends it.
 - **Inventor only, Fusion only:** a recipe marked Inventor only (and the Feature history sets, X and
   E) is left out of the SolidWorks flow; one marked Fusion only (F15 onward, Fusion's Feature
   history) is Fusion's alone. Each step page lists the values the check compares (volume, extents,
