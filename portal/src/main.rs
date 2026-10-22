@@ -26,8 +26,9 @@ const USAGE: &str = "usage: fixture-portal <command>
   answer ID TEXT...       answer a question
   status                  one line per volunteer
   import HANDLE DIR [--flow inventor-2025] [--booklet VER] [--keep-note TEXT]
-                          check and record a folder of files a volunteer sent before the
-                          portal (P01a.ipt, F10a.f3z, …), in booklet order; --keep-note keeps
+                          check and record a folder of files a volunteer sent outside the
+                          portal (P01a.ipt, F10a.f3z, …), in booklet order; a redo named
+                          S03a-v2.ipt counts as S03a (the highest -vN wins); --keep-note keeps
                           the ones that don't match, with that note
   baseline [KIND [FILE...]]
                           the files every helper of an app makes first (fusion F01a F01b …);
@@ -480,7 +481,7 @@ async fn run() -> Result<(), String> {
                 return Err("focus HANDLE [RECIPE...|--clear]".into());
             };
             let Some(v) = db::volunteer_by_handle(&conn, h)? else {
-                return Err(format!("no volunteer {h}").into());
+                return Err(format!("no volunteer {h}"));
             };
             let ids: Vec<&String> = args.iter().skip(2).collect();
             if ids.iter().any(|i| *i == "--clear") {
