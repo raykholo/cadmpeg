@@ -133,15 +133,17 @@ N, oldest first): when the portal runs where it can't reach the answering machin
 `deploy/intercom-wake-pull.sh` on that machine pulls them every 15 seconds instead
 (`deploy/fixtures-wake-pull.service`; DEPLOY.md, "Intercom wake").
 
-## Bring in files sent before the portal
+## Bring in files sent outside the portal
 
 ```sh
 ./target/release/fixture-portal import CamVPro "incoming/camvpro-2026-10-20/CAD Fixture Recipes v1.2 Results" \
   --booklet 1.2 --keep-note "Built on booklet v1.2, before the portal"
 ```
 
-Checks every file named like a step (`P01a.ipt`, `F10a.f3z`) in booklet order, records it with
-the booklet version it was made with, and with `--keep-note` keeps the ones that don't match, as
+For a volunteer who can't reach the site (a work network that blocks it), send them the booklet
+PDF and take their folder back the same way. Checks every file named like a step (`P01a.ipt`,
+`F10a.f3z`) in booklet order; a redo saved as `S03a-v2.ipt` counts as S03a, and the highest `-vN`
+wins over older copies in the same folder. Records each with the booklet version it was made with, and with `--keep-note` keeps the ones that don't match, as
 the volunteer would. Files already recorded byte for byte are skipped, so it can run again.
 `delete-upload ID` removes one upload and its file (the upload number is in the admin page's file
 link).

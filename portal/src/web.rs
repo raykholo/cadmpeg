@@ -3247,12 +3247,14 @@ pub async fn import_folder(
             }
         }
     }
+    let by_step = import_names(files.keys());
     let mut out = Vec::new();
     let mut used = std::collections::HashSet::new();
     for s in steps::steps_for(&content.booklet, &apps) {
         let Some((name, path)) = s.extensions().iter().find_map(|e| {
             let n = format!("{}.{e}", s.file_id()).to_ascii_lowercase();
-            files.get(&n).map(|p| (n, p.clone()))
+            let name = by_step.get(&n)?;
+            files.get(name).map(|p| (name.clone(), p.clone()))
         }) else {
             continue;
         };
@@ -3305,10 +3307,39 @@ pub async fn import_folder(
     }
     let mut unused: Vec<&String> = files.keys().filter(|n| !used.contains(*n)).collect();
     unused.sort();
+    let newer: std::collections::HashSet<&String> = by_step.values().collect();
     for n in unused {
-        out.push(format!("not a file in their apps' list, left out: {n}"));
+        if newer.contains(n) {
+            out.push(format!("not a file in their apps' list, left out: {n}"));
+        } else {
+            out.push(format!(
+                "an older copy (a newer -vN is in the folder), left out: {n}"
+            ));
+        }
     }
     Ok(out)
+}
+
+/// For a folder of (lower-case) file names, which one to import for each "id.ext": a redo saved as
+/// "S03a-v2.ipt" counts as S03a, and the highest version wins over the plain name.
+fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, String> {
+    let mut best: HashMap<String, (u32, String)> = HashMap::new();
+    for n in names {
+        let Some((stem, ext)) = n.rsplit_once('.') else {
+            continue;
+        };
+        let (id, ver) = match stem.rsplit_once("-v") {
+            Some((id, v)) if !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) => {
+                (id, v.parse().unwrap_or(0))
+            }
+            _ => (stem, 1),
+        };
+        let key = format!("{id}.{ext}");
+        if best.get(&key).is_none_or(|(v, _)| ver > *v) {
+            best.insert(key, (ver, n.clone()));
+        }
+    }
+    best.into_iter().map(|(k, (_, n))| (k, n)).collect()
 }
 
 /// A file arriving for a step, from the drop box or an import.
@@ -4981,6 +5012,26 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_import_takes_the_newest_redo_of_each_file() {
+        let names: Vec<String> = [
+            "s03a.ipt",
+            "s03a-v2.ipt",
+            "s03b-v3.ipt",
+            "s03b-v2.ipt",
+            "s01a.ipt",
+            "a-vb.ipt",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let m = import_names(names.iter());
+        assert_eq!(m["s03a.ipt"], "s03a-v2.ipt");
+        assert_eq!(m["s03b.ipt"], "s03b-v3.ipt");
+        assert_eq!(m["s01a.ipt"], "s01a.ipt");
+        assert_eq!(m["a-vb.ipt"], "a-vb.ipt", "only digits make a version");
+    }
 
     #[test]
     fn the_step_page_says_what_the_check_compares() {
