@@ -1,5 +1,5 @@
 {
- "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. Assemblies have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'revisions' = each recipe's history after r1 (r1 = the recipe as of booklet v1.2, the oldest anyone made files from, or as first published), oldest first, matching the r-number on the recipe's row in recipes.html: 'wording' (files made before are still right), 'remake' (the recipe now asks for a different file; per file: 'redo' = what the volunteer is asked, 'also' = answers the older wording also allowed, 'unchecked_before' = the older wording left a value open), or 'added' (new twins; existing files unaffected). 'booklet' = the booklet version it shipped in.",
+ "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. 'flat' = a sheet-metal flat pattern's extents (length, width), shown to the volunteer to check in the app. Assemblies have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'revisions' = each recipe's history after r1 (r1 = the recipe as of booklet v1.2, the oldest anyone made files from, or as first published), oldest first, matching the r-number on the recipe's row in recipes.html: 'wording' (files made before are still right), 'remake' (the recipe now asks for a different file; per file: 'redo' = what the volunteer is asked, 'also' = answers the older wording also allowed, 'unchecked_before' = the older wording left a value open), or 'added' (new twins; existing files unaffected). 'booklet' = the booklet version it shipped in.",
  "files": {
   "P01a": {
    "volume": 6000,
@@ -433,6 +433,503 @@
     20
    ]
   },
+  "X01a": {
+   "volume": 2000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     50,
+     10,
+     5
+    ]
+   ]
+  },
+  "X01b": {
+   "volume": 2000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     50,
+     10,
+     5
+    ]
+   ]
+  },
+  "X01c": {
+   "volume": 1000,
+   "bbox": [
+    [
+     30,
+     0,
+     0
+    ],
+    [
+     50,
+     10,
+     5
+    ]
+   ]
+  },
+  "X02a": {
+   "volume": 5607.3,
+   "bbox": [
+    [
+     -20,
+     -15,
+     0
+    ],
+    [
+     20,
+     15,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 6000,
+     "text": "The block is solid: the extrude took the disc too. Take only the region between the circle and the rectangle."
+    }
+   ]
+  },
+  "X02b": {
+   "volume": 392.7,
+   "bbox": [
+    [
+     -5,
+     -5,
+     0
+    ],
+    [
+     5,
+     5,
+     5
+    ]
+   ]
+  },
+  "X02c": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -20,
+     -15,
+     0
+    ],
+    [
+     20,
+     15,
+     5
+    ]
+   ]
+  },
+  "X03a": {
+   "volume": 500,
+   "bbox": [
+    [
+     20,
+     10,
+     0
+    ],
+    [
+     30,
+     20,
+     5
+    ]
+   ]
+  },
+  "X03b": {
+   "volume": 3000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     30,
+     20,
+     5
+    ]
+   ]
+  },
+  "X03c": {
+   "volume": 5500,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     50,
+     30,
+     5
+    ]
+   ]
+  },
+  "X04a": {
+   "volume": 6500,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     15
+    ]
+   ]
+  },
+  "X04b": {
+   "volume": 5700,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "X05a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     50,
+     20,
+     10
+    ]
+   ]
+  },
+  "X05b": {
+   "volume": 8000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     50,
+     20,
+     15
+    ]
+   ]
+  },
+  "X06a": {
+   "volume": 785.4,
+   "bbox": [
+    [
+     -10,
+     0,
+     0
+    ],
+    [
+     10,
+     10,
+     5
+    ]
+   ]
+  },
+  "X06b": {
+   "volume": 785.4,
+   "bbox": [
+    [
+     -10,
+     0,
+     0
+    ],
+    [
+     10,
+     10,
+     5
+    ]
+   ]
+  },
+  "X06c": {
+   "volume": 1392.7,
+   "bbox": [
+    [
+     -15,
+     -5,
+     0
+    ],
+    [
+     15,
+     5,
+     5
+    ]
+   ]
+  },
+  "X07a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "X07b": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "X08a": {
+   "volume": 5980.69,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "X08b": {
+   "volume": 5946.35,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "X09a": {
+   "bbox": [
+    [
+     null,
+     null,
+     0
+    ],
+    [
+     null,
+     null,
+     5
+    ]
+   ]
+  },
+  "E01a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "E01b": {
+   "volume": 6000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     -5
+    ],
+    [
+     10,
+     15,
+     5
+    ]
+   ]
+  },
+  "E01c": {
+   "volume": 8400,
+   "bbox": [
+    [
+     -10,
+     -15,
+     -4
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "E01d": {
+   "volume": 7200,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     12
+    ]
+   ]
+  },
+  "E01e": {
+   "volume": 9000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     -3
+    ],
+    [
+     10,
+     15,
+     12
+    ]
+   ]
+  },
+  "E01f": {
+   "volume": 5572.76,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 6447.65,
+     "text": "The taper went outward, so the block widens as it rises. Use −5° (or flip the taper) so it narrows."
+    }
+   ]
+  },
+  "E02a": {
+   "volume": 9015.93,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     15
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 7005.31,
+     "text": "The cylinder joined the block. For a, the operation is New Solid, so it stays a second body."
+    }
+   ]
+  },
+  "E02b": {
+   "volume": 7005.31,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     15
+    ]
+   ]
+  },
+  "E02c": {
+   "volume": 3989.38,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "E02d": {
+   "volume": 2010.62,
+   "bbox": [
+    [
+     -8,
+     -8,
+     0
+    ],
+    [
+     8,
+     8,
+     10
+    ]
+   ]
+  },
+  "E02e": {
+   "volume": 3989.38,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
   "S01a": {
    "volume": 12000,
    "bbox": [
@@ -696,6 +1193,10 @@
      ],
      "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
     }
+   ],
+   "flat": [
+    116.95,
+    76.95
    ]
   },
   "S06a": {
@@ -731,6 +1232,102 @@
      100,
      60,
      2
+    ]
+   ]
+  },
+  "S08a": {
+   "manual": "The size depends on which side the thickness went; we compare it by hand."
+  },
+  "S08b": {
+   "manual": "The size depends on which side the thickness went; we compare it by hand."
+  },
+  "S09a": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     null
+    ]
+   ],
+   "manual": "The flange shape depends on the edge options; we compare it by hand."
+  },
+  "S09b": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     null
+    ]
+   ],
+   "manual": "The flange shape depends on the edge options; we compare it by hand."
+  },
+  "S10a": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     30
+    ]
+   ],
+   "manual": "The bend depends on its options; we compare it by hand."
+  },
+  "S11a": {
+   "volume": 15390.62,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     76.95,
+     2
+    ]
+   ]
+  },
+  "S11b": {
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ]
+  },
+  "S12a": {
+   "volume": 14780.78,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
     ]
    ]
   },

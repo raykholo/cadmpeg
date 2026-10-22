@@ -29,6 +29,9 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   Each upload records the booklet version it was made with.
 - **High priority:** a recipe marked High priority in the booklet comes first in the flow (before
   redos), with a badge on its screens and a line on the progress page.
+- **Inventor only:** a recipe marked Inventor only (and the Feature history sets, X and E) is left
+  out of the SolidWorks flow. Each step page lists the values the check compares (volume, extents,
+  and, for sheet metal, the flat-pattern size) so a volunteer can check them before saving.
 - **Admin page:** volunteers and their progress, questions waiting for a person (answer in place),
   recent uploads with results, each volunteer's card, files, measurements, and decoder logs.
 

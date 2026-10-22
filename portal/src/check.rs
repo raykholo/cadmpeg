@@ -14,6 +14,9 @@ pub struct Expect {
     pub volume: Option<f64>,
     pub bbox: Option<[[Option<f64>; 3]; 2]>,
     pub size: Option<[f64; 3]>,
+    /// Sheet metal: the flat pattern's extents (length × width). Shown to the volunteer to
+    /// check in the app; the decoder doesn't measure it yet.
+    pub flat: Option<[f64; 2]>,
     pub differs_from: Option<String>,
     pub manual: Option<String>,
     /// Known wrong results and what they usually mean.
@@ -321,6 +324,7 @@ fn transformed(e: &Expect, f: impl Fn([[Option<f64>; 3]; 2]) -> [[Option<f64>; 3
         volume: None,
         bbox: e.bbox.map(f),
         size: e.size,
+        flat: None,
         differs_from: None,
         manual: None,
         hints: vec![],
