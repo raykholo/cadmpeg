@@ -999,6 +999,36 @@
   "S02e": {
    "manual": "The volume depends on the option you picked; we compare it by hand."
   },
+  "S02f": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ],
+   "manual": "A part-width flange adds bend reliefs at its ends; we compare it by hand."
+  },
+  "S02g": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ],
+   "manual": "A part-width flange adds bend reliefs at its ends; we compare it by hand."
+  },
   "S03a": {
    "bbox": [
     [
@@ -1235,6 +1265,21 @@
     ]
    ]
   },
+  "S07c": {
+   "volume": 11984.55,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2
+    ]
+   ]
+  },
   "S08a": {
    "manual": "The size depends on which side the thickness went; we compare it by hand."
   },
@@ -1329,6 +1374,70 @@
      null,
      20
     ]
+   ]
+  },
+  "S13a": {
+   "volume": 11943.45,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2
+    ]
+   ]
+  },
+  "S13b": {
+   "volume": 11830.35,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2
+    ]
+   ]
+  },
+  "S13c": {
+   "volume": 11660.71,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2
+    ]
+   ]
+  },
+  "S13d": {
+   "volume": 11660.71,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     2
+    ]
+   ],
+   "flat": [
+    100,
+    60
    ]
   },
   "F01a": {
@@ -2479,6 +2588,12 @@
     "booklet": "1.6",
     "kind": "wording",
     "what": "d and e say in plain words what the height datum and bend position change (Figs. 3 and 4); note the option for both."
+   },
+   {
+    "rev": 4,
+    "booklet": "1.16",
+    "kind": "added",
+    "what": "f and g: flanges that cover only part of the edge (Width Extents Width and Offset)."
    }
   ],
   "S03": [
@@ -2671,6 +2786,14 @@
     "booklet": "1.12",
     "kind": "wording",
     "what": "Rewritten so the two hands can't be mixed up, with Fig. 6."
+   }
+  ],
+  "S07": [
+   {
+    "rev": 2,
+    "booklet": "1.16",
+    "kind": "added",
+    "what": "c: Corner Round on all four corners."
    }
   ]
  }
