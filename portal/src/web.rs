@@ -5385,14 +5385,18 @@ mod tests {
             };
             p.next_after(fusion, after).map(|s| s.key())
         };
-        // The baseline first (F01b and F03a are left of it), then high-priority sets (F10, F12, F13,
-        // F14) before the F08c redo, each file once its base is in.
+        // The baseline first (F01b and F03a are left of it), then high-priority sets (F04, F10, F12,
+        // F13, F14) before the F08c redo, each file once its base is in.
         assert_eq!(next(None).as_deref(), Some("fusion:F01b"));
         fake_upload(&c, v.id, "fusion:F01b");
         assert_eq!(next(None).as_deref(), Some("fusion:F03a"));
         fake_upload(&c, v.id, "fusion:F03a");
         assert_eq!(next(None).as_deref(), Some("fusion:F10a"));
         fake_upload(&c, v.id, "fusion:F10a");
+        assert_eq!(next(None).as_deref(), Some("fusion:F04a"));
+        for l in "abcde".chars() {
+            fake_upload(&c, v.id, &format!("fusion:F04{l}"));
+        }
         assert_eq!(next(None).as_deref(), Some("fusion:F10b"));
         for k in [
             "fusion:F10b",
