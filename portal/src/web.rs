@@ -1746,7 +1746,9 @@ fn version_stale(v: &Volunteer, app: App) -> bool {
     db::now() - checked > VERSION_SESSION_SECS
 }
 
-fn version_check_html(v: &Volunteer, app: App, back: &str) -> String {
+/// Shown in place of the drop box until the build is confirmed; it says the drop box comes next,
+/// so nobody takes it for the end of the page.
+fn version_check_html(v: &Volunteer, app: App, back: &str, file_id: &str) -> String {
     let card = card_json(v);
     let detail = card
         .pointer(&format!("/details/{}", app.key()))
@@ -1754,9 +1756,11 @@ fn version_check_html(v: &Volunteer, app: App, back: &str) -> String {
         .unwrap_or("")
         .to_string();
     format!(
-        r#"<div class="dropzone vcheck"><div class="big">Did {label} update since your last visit?</div>
-<p>It updates itself, so to be sure: open <b>Help → About</b>, copy the build and paste it here. We note it on every file. We'll only ask once per session, and it should only take about ten seconds.</p>
-<form method="post" action="{act}" class="vform"><input type="hidden" name="back" value="{back}"><label for="vver">{label} build, from Help → About{last}</label><input type="text" id="vver" name="version" required maxlength="200" autocomplete="off" placeholder="paste it here"><button>Save and continue</button></form></div>"#,
+        r#"<div class="dropzone vcheck"><div class="big">One step before you drop {file}</div>
+<p>Did {label} update since your last visit? It updates itself, so to be sure: open <b>Help → About</b>, copy the build and paste it here. We note it on every file. We only ask once per session, and it takes about ten seconds.</p>
+<form method="post" action="{act}" class="vform"><input type="hidden" name="back" value="{back}"><label for="vver">{label} build, from Help → About{last}</label><input type="text" id="vver" name="version" required maxlength="200" autocomplete="off" placeholder="paste it here"><button>Save and show the drop box</button></form>
+<p class="muted">The drop box for {file} opens here next, and on every other page this session.</p></div>"#,
+        file = esc(file_id),
         label = app.kind.label(),
         last = if detail.is_empty() {
             String::new()
@@ -2942,7 +2946,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     }
     // Fusion updates itself: once a session, confirm the build before dropping files.
     if version_stale(&v, s.app) {
-        drop_col.push_str(&version_check_html(&v, s.app, &s.key()));
+        drop_col.push_str(&version_check_html(&v, s.app, &s.key(), &s.file_id()));
         drop_col.push_str(&widget(
             &v,
             &s.key(),
@@ -5216,11 +5220,12 @@ mod tests {
             db::now() - VERSION_SESSION_SECS - 1
         ));
         assert!(version_stale(&v, fusion), "a new session asks again");
-        let html = version_check_html(&v, fusion, "fusion:F12a");
+        let html = version_check_html(&v, fusion, "fusion:F12a", "F12a");
         assert!(
             html.contains("Help → About")
                 && html.contains("/me/flow/fusion/check")
                 && html.contains("update since your last visit")
+                && html.contains("The drop box for F12a opens here next")
         );
         assert!(
             !html.contains(r#"value="2705"#),
