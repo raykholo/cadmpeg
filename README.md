@@ -15,5 +15,6 @@ the revision to `revisions` in `expect.json`: `wording` (files made before are s
 answers the older wording also allowed go in `also`), or `added` (new twins). The portal refuses to
 load if the two disagree. A new recipe starts at r1 and needs no entry.
 
-A recipe only Inventor can make carries `<span class="only">Inventor only</span>` in its Make cell;
-the SolidWorks flow skips it. The Feature history sets (X, E) are Inventor's alone.
+A recipe only one app can make carries `<span class="only">Inventor only</span>` (or `Fusion only`)
+in its Make cell; the other flows skip it. The Feature history sets (X, E) are Inventor's alone, and
+Fusion's own Feature history (F15 onward) sits under `<h3 id="fusion-history">` in the Fusion section.

@@ -96,7 +96,7 @@ impl App {
 
     /// True if this app makes the recipe: its group, and not marked for another app only.
     pub fn makes(self, r: &Recipe) -> bool {
-        self.groups().contains(&r.group) && (!r.inventor_only || self.kind == Kind::Inventor)
+        self.groups().contains(&r.group) && r.only.as_deref().is_none_or(|o| o == self.kind.label())
     }
 }
 
@@ -281,8 +281,17 @@ pub fn section(recipe: &str) -> &'static str {
         Some('X' | 'E') => "Feature history",
         Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
         Some('F') if matches!(recipe, "F10" | "F12") => "Assemblies",
+        Some('F') if fusion_history(recipe) => "Feature history",
         _ => "Parts",
     }
+}
+
+/// Fusion's feature-history set: F15 onward, one feature per file.
+pub fn fusion_history(recipe: &str) -> bool {
+    recipe
+        .strip_prefix('F')
+        .and_then(|n| n.parse::<u32>().ok())
+        .is_some_and(|n| n >= 15)
 }
 
 /// The files this one starts from, in the same app: a twin needs its `a`; a recipe that names
@@ -406,6 +415,15 @@ mod tests {
             &b,
             &Step::parse("solidworks-2024:S11a").expect("step")
         ));
+        // Fusion's feature history: twins of a copy start from it; fresh ones need nothing.
+        assert_eq!(keys("fusion:F16a"), ["fusion:F01a"]);
+        assert_eq!(keys("fusion:F16d"), ["fusion:F16a"]);
+        assert!(keys("fusion:F16f").is_empty() && keys("fusion:F15e").is_empty());
+        assert_eq!(keys("fusion:F22a"), ["fusion:F01a"]);
+        assert_eq!(section("F17"), "Feature history");
+        assert_eq!(section("F14"), "Parts");
+        let fu = App::from_key("fusion").expect("app");
+        assert!(has(fu, "F20") && !has(inv, "F20") && !has(sw, "F20"));
     }
 
     #[test]

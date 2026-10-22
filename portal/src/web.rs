@@ -2044,6 +2044,9 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         if matches!(r.group, 'X' | 'E') && !b.history_intro.is_empty() {
             items.push(b.history_intro.clone());
         }
+        if steps::fusion_history(&r.id) && !b.fusion_history_intro.is_empty() {
+            items.push(b.fusion_history_intro.clone());
+        }
         if r.group == 'A' && !b.asm_intro.is_empty() {
             items.push(format!(
                 "Open the part files from your {folder} folder. {}",
@@ -2264,6 +2267,7 @@ fn step_text(p: &Progress, s: &Step) -> String {
         let intro = match (s.app, r.group) {
             (_, 'S') => strip_tags(&b.sheet_intro),
             (_, 'X' | 'E') => strip_tags(&b.history_intro),
+            (_, 'F') if steps::fusion_history(&r.id) => strip_tags(&b.fusion_history_intro),
             (_, 'A') => strip_tags(&b.asm_intro),
             _ => String::new(),
         };
@@ -2750,8 +2754,8 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     let how_note = twin_how(b, &s)
         .map(|h| format!(r#"<p class="how-note"><b>How:</b> {h}</p>"#))
         .unwrap_or_default();
-    if b.recipe(&s.recipe).is_some_and(|r| r.inventor_only) {
-        goal = format!(r#"<span class="only">Inventor only</span>{goal}"#);
+    if let Some(only) = b.recipe(&s.recipe).and_then(|r| r.only.as_deref()) {
+        goal = format!(r#"<span class="only">{} only</span>{goal}"#, esc(only));
     }
     if b.recipe(&s.recipe).is_some_and(|r| r.priority) {
         goal = format!(r#"<span class="prio">High priority</span>{goal}"#);
@@ -5345,6 +5349,13 @@ mod tests {
         assert_eq!(next(None).as_deref(), Some("fusion:F14a"));
         for l in "abcd".chars() {
             fake_upload(&c, v.id, &format!("fusion:F14{l}"));
+        }
+        // Then Fusion's feature history (F15 to F22), from its first file.
+        assert_eq!(next(None).as_deref(), Some("fusion:F15a"));
+        for id in content.expect.keys() {
+            if ("F15".."F23").contains(&&id[..3]) {
+                fake_upload(&c, v.id, &format!("fusion:{id}"));
+            }
         }
         assert_eq!(next(None).as_deref(), Some("fusion:F08c"), "then the redo");
     }

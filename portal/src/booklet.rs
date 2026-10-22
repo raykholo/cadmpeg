@@ -28,8 +28,8 @@ pub struct Recipe {
     pub priority: bool,
     /// The recipe's own revision ("r3" under its ID; 1 when it has none).
     pub rev: u32,
-    /// Marked "Inventor only": SolidWorks volunteers don't get it.
-    pub inventor_only: bool,
+    /// Marked "Inventor only" or "Fusion only": the app's label; other apps don't get it.
+    pub only: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -47,6 +47,7 @@ pub struct Booklet {
     pub fusion_intro: String,
     pub sheet_intro: String,
     pub history_intro: String,
+    pub fusion_history_intro: String,
     pub asm_intro: String,
     pub sw_intro: String,
     pub sw_table: String,
@@ -84,6 +85,7 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
     )?;
     let fig_ref = re(r"Fig\. (\d+)(?:, (\d+))?")?;
     let twin_re = re(r"(?s)^([a-z]): (.*)$")?;
+    let only_re = re(r#"<span class="only">(\w+) only</span>"#)?;
     for c in row.captures_iter(src) {
         let id = c.get(1).map(|m| m.as_str()).unwrap_or_default().to_string();
         let rev = c
@@ -99,9 +101,11 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         let how = how.strip_prefix("How: ").unwrap_or(how);
         const PRIO: &str = r#"<span class="prio">High priority</span>"#;
         let priority = make.contains(PRIO);
-        const ONLY: &str = r#"<span class="only">Inventor only</span>"#;
-        let inventor_only = make.contains(ONLY);
-        let make = make.replace(PRIO, "").replace(ONLY, "");
+        let only = only_re
+            .captures(make)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_string());
+        let make = only_re.replace_all(&make.replace(PRIO, ""), "").to_string();
         let figs_in = |text: &str| {
             let mut figs = Vec::new();
             for f in fig_ref.captures_iter(text) {
@@ -140,7 +144,7 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
             figs,
             priority,
             rev,
-            inventor_only,
+            only,
         });
     }
     if b.recipes.is_empty() {
@@ -183,6 +187,10 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
     );
     b.sheet_intro = first(&re(r#"(?s)<h3>Sheet metal</h3>\s*<p>(.*?)</p>"#)?, src);
     b.history_intro = first(&re(r#"(?s)<h3>Feature history</h3>\s*<p>(.*?)</p>"#)?, src);
+    b.fusion_history_intro = first(
+        &re(r#"(?s)<h3 id="fusion-history">Feature history</h3>\s*<p>(.*?)</p>"#)?,
+        src,
+    );
     b.asm_intro = first(&re(r#"(?s)<h3>Assemblies</h3>\s*<p>(.*?)</p>"#)?, src);
     b.sw_intro = first(
         &re(r#"(?s)<h2 id="solidworks">SolidWorks</h2>\s*<p>(.*?)</p>"#)?,
@@ -222,11 +230,18 @@ mod tests {
         assert!(b.recipe("P16").map(|r| r.twins.is_empty()).unwrap_or(false));
         assert!(!b.history_intro.is_empty());
         let s08 = b.recipe("S08").expect("S08");
-        assert!(s08.inventor_only && s08.priority && !s08.make_html.contains("only"));
+        assert!(
+            s08.only.as_deref() == Some("Inventor")
+                && s08.priority
+                && !s08.make_html.contains("only")
+        );
         assert!(b
             .recipe("X02")
             .is_some_and(|r| r.group == 'X' && r.twins.len() == 2));
         assert!(b.recipe("E01").is_some_and(|r| r.twins.len() == 5));
-        assert!(!b.recipe("S07").expect("S07").inventor_only);
+        assert!(b.recipe("S07").expect("S07").only.is_none());
+        assert!(!b.fusion_history_intro.is_empty());
+        let f17 = b.recipe("F17").expect("F17");
+        assert!(f17.only.as_deref() == Some("Fusion") && f17.priority && f17.twins.len() == 6);
     }
 }

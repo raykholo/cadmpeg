@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.15 — 2026-10-22
+- New section, Fusion only: Feature history, one feature per file. F15 Revolve (one side, two sides, symmetric, about a sketch line, a solid profile, and To an object), F16 construction planes (offset from a plane and from a face, at an angle, midplane, tangent, through three points, and along a path), F17 Thread (cosmetic, modeled, partial length, left hand, internal, offset, and fine pitch), F18 Joint Origin (on a face, on a sketch point, with offset and angle, two at once, and between two faces), F19 Base Feature, F20 Extrude (two sides, To an object, taper, and thin), F21 Emboss (emboss, deboss, and text), F22 Align and Move, F23 a pattern of faces, and F24 a pattern of bodies. F15–F22 are high priority.
+- Leave every option a recipe doesn't name as Fusion shows it, and write any you had to change on the card.
+
 ## v1.14 — 2026-10-21
 - New section, Inventor only: Feature history. X01–X09 show which regions of a sketch an extrude takes: two profiles in one extrude, a profile with an island, overlapping regions, a profile closed by a projected edge, a shared sketch, arc, construction, sketch-fillet, and spline profiles. E01 covers the extents (symmetric, asymmetric, To, Between, and taper), and E02 the operations (New Solid, Join, Cut, Intersect, and Through All). X01–X03, X06, and E01 are high priority.
 - Sheet metal, Inventor only: S08 Contour Flange as the first feature (high priority), S09 Contour Flange on an edge, S10 Bend between two faces, S11 Unfold and Refold (high priority), and S12 a cut across a bend made while flat.
