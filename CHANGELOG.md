@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.14 — 2026-10-21
+- New section, Inventor only: Feature history. X01–X09 show which regions of a sketch an extrude takes: two profiles in one extrude, a profile with an island, overlapping regions, a profile closed by a projected edge, a shared sketch, arc, construction, sketch-fillet, and spline profiles. E01 covers the extents (symmetric, asymmetric, To, Between, and taper), and E02 the operations (New Solid, Join, Cut, Intersect, and Through All). X01–X03, X06, and E01 are high priority.
+- Sheet metal, Inventor only: S08 Contour Flange as the first feature (high priority), S09 Contour Flange on an edge, S10 Bend between two faces, S11 Unfold and Refold (high priority), and S12 a cut across a bend made while flat.
+- The portal shows the values each file is checked against before you save it, including the flat-pattern size for S05 and S11a.
+- If you also have Inventor 2022 or older, make P01a there too.
+
 ## v1.13 — 2026-10-21
 - Each recipe that has changed shows its own revision under its ID (r2, r3), and a note explains it. A change to one recipe no longer makes files from the others look out of date. No recipe changed.
 

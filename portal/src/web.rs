@@ -1935,6 +1935,67 @@ fn coords_for(b: &Booklet, s: &Step) -> Option<String> {
     Some(block.to_string()).filter(|x| named && !x.is_empty())
 }
 
+/// "Before you save, check": the values the automatic check compares, so a volunteer can see
+/// them in the app first. Only what the answer key fixes; nothing for a file checked by hand.
+fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
+    let e = e?;
+    let num = |v: f64| check::fmt_num(v).replace('-', "−");
+    let mut parts = Vec::new();
+    if let Some(v) = e.volume {
+        let where_ = match kind {
+            Kind::Inventor => "iProperties, Physical tab",
+            Kind::Fusion => "right-click the body, Properties",
+            Kind::SolidWorks => "Evaluate, Mass Properties",
+        };
+        parts.push(format!("volume {} mm³ ({where_})", num(v)));
+    }
+    if let Some(bb) = &e.bbox {
+        let axes: Vec<String> = ["x", "y", "z"]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| match (bb[0][i], bb[1][i]) {
+                (Some(lo), Some(hi)) => Some(format!("{a} {} to {}", num(lo), num(hi))),
+                (None, Some(hi)) => Some(format!("{a} up to {}", num(hi))),
+                (Some(lo), None) => Some(format!("{a} from {}", num(lo))),
+                (None, None) => None,
+            })
+            .collect();
+        if !axes.is_empty() {
+            parts.push(format!("it spans {}", axes.join(", ")));
+        }
+    }
+    if let Some(s) = e.size {
+        parts.push(format!(
+            "it measures {} × {} × {} (X × Y × Z)",
+            num(s[0]),
+            num(s[1]),
+            num(s[2])
+        ));
+    }
+    if let Some([l, w]) = e.flat {
+        parts.push(format!(
+            "the flat pattern measures {} × {} (its Extents)",
+            num(l),
+            num(w)
+        ));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let list = match parts.len() {
+        1 => parts.remove(0),
+        2 => parts.join(" and "),
+        _ => {
+            let last = parts.pop().unwrap_or_default();
+            format!("{}, and {last}", parts.join(", "))
+        }
+    };
+    Some(format!(
+        r#"<p class="expect-line"><b>Before you save, check:</b> {}.</p>"#,
+        esc(&list)
+    ))
+}
+
 /// The goal line and the numbered steps for one file, as HTML (from the trusted booklet).
 fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
     let b = &p.booklet;
@@ -1962,7 +2023,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             .next()
             .filter(|w| {
                 w.len() == 4
-                    && w.chars().next().is_some_and(|c| "PSAF".contains(c))
+                    && w.chars().next().is_some_and(|c| "PSAFXE".contains(c))
                     && w[1..3].chars().all(|c| c.is_ascii_digit())
             })
             .map(str::to_string);
@@ -1979,6 +2040,9 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         }
         if r.group == 'S' && !b.sheet_intro.is_empty() {
             items.push(b.sheet_intro.clone());
+        }
+        if matches!(r.group, 'X' | 'E') && !b.history_intro.is_empty() {
+            items.push(b.history_intro.clone());
         }
         if r.group == 'A' && !b.asm_intro.is_empty() {
             items.push(format!(
@@ -2199,13 +2263,14 @@ fn step_text(p: &Progress, s: &Step) -> String {
         }
         let intro = match (s.app, r.group) {
             (_, 'S') => strip_tags(&b.sheet_intro),
+            (_, 'X' | 'E') => strip_tags(&b.history_intro),
             (_, 'A') => strip_tags(&b.asm_intro),
             _ => String::new(),
         };
         if !intro.is_empty() {
             t.push_str(&format!("Section note: {intro}\n"));
         }
-        if matches!(r.group, 'P' | 'F' | 'S') {
+        if matches!(r.group, 'P' | 'F' | 'S' | 'X' | 'E') {
             t.push_str(&format!("Coordinates: {}\n", strip_tags(&b.coords_html)));
         }
         if s.app.kind == Kind::SolidWorks {
@@ -2483,10 +2548,11 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
                 // The recipe in brief, without the "Copy of P01a." / "S01a +" lead-in the tags show.
                 let make = rec.map(|rc| strip_tags(&rc.make_html)).unwrap_or_default();
                 let make = make.split(" Fig.").next().unwrap_or("").trim().to_string();
-                let cut =
-                    regex::Regex::new(r"^(Copy of [PSAF]\d\d[a-z]\.\s*|[PSAF]\d\d[a-z]\s*\+\s*)")
-                        .map(|re| re.replace(&make, "").to_string())
-                        .unwrap_or(make);
+                let cut = regex::Regex::new(
+                    r"^(Copy of [PSAFXE]\d\d[a-z]\.\s*|[PSAFXE]\d\d[a-z]\s*\+\s*)",
+                )
+                .map(|re| re.replace(&make, "").to_string())
+                .unwrap_or(make);
                 truncate(&cut, 70)
             } else {
                 rec.and_then(|rc| rc.twins.iter().find(|t| t.letter == s.variant))
@@ -2532,7 +2598,7 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
     }
     let b = &p.booklet;
     let mut out = String::from(r#"<div class="toccols">"#);
-    for sec in ["Parts", "Sheet metal", "Assemblies"] {
+    for sec in ["Parts", "Feature history", "Sheet metal", "Assemblies"] {
         let roots: Vec<&String> = recipes
             .iter()
             .filter(|r| steps::section(r) == sec && !parent.contains_key(*r))
@@ -2684,9 +2750,13 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     let how_note = twin_how(b, &s)
         .map(|h| format!(r#"<p class="how-note"><b>How:</b> {h}</p>"#))
         .unwrap_or_default();
+    if b.recipe(&s.recipe).is_some_and(|r| r.inventor_only) {
+        goal = format!(r#"<span class="only">Inventor only</span>{goal}"#);
+    }
     if b.recipe(&s.recipe).is_some_and(|r| r.priority) {
         goal = format!(r#"<span class="prio">High priority</span>{goal}"#);
     }
+    let check_line = expect_line(content.expect.get(&s.file_id()), s.app.kind).unwrap_or_default();
     let r = b.recipe(&s.recipe);
     let mut list = String::new();
     for it in &items {
@@ -2709,7 +2779,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         .map(|c| format!(r#"<p class="coords"><b>Coordinates.</b> {c}</p>"#))
         .unwrap_or_default();
     let steps_col = format!(
-        r#"<div class="col"><div class="card2">{redo_line}<p class="goal">{goal}</p><ol class="bigsteps">{list}</ol>{how_note}</div>{}</div>"#,
+        r#"<div class="col"><div class="card2">{redo_line}<p class="goal">{goal}</p><ol class="bigsteps">{list}</ol>{how_note}{check_line}</div>{}</div>"#,
         if figs_for.is_empty() {
             coords.as_str()
         } else {
@@ -4841,6 +4911,29 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_step_page_says_what_the_check_compares() {
+        let e = Expect {
+            volume: Some(5607.3),
+            bbox: Some([
+                [Some(-20.0), Some(-15.0), Some(0.0)],
+                [Some(20.0), Some(15.0), None],
+            ]),
+            flat: Some([116.95, 76.95]),
+            ..Default::default()
+        };
+        let line = expect_line(Some(&e), Kind::Inventor).expect("line");
+        assert!(line.contains("volume 5607.3 mm³ (iProperties, Physical tab)"));
+        assert!(line.contains("x −20 to 20, y −15 to 15, z from 0"));
+        assert!(line.contains(", and the flat pattern measures 116.95 × 76.95"));
+        let manual = Expect {
+            manual: Some("by hand".into()),
+            ..Default::default()
+        };
+        assert!(expect_line(Some(&manual), Kind::Inventor).is_none());
+        assert!(expect_line(None, Kind::Fusion).is_none());
+    }
 
     #[test]
     fn solidworks_rows_name_their_recipes() {

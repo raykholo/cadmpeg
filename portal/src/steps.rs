@@ -44,7 +44,8 @@ impl Kind {
 
     fn groups(self) -> &'static [char] {
         match self {
-            Kind::Inventor | Kind::SolidWorks => &['P', 'S', 'A'],
+            Kind::Inventor => &['P', 'X', 'E', 'S', 'A'],
+            Kind::SolidWorks => &['P', 'S', 'A'],
             Kind::Fusion => &['F'],
         }
     }
@@ -91,6 +92,11 @@ impl App {
 
     fn groups(self) -> &'static [char] {
         self.kind.groups()
+    }
+
+    /// True if this app makes the recipe: its group, and not marked for another app only.
+    pub fn makes(self, r: &Recipe) -> bool {
+        self.groups().contains(&r.group) && (!r.inventor_only || self.kind == Kind::Inventor)
     }
 }
 
@@ -178,7 +184,7 @@ pub fn steps_for(b: &Booklet, apps: &[App]) -> Vec<Step> {
     let mut out = Vec::new();
     for &app in apps {
         for g in app.groups() {
-            for r in b.recipes.iter().filter(|r| r.group == *g) {
+            for r in b.recipes.iter().filter(|r| r.group == *g && app.makes(r)) {
                 out.extend(steps_for_recipe(app, r));
             }
         }
@@ -191,7 +197,7 @@ pub fn is_valid(b: &Booklet, s: &Step) -> bool {
     let Some(r) = b.recipe(&s.recipe) else {
         return false;
     };
-    if !s.app.groups().contains(&r.group) {
+    if !s.app.makes(r) {
         return false;
     }
     s.variant == 'a' || r.twins.iter().any(|t| t.letter == s.variant)
@@ -223,6 +229,22 @@ pub fn title(recipe: &str) -> &'static str {
         "S05" => "Flat pattern",
         "S06" => "Bend relief",
         "S07" => "Corner round",
+        "S08" => "Contour flange",
+        "S09" => "Contour flange on an edge",
+        "S10" => "Bend between faces",
+        "S11" => "Unfold and refold",
+        "S12" => "Cut across a bend",
+        "X01" => "Two profiles, one extrude",
+        "X02" => "Profile with an island",
+        "X03" => "Overlapping regions",
+        "X04" => "Profile closed by a projected edge",
+        "X05" => "Shared sketch",
+        "X06" => "Arc profile",
+        "X07" => "Construction line",
+        "X08" => "Sketch fillet",
+        "X09" => "Spline profile",
+        "E01" => "Extents",
+        "E02" => "Operations",
         "A01" => "Two parts placed",
         "A02" => "Mate",
         "A03" => "Flush",
@@ -256,6 +278,7 @@ pub fn section(recipe: &str) -> &'static str {
     match recipe.chars().next() {
         Some('S') => "Sheet metal",
         Some('A') => "Assemblies",
+        Some('X' | 'E') => "Feature history",
         Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
         Some('F') if matches!(recipe, "F10" | "F12") => "Assemblies",
         _ => "Parts",
@@ -278,7 +301,7 @@ pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {
             variant: twin_base(r, s.variant),
         }];
     }
-    let Ok(re) = regex::Regex::new(r"\b([PSAF]\d\d)([a-z])?\b") else {
+    let Ok(re) = regex::Regex::new(r"\b([PSAFXE]\d\d)([a-z])?\b") else {
         return vec![];
     };
     let text = crate::html::strip_tags(&r.make_html);
@@ -370,6 +393,19 @@ mod tests {
             && r.make_html.starts_with("Copy of F10a")));
         assert!(Step::parse("fusion:F12l").is_some_and(|s| s.file_name(1) == "F12l.f3z"));
         assert_eq!(keys("solidworks:P09a"), ["solidworks:P01a"]);
+        assert_eq!(keys("inventor-2025:X04a"), ["inventor-2025:P01a"]);
+        assert_eq!(keys("inventor-2025:S12a"), ["inventor-2025:S11a"]);
+        assert!(keys("inventor-2025:X02a").is_empty());
+        // Inventor only: SolidWorks gets neither the feature-history sets nor the new sheet metal.
+        let sw = App::from_key("solidworks-2024").expect("app");
+        let inv = App::from_key("inventor-2025").expect("app");
+        let has = |app: App, id: &str| steps_for(&b, &[app]).iter().any(|s| s.recipe == id);
+        assert!(has(inv, "X02") && has(inv, "E01") && has(inv, "S08") && has(inv, "S07"));
+        assert!(!has(sw, "X02") && !has(sw, "S08") && has(sw, "S07"));
+        assert!(!is_valid(
+            &b,
+            &Step::parse("solidworks-2024:S11a").expect("step")
+        ));
     }
 
     #[test]

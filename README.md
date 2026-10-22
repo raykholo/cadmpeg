@@ -1,6 +1,6 @@
 # CAD Fixture Recipes
 
-Recipes for tiny, one-change-at-a-time Inventor and Fusion test files used for clean-room native import testing (cadmpeg → SolidCraft).
+Recipes for tiny, one-change-at-a-time Inventor, Fusion, and SolidWorks test files used for clean-room native import testing (cadmpeg → SolidCraft).
 
 - Source: `recipes.html` (print-styled HTML)
 - Output: `cad-fixture-recipes-vX.Y.pdf`
@@ -14,3 +14,6 @@ the revision to `revisions` in `expect.json`: `wording` (files made before are s
 `remake` (the recipe now asks for a different file, with the `redo` text the volunteer will see;
 answers the older wording also allowed go in `also`), or `added` (new twins). The portal refuses to
 load if the two disagree. A new recipe starts at r1 and needs no entry.
+
+A recipe only Inventor can make carries `<span class="only">Inventor only</span>` in its Make cell;
+the SolidWorks flow skips it. The Feature history sets (X, E) are Inventor's alone.
