@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.18 — 2026-10-22
+- Sheet Metal Defaults: the relief size 4 is the corner relief. Leave the bend relief (shape, width, and depth) as it comes.
+
 ## v1.17 — 2026-10-22
 - F04, now high priority: three new twins for the Hole's extent. c: a blind hole 6 deep with a flat bottom, d: a hole To the bottom face, and e: the blind hole with Fusion's 118° drill tip.
 
