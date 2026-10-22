@@ -640,6 +640,8 @@ struct Progress {
     baseline: Vec<String>,
     /// How many other helpers have a file for each step: the least covered come first.
     others: HashMap<String, usize>,
+    /// Recipes this volunteer is asked to do first, in order (their own batch).
+    focus: Vec<String>,
 }
 
 impl Progress {
@@ -667,6 +669,23 @@ impl Progress {
         self.versions.get(&s.key()).copied().unwrap_or(1)
     }
 
+    /// The sets to do first: this volunteer's own batch in its order, then the sets the booklet
+    /// marks high priority. The flag says whether it's from their batch.
+    fn first_sets(&self) -> Vec<(&crate::booklet::Recipe, bool)> {
+        let mine = self
+            .focus
+            .iter()
+            .filter_map(|id| self.booklet.recipe(id))
+            .map(|r| (r, true));
+        let prio = self
+            .booklet
+            .recipes
+            .iter()
+            .filter(|r| r.priority && !self.focus.contains(&r.id))
+            .map(|r| (r, false));
+        mine.chain(prio).collect()
+    }
+
     fn app_steps(&self, app: App) -> Vec<&Step> {
         self.steps.iter().filter(|s| s.app == app).collect()
     }
@@ -684,6 +703,14 @@ impl Progress {
             .copied()
             .collect();
         let ready = |s: &&&Step, want: Status| self.of(s) == want && self.blockers(s).is_empty();
+        // 0. This volunteer's own batch, recipe by recipe in the order asked.
+        for id in &self.focus {
+            for want in [Status::Redo, Status::Todo, Status::Attention] {
+                if let Some(s) = all.iter().find(|s| s.recipe == *id && ready(s, want)) {
+                    return Some(s);
+                }
+            }
+        }
         // 1. The baseline everyone makes, 2. high-priority sets, 3. redos the team asked for (a
         // twin's redo waits for its redone base), 4. the files the fewest other helpers have,
         // 5. what was skipped.
@@ -805,6 +832,7 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         .filter(|k| steps.iter().any(|s| s.key() == *k))
         .collect();
     let others = db::step_helpers(c, v.id)?;
+    let focus = focus_for(c, v.id);
     Ok(Progress {
         booklet: content.booklet.clone(),
         steps,
@@ -815,6 +843,7 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         versions,
         baseline,
         others,
+        focus,
     })
 }
 
@@ -892,8 +921,9 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             label = app.label(),
             folder = esc(&folder_name(&v, app))
         ));
-        // Sets the booklet marks high priority that this app still has files left in.
-        for r in p.booklet.recipes.iter().filter(|r| r.priority) {
+        // This volunteer's own batch, then the sets the booklet marks high priority, that this app
+        // still has files left in.
+        for (r, mine) in p.first_sets() {
             let left: Vec<&Step> = p
                 .app_steps(app)
                 .into_iter()
@@ -903,7 +933,8 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
                 .collect();
             if let Some(first) = left.first() {
                 body.push_str(&format!(
-                    r#"<p><span class="prio">High priority</span><a href="{}"><b>{} {}</b></a>: {} file{} left. These help us most right now.</p>"#,
+                    r#"<p><span class="prio">{}</span><a href="{}"><b>{} {}</b></a>: {} file{} left. These help us most right now.</p>"#,
+                    if mine { "For you" } else { "High priority" },
                     vurl(&v, &format!("/step/{}", first.key())),
                     esc(&r.id),
                     steps::title(&r.id),
@@ -979,6 +1010,19 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
 }
 
+/// One volunteer's own batch: recipe ids they're asked to do first, in order. Set with
+/// `fixture-portal focus HANDLE RECIPE…`; empty for everyone else.
+pub fn focus_for(c: &Connection, volunteer: i64) -> Vec<String> {
+    db::setting(c, &format!("focus_{volunteer}"))
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+        .split(',')
+        .map(|x| x.trim().to_string())
+        .filter(|x| !x.is_empty())
+        .collect()
+}
+
 /// The baseline for an app: the few files every helper makes first, so different builds can be
 /// compared on the same parts. Set with `fixture-portal baseline KIND ID…`; these are the defaults.
 pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
@@ -1005,6 +1049,8 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
 fn priority_panel(p: &Progress, v: &Volunteer) -> String {
     let mut rows = String::new();
     let mut start: Option<&Step> = None;
+    let (mine, prio): (Vec<_>, Vec<_>) = p.first_sets().into_iter().partition(|(_, m)| *m);
+    rows.push_str(&set_rows(p, v, &mine, &mut start));
     // The baseline: the same few files from every helper, so their builds can be compared.
     for app in steps::parse_apps(&v.apps) {
         let base: Vec<&Step> = p
@@ -1040,40 +1086,7 @@ fn priority_panel(p: &Progress, v: &Volunteer) -> String {
             base.len()
         ));
     }
-    for r in p.booklet.recipes.iter().filter(|r| r.priority) {
-        let left: Vec<&Step> = p
-            .steps
-            .iter()
-            .filter(|s| s.recipe == r.id && !matches!(p.of(s), Status::Done | Status::Unchecked))
-            .collect();
-        let Some(first) = left.first() else { continue };
-        let ready = left.iter().find(|s| p.blockers(s).is_empty());
-        start = start.or(ready.copied());
-        let waits = match ready {
-            Some(_) => String::new(),
-            None => p
-                .blockers(first)
-                .first()
-                .map(|b| format!(r#" <span class="muted">(after {})</span>"#, esc(&p.fid(b))))
-                .unwrap_or_default(),
-        };
-        rows.push_str(&format!(
-            r#"<li><a href="{}"><b>{} {}</b></a> <span class="muted">{}</span>{waits}: {} file{} left. {}</li>"#,
-            vurl(v, &format!("/step/{}", first.key())),
-            esc(&r.id),
-            steps::title(&r.id),
-            first.app.label(),
-            left.len(),
-            if left.len() == 1 { "" } else { "s" },
-            // What the set is about: the recipe's first sentence, or its second when the first only
-            // says which file it starts from ("Copy of F10a, …").
-            strip_tags(&r.make_html)
-                .split(". ")
-                .find(|x| !x.starts_with("Copy of "))
-                .map(|x| format!("{}.", esc(x.trim_end_matches('.'))))
-                .unwrap_or_default()
-        ));
-    }
+    rows.push_str(&set_rows(p, v, &prio, &mut start));
     if rows.is_empty() {
         return String::new();
     }
@@ -1094,6 +1107,52 @@ fn priority_panel(p: &Progress, v: &Volunteer) -> String {
             ", then the files we asked for again below"
         }
     )
+}
+
+/// The "Start here" rows for a list of sets, each with the files left and where to begin.
+fn set_rows<'a>(
+    p: &'a Progress,
+    v: &Volunteer,
+    sets: &[(&crate::booklet::Recipe, bool)],
+    start: &mut Option<&'a Step>,
+) -> String {
+    let mut rows = String::new();
+    for (r, mine) in sets {
+        let left: Vec<&Step> = p
+            .steps
+            .iter()
+            .filter(|s| s.recipe == r.id && !matches!(p.of(s), Status::Done | Status::Unchecked))
+            .collect();
+        let Some(first) = left.first() else { continue };
+        let ready = left.iter().find(|s| p.blockers(s).is_empty());
+        *start = start.or(ready.copied());
+        let waits = match ready {
+            Some(_) => String::new(),
+            None => p
+                .blockers(first)
+                .first()
+                .map(|b| format!(r#" <span class="muted">(after {})</span>"#, esc(&p.fid(b))))
+                .unwrap_or_default(),
+        };
+        rows.push_str(&format!(
+            r#"<li>{}<a href="{}"><b>{} {}</b></a> <span class="muted">{}</span>{waits}: {} file{} left. {}</li>"#,
+            if *mine { r#"<span class="prio">For you</span>"# } else { "" },
+            vurl(v, &format!("/step/{}", first.key())),
+            esc(&r.id),
+            steps::title(&r.id),
+            first.app.label(),
+            left.len(),
+            if left.len() == 1 { "" } else { "s" },
+            // What the set is about: the recipe's first sentence, or its second when the first only
+            // says which file it starts from ("Copy of F10a, …").
+            strip_tags(&r.make_html)
+                .split(". ")
+                .find(|x| !x.starts_with("Copy of "))
+                .map(|x| format!("{}.", esc(x.trim_end_matches('.'))))
+                .unwrap_or_default()
+        ));
+    }
+    rows
 }
 
 /// "We'd like these again": the open redo requests, each with its reason, and where to start.
@@ -4321,6 +4380,13 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
         esc(base.trim_end_matches('/')),
         esc(&v.token)
     );
+    if !p.focus.is_empty() {
+        body.push_str(&format!(
+            r#"<p><b>Their own batch, first in their flow:</b> {} <span class="muted">(fixture-portal focus {} …)</span></p>"#,
+            esc(&p.focus.join(" ")),
+            esc(&v.handle)
+        ));
+    }
     match &v.card {
         Some(card) => {
             let j: serde_json::Value = serde_json::from_str(card).unwrap_or_default();
@@ -5358,6 +5424,51 @@ mod tests {
             }
         }
         assert_eq!(next(None).as_deref(), Some("fusion:F08c"), "then the redo");
+    }
+
+    #[test]
+    fn a_volunteers_own_batch_comes_first() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "i", &"2".repeat(64)).unwrap();
+        let mut v = db::volunteer_by_handle(&c, "i").unwrap().unwrap();
+        db::set_apps(&c, v.id, "inventor-2025").unwrap();
+        v.apps = "inventor-2025".into();
+        let inv = App::from_key("inventor-2025").unwrap();
+        let next = || {
+            progress(&c, &content, &v)
+                .unwrap()
+                .next_after(inv, None)
+                .map(|s| s.key())
+        };
+        assert_eq!(
+            next().as_deref(),
+            Some("inventor-2025:P01a"),
+            "the baseline"
+        );
+        db::set_setting(&c, &format!("focus_{}", v.id), "S01,S08,X01").unwrap();
+        assert_eq!(
+            next().as_deref(),
+            Some("inventor-2025:S01a"),
+            "their batch, in order"
+        );
+        fake_upload(&c, v.id, "inventor-2025:S01a");
+        assert_eq!(next().as_deref(), Some("inventor-2025:S01b"));
+        fake_upload(&c, v.id, "inventor-2025:S01b");
+        assert_eq!(next().as_deref(), Some("inventor-2025:S08a"));
+        let p = progress(&c, &content, &v).unwrap();
+        let first: Vec<&str> = p
+            .first_sets()
+            .iter()
+            .take(3)
+            .map(|(r, _)| r.id.as_str())
+            .collect();
+        assert_eq!(first, ["S01", "S08", "X01"]);
+        assert!(priority_panel(&p, &v).contains("For you"));
     }
 
     #[test]

@@ -32,6 +32,9 @@ const USAGE: &str = "usage: fixture-portal <command>
   baseline [KIND [FILE...]]
                           the files every helper of an app makes first (fusion F01a F01b …);
                           after them each helper gets the files the fewest others have
+  focus HANDLE [RECIPE...|--clear]
+                          recipes this volunteer is asked to do first, in this order (S01 S02 …),
+                          ahead of the baseline and the high-priority sets
   test-accounts list|add|remove HANDLE...
                           accounts left out of the public coverage counts
   watch list|add|remove FILE...
@@ -469,6 +472,31 @@ async fn run() -> Result<(), String> {
                     }
                 }
             }
+            Ok(())
+        }
+        "focus" => {
+            // One volunteer's own batch: these recipes come first in their flow.
+            let Some(h) = args.get(1) else {
+                return Err("focus HANDLE [RECIPE...|--clear]".into());
+            };
+            let Some(v) = db::volunteer_by_handle(&conn, h)? else {
+                return Err(format!("no volunteer {h}").into());
+            };
+            let ids: Vec<&String> = args.iter().skip(2).collect();
+            if ids.iter().any(|i| *i == "--clear") {
+                db::set_setting(&conn, &format!("focus_{}", v.id), "")?;
+            } else if !ids.is_empty() {
+                if ids.iter().any(|i| {
+                    i.len() != 3
+                        || !i.starts_with(|c: char| c.is_ascii_uppercase())
+                        || !i[1..].chars().all(|c| c.is_ascii_digit())
+                }) {
+                    return Err("recipe ids look like S01".into());
+                }
+                let list: Vec<&str> = ids.iter().map(|s| s.as_str()).collect();
+                db::set_setting(&conn, &format!("focus_{}", v.id), &list.join(","))?;
+            }
+            println!("{h}: {}", web::focus_for(&conn, v.id).join(" "));
             Ok(())
         }
         "test-accounts" => {
