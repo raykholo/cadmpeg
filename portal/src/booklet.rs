@@ -219,10 +219,13 @@ mod tests {
         assert_eq!(p04.twins.iter().map(|t| t.letter).collect::<String>(), "bc");
         assert!(p04.figs.contains(&1));
         let s02 = b.recipe("S02").expect("S02");
-        assert_eq!(s02.twins.len(), 4);
+        assert_eq!(s02.twins.len(), 6);
         assert!(s02.figs.contains(&3) && s02.figs.contains(&4));
         let twin_figs: Vec<Vec<u32>> = s02.twins.iter().map(|t| t.figs.clone()).collect();
-        assert_eq!(twin_figs, [vec![], vec![], vec![3], vec![4]]);
+        assert_eq!(
+            twin_figs,
+            [vec![], vec![], vec![3], vec![4], vec![], vec![]]
+        );
         assert_eq!(b.figures.len(), 6);
         assert!(b.fig_defs.contains("lshape"));
         assert!(b.sw_table.contains("Hole Wizard"));

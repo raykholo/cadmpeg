@@ -234,6 +234,7 @@ pub fn title(recipe: &str) -> &'static str {
         "S10" => "Bend between faces",
         "S11" => "Unfold and refold",
         "S12" => "Cut across a bend",
+        "S13" => "Holes, pattern, and mirror",
         "X01" => "Two profiles, one extrude",
         "X02" => "Profile with an island",
         "X03" => "Overlapping regions",
@@ -404,6 +405,8 @@ mod tests {
         assert_eq!(keys("solidworks:P09a"), ["solidworks:P01a"]);
         assert_eq!(keys("inventor-2025:X04a"), ["inventor-2025:P01a"]);
         assert_eq!(keys("inventor-2025:S12a"), ["inventor-2025:S11a"]);
+        assert_eq!(keys("inventor-2025:S13a"), ["inventor-2025:S01a"]);
+        assert_eq!(keys("inventor-2025:S13d"), ["inventor-2025:S13c"]);
         assert!(keys("inventor-2025:X02a").is_empty());
         // Inventor only: SolidWorks gets neither the feature-history sets nor the new sheet metal.
         let sw = App::from_key("solidworks-2024").expect("app");
