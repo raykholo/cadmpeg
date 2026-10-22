@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.17 — 2026-10-22
+- F04, now high priority: three new twins for the Hole's extent. c: a blind hole 6 deep with a flat bottom, d: a hole To the bottom face, and e: the blind hole with Fusion's 118° drill tip.
+
 ## v1.16 — 2026-10-22
 - New, high priority: S13, holes in a sheet-metal face: a Hole, a Rectangular Pattern of it, a Mirror of both, and the Flat Pattern.
 - S02: two new twins, flanges that cover only part of the edge (f: Width Extents Width, g: Width Extents Offset).

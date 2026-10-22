@@ -1530,6 +1530,67 @@
     ]
    ]
   },
+  "F04c": {
+   "volume": 5882.19,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 5803.65,
+     "text": "The hole goes all the way through. Set Extents to Distance, depth 6."
+    }
+   ]
+  },
+  "F04d": {
+   "volume": 5803.65,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ]
+  },
+  "F04e": {
+   "volume": 5872.36,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 5901.85,
+     "text": "The 6 mm reached the drill tip rather than where the tip starts. Note on the card how Fusion measured it; we check this one by hand."
+    },
+    {
+     "volume": 5882.19,
+     "text": "The hole has a flat bottom. Set Drill Point to Angle, 118°."
+    }
+   ]
+  },
   "F05a": {
    "volume": 11623.01,
    "bbox": [
@@ -2794,6 +2855,14 @@
     "booklet": "1.16",
     "kind": "added",
     "what": "c: Corner Round on all four corners."
+   }
+  ],
+  "F04": [
+   {
+    "rev": 2,
+    "booklet": "1.17",
+    "kind": "added",
+    "what": "c, d, and e: a blind hole, a hole To a face, and a blind hole with the 118° drill tip."
    }
   ]
  }
