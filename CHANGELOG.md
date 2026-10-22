@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.19 — 2026-10-22
+- X07: Center Point Rectangle already adds both diagonals as construction lines. Keep them as they come; b turns the one from (−10, −15) to (10, 15) back into a normal line.
+
 ## v1.18 — 2026-10-22
 - Sheet Metal Defaults: the relief size 4 is the corner relief. Leave the bend relief (shape, width, and depth) as it comes.
 
