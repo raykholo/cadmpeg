@@ -36,6 +36,9 @@ const USAGE: &str = "usage: fixture-portal <command>
   focus HANDLE [RECIPE...|--clear]
                           recipes this volunteer is asked to do first, in this order (S01 S02 …),
                           ahead of the baseline and the high-priority sets
+  plan HANDLE [FLOW FILE...|--clear]
+                          every file in one flow first (creo-13), then only these files in each
+                          of their other flows (P01a P02a …); shown as Your plan on their page
   test-accounts list|add|remove HANDLE...
                           accounts left out of the public coverage counts
   watch list|add|remove FILE...
@@ -498,6 +501,47 @@ async fn run() -> Result<(), String> {
                 db::set_setting(&conn, &format!("focus_{}", v.id), &list.join(","))?;
             }
             println!("{h}: {}", web::focus_for(&conn, v.id).join(" "));
+            Ok(())
+        }
+        "plan" => {
+            // One volunteer's plan across their flows: all of one, then the core files elsewhere.
+            let Some(h) = args.get(1) else {
+                return Err("plan HANDLE [FLOW FILE...|--clear]".into());
+            };
+            let Some(v) = db::volunteer_by_handle(&conn, h)? else {
+                return Err(format!("no volunteer {h}"));
+            };
+            let rest: Vec<&String> = args.iter().skip(2).collect();
+            if rest.iter().any(|i| *i == "--clear") {
+                db::set_setting(&conn, &format!("plan_{}", v.id), "")?;
+            } else if let Some((main, files)) = rest.split_first() {
+                if !steps::parse_apps(&v.apps).iter().any(|a| a.key() == **main) {
+                    return Err(format!("{h} has no flow {main} (their flows: {})", v.apps));
+                }
+                if files.is_empty()
+                    || files.iter().any(|f| {
+                        f.len() != 4
+                            || !f.starts_with(|c: char| c.is_ascii_uppercase())
+                            || !f[1..3].chars().all(|c| c.is_ascii_digit())
+                            || !f[3..].chars().all(|c| c.is_ascii_lowercase())
+                    })
+                {
+                    return Err("file ids look like P01a".into());
+                }
+                let plan = web::Plan {
+                    main: main.to_string(),
+                    core: files.iter().map(|f| f.to_string()).collect(),
+                };
+                db::set_setting(&conn, &format!("plan_{}", v.id), &plan.store())?;
+            }
+            match web::plan_for(&conn, v.id) {
+                Some(p) => println!(
+                    "{h}: all of {}, then {} elsewhere",
+                    p.main,
+                    p.core.join(" ")
+                ),
+                None => println!("{h}: no plan"),
+            }
             Ok(())
         }
         "test-accounts" => {

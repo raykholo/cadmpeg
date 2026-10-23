@@ -83,6 +83,7 @@ body.dragging #dragveil{display:block}
 .earlier{font-size:.88rem;margin:0}
 .redo-panel{border-left:4px solid var(--redo)}
 .redolist{margin:6px 0 10px;padding-left:22px}.redolist li{margin:6px 0}
+.plan{margin:6px 0 4px;padding-left:22px}.plan>li{margin:10px 0}.planrow{margin:6px 0}.planrow>b{display:inline-block;min-width:5.5em}
 .result ul{margin:6px 0}
 .btn.next{font-size:1.1rem;padding:12px 20px}
 @media (max-width:1100px){.stepgrid,.stepgrid.nofig{grid-template-columns:1fr;height:auto}.col{overflow:visible}.figcol figure svg{height:auto}.dropzone{min-height:200px}}
