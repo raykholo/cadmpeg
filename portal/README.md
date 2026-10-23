@@ -165,7 +165,7 @@ an upload of one wakes `FH_WAKE_CMD` (and the puller) with `upload: HANDLE sent 
 **Waking whoever answers.** With `FH_WAKE_CMD` set, a new message runs that command with one line,
 `intercom: HANDLE sent a message (thread N)`, at most once per thread every 30 seconds; the text
 itself never travels. `deploy/intercom-wake.sh` pushes that line onto the cross-session socket of
-the Claude session named in `FIXTURES_AGENT_SESSION` (default "solidcraft parts"), found with
+the Claude session named in `FIXTURES_AGENT_SESSION` (default "fixtures lead"), found with
 `aurora-fleet-account.sh status`, and accepts nothing but that exact shape. If the command fails
 or isn't set, the line is appended to `FH_DATA/intercom-wake.queue`. Every wake line is also
 recorded in the database for `GET /admin/<token>/intercom/wakes?after=N` (admin only, ids above
