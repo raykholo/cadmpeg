@@ -88,6 +88,40 @@ works again on another device. "Sign out" (top right) ends that browser's sessio
 `fixture-portal relink HANDLE` makes a new link and signs every browser out. A `/me` page without
 a session asks for the link.
 
+## Welcome a new volunteer
+
+1. On the server, as the portal user with its environment loaded (`/etc/fixture-portal.env`, or
+   the link points at localhost and the command writes to a new empty database in `./data`):
+   `fixture-portal invite HANDLE`. It prints their link.
+2. Open the link once to check it loads (200).
+3. Send it as a **direct message**, never in a channel: the link signs anyone in as them. Use
+   this message, filling in the app part, in Discord markdown, no emojis:
+
+```md
+Here's your own link to the portal: LINK
+It signs you in, so please keep it to yourself.
+
+When it asks for your apps, pick **APP** and tick **YEARS OR RELEASES**, with the exact version of each from Help → About if you have it. Each year is its own set of files with its own progress, so make each set in that year only. No need to do them all at once: finish one, then move to the next.
+
+The portal walks you through every file, one per screen, with the recipe and a drawing. Drop each file on its box when it's done. Start with the **Start here** box: those files help us most right now.
+
+APP NOTES
+
+Keep your own folder of the files too, just in case. Questions: the Team chat button, bottom right. The booklet PDF is linked at the top.
+```
+
+APP NOTES, per app:
+- Inventor or Fusion: "Each file is checked in seconds when you drop it."
+- Fusion: they also paste their build (Help → About); Fusion has no years, so leave the year
+  sentences out.
+- SolidWorks or Creo: "The booklet has a SolidWorks (Creo) section with the matching tool for
+  each step. If a step has no exact match, use the closest tool and add a note when you drop the
+  file." Leave out "checked in seconds": these are checked by hand. For Creo, add "Creo's
+  numbered saves (p01a.prt.3) are fine, just drop the newest one", and say "release" for "year".
+
+Ask for a spread of years (or releases) across the last 5–7, since each stores files a little
+differently.
+
 ## Intercom (team chat for trusted volunteers)
 
 A volunteer marked trusted (`fixture-portal intercom trust HANDLE on`, or the button on the admin
