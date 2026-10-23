@@ -202,6 +202,7 @@ const CSS: &str = r#"
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.55}
 .wrap{max-width:860px;margin:0 auto;padding:20px 16px 64px}
+footer.foot{margin-top:32px;padding:12px 0 8px;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}footer.foot a{color:var(--muted)}
 header.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:18px}
 header.top a{color:var(--accent);text-decoration:none;font-weight:600}
 h1{font-family:var(--display);font-weight:800;font-size:1.8rem;line-height:1.15;margin:6px 0 10px}
@@ -378,7 +379,7 @@ pub fn page_full(title: &str, head: &str, top_right: &str, body: &str, wide: boo
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>{t}</title>{head}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
 <style>{CSS}{WIDE}</style></head><body class="{cls}"><div class="wrap"><header class="top"><span><b>CAD Fixture Recipes</b> <span class="muted">· portal</span></span><span>{top_right}</span></header>
-{body}</div></body></html>"#,
+{body}<footer class="foot">Fixtures, part of <a href="https://github.com/dutchman-cad">Dutchman CAD</a> · <a href="https://github.com/dutchman-cad/fixtures">About the project</a></footer></div></body></html>"#,
         t = esc(title),
         cls = if wide { "wide" } else { "" }
     )
@@ -397,5 +398,6 @@ mod tests {
         assert_eq!(date(0), "1970-01-01");
         assert_eq!(date(1_792_454_400), "2026-10-20");
         assert_eq!(strip_tags("a <b>b</b> &amp; c"), "a b & c");
+        assert!(page("t", "", "").contains("https://github.com/dutchman-cad/fixtures"));
     }
 }
