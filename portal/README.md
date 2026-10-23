@@ -93,8 +93,10 @@ a session asks for the link.
 1. On the server, as the portal user with its environment loaded (`/etc/fixture-portal.env`, or
    the link points at localhost and the command writes to a new empty database in `./data`):
    `fixture-portal invite HANDLE`. It prints their link.
-2. Open the link once to check it loads (200).
-3. Send it as a **direct message**, never in a channel: the link signs anyone in as them. Use
+2. Turn on their team chat, since the message points them to it: `fixture-portal intercom trust
+   HANDLE on`.
+3. Open the link once to check it loads (200).
+4. Send it as a **direct message**, never in a channel: the link signs anyone in as them. Use
    this message, filling in the app part, in Discord markdown, no emojis:
 
 ```md
