@@ -51,11 +51,22 @@ pub struct Booklet {
     pub asm_intro: String,
     pub sw_intro: String,
     pub sw_table: String,
+    pub creo_intro: String,
+    pub creo_table: String,
 }
 
 impl Booklet {
     pub fn recipe(&self, id: &str) -> Option<&Recipe> {
         self.recipes.iter().find(|r| r.id == id)
+    }
+
+    /// For an app made through a tool table (SolidWorks, Creo): its intro and table.
+    pub fn mapping(&self, kind: crate::steps::Kind) -> Option<(&str, &str)> {
+        match kind {
+            crate::steps::Kind::SolidWorks => Some((&self.sw_intro, &self.sw_table)),
+            crate::steps::Kind::Creo => Some((&self.creo_intro, &self.creo_table)),
+            _ => None,
+        }
     }
 }
 
@@ -201,6 +212,12 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_string())
         .unwrap_or_default();
+    b.creo_intro = first(&re(r#"(?s)<h2 id="creo">Creo</h2>\s*<p>(.*?)</p>"#)?, src);
+    b.creo_table = re(r#"(?s)<h2 id="creo">.*?(<div class="tbl"><table>.*?</table></div>)"#)?
+        .captures(src)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default();
     Ok(b)
 }
 
@@ -229,6 +246,8 @@ mod tests {
         assert_eq!(b.figures.len(), 6);
         assert!(b.fig_defs.contains("lshape"));
         assert!(b.sw_table.contains("Hole Wizard"));
+        assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
+        assert!(b.creo_intro.contains(".prt"));
         assert!(!b.sheet_intro.is_empty() && !b.asm_intro.is_empty());
         assert!(b.recipe("P16").map(|r| r.twins.is_empty()).unwrap_or(false));
         assert!(!b.history_intro.is_empty());

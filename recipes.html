@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.19</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.20</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
 <style>
 /* Layout: single reading column, recipe tables as checklists, one sticky progress bar */
 :root{
@@ -72,10 +72,10 @@ figcaption b{color:var(--fg)}
 
 <div class="wrap">
 <svg id="figdefs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9z" fill="#1d2321"/></marker><g id="lshape"><path d="M10,150 L90,150 A20,20 0 0 0 110,130 L110,30 L98,30 L98,130 A8,8 0 0 1 90,138 L10,138 Z" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5"/></g></defs></svg>
-<div class="ver">Version 1.19 · 2026-10-22</div>
+<div class="ver">Version 1.20 · 2026-10-23</div>
 <h1>CAD Fixture Recipes</h1>
-<p class="lede">Tiny Inventor, Fusion, and SolidWorks files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
-<div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">SolidWorks (any year; note which)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
+<p class="lede">Tiny Inventor, Fusion, SolidWorks, and Creo files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
+<div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">SolidWorks (any year; note which)</span><span class="chip">Creo (any release; note which)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
 
 
 <h2>How to make them</h2>
@@ -356,6 +356,31 @@ figcaption b{color:var(--fg)}
 <tr><td>Insert (A05) · Tangent (A06)</td><td>Concentric + Coincident on the edges (b: Distance 2) · Tangent mate</td></tr>
 <tr><td>Pattern Component (A07)</td><td>Linear Component Pattern, 3 × 1, spacing 70</td></tr>
 <tr><td>Model state (A08) · View representation (A09)</td><td>Configurations (second configuration with P02a suppressed) · Display States (P02a hidden)</td></tr>
+</tbody></table></div>
+
+<h2 id="creo">Creo</h2>
+<p>Make the Inventor part, sheet-metal, and assembly recipes above (P, S, and A IDs, except those marked Inventor only) with the Creo tools below, and save them as <span class="mono">p01a.prt</span>, <span class="mono">s02b.prt</span>, <span class="mono">a02a.asm</span>. Start from the millimetre templates (<span class="mono">mmns_part_solid_abs</span>, <span class="mono">mmns_part_sheetmetal_abs</span>, and <span class="mono">mmns_asm_design_abs</span>; untick Use default template to pick them). Creo keeps names in lower case and numbers each save (<span class="mono">p01a.prt.3</span>): that's fine, send the newest one. For a twin, open its <span class="mono">a</span> file, File → Save As → Save a Copy under the twin's name, then open the copy and make the one change. Each release is its own set, since a newer release's files don't open in an older one. Same rules: one change per twin, every twin from <span class="mono">a</span>, fully constrained sketches. If a step has no exact match, use the closest tool and write what you did on the card.</p>
+<div class="tbl"><table><thead><tr><th>Recipe says</th><th>In Creo</th></tr></thead><tbody>
+<tr><td>Planes XY · XZ · YZ (coordinates as written)</td><td>FRONT · TOP · RIGHT datum planes. Creo shows Y up; keep the recipe's x, y, z values as they are, so "upward (+Z)" means toward the viewer from FRONT</td></tr>
+<tr><td>Extrude · Revolve · Sweep · Loft</td><td>Extrude · Revolve · Sweep (constant section) · Blend</td></tr>
+<tr><td>Hole command (P03, P07, P08)</td><td>Hole tool: Simple, Through All, placed on the face with linear references to two datum planes (P03b: standard profile, Add counterbore Ø9, depth 3)</td></tr>
+<tr><td>Fillet · Chamfer · Shell</td><td>Round (constant) · Edge Chamfer (D × D) · Shell</td></tr>
+<tr><td>Rectangular / Circular Pattern (features) · Mirror</td><td>Pattern, Direction type (both directions) · Pattern, Axis type, about the Z axis · Mirror (feature, about the datum plane the recipe names, mapped as in the first row)</td></tr>
+<tr><td>Work plane offset · normal to curve</td><td>Datum Plane: Offset from a plane · Sweep sketches its section at the start of the path, normal to it, so P10 needs no extra plane</td></tr>
+<tr><td>Loft between two profiles (P11)</td><td>Blend, Selected Sections: the square and the circle. Divide the circle into 4 arcs so both sections have 4 segments, with matching start points</td></tr>
+<tr><td>User parameter plate_w (P12)</td><td>Parameters: add a Real Number <span class="mono">plate_w = 20</span>, then Relations: the rectangle's width dimension = <span class="mono">plate_w</span>, the extrude depth = <span class="mono">plate_w / 2</span></td></tr>
+<tr><td>3D sketch (P14)</td><td>Datum Points (offset from the coordinate system) at the three points, a Datum Curve Through Points with straight segments, then Sweep a Ø3 circle along it</td></tr>
+<tr><td>Appearance (P15, A10)</td><td>Appearance gallery: part red; b: top face blue · in the assembly, the component's appearance blue</td></tr>
+<tr><td>Sheet Metal Defaults (thickness 2, bend R 1, K 0.44, relief round 4, gap 0.5)</td><td>Model Properties → Sheetmetal: thickness 2, inside bend radius 1, K factor 0.44, corner relief round (or the closest shape) size 4, corner gap 0.5 where offered; note what you set</td></tr>
+<tr><td>Face (S01) · Flange (S02, S03) · Hem (S04)</td><td>Planar wall · Flange wall (S03: both edges as one chain in one Flange wall) · Flange wall with a hem shape, gap 1; note which shape</td></tr>
+<tr><td>Height datum · bend position (S02d/e)</td><td>Flange wall: the height reference on its Shape tab · the wall's position against the edge (Offset tab); note which option</td></tr>
+<tr><td>Corner relief / gap (S03) · Corner Round (S07)</td><td>Flange wall Relief tab, corner relief and gap · Round on the corner's edge through the thickness, R3</td></tr>
+<tr><td>Flat Pattern, back to folded (S05)</td><td>Flat Pattern feature, then Suppress it so the part is folded, save</td></tr>
+<tr><td>Ground / unground (A01)</td><td>Default constraint (fixed in place) · left Packaged with no constraints</td></tr>
+<tr><td>Mate · Flush · Angle (A02–A04)</td><td>Coincident, faces opposed (b: Distance 5) · Coincident, faces aligned · Angle Offset</td></tr>
+<tr><td>Insert (A05) · Tangent (A06)</td><td>Coincident axes plus Coincident faces on the hole's top (b: Distance 2) · Tangent</td></tr>
+<tr><td>Pattern Component (A07)</td><td>Pattern of the component, Direction type, 3 members, spacing 70</td></tr>
+<tr><td>Model state (A08) · View representation (A09)</td><td>Family Table: a second instance with P02a suppressed (save with the generic active) · View Manager: a Combined State "View1" with P02a hidden</td></tr>
 </tbody></table></div>
 
 <h2 id="send">Send them</h2>

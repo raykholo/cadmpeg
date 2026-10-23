@@ -8,16 +8,18 @@ pub enum Kind {
     Inventor,
     Fusion,
     SolidWorks,
+    Creo,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Inventor, Kind::Fusion, Kind::SolidWorks];
+    pub const ALL: [Kind; 4] = [Kind::Inventor, Kind::Fusion, Kind::SolidWorks, Kind::Creo];
 
     pub fn key(self) -> &'static str {
         match self {
             Kind::Inventor => "inventor",
             Kind::Fusion => "fusion",
             Kind::SolidWorks => "solidworks",
+            Kind::Creo => "creo",
         }
     }
 
@@ -26,6 +28,7 @@ impl Kind {
             Kind::Inventor => "Inventor",
             Kind::Fusion => "Fusion",
             Kind::SolidWorks => "SolidWorks",
+            Kind::Creo => "Creo",
         }
     }
 
@@ -33,19 +36,44 @@ impl Kind {
         Kind::ALL.into_iter().find(|a| a.key() == k)
     }
 
-    /// Years we offer, newest first. Fusion has none: it updates monthly.
+    /// Years we offer, newest first. Fusion has none: it updates monthly. Creo numbers its
+    /// releases (Creo 4.0 … Creo 13) instead of naming a year; the number takes the year's place.
     pub fn years(self) -> Vec<u16> {
         match self {
             Kind::Inventor => (2017..=2027).rev().collect(),
             Kind::SolidWorks => (2016..=2026).rev().collect(),
+            Kind::Creo => (4..=13).rev().collect(),
             Kind::Fusion => vec![],
         }
+    }
+
+    /// What one of `years()` is called: "year", or "release" for Creo.
+    pub fn year_word(self) -> &'static str {
+        match self {
+            Kind::Creo => "release",
+            _ => "year",
+        }
+    }
+
+    /// The year a numbered release came out, to help pick a spread: Creo 10 is 2023.
+    pub fn release_year(self, n: u16) -> Option<u16> {
+        match (self, n) {
+            (Kind::Creo, 4) => Some(2017),
+            (Kind::Creo, 5..=13) => Some(2013 + n),
+            _ => None,
+        }
+    }
+
+    /// Made from the booklet's Inventor recipes through a table of matching tools, and
+    /// checked by hand (no reader for its files yet).
+    pub fn mapped(self) -> bool {
+        matches!(self, Kind::SolidWorks | Kind::Creo)
     }
 
     fn groups(self) -> &'static [char] {
         match self {
             Kind::Inventor => &['P', 'X', 'E', 'S', 'A'],
-            Kind::SolidWorks => &['P', 'S', 'A'],
+            Kind::SolidWorks | Kind::Creo => &['P', 'S', 'A'],
             Kind::Fusion => &['F'],
         }
     }
@@ -133,6 +161,8 @@ impl Step {
             Kind::Fusion => &["f3d"],
             Kind::SolidWorks if self.is_assembly() => &["sldasm"],
             Kind::SolidWorks => &["sldprt"],
+            Kind::Creo if self.is_assembly() => &["asm"],
+            Kind::Creo => &["prt"],
         }
     }
 
@@ -425,6 +455,16 @@ mod tests {
         assert_eq!(keys("fusion:F22a"), ["fusion:F01a"]);
         assert_eq!(section("F17"), "Feature history");
         assert_eq!(section("F14"), "Parts");
+        // Creo makes what SolidWorks makes, saved as .prt and .asm.
+        let creo = App::from_key("creo-13").expect("app");
+        assert_eq!(creo.label(), "Creo 13");
+        assert!(has(creo, "S07") && has(creo, "A02") && !has(creo, "S08") && !has(creo, "F01"));
+        assert_eq!(keys("creo-13:P09a"), ["creo-13:P01a"]);
+        assert!(Step::parse("creo-13:A02a").is_some_and(|s| s.file_name(2) == "A02a-v2.asm"));
+        assert!(Step::parse("creo-12:P01a").is_some_and(|s| s.file_name(1) == "P01a.prt"));
+        assert!(App::from_key("creo-14").is_none() && App::from_key("creo").is_some());
+        assert_eq!(Kind::Creo.release_year(10), Some(2023));
+        assert_eq!(Kind::Inventor.release_year(2025), None);
         let fu = App::from_key("fusion").expect("app");
         assert!(has(fu, "F20") && !has(inv, "F20") && !has(sw, "F20"));
     }

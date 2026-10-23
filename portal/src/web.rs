@@ -574,7 +574,7 @@ fn preview_tags() -> String {
         .to_string();
     let (title, desc) = (
         "CAD Fixture Recipes",
-        "Make tiny, known CAD files from short recipes in Inventor, Fusion, or SolidWorks. Each one is checked in seconds and helps test open readers for native CAD files.",
+        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, or Creo. Each one is checked in seconds and helps test open readers for native CAD files.",
     );
     format!(
         r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png"><meta name="theme-color" content="#1f6f5c">"##,
@@ -601,7 +601,7 @@ async fn root(State(st): St) -> Html<String> {
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, and SolidWorks, in any year. If you use something else, tell us in Discord which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, and Creo, in any year or release. If you use something else, tell us in Discord which program and year: we'll add recipes for it.</p></div>
 {booklet}
 <p class="muted">Already helping and lost your link? Ask in Discord for a new one.</p></div>"#,
             booklet = booklet_link(&st),
@@ -1037,7 +1037,9 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
             .collect(),
         None => match kind {
             Kind::Fusion => ["F01a", "F01b", "F03a", "F07a", "F10a"],
-            Kind::Inventor | Kind::SolidWorks => ["P01a", "P01b", "P03a", "S01a", "A01a"],
+            Kind::Inventor | Kind::SolidWorks | Kind::Creo => {
+                ["P01a", "P01b", "P03a", "S01a", "A01a"]
+            }
         }
         .iter()
         .map(|x| x.to_string())
@@ -1493,9 +1495,10 @@ fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
             ));
         }
         out.push_str(&format!(
-            r#"<section class="capp"><h3>{} <span class="muted">{have} of {} years</span></h3><div class="ctiles">{body}</div></section>"#,
+            r#"<section class="capp"><h3>{} <span class="muted">{have} of {} {}s</span></h3><div class="ctiles">{body}</div></section>"#,
             kind.label(),
-            kind.years().len()
+            kind.years().len(),
+            kind.year_word()
         ));
     }
     format!(
@@ -1553,7 +1556,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             ));
             continue;
         }
-        // Inventor, SolidWorks: every year is its own set of files.
+        // Inventor, SolidWorks, Creo: every year (Creo: release) is its own set of files.
         let mut years = String::new();
         let mut details = String::new();
         for y in kind.years() {
@@ -1564,21 +1567,29 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             .key();
             let on = have.contains(&fk);
             years.push_str(&format!(
-                r#"<label class="check yearbox"><input type="checkbox" name="{fk}" value="yes" data-year="{fk}"{}> <span>{y}</span></label>"#,
-                if on { " checked" } else { "" }
+                r#"<label class="check yearbox"><input type="checkbox" name="{fk}" value="yes" data-year="{fk}"{}> <span>{y}{}</span></label>"#,
+                if on { " checked" } else { "" },
+                kind.release_year(y)
+                    .map(|ry| format!(r#" <span class="muted">({ry})</span>"#))
+                    .unwrap_or_default()
             ));
             details.push_str(&format!(
                 r#"<div class="yeardetail" data-for="{fk}"{hidden}><label for="{fk}_detail">{l} {y}: exact version <span class="muted">(optional, Help → About)</span></label><input type="text" id="{fk}_detail" name="{fk}_detail" maxlength="200" value="{d}" placeholder="{ph}"></div>"#,
                 hidden = if on { "" } else { " hidden" },
                 l = kind.label(),
                 d = esc(&field("details", &fk)),
-                ph = if kind == Kind::Inventor { "e.g. 2025.5, build 498" } else { "e.g. 2024 SP3" },
+                ph = match kind {
+                    Kind::Inventor => "e.g. 2025.5, build 498",
+                    Kind::Creo => "e.g. 12.2.0.0",
+                    _ => "e.g. 2024 SP3",
+                },
             ));
         }
         boxes.push_str(&format!(
-            r#"<div class="appcard yearcard"><b class="apphead">{l}</b><p class="muted" style="margin:4px 0 8px">Tick every year you'll make files in. Each year is its own set of files, with its own list and progress, so make each set in that year only.</p>
+            r#"<div class="appcard yearcard"><b class="apphead">{l}</b><p class="muted" style="margin:4px 0 8px">Tick every {w} you'll make files in. Each {w} is its own set of files, with its own list and progress, so make each set in that {w} only.</p>
 <div class="years">{years}</div><div class="appfields">{details}{tpl_field}</div></div>"#,
             l = kind.label(),
+            w = kind.year_word(),
         ));
     }
     page(
@@ -1669,7 +1680,7 @@ async fn vol_apps(
     }
     if keys.is_empty() {
         return Err(bad(
-            "Pick at least one app (and, for Inventor or SolidWorks, its year).",
+            "Pick at least one app (and, for Inventor or SolidWorks, its year; for Creo, its release).",
         ));
     }
     let c = st.conn()?;
@@ -1885,6 +1896,7 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
                 Kind::Inventor => "Inventor Professional 2025.5 (build 498)",
                 Kind::Fusion => "Fusion 2705.1.30",
                 Kind::SolidWorks => "SolidWorks 2024 SP3",
+                Kind::Creo => "Creo Parametric 12.2.0.0",
             }
         );
         return Ok(Html(page(&app.label(), &top_right(&v), &body)).into_response());
@@ -2009,6 +2021,7 @@ fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
             Kind::Inventor => "iProperties, Physical tab",
             Kind::Fusion => "right-click the body, Properties",
             Kind::SolidWorks => "Evaluate, Mass Properties",
+            Kind::Creo => "Analysis, Mass Properties",
         };
         parts.push(format!("volume {} mm³ ({where_})", num(v)));
     }
@@ -2090,14 +2103,20 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
                     && w[1..3].chars().all(|c| c.is_ascii_digit())
             })
             .map(str::to_string);
+        // Creo's Save As leaves the original open, so work on in the copy.
+        let copy = if s.app.kind == Kind::Creo {
+            format!("<i>Save a Copy</i> as {name}, then open that copy")
+        } else {
+            format!("<i>Save As</i> {name} straight away")
+        };
         if let Some(base) = &base {
             items.push(format!(
-                r#"Open <b class="mono">{}</b> from your {folder} folder and <i>Save As</i> {name} straight away."#,
+                r#"Open <b class="mono">{}</b> from your {folder} folder and {copy}."#,
                 esc(&theirs(base))
             ));
         } else if p.redos.contains_key(&s.key()) {
             items.push(format!(
-                r#"To fix your first version: open <b class="mono">{}</b> and <i>Save As</i> {name} straight away, so the first one stays as it is. Or start fresh below."#,
+                r#"To fix your first version: open <b class="mono">{}</b> and {copy}, so the first one stays as it is. Or start fresh below."#,
                 esc(&p.prev_fid(s))
             ));
         }
@@ -2116,8 +2135,8 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
                 b.asm_intro
             ));
         }
-        if s.app.kind == Kind::SolidWorks {
-            items.extend(sw_items(b, r));
+        if s.app.kind.mapped() {
+            items.extend(map_items(b, s.app.kind, r));
         } else {
             items.extend(
                 how_steps(&r.how_html)
@@ -2177,12 +2196,16 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             }
         ));
         items.push(format!("Change only this: <b>{twin}</b>."));
-        items.push(format!("<i>Save As</i> {name} in the same folder."));
+        items.push(if s.app.kind == Kind::Creo {
+            format!("<i>Save a Copy</i> as {name} in the same folder.")
+        } else {
+            format!("<i>Save As</i> {name} in the same folder.")
+        });
     }
     (goal, items)
 }
 
-/// Recipe ids a SolidWorks mapping row names, e.g. "(P03, P07, P08)", "(A02–A04)", "(S02d/e)".
+/// Recipe ids a tool-mapping row names, e.g. "(P03, P07, P08)", "(A02–A04)", "(S02d/e)".
 fn row_ids(cell: &str) -> Vec<String> {
     let Ok(re) =
         regex::Regex::new(r"([PSAF])(\d\d)(?:[a-z](?:/[a-z])*)?(?:\s*[–-]\s*[PSAF]?(\d\d))?")
@@ -2208,8 +2231,8 @@ fn row_ids(cell: &str) -> Vec<String> {
     out
 }
 
-/// For SolidWorks: the booklet's tool-mapping rows that this recipe needs.
-fn sw_items(b: &Booklet, r: &crate::booklet::Recipe) -> Vec<String> {
+/// For SolidWorks or Creo: the booklet's tool-mapping rows that this recipe needs.
+fn map_items(b: &Booklet, kind: Kind, r: &crate::booklet::Recipe) -> Vec<String> {
     const STOP: [&str; 12] = [
         "plane",
         "planes",
@@ -2225,11 +2248,12 @@ fn sw_items(b: &Booklet, r: &crate::booklet::Recipe) -> Vec<String> {
         "normal",
     ];
     let text = format!("{} {}", strip_tags(&r.make_html), strip_tags(&r.how_html)).to_lowercase();
-    let mut out = vec!["Use these SolidWorks tools for this part:".to_string()];
+    let mut out = vec![format!("Use these {} tools for this part:", kind.label())];
+    let table = b.mapping(kind).map(|(_, t)| t).unwrap_or("");
     let Ok(row) = regex::Regex::new(r"(?s)<tr><td>(.*?)</td><td>(.*?)</td></tr>") else {
         return out;
     };
-    for (i, c) in row.captures_iter(&b.sw_table).enumerate() {
+    for (i, c) in row.captures_iter(table).enumerate() {
         let (Some(k), Some(vv)) = (c.get(1), c.get(2)) else {
             continue;
         };
@@ -2260,7 +2284,7 @@ const TWIN_HOW: &str = "For each twin";
 /// On a twin's screen, the recipe's "For each twin, …" part of How (F12) as one short note,
 /// without the "open the a file" the numbered steps already say.
 fn twin_how(b: &Booklet, s: &Step) -> Option<String> {
-    if s.variant == 'a' || s.app.kind == Kind::SolidWorks {
+    if s.variant == 'a' || s.app.kind.mapped() {
         return None;
     }
     let r = b.recipe(&s.recipe)?;
@@ -2340,11 +2364,12 @@ fn step_text(p: &Progress, s: &Step) -> String {
         if matches!(r.group, 'P' | 'F' | 'S' | 'X' | 'E') {
             t.push_str(&format!("Coordinates: {}\n", strip_tags(&b.coords_html)));
         }
-        if s.app.kind == Kind::SolidWorks {
+        if let Some((intro, table)) = b.mapping(s.app.kind) {
             t.push_str(&format!(
-                "SolidWorks mapping: {}\n{}\n",
-                strip_tags(&b.sw_intro),
-                strip_tags(&b.sw_table)
+                "{} mapping: {}\n{}\n",
+                s.app.kind.label(),
+                strip_tags(intro),
+                strip_tags(table)
             ));
         }
     }
@@ -2961,7 +2986,12 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         ));
         return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
     }
-    let accept: Vec<String> = s.extensions().iter().map(|e| format!(".{e}")).collect();
+    // Creo saves "p01a.prt.3", which a ".prt" filter would hide in the file picker.
+    let accept: Vec<String> = if s.app.kind == Kind::Creo {
+        vec![]
+    } else {
+        s.extensions().iter().map(|e| format!(".{e}")).collect()
+    };
     drop_col.push_str(&format!(
         r#"<div class="dropzone" id="drop">{UPLOAD_ICON}<div class="big">{verb}</div><div class="name">{name}</div>
 <div class="muted">from your {folder} folder · checked in seconds</div>
@@ -2995,7 +3025,7 @@ document.addEventListener("dragover",function(e){{if(hasFiles(e))e.preventDefaul
 document.addEventListener("drop",function(e){{if(!hasFiles(e))return;e.preventDefault();depth=0;document.body.classList.remove("dragging");if(inWidget(e))return;send(e.dataTransfer.files[0])}});
 input.onchange=function(){{send(input.files[0])}};
 document.getElementById("note-open").onclick=function(){{note.hidden=false;this.hidden=true;note.focus()}};
-function send(f){{if(!f||busy)return;var ext=(f.name.split(".").pop()||"").toLowerCase();
+function send(f){{if(!f||busy)return;var ext=(f.name.toLowerCase().replace(/\.(prt|asm)\.\d+$/,".$1").split(".").pop()||"");
 if(exts.indexOf(ext)<0){{err.textContent="This screen needs a ."+exts.join(" or .")+" file; that one is ."+ext+".";return}}
 busy=true;err.textContent="";zone.classList.add("busy");zone.querySelector(".big").textContent="Uploading and checking…";
 var fd=new FormData();fd.append("file",f,f.name);if(note.value.trim())fd.append("note",note.value.trim());
@@ -3042,7 +3072,9 @@ async fn vol_thread(State(st): St, Path((token, key)): Path<(String, String)>) -
 /// ("p04c v2.ipt" is "P04c-v2.ipt").
 fn same_name(got: &str, want: &str) -> bool {
     let norm = |n: &str| {
-        n.chars()
+        save_number(n)
+            .0
+            .chars()
             .filter(|c| c.is_ascii_alphanumeric() || *c == '.')
             .collect::<String>()
             .to_ascii_lowercase()
@@ -3050,10 +3082,29 @@ fn same_name(got: &str, want: &str) -> bool {
     norm(got) == norm(want)
 }
 
-fn ext_of(name: &str) -> String {
-    name.rsplit_once('.')
+/// The extension, lower case; a Creo save number is not one ("p01a.prt.3" is .prt).
+pub fn ext_of(name: &str) -> String {
+    save_number(name)
+        .0
+        .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default()
+}
+
+/// Creo numbers every save of a part or assembly: "p01a.prt.3" is "p01a.prt", save 3. Any other
+/// name is itself, save 0.
+fn save_number(name: &str) -> (&str, u32) {
+    if let Some((base, n)) = name.rsplit_once('.') {
+        let creo = base.to_ascii_lowercase();
+        if !n.is_empty()
+            && n.len() <= 6
+            && n.bytes().all(|b| b.is_ascii_digit())
+            && (creo.ends_with(".prt") || creo.ends_with(".asm"))
+        {
+            return (base, n.parse().unwrap_or(0));
+        }
+    }
+    (name, 0)
 }
 
 pub fn safe_handle(h: &str) -> String {
@@ -3325,11 +3376,13 @@ pub async fn import_folder(
 }
 
 /// For a folder of (lower-case) file names, which one to import for each "id.ext": a redo saved as
-/// "S03a-v2.ipt" counts as S03a, and the highest version wins over the plain name.
+/// "S03a-v2.ipt" counts as S03a, and the highest version wins over the plain name. Creo's
+/// numbered saves ("p01a.prt.3") count too, the newest save winning within a version.
 fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, String> {
-    let mut best: HashMap<String, (u32, String)> = HashMap::new();
+    let mut best: HashMap<String, ((u32, u32), String)> = HashMap::new();
     for n in names {
-        let Some((stem, ext)) = n.rsplit_once('.') else {
+        let (plain, save) = save_number(n);
+        let Some((stem, ext)) = plain.rsplit_once('.') else {
             continue;
         };
         let (id, ver) = match stem.rsplit_once("-v") {
@@ -3339,8 +3392,8 @@ fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, 
             _ => (stem, 1),
         };
         let key = format!("{id}.{ext}");
-        if best.get(&key).is_none_or(|(v, _)| ver > *v) {
-            best.insert(key, (ver, n.clone()));
+        if best.get(&key).is_none_or(|(v, _)| (ver, save) > *v) {
+            best.insert(key, ((ver, save), n.clone()));
         }
     }
     best.into_iter().map(|(k, (_, n))| (k, n)).collect()
@@ -3410,10 +3463,13 @@ pub async fn store_upload(
     .await
     .map_err(|e| format!("check task: {e}"))?;
 
-    let outcome = if s.app.kind == Kind::SolidWorks {
+    let outcome = if s.app.kind.mapped() {
         Outcome {
             verdict: Verdict::Unchecked,
-            summary: "Got it. We check SolidWorks files by hand for now.".into(),
+            summary: format!(
+                "Got it. We check {} files by hand for now.",
+                s.app.kind.label()
+            ),
             notes: vec![],
             measured: None,
             internal: String::new(),
@@ -4764,7 +4820,7 @@ pub fn recheck(
             let Some(s) = Step::parse(&u.step) else {
                 continue;
             };
-            if s.app.kind == Kind::SolidWorks || s.is_assembly() {
+            if s.app.kind.mapped() || s.is_assembly() {
                 continue;
             }
             let Ok(mut o) = serde_json::from_str::<Outcome>(&u.outcome) else {
@@ -5035,6 +5091,32 @@ mod tests {
         assert_eq!(m["s03b.ipt"], "s03b-v3.ipt");
         assert_eq!(m["s01a.ipt"], "s01a.ipt");
         assert_eq!(m["a-vb.ipt"], "a-vb.ipt", "only digits make a version");
+    }
+
+    #[test]
+    fn creo_save_numbers_are_not_extensions() {
+        assert_eq!(ext_of("p01a.prt.3"), "prt");
+        assert_eq!(ext_of("A02a.ASM.12"), "asm");
+        assert_eq!(ext_of("P01a.ipt"), "ipt");
+        assert_eq!(ext_of("notes.txt.2"), "2");
+        assert!(same_name("p01a-v2.prt.4", "P01a-v2.prt"));
+        assert!(!same_name("p01a.prt.4", "P01a-v2.prt"));
+        let names: Vec<String> = [
+            "p01a.prt.1",
+            "p01a.prt.3",
+            "p01a.prt.2",
+            "p03a.prt.7",
+            "p03a-v2.prt.1",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let m = import_names(names.iter());
+        assert_eq!(m["p01a.prt"], "p01a.prt.3", "the newest save");
+        assert_eq!(
+            m["p03a.prt"], "p03a-v2.prt.1",
+            "a redo beats any save of the first file"
+        );
     }
 
     #[test]
