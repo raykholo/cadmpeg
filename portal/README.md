@@ -32,6 +32,10 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
 - **A volunteer's own batch:** `fixture-portal focus HANDLE S01 S02 …` puts those recipes first in
   that volunteer's flow, in that order, ahead of the baseline and the high-priority sets; their
   Start here panel lists them marked "For you". `focus HANDLE --clear` ends it.
+- **A volunteer's plan across years or releases:** `fixture-portal plan HANDLE creo-13 P01a P02a …`
+  asks for every file in that one flow first, then only the listed files in each of their other
+  flows, made fresh in each. Their page shows "Your plan" in place of Start here, with where to
+  go next; the other flows count and walk only those files. `plan HANDLE --clear` ends it.
 - **Inventor only, Fusion only:** a recipe marked Inventor only (and the Feature history sets, X and
   E) is left out of the SolidWorks flow; one marked Fusion only (F15 onward, Fusion's Feature
   history) is Fusion's alone. Each step page lists the values the check compares (volume, extents,

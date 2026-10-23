@@ -642,6 +642,47 @@ struct Progress {
     others: HashMap<String, usize>,
     /// Recipes this volunteer is asked to do first, in order (their own batch).
     focus: Vec<String>,
+    /// Their plan across several flows, if the team set one.
+    plan: Option<Plan>,
+}
+
+/// One volunteer's plan across their flows: every file in the main flow first, then only the
+/// core files in each other flow. Set with `fixture-portal plan HANDLE FLOW FILE…`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Plan {
+    /// The flow to make in full, e.g. "creo-13".
+    pub main: String,
+    /// The files every other flow needs, e.g. "P01a".
+    pub core: Vec<String>,
+}
+
+impl Plan {
+    /// Stored as "creo-13|P01a,P02a".
+    pub fn parse(s: &str) -> Option<Plan> {
+        let (main, core) = s.split_once('|')?;
+        App::from_key(main)?;
+        let core: Vec<String> = core
+            .split(',')
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect();
+        Some(Plan {
+            main: main.to_string(),
+            core,
+        })
+    }
+
+    pub fn store(&self) -> String {
+        format!("{}|{}", self.main, self.core.join(","))
+    }
+}
+
+/// `fixture-portal plan HANDLE …`; none for everyone else.
+pub fn plan_for(c: &Connection, volunteer: i64) -> Option<Plan> {
+    db::setting(c, &format!("plan_{volunteer}"))
+        .ok()
+        .flatten()
+        .and_then(|s| Plan::parse(&s))
 }
 
 impl Progress {
@@ -690,6 +731,23 @@ impl Progress {
         self.steps.iter().filter(|s| s.app == app).collect()
     }
 
+    /// True if the plan asks for this file: every file in the main flow, only the core files in
+    /// the others. Without a plan, every file.
+    fn wanted(&self, s: &Step) -> bool {
+        match &self.plan {
+            None => true,
+            Some(pl) => s.app.key() == pl.main || pl.core.contains(&s.file_id()),
+        }
+    }
+
+    /// The files this app's flow asks for, in order.
+    fn app_wanted(&self, app: App) -> Vec<&Step> {
+        self.app_steps(app)
+            .into_iter()
+            .filter(|s| self.wanted(s))
+            .collect()
+    }
+
     /// The next file to do in this app's flow, starting after `current`.
     fn next_after(&self, app: App, current: Option<&str>) -> Option<&Step> {
         let steps = self.app_steps(app);
@@ -701,6 +759,7 @@ impl Progress {
             .iter()
             .chain(steps[..start].iter())
             .copied()
+            .filter(|s| self.wanted(s))
             .collect();
         let ready = |s: &&&Step, want: Status| self.of(s) == want && self.blockers(s).is_empty();
         // 0. This volunteer's own batch, recipe by recipe in the order asked.
@@ -767,7 +826,7 @@ impl Progress {
     }
 
     fn app_done(&self, app: App) -> usize {
-        self.app_steps(app)
+        self.app_wanted(app)
             .into_iter()
             .filter(|s| matches!(self.of(s), Status::Done | Status::Unchecked))
             .count()
@@ -833,6 +892,7 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         .collect();
     let others = db::step_helpers(c, v.id)?;
     let focus = focus_for(c, v.id);
+    let plan = plan_for(c, v.id);
     Ok(Progress {
         booklet: content.booklet.clone(),
         steps,
@@ -844,6 +904,7 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         baseline,
         others,
         focus,
+        plan,
     })
 }
 
@@ -903,10 +964,14 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         ver = esc(&content.booklet.version)
     );
     body.push_str(&booklet_link(&st));
-    body.push_str(&priority_panel(&p, &v));
+    // A plan replaces Start here: it says exactly what to make, in which flow.
+    match plan_panel(&p, &v) {
+        Some(h) => body.push_str(&h),
+        None => body.push_str(&priority_panel(&p, &v)),
+    }
     body.push_str(&redo_panel(&p, &v));
     for app in steps::parse_apps(&v.apps) {
-        let total = p.app_steps(app).len();
+        let total = p.app_wanted(app).len();
         let done = p.app_done(app);
         let pct = if total == 0 { 0 } else { done * 100 / total };
         let ver = versions
@@ -921,9 +986,16 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             label = app.label(),
             folder = esc(&folder_name(&v, app))
         ));
+        let core_only = p.plan.as_ref().is_some_and(|pl| pl.main != app.key());
+        if core_only {
+            body.push_str(&format!(
+                r#"<p>Your plan asks for only these {total} files in {}, each made fresh in it. Leave the rest of its list.</p>"#,
+                app.label()
+            ));
+        }
         // This volunteer's own batch, then the sets the booklet marks high priority, that this app
         // still has files left in.
-        for (r, mine) in p.first_sets() {
+        for (r, mine) in p.first_sets().into_iter().filter(|_| !core_only) {
             let left: Vec<&Step> = p
                 .app_steps(app)
                 .into_iter()
@@ -951,6 +1023,10 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
                 app.label(),
                 esc(&p.name(n))
             )),
+            None if core_only => body.push_str(&format!(
+                "<p class=\"ok\"><b>{}: all the files your plan asks for are in. Thank you!</b></p>",
+                app.label()
+            )),
             None => body.push_str(&format!(
                 "<p class=\"ok\"><b>{} flow done. Thank you!</b> Everything you uploaded is already with us, so there's nothing more to send. Keep your backup folder until we confirm the set.</p>",
                 app.label()
@@ -959,7 +1035,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         body.push_str(&format!(
             r#" <a class="btn ghost" href="{}">Browse all {} files</a></div>"#,
             vurl(&v, &format!("/toc/{}", app.key())),
-            total
+            p.app_steps(app).len()
         ));
     }
     let answered: Vec<&Question> = qs
@@ -1044,6 +1120,79 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
         .iter()
         .map(|x| x.to_string())
         .collect(),
+    }
+}
+
+/// "Your plan": the main flow in full first, then the core files in each other flow, with
+/// where to go next. None without a plan.
+fn plan_panel(p: &Progress, v: &Volunteer) -> Option<String> {
+    let pl = p.plan.as_ref()?;
+    let apps = steps::parse_apps(&v.apps);
+    let main = apps.iter().copied().find(|a| a.key() == pl.main)?;
+    let others: Vec<App> = apps.iter().copied().filter(|a| *a != main).collect();
+    let (done, total) = (p.app_done(main), p.app_wanted(main).len());
+    let chip = |s: &Step| {
+        let ok = matches!(p.of(s), Status::Done | Status::Unchecked);
+        format!(
+            r#"<a class="chip {}" href="{}">{}</a>"#,
+            if ok { "done" } else { "" },
+            vurl(v, &format!("/step/{}", s.key())),
+            esc(&p.fid(s))
+        )
+    };
+    let main_next = p.next_after(main, None);
+    let mut h = format!(
+        r#"<div class="panel prio-panel"><h2 style="margin-top:0"><span class="prio">For you</span>Your plan</h2><ol class="plan">
+<li><b>First, all of {l}.</b> Work down its list in order, every file. <span class="muted">{done} of {total} done.</span>{btn}</li>"#,
+        l = main.label(),
+        btn = main_next
+            .map(|n| format!(
+                r#"<div class="row"><a class="btn" href="{}">{} {}: {}</a></div>"#,
+                vurl(v, &format!("/step/{}", n.key())),
+                if done == 0 { "Start" } else { "Continue" },
+                main.label(),
+                esc(&p.name(n))
+            ))
+            .unwrap_or_else(|| " <b class=\"ok\">Done, thank you!</b>".to_string()),
+    );
+    if !others.is_empty() {
+        let names: Vec<String> = others.iter().map(|a| a.label()).collect();
+        let mut rows = String::new();
+        for a in &others {
+            let want = p.app_wanted(*a);
+            let left = want
+                .iter()
+                .filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked))
+                .count();
+            rows.push_str(&format!(
+                r#"<div class="planrow"><b>{}</b> {} <span class="muted">{}</span></div>"#,
+                a.label(),
+                want.iter().map(|s| chip(s)).collect::<Vec<_>>().join(" "),
+                if left == 0 {
+                    "all in".to_string()
+                } else {
+                    format!("{left} left")
+                }
+            ));
+        }
+        h.push_str(&format!(
+            r#"<li><b>Then, in each of {}:</b> only these {} files. Make each one fresh in that {w}: start from a new part or assembly there, not a file saved in another {w}. Leave the rest of those lists.{rows}</li>"#,
+            oxford(&names),
+            pl.core.len(),
+            w = main.kind.year_word()
+        ));
+    }
+    h.push_str("</ol></div>");
+    Some(h)
+}
+
+/// "A, B, and C".
+fn oxford(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
     }
 }
 
@@ -2758,7 +2907,7 @@ async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R
 <p class="muted" style="max-width:none">Sets are nested under the set they start from: P04 Fillet starts from P01a, so it sits under P01 Block. Sets on their own start fresh. Click any file to open it.</p>{TOC_LEGEND}{toc}"#,
         ver = esc(&ver),
         done = p.app_done(app),
-        total = p.app_steps(app).len(),
+        total = p.app_wanted(app).len(),
         next = next.unwrap_or_default(),
         toc = toc_html(&p, &v, app, None),
     );
@@ -3905,7 +4054,7 @@ fn overview_html(
         };
         let mut sets = String::new();
         for app in steps::parse_apps(&v.apps) {
-            let all = p.app_steps(app);
+            let all = p.app_wanted(app);
             let done = p.app_done(app);
             let pct = if all.is_empty() {
                 0
@@ -4471,6 +4620,14 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
         esc(base.trim_end_matches('/')),
         esc(&v.token)
     );
+    if let Some(pl) = &p.plan {
+        body.push_str(&format!(
+            r#"<p><b>Their plan:</b> all of {}, then {} in each other flow <span class="muted">(fixture-portal plan {} …)</span></p>"#,
+            esc(&App::from_key(&pl.main).map(|a| a.label()).unwrap_or_default()),
+            esc(&pl.core.join(" ")),
+            esc(&v.handle)
+        ));
+    }
     if !p.focus.is_empty() {
         body.push_str(&format!(
             r#"<p><b>Their own batch, first in their flow:</b> {} <span class="muted">(fixture-portal focus {} …)</span></p>"#,
@@ -5611,6 +5768,46 @@ mod tests {
             .collect();
         assert_eq!(first, ["S01", "S08", "X01"]);
         assert!(priority_panel(&p, &v).contains("For you"));
+    }
+
+    #[test]
+    fn a_plan_asks_for_one_flow_in_full_and_the_core_elsewhere() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "cr", &"3".repeat(64)).unwrap();
+        let mut v = db::volunteer_by_handle(&c, "cr").unwrap().unwrap();
+        db::set_apps(&c, v.id, "creo-13,creo-9,creo-7").unwrap();
+        v.apps = "creo-13,creo-9,creo-7".into();
+        let plan = Plan {
+            main: "creo-13".into(),
+            core: vec!["P01a".into(), "P03a".into(), "S01a".into()],
+        };
+        assert_eq!(Plan::parse(&plan.store()), Some(plan.clone()));
+        assert_eq!(Plan::parse("creo-99|P01a"), None);
+        db::set_setting(&c, &format!("plan_{}", v.id), &plan.store()).unwrap();
+        let c9 = App::from_key("creo-9").unwrap();
+        let c13 = App::from_key("creo-13").unwrap();
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(p.app_wanted(c9).len(), 3);
+        assert!(p.app_wanted(c13).len() > 50, "every file of the main flow");
+        let h = plan_panel(&p, &v).unwrap();
+        assert!(h.contains("First, all of Creo 13") && h.contains("Creo 9 and Creo 7"));
+        assert!(h.contains("only these 3 files"));
+        // The other flows walk only their core files, then are done.
+        let next = |p: &Progress| p.next_after(c9, None).map(|s| s.file_id());
+        assert_eq!(next(&p).as_deref(), Some("P01a"));
+        for f in ["P01a", "P03a", "S01a"] {
+            fake_upload(&c, v.id, &format!("creo-9:{f}"));
+        }
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(next(&p), None);
+        assert_eq!(p.app_done(c9), 3);
+        assert!(plan_panel(&p, &v).unwrap().contains("all in"));
+        assert_eq!(oxford(&["a".into(), "b".into(), "c".into()]), "a, b, and c");
     }
 
     #[test]
