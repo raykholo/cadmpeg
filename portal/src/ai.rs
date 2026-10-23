@@ -27,7 +27,7 @@ pub struct Context<'a> {
 }
 
 const SYSTEM: &str = "You are the helper on a small volunteer website. Volunteers build tiny test parts by hand \
-in Inventor, Fusion or SolidWorks, following a recipe booklet, and upload each file. The files become test \
+in Inventor, Fusion, SolidWorks or Creo, following a recipe booklet, and upload each file. The files become test \
 fixtures for an open-source CAD importer.
 
 Answer the volunteer's question about the current step:

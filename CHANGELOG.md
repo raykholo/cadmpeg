@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.20 — 2026-10-23
+- Creo: make the part, sheet-metal, and assembly recipes in Creo, any release, with a table of the matching Creo tools. Each release is its own set. Save as `.prt` and `.asm`; Creo's numbered saves (`p01a.prt.3`) are fine.
+
 ## v1.19 — 2026-10-22
 - X07: Center Point Rectangle already adds both diagonals as construction lines. Keep them as they come; b turns the one from (−10, −15) to (10, 15) back into a normal line.
 

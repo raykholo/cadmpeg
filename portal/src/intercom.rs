@@ -28,8 +28,8 @@ pub const PER_HOUR: i64 = 20;
 /// Largest attachment: a screenshot or a CAD file, the same cap as uploads.
 pub const MAX_FILE: usize = web::MAX_CAD_BYTES;
 /// CAD files the intercom accepts as attachments (screenshots are recognised by their bytes).
-const CAD_EXTS: [&str; 8] = [
-    "ipt", "iam", "f3d", "f3z", "sldprt", "sldasm", "step", "stp",
+const CAD_EXTS: [&str; 10] = [
+    "ipt", "iam", "f3d", "f3z", "sldprt", "sldasm", "prt", "asm", "step", "stp",
 ];
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -338,15 +338,12 @@ async fn vol_send(State(st): St, Path(token): Path<String>, mp: Multipart) -> R 
     // An attachment: a screenshot (recognised by its bytes) or a CAD file (by its name).
     let mut stored: Option<(String, String)> = None;
     if let Some((name, bytes)) = &parts.file {
-        let ext = name
-            .rsplit_once('.')
-            .map(|(_, e)| e.to_ascii_lowercase())
-            .unwrap_or_default();
+        let ext = web::ext_of(name);
         let ok = web::sniff_image(bytes).is_some() || CAD_EXTS.contains(&ext.as_str());
         if !ok {
             return Err(AppError(
                 StatusCode::BAD_REQUEST,
-                "Attach a screenshot (PNG, JPEG, GIF, WebP) or a CAD file (.ipt, .iam, .f3d, .f3z, .sldprt, .sldasm, .step).".into(),
+                "Attach a screenshot (PNG, JPEG, GIF, WebP) or a CAD file (.ipt, .iam, .f3d, .f3z, .sldprt, .sldasm, .prt, .asm, .step).".into(),
             ));
         }
         let dir = st
