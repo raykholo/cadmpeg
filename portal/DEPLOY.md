@@ -91,7 +91,7 @@ sudo docker compose exec tailscale tailscale funnel status
 
 Needs, from the tailnet owner: an auth key for the node, and the Funnel attribute for it in the
 tailnet policy. Funnel covers all of :443, which is why Caddy does the gating; :8443 is not in
-`AllowFunnel`, so admin stays private. Caddy limits request bodies to 60 MB (the portal caps uploads
+`AllowFunnel`, so admin stays private. Caddy limits request bodies to 211 MB to allow two 100 MiB pair files plus multipart overhead (the portal caps recipe uploads
 at 50 MB). Tested against the running portal: volunteer pages and the PDF answer 200; `/`,
 `/admin/<token>` and unknown links answer 404; a 70 MB upload is refused.
 
@@ -208,3 +208,23 @@ sudo -u fixtures bash -c 'set -a; . /etc/fixture-portal.env; cd /opt/fixture-por
 
 `status`, `invite HANDLE`, `relink HANDLE`, `admin-url`, `redo …`, `import …`, `delete-upload ID`,
 `backup DIR`; `fixture-portal` with no command lists them.
+
+## Pair intake and checking
+
+`/me/files` accepts a native CAD file and an optional STEP of the same design. The bot's
+`/api/bot/pairs` routes use `FIXTURE_BOT_TOKEN`. Set `FIXTURE_CHECK_TOKEN` in
+`/etc/fixture-portal.env` to a different secret to enable `/api/check/pairs`; an unset or
+empty secret leaves those routes at 404. Restart both portal instances after env changes.
+The examples are in `deploy/fixture-portal.env.example`, and request shapes are in
+[the README](README.md#checker-pairs-api). Both APIs remain excluded from the public
+Caddy allowlist and are available through the tailnet address on :8443.
+
+Pair inspection reuses `FH_CADMPEG_INVENTOR=/opt/fixture-portal/bin/cadmpeg` (0.6.3),
+bubblewrap, and a 60-second timeout. Ensure `timeout`, `nice`, and `bwrap` are installed.
+The SQLite migration runs at startup. Files live under `FH_DATA/pairs/`, outside served
+paths, and the backup command includes them. Each file has a 100 MiB application cap;
+the per-submitter rate is 10 new pairs per rolling 24 hours, and pair files count toward
+portal volunteers' 2 GiB total storage cap. Changing the file cap requires changing
+`pairs::MAX_PAIR_BYTES`, rebuilding, and adjusting Caddy's body limit if necessary.
+Reload `deploy/stack/Caddyfile` with its 211 MB request limit when deploying this change.
+Publishing stays manual, including for rows whose submitters chose CC0.

@@ -1053,6 +1053,8 @@ mod tests {
             },
             ai: None,
             bot: None,
+            check_token: None,
+            pair_inspector: None,
             admin_token: "a".repeat(64),
             checks: tokio::sync::Semaphore::new(1),
             wake_cmd: None,

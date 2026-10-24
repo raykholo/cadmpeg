@@ -65,6 +65,27 @@ pub fn open(path: &Path) -> Res<Connection> {
            booklet TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(volunteer_id, step, booklet));",
     )
     .map_err(e)?;
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS pairs(
+          id INTEGER PRIMARY KEY, volunteer_id INTEGER REFERENCES volunteers(id),
+          discord_user_id TEXT CHECK(discord_user_id IS NULL OR
+            (length(discord_user_id) BETWEEN 17 AND 20 AND discord_user_id NOT GLOB '*[^0-9]*')),
+          source TEXT NOT NULL CHECK(source IN ('portal','discord')),
+          program TEXT NOT NULL, version TEXT, native_ext TEXT NOT NULL,
+          native_sha256 TEXT NOT NULL, native_size INTEGER NOT NULL,
+          step_sha256 TEXT, step_size INTEGER,
+          consent TEXT NOT NULL DEFAULT 'private' CHECK(consent IN ('private','cc0')),
+          note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new'
+            CHECK(status IN ('new','checked','pass','partial','fail')),
+          reason TEXT, cadmpeg_rev TEXT, metrics TEXT, losses TEXT,
+          created INTEGER NOT NULL, updated INTEGER NOT NULL,
+          CHECK((source='portal' AND volunteer_id IS NOT NULL AND discord_user_id IS NULL)
+             OR (source='discord' AND volunteer_id IS NULL AND discord_user_id IS NOT NULL)),
+          CHECK((step_sha256 IS NULL) = (step_size IS NULL)));
+         CREATE UNIQUE INDEX IF NOT EXISTS pairs_vol_hash ON pairs(volunteer_id,native_sha256);
+         CREATE UNIQUE INDEX IF NOT EXISTS pairs_discord_hash ON pairs(discord_user_id,native_sha256);
+         CREATE INDEX IF NOT EXISTS pairs_status ON pairs(status,id);"
+    ).map_err(e)?;
     // Added after the first release: the booklet version each file was made with.
     let has_booklet: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='booklet'")
@@ -541,11 +562,12 @@ pub fn backup_to(c: &Connection, dest: &std::path::Path) -> Res<()> {
     Ok(())
 }
 
-/// Bytes stored for a volunteer: uploads and intercom attachments.
+/// Bytes stored for a volunteer: uploads, intercom attachments, and pair files.
 pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
     c.query_row(
         "SELECT (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE volunteer_id=?1)
-              + (SELECT COALESCE(SUM(file_size), 0) FROM intercom WHERE volunteer_id=?1)",
+              + (SELECT COALESCE(SUM(file_size), 0) FROM intercom WHERE volunteer_id=?1)
+              + (SELECT COALESCE(SUM(native_size + COALESCE(step_size,0)),0) FROM pairs WHERE volunteer_id=?1)",
         [vid],
         |r| r.get(0),
     )

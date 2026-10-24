@@ -10,6 +10,7 @@ mod check;
 mod db;
 mod html;
 mod intercom;
+mod pairs;
 mod push;
 mod steps;
 mod web;
@@ -74,6 +75,7 @@ Environment (defaults in brackets):
   FH_WAKE_CMD (run with the line 'intercom: HANDLE sent a message (thread N)' on a new intercom message;
     on failure the line goes to FH_DATA/intercom-wake.queue)
   FIXTURE_BOT_TOKEN (enables the Discord bot API), FIXTURE_BOT_PING_URL (optional https started ping)
+  FIXTURE_CHECK_TOKEN (separate secret enabling the private pair checker API)
   ANTHROPIC_API_KEY (turns on the AI helper), FH_MODEL [claude-opus-5-5], FH_EFFORT [medium]";
 
 fn env_path(k: &str, d: &str) -> PathBuf {
@@ -180,6 +182,11 @@ fn app_state(
         },
         ai: ai::Ai::from_env(),
         bot: web::Bot::from_env()?,
+        #[cfg(test)]
+        pair_inspector: None,
+        check_token: std::env::var("FIXTURE_CHECK_TOKEN")
+            .ok()
+            .filter(|s| !s.is_empty()),
         admin_token: admin,
         checks: tokio::sync::Semaphore::new(web::MAX_CHECKS),
         wake_cmd: std::env::var_os("FH_WAKE_CMD")
@@ -709,7 +716,7 @@ async fn run() -> Result<(), String> {
             std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
             db::backup_to(&conn, &dest.join("portal.db"))?;
             let mut files = 0;
-            for sub in ["uploads", "shots", "intercom"] {
+            for sub in ["uploads", "shots", "intercom", "pairs"] {
                 files += copy_tree(&data.join(sub), &dest.join(sub))?;
             }
             println!(

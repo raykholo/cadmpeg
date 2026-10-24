@@ -310,3 +310,79 @@ runs.
 
 [DEPLOY.md](DEPLOY.md): a Debian box with Caddy in front (public only for `/v/` and
 `/booklet.pdf`), a systemd unit, and moving the data with `backup` + `deploy/install.sh --data`.
+
+## Your own files
+
+Signed-in volunteers can open **Your own files** at `/me/files` from their progress page.
+One submission is one row: exactly one native CAD file, plus at most one STEP export of
+that same design. No ZIP, 7z, RAR, folders, multiple native files, or other file fields.
+The form uses the same SameSite session cookie protection as the other portal forms.
+Private consent is preselected: only the team sees the files. Public (CC0) consent means
+files may enter the public test collection; publishing remains manual.
+
+Native extensions, without case sensitivity: `ipt`, `iam`, `f3d`, `f3z`, `sldprt`,
+`sldasm`, `prt`, `asm`, `catpart`, `catproduct`, `fcstd`, and `3dm`. STEP accepts `step`
+and `stp`. Each file is limited to 100 MiB (`pairs::MAX_PAIR_BYTES`); each submitter
+may create 10 pairs per rolling 24 hours. Pair files count toward the existing 2 GiB
+per-volunteer cap alongside recipe uploads and intercom attachments. Notes have control
+characters stripped and must then fit on one line of at most 200 characters.
+
+Uploads stream to private temporary files under `FH_DATA/pairs`, with SHA-256 computed
+while streaming. Rejections and duplicates remove temporary files. Stored files are mode
+600 at `pairs/<id>/native.<ext>` and, optionally, `pairs/<id>/step.step`. The backup
+command includes this directory. No public file route serves it. Volunteers see only
+their own rows, and admins see the newest rows and private download links under **Pairs**.
+
+Native and STEP format detection uses the configured `FH_CADMPEG_INVENTOR` executable
+(the shared cadmpeg binary), `inspect --json`, the existing bubblewrap sandbox, and a
+60-second timeout with forced termination after a five-second grace period. Program and
+version come from cadmpeg, never user fields. cadmpeg 0.6.3 reports source version
+strings in the primary dialect's `declared` fields; those are kept verbatim rather than
+translated into marketing years. Missing version declarations stay null.
+
+For currently unsupported assemblies, only signatures are checked: OLE `D0 CF 11 E0`
+for SolidWorks, `#UGC:1` or `#UGC:2` in the first 1,024 bytes for Creo, and
+`V5_CFV2\0` at the start for CATIA. The CATIA signature was confirmed from the first
+bytes of cadmpeg's `crates/cadmpeg-codec-catia/tests/golden/fixtures/standard_part.catpart`.
+Assemblies retain a null version and reason `assembly, format not verified`.
+Intake verifies formats; the checker determines whether a STEP represents the same design.
+
+## Bot pairs API
+
+These routes use `FIXTURE_BOT_TOKEN` and the same Bearer authentication, empty 404 guard,
+and tailnet access as the roster. Responses use `Cache-Control: no-store`.
+
+- `POST /api/bot/pairs`: multipart fields `native` (required, one file), `step`
+  (optional, one file), `consent` (`private` by default or `cc0`), `note` (optional),
+  and `discord_user_id` (required string of 17 to 20 digits). No program or version fields.
+  Returns 201, or 200 for the same submitter's existing native SHA-256, with
+  `{"id":12,"program":"Creo","version":"7.0","has_step":true,"consent":"private","status":"new","note_saved":true}`.
+  Duplicates return the existing row without changing consent, note, STEP, or status.
+  Rejection returns 400, 413 (file too large), or 429 (rate limit), with
+  `{"error":"plain sentence"}`. No files are retained on rejection.
+- `GET /api/bot/pairs/<id>?discord_user_id=<id>`: returns only
+  `id`, `program`, `version`, `has_step`, `consent`, `status`, and `reason`, or 404
+  unless that Discord user submitted the row. No download is available to the bot.
+
+## Checker pairs API
+
+Set `FIXTURE_CHECK_TOKEN` to a separate secret, different from `FIXTURE_BOT_TOKEN`.
+All `/api/check/` routes require `Authorization: Bearer <FIXTURE_CHECK_TOKEN>`.
+Unset, empty, missing, and wrong tokens return an empty 404 before reading the body.
+The bot token does not authorize these routes. Keep them on the tailnet address on :8443.
+
+- `GET /api/check/pairs?status=new`: returns `{"pairs":[...]}` with only `id`,
+  `program`, `version`, `native_ext`, `native_sha256`, `native_size`, `has_step`,
+  `step_sha256`, and `created` per row. Status may be `new`, `checked`, `pass`, `partial`,
+  or `fail`; default `new`. No submitter or note is included.
+- `GET /api/check/pairs/<id>/native` and `/step`: stream the stored file as
+  `application/octet-stream`, with an attachment filename and `Cache-Control: no-store`.
+  Unknown rows and absent STEP files return 404.
+- `POST /api/check/pairs/<id>/status`: JSON such as
+  `{"status":"pass","reason":"Opens correctly.","cadmpeg_rev":"0.6.3","metrics":{"volume":123.4},"losses":["color"]}`.
+  Status must be `checked`, `pass`, `partial`, or `fail`. Reason is one line, at most
+  300 characters. `cadmpeg_rev` is a nonempty one-line revision or version, at most 200
+  characters. Metrics is an object of at most 50 numeric values, with key lengths at most
+  100 characters; strings, nulls, and objects as values are rejected. Losses is at most
+  50 one-line strings of at most 200 characters each. Returns 204, 400 for invalid input,
+  or 404 for an unknown row. These updates never publish files.
