@@ -65,7 +65,7 @@ admin links) in the env file and `sudo systemctl restart fixture-portal`.
 
 For the Discord roster, optionally set `FIXTURE_BOT_TOKEN` in the env file. Set
 `FIXTURE_BOT_PING_URL` to an https receiver for background started events, if needed.
-Restart the service after changing either setting. The bot can reach `/api/bot/roster` and
+After changing either setting, restart with `portal/deploy/deploy.sh --restart`. The bot can reach `/api/bot/roster` and
 `/api/bot/roster/match` through the tailnet address on :8443; the public Caddy allowlist excludes them.
 See [Discord roster (for the bot)](README.md#discord-roster-for-the-bot) for authentication,
 request bodies, and responses.
@@ -133,6 +133,7 @@ From the main checkout on aurora:
 ```sh
 portal/deploy/deploy.sh            # build, install a release, restart the two copies one at a time
 portal/deploy/deploy.sh --assets   # booklet, PDFs, expect.json only: no restart, the portal reloads them
+portal/deploy/deploy.sh --restart  # restart the running release, one copy at a time (after an env change)
 ```
 
 Two copies of the portal run, `fixture-portal@8787` and `fixture-portal@8788`, sharing the data

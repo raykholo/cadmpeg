@@ -2,6 +2,8 @@
 # Deploys the portal to the VM with no gap for volunteers. Run on aurora from the main checkout:
 #   portal/deploy/deploy.sh            # build, copy, restart the two copies one at a time
 #   portal/deploy/deploy.sh --assets   # booklet, PDFs, expect.json only (no restart needed)
+#   portal/deploy/deploy.sh --restart  # restart the running release, one copy at a time
+#                                      # (after a change to /etc/fixture-portal.env)
 # The binary is built here in a Debian 13 container (the VM's glibc), not on the VM, so the
 # VM's two cores keep serving. Each copy is restarted only after the other is healthy; Caddy
 # sends requests to the healthy one meanwhile.
@@ -50,6 +52,26 @@ done
 EOF
 }
 
+healthy() { ssh "$host" "curl -fsS -m 2 http://127.0.0.1:$1/healthz" >/dev/null 2>&1; }
+rolling_restart() {
+	local p other
+	for p in "${ports[@]}"; do
+		other=$([[ $p == 8787 ]] && echo 8788 || echo 8787)
+		healthy "$other" || die "the other copy ($other) isn't healthy; not restarting $p"
+		echo "deploy: restarting the copy on $p"
+		ssh "$host" "sudo systemctl restart fixture-portal@$p"
+		for _ in $(seq 1 60); do healthy "$p" && break; sleep 0.5; done
+		healthy "$p" || die "the copy on $p didn't come back; the one on $other is still serving"
+	done
+}
+
+if [[ ${1:-} == --restart ]]; then
+	echo "deploy: restarting $(ssh "$host" "readlink -f /opt/fixture-portal/current")"
+	rolling_restart
+	echo "deploy: both copies restarted"
+	exit 0
+fi
+
 if [[ ${1:-} == --assets ]]; then
 	live=$(ssh "$host" "readlink -f /opt/fixture-portal/current")
 	echo "deploy: booklet and answer key into the running release ($live)"
@@ -73,15 +95,7 @@ scp -q "$bin" "$host:/opt/fixture-portal/releases/$rev/fixture-portal"
 install_content "/opt/fixture-portal/releases/$rev"
 ssh "$host" "ln -sfn /opt/fixture-portal/releases/$rev /opt/fixture-portal/current.new && mv -T /opt/fixture-portal/current.new /opt/fixture-portal/current"
 
-healthy() { ssh "$host" "curl -fsS -m 2 http://127.0.0.1:$1/healthz" >/dev/null 2>&1; }
-for p in "${ports[@]}"; do
-	other=$([[ $p == 8787 ]] && echo 8788 || echo 8787)
-	healthy "$other" || die "the other copy ($other) isn't healthy; not restarting $p"
-	echo "deploy: restarting the copy on $p"
-	ssh "$host" "sudo systemctl restart fixture-portal@$p"
-	for _ in $(seq 1 60); do healthy "$p" && break; sleep 0.5; done
-	healthy "$p" || die "the copy on $p didn't come back; the one on $other is still serving"
-done
+rolling_restart
 
 echo "deploy: syncing the checkout"
 sync_checkout
