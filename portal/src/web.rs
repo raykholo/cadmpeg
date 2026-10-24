@@ -42,6 +42,7 @@ pub struct AppState {
     pub data_dir: PathBuf,
     pub tools: Tools,
     pub ai: Option<Ai>,
+    pub bot: Option<Bot>,
     pub admin_token: String,
     /// Limits how many automatic checks run at once (each decodes a CAD file).
     pub checks: tokio::sync::Semaphore,
@@ -50,6 +51,147 @@ pub struct AppState {
     pub wake_cmd: Option<PathBuf>,
     /// When each thread last woke someone, so a burst of messages wakes once.
     pub last_wake: Mutex<HashMap<i64, std::time::Instant>>,
+}
+
+pub struct Bot {
+    token: String,
+    ping_url: Option<reqwest::Url>,
+    client: reqwest::Client,
+}
+
+impl Bot {
+    pub fn from_env() -> Result<Option<Self>, String> {
+        Self::configured(
+            std::env::var("FIXTURE_BOT_TOKEN").ok(),
+            std::env::var("FIXTURE_BOT_PING_URL").ok(),
+        )
+    }
+
+    fn configured(token: Option<String>, ping_url: Option<String>) -> Result<Option<Self>, String> {
+        let Some(token) = token.filter(|t| !t.is_empty()) else {
+            return Ok(None);
+        };
+        let ping_url = ping_url
+            .filter(|u| !u.is_empty())
+            .map(|u| {
+                reqwest::Url::parse(&u)
+                    .ok()
+                    .filter(|u| u.scheme() == "https" && u.host_str().is_some())
+                    .ok_or("FIXTURE_BOT_PING_URL must be an https URL".to_string())
+            })
+            .transpose()?;
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(5))
+            .build()
+            .map_err(|e| format!("bot client: {e}"))?;
+        Ok(Some(Self {
+            token,
+            ping_url,
+            client,
+        }))
+    }
+
+    fn authorized(&self, headers: &axum::http::HeaderMap) -> bool {
+        use subtle::ConstantTimeEq;
+        let supplied = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|h| h.to_str().ok())
+            .and_then(|h| h.strip_prefix("Bearer "))
+            .unwrap_or("");
+        // Fixed-size digests keep the comparison independent of the token's length.
+        Sha256::digest(supplied.as_bytes())
+            .ct_eq(&Sha256::digest(self.token.as_bytes()))
+            .into()
+    }
+
+    pub fn ping_started(
+        &self,
+        c: &Connection,
+        id: i64,
+    ) -> db::Res<Option<tokio::task::JoinHandle<()>>> {
+        let Some(url) = self.ping_url.clone() else {
+            return Ok(None);
+        };
+        let Some(username) = db::claim_started_ping(c, id)? else {
+            return Ok(None);
+        };
+        let client = self.client.clone();
+        let token = self.token.clone();
+        Ok(Some(tokio::spawn(async move {
+            let result = client
+                .post(url)
+                .bearer_auth(token)
+                .json(&serde_json::json!({"event": "started", "discord_username": username}))
+                .send()
+                .await
+                .and_then(|r| r.error_for_status());
+            if let Err(e) = result {
+                eprintln!("bot started ping: {}", e.without_url());
+            }
+        })))
+    }
+}
+
+async fn bot_roster(State(st): St) -> R {
+    let c = st.conn()?;
+    let mut volunteers: Vec<_> = db::volunteers(&c)?.into_iter()
+        .filter_map(|v| {
+            let started = v.started();
+            v.discord_username.map(|username| serde_json::json!({
+                "discord_username": username, "discord_user_id": v.discord_user_id, "started": started,
+            }))
+        }).collect();
+    volunteers.sort_by(|a, b| {
+        a["discord_username"]
+            .as_str()
+            .cmp(&b["discord_username"].as_str())
+    });
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({"volunteers": volunteers})),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct DiscordMatch {
+    discord_username: String,
+    discord_user_id: String,
+}
+
+async fn bot_match(State(st): St, req: axum::extract::Request) -> R {
+    // Read after authentication, with a hard limit even for a streamed body.
+    let bytes = axum::body::to_bytes(req.into_body(), 1024)
+        .await
+        .map_err(|_| bad("Invalid match body."))?;
+    let m: DiscordMatch = serde_json::from_slice(&bytes).map_err(|_| bad("Invalid match body."))?;
+    if !(17..=20).contains(&m.discord_user_id.len())
+        || !m.discord_user_id.bytes().all(|b| b.is_ascii_digit())
+    {
+        return Err(bad("Invalid Discord user id."));
+    }
+    let c = st.conn()?;
+    let code = match db::match_discord(&c, &m.discord_username, &m.discord_user_id)? {
+        Some(true) => StatusCode::NO_CONTENT,
+        Some(false) => StatusCode::CONFLICT,
+        None => StatusCode::NOT_FOUND,
+    };
+    Ok(code.into_response())
+}
+
+fn save_apps(st: &AppState, id: i64, apps: &str, card: &str) -> Result<(), AppError> {
+    let mut c = st.conn()?;
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| format!("database: {e}"))?;
+    db::set_card(&tx, id, card)?;
+    db::set_apps(&tx, id, apps)?;
+    tx.commit().map_err(|e| format!("database: {e}"))?;
+    if let Some(bot) = &st.bot {
+        bot.ping_started(&c, id)?;
+    }
+    Ok(())
 }
 
 fn mtime(p: &std::path::Path) -> Option<SystemTime> {
@@ -197,6 +339,8 @@ fn routes(state: Arc<AppState>) -> Router {
             "/robots.txt",
             get(|| async { "User-agent: *\nDisallow: /\n" }),
         )
+        .route("/api/bot/roster", get(bot_roster))
+        .route("/api/bot/roster/match", post(bot_match))
         .route("/healthz", get(healthz))
         .route("/booklet.pdf", get(booklet_pdf))
         .route(
@@ -425,6 +569,16 @@ async fn signin(
     next: axum::middleware::Next,
 ) -> Response {
     let path = req.uri().path().to_string();
+    if path.starts_with("/api/bot/") {
+        if !st
+            .bot
+            .as_ref()
+            .is_some_and(|bot| bot.authorized(req.headers()))
+        {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return next.run(req).await;
+    }
     let query = req
         .uri()
         .query()
@@ -1835,10 +1989,7 @@ async fn vol_apps(
             "Pick at least one app (and, for Inventor or SolidWorks, its year; for Creo or CATIA, its release).",
         ));
     }
-    let c = st.conn()?;
-    db::set_card(&c, v.id, &card.to_string())?;
-    db::set_apps(&c, v.id, &keys.join(","))?;
-    drop(c);
+    save_apps(&st, v.id, &keys.join(","), &card.to_string())?;
     let labels: Vec<String> = keys
         .iter()
         .filter_map(|k| App::from_key(k))
@@ -2299,7 +2450,9 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             );
         }
         if s.app.kind == Kind::Catia {
-            items.push(format!("Save or export it as {name} in your {folder} folder."));
+            items.push(format!(
+                "Save or export it as {name} in your {folder} folder."
+            ));
         } else if base.is_some() {
             items.push(format!("Save {name}."));
         } else {
@@ -3402,6 +3555,9 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
         },
     )
     .await?;
+    if let Some(bot) = &st.bot {
+        bot.ping_started(&*st.conn()?, v.id)?;
+    }
     let verdict = db::upload(&*st.conn()?, id)?
         .map(|u| u.verdict)
         .unwrap_or_default();
@@ -3508,6 +3664,13 @@ pub async fn import_folder(
         )
         .await
         .map_err(|e| e.1)?;
+        let ping = match &st.bot {
+            Some(bot) => bot.ping_started(&*st.conn().map_err(|e| e.1)?, v.id)?,
+            None => None,
+        };
+        if let Some(ping) = ping {
+            let _ = ping.await;
+        }
         let c = st.conn().map_err(|e| e.1)?;
         let verdict = db::upload(&c, id)?.map(|u| u.verdict).unwrap_or_default();
         let kept = match keep_note {
@@ -5240,6 +5403,345 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bot_state(token: Option<&str>) -> Arc<AppState> {
+        let mut st = crate::app_state(
+            db::open(std::path::Path::new(":memory:")).unwrap(),
+            std::env::temp_dir(),
+            "a".repeat(64),
+        )
+        .unwrap();
+        st.bot = Bot::configured(token.map(str::to_string), None).unwrap();
+        Arc::new(st)
+    }
+
+    fn bot_volunteer(st: &AppState, handle: &str, username: Option<&str>, apps: &str) -> Volunteer {
+        let c = st.conn().unwrap();
+        db::create_volunteer(&c, handle, &format!("{handle:0>64}")).unwrap();
+        let v = db::volunteer_by_handle(&c, handle).unwrap().unwrap();
+        db::set_discord(&c, v.id, username).unwrap();
+        db::set_apps(&c, v.id, apps).unwrap();
+        db::volunteer_by_handle(&c, handle).unwrap().unwrap()
+    }
+
+    async fn bot_call(
+        st: &Arc<AppState>,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&str>,
+    ) -> Response {
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::builder()
+            .uri(path)
+            .method(if body.is_some() { "POST" } else { "GET" });
+        if let Some(token) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        router(st.clone())
+            .oneshot(
+                req.body(axum::body::Body::from(body.unwrap_or("").to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn bot_roster_has_only_discord_fields_and_all_started_sources() {
+        let st = bot_state(Some("secret"));
+        bot_volunteer(&st, "hidden", None, "inventor-2025");
+        let pending = bot_volunteer(&st, "pending", Some(" Z_HELPER "), "");
+        db::touch(&st.conn().unwrap(), pending.id).unwrap();
+        bot_volunteer(&st, "ready", Some("A_HELPER"), "fusion");
+        let uploaded = bot_volunteer(&st, "uploaded", Some("b_helper"), "");
+        fake_upload(&st.conn().unwrap(), uploaded.id, "fusion:P01a");
+        let outside = bot_volunteer(&st, "outside", Some("c_helper"), "");
+        db::set_contributed(&st.conn().unwrap(), outside.id, true).unwrap();
+        db::match_discord(&st.conn().unwrap(), "a_helper", "123456789012345678").unwrap();
+        let r = bot_call(&st, "/api/bot/roster", Some("secret"), None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(!r.headers().contains_key(header::SET_COOKIE));
+        assert!(!r
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+        let bytes = axum::body::to_bytes(r.into_body(), 4096).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+            serde_json::json!({
+                "volunteers": [
+                    {"discord_username": "a_helper", "discord_user_id": "123456789012345678", "started": true},
+                    {"discord_username": "b_helper", "discord_user_id": null, "started": true},
+                    {"discord_username": "c_helper", "discord_user_id": null, "started": true},
+                    {"discord_username": "z_helper", "discord_user_id": null, "started": false}
+                ]
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn bot_routes_hide_disabled_and_unauthorized_requests() {
+        assert!(Bot::configured(None, None).unwrap().is_none());
+        assert!(Bot::configured(Some("".into()), None).unwrap().is_none());
+        assert!(
+            Bot::configured(Some("secret".into()), Some("http://example.invalid".into())).is_err()
+        );
+        for configured in [None, Some(""), Some("secret")] {
+            let st = bot_state(configured);
+            for auth in [None, Some("wrong"), Some("secret")] {
+                if configured == Some("secret") && auth == Some("secret") {
+                    continue;
+                }
+                for (path, body) in [
+                    ("/api/bot/roster", None),
+                    ("/api/bot/roster/match", Some("malformed")),
+                ] {
+                    let r = bot_call(&st, path, auth, body).await;
+                    assert_eq!(r.status(), StatusCode::NOT_FOUND);
+                    let bytes = axum::body::to_bytes(r.into_body(), 4096).await.unwrap();
+                    assert!(bytes.is_empty());
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn bot_matches_are_validated_and_never_overwritten() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "helper", Some("HELPER_ACCOUNT"), "");
+        for (body, code) in [
+            (
+                r#"{"discord_username":"HELPER_ACCOUNT","discord_user_id":"123456789012345678"}"#,
+                204,
+            ),
+            (
+                r#"{"discord_username":"helper_account","discord_user_id":"123456789012345678"}"#,
+                204,
+            ),
+            (
+                r#"{"discord_username":"helper_account","discord_user_id":"223456789012345678"}"#,
+                409,
+            ),
+            (
+                r#"{"discord_username":"missing","discord_user_id":"123456789012345678"}"#,
+                404,
+            ),
+            (
+                r#"{"discord_username":"helper_account","discord_user_id":"1234567890123456"}"#,
+                400,
+            ),
+            (
+                r#"{"discord_username":"helper_account","discord_user_id":"123456789012345678901"}"#,
+                400,
+            ),
+            (
+                r#"{"discord_username":"helper_account","discord_user_id":"12345678901234567x"}"#,
+                400,
+            ),
+            (
+                r#"{"discord_username":"helper_account","discord_user_id":123456789012345678}"#,
+                400,
+            ),
+            (r#"{"discord_username":"helper_account"}"#, 400),
+            ("{", 400),
+        ] {
+            assert_eq!(
+                bot_call(&st, "/api/bot/roster/match", Some("secret"), Some(body))
+                    .await
+                    .status()
+                    .as_u16(),
+                code,
+                "{body}"
+            );
+        }
+        let large = " ".repeat(1025);
+        assert_eq!(
+            bot_call(&st, "/api/bot/roster/match", Some("secret"), Some(&large))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let c = st.conn().unwrap();
+        db::set_discord(&c, v.id, Some(" HELPER_ACCOUNT ")).unwrap();
+        assert_eq!(
+            db::volunteer_by_handle(&c, "helper")
+                .unwrap()
+                .unwrap()
+                .discord_user_id
+                .as_deref(),
+            Some("123456789012345678")
+        );
+        db::set_discord(&c, v.id, Some("replacement")).unwrap();
+        assert!(db::volunteer_by_handle(&c, "helper")
+            .unwrap()
+            .unwrap()
+            .discord_user_id
+            .is_none());
+        db::set_discord(&c, v.id, None).unwrap();
+        let cleared = db::volunteer_by_handle(&c, "helper").unwrap().unwrap();
+        assert!(cleared.discord_username.is_none() && cleared.discord_user_id.is_none());
+    }
+
+    #[tokio::test]
+    async fn bot_started_ping_fires_once_for_each_source() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let receiver = Router::new().route(
+            "/",
+            post(
+                move |headers: axum::http::HeaderMap, Json(body): Json<serde_json::Value>| {
+                    let tx = tx.clone();
+                    async move {
+                        tx.send((headers, body)).unwrap();
+                        StatusCode::NO_CONTENT
+                    }
+                },
+            ),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, receiver).await.unwrap() });
+        let mut st = bot_state(Some("secret"));
+        // Only the fake receiver uses HTTP; environment configuration requires HTTPS.
+        Arc::get_mut(&mut st)
+            .unwrap()
+            .bot
+            .as_mut()
+            .unwrap()
+            .ping_url = Some(format!("http://{addr}/").parse().unwrap());
+        let v = bot_volunteer(&st, "helper", Some("helper_account"), "");
+        let unnamed = bot_volunteer(&st, "unnamed", None, "");
+        save_apps(&st, v.id, "", "{}").unwrap();
+        save_apps(&st, unnamed.id, "fusion", "{}").unwrap();
+        assert!(rx.try_recv().is_err());
+        use tower::ServiceExt;
+        for _ in 0..2 {
+            let req = axum::http::Request::post(format!("/v/{}/apps", v.token))
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(axum::body::Body::from("inventor-2025=yes"))
+                .unwrap();
+            let r = router(st.clone()).oneshot(req).await.unwrap();
+            assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        }
+        let (headers, body) = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(headers[header::AUTHORIZATION], "Bearer secret");
+        assert_eq!(
+            body,
+            serde_json::json!({"event":"started", "discord_username":"helper_account"})
+        );
+        save_apps(&st, v.id, "", "{}").unwrap();
+        save_apps(&st, v.id, "fusion", "{}").unwrap();
+        for source in ["uploaded", "outside"] {
+            let v = bot_volunteer(&st, source, Some(source), "");
+            {
+                let c = st.conn().unwrap();
+                if source == "uploaded" {
+                    fake_upload(&c, v.id, "fusion:P01a");
+                } else {
+                    crate::contributed_command(&c, &[source.into(), "on".into()]).unwrap();
+                }
+                let bot = st.bot.as_ref().unwrap();
+                assert!(bot.ping_started(&c, v.id).unwrap().is_some());
+                assert!(bot.ping_started(&c, v.id).unwrap().is_none());
+            }
+            let (headers, body) =
+                tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+            assert_eq!(headers[header::AUTHORIZATION], "Bearer secret");
+            assert_eq!(
+                body,
+                serde_json::json!({"event":"started", "discord_username":source})
+            );
+        }
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(150), rx.recv())
+                .await
+                .is_err()
+        );
+        server.abort();
+    }
+
+    #[test]
+    fn contributed_command_validates_and_updates_the_started_rule() {
+        let st = bot_state(None);
+        let v = bot_volunteer(&st, "helper", Some("helper_account"), "");
+        let c = st.conn().unwrap();
+        let command = |args: &[&str]| {
+            crate::contributed_command(&c, &args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        assert!(!v.contributed && !v.started());
+        assert_eq!(command(&["helper", "on"]).unwrap(), v.id);
+        assert!(db::volunteer_by_id(&c, v.id).unwrap().unwrap().started());
+        command(&["helper", "off"]).unwrap();
+        assert!(!db::volunteer_by_id(&c, v.id).unwrap().unwrap().started());
+        for args in [
+            vec![],
+            vec!["helper"],
+            vec!["helper", "yes"],
+            vec!["missing", "on"],
+            vec!["helper", "on", "extra"],
+        ] {
+            assert!(command(&args).is_err());
+        }
+        assert!(!db::volunteer_by_id(&c, v.id).unwrap().unwrap().contributed);
+        fake_upload(&c, v.id, "fusion:P01a");
+        assert!(
+            db::volunteer_by_id(&c, v.id).unwrap().unwrap().started(),
+            "upload alone"
+        );
+        command(&["helper", "off"]).unwrap();
+        assert!(db::volunteer_by_id(&c, v.id).unwrap().unwrap().started());
+    }
+
+    #[test]
+    fn started_ping_claims_once_for_each_source_and_survives_resets() {
+        let st = bot_state(None);
+        for source in ["apps", "upload", "contributed"] {
+            let v = bot_volunteer(&st, source, Some(source), "");
+            let c = st.conn().unwrap();
+            assert_eq!(db::claim_started_ping(&c, v.id).unwrap(), None);
+            match source {
+                "apps" => db::set_apps(&c, v.id, "fusion").unwrap(),
+                "upload" => fake_upload(&c, v.id, "fusion:P01a"),
+                _ => db::set_contributed(&c, v.id, true).unwrap(),
+            }
+            assert_eq!(
+                db::claim_started_ping(&c, v.id).unwrap().as_deref(),
+                Some(source)
+            );
+            assert!(
+                db::volunteer_by_id(&c, v.id)
+                    .unwrap()
+                    .unwrap()
+                    .started_ping_sent
+            );
+            assert_eq!(db::claim_started_ping(&c, v.id).unwrap(), None);
+            db::set_apps(&c, v.id, "").unwrap();
+            db::set_contributed(&c, v.id, false).unwrap();
+            c.execute("DELETE FROM uploads WHERE volunteer_id=?1", [v.id])
+                .unwrap();
+            assert!(!db::volunteer_by_id(&c, v.id).unwrap().unwrap().started());
+            db::set_contributed(&c, v.id, true).unwrap();
+            db::set_discord(&c, v.id, None).unwrap();
+            db::set_discord(&c, v.id, Some("replacement")).unwrap();
+            assert_eq!(db::claim_started_ping(&c, v.id).unwrap(), None);
+        }
+        let unnamed = bot_volunteer(&st, "unnamed", None, "fusion");
+        assert_eq!(
+            db::claim_started_ping(&st.conn().unwrap(), unnamed.id).unwrap(),
+            None
+        );
+        assert!(
+            !db::volunteer_by_id(&st.conn().unwrap(), unnamed.id)
+                .unwrap()
+                .unwrap()
+                .started_ping_sent
+        );
+    }
 
     #[test]
     fn an_import_takes_the_newest_redo_of_each_file() {

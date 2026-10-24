@@ -63,6 +63,13 @@ the example if it isn't there, installs and starts the service, and prints `stat
 `FH_BASE_URL` (public name, used in volunteer links) and `FH_ADMIN_BASE_URL` (tailnet name, used in
 admin links) in the env file and `sudo systemctl restart fixture-portal`.
 
+For the Discord roster, optionally set `FIXTURE_BOT_TOKEN` in the env file. Set
+`FIXTURE_BOT_PING_URL` to an https receiver for background started events, if needed.
+Restart the service after changing either setting. The bot can reach `/api/bot/roster` and
+`/api/bot/roster/match` through the tailnet address on :8443; the public Caddy allowlist excludes them.
+See [Discord roster (for the bot)](README.md#discord-roster-for-the-bot) for authentication,
+request bodies, and responses.
+
 ## The front: tailscale + Caddy (`deploy/stack/`)
 
 The same pattern as the other public stacks: a `tailscale/tailscale` sidecar gives the box its own

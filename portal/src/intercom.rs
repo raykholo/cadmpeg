@@ -1052,6 +1052,7 @@ mod tests {
                 timeout_secs: 1,
             },
             ai: None,
+            bot: None,
             admin_token: "a".repeat(64),
             checks: tokio::sync::Semaphore::new(1),
             wake_cmd: None,

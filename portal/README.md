@@ -135,6 +135,50 @@ differently.
 The same message without the link, for volunteers who join through Discord before their link is
 made, is in `portal/welcome.md`, one section per program. Keep the two in step.
 
+## Discord roster (for the bot)
+
+Set `FIXTURE_BOT_TOKEN` to a shared secret to enable the bot API. An unset or empty token
+turns it off. Both endpoints require `Authorization: Bearer <token>`; disabled endpoints,
+missing tokens, and wrong tokens return the same empty 404 as an unknown route. These endpoints
+use no cookies or CORS. Started means any of these holds: the volunteer has picked their programs
+(`apps` is non-empty), has at least one upload, or is marked as contributing outside the portal.
+Opening their link alone does not count.
+
+- `GET /api/bot/roster` returns 200 with `Cache-Control: no-store` and
+  `{"volunteers":[{"discord_username":"helper_account","discord_user_id":"123456789012345678","started":true}]}`.
+  Only volunteers with a Discord username appear, sorted by username. Unknown ids are `null`.
+  No other volunteer fields are included.
+- `POST /api/bot/roster/match` accepts
+  `{"discord_username":"helper_account","discord_user_id":"123456789012345678"}`
+  (at most 1 KB). The username matches without case. The id must be a string of 17 to 20 digits.
+  It returns 204 for a new or identical match, 404 for an unknown username, 409 if a different id
+  is already stored, and 400 for an invalid id or malformed body. It never overwrites an id.
+
+Optionally set `FIXTURE_BOT_PING_URL` to an https URL. When a volunteer with a Discord username
+becomes started through program selection, a first upload (including an import), or
+`contributed HANDLE on`, the portal posts
+`{"event":"started","discord_username":"helper_account"}` with the same Bearer token.
+It runs in the background with a 5 s timeout; failures are logged, without retries. A persistent
+`started_ping_sent` flag is claimed before sending, so later changes, restarts, and toggling the
+contribution mark cannot repeat the attempt. It is only claimed when a token, ping URL, and Discord
+username are available. CLI commands wait for the background request before exiting. A configured
+ping URL must use https.
+
+```sh
+fixture-portal invite HANDLE --discord USERNAME
+fixture-portal discord HANDLE USERNAME
+fixture-portal discord HANDLE --clear
+fixture-portal discord list
+fixture-portal contributed HANDLE on|off
+```
+
+Usernames are trimmed and lower-cased. Changing a username drops its old id; setting the same
+username preserves its id. `--clear` clears both fields. `discord list` prints handle, username,
+user id, and started, one volunteer per line (`-` for unknown fields). `invite` only sets the
+username on creation; use `discord` to update an existing volunteer. `contributed HANDLE on`
+marks outside contributions; `off` removes that mark (default off). Uploads and selected programs
+still count independently.
+
 ## Intercom (team chat for trusted volunteers)
 
 A volunteer marked trusted (`fixture-portal intercom trust HANDLE on`, or the button on the admin
