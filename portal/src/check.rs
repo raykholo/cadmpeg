@@ -95,10 +95,16 @@ impl Tools {
     }
 }
 
-fn run_sandboxed(work: &Path, timeout: u32, prog: &Path, args: &[&str]) -> (bool, String) {
+pub(crate) fn run_sandboxed(
+    work: &Path,
+    timeout: u32,
+    prog: &Path,
+    args: &[&str],
+) -> (bool, String) {
     let w = work.to_string_lossy().to_string();
     let mut cmd = Command::new("timeout");
-    cmd.arg(timeout.to_string())
+    cmd.arg("--kill-after=5")
+        .arg(timeout.to_string())
         .args([
             "nice",
             "-n",

@@ -25,7 +25,7 @@
 http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	bind 127.0.0.1
 	request_body {
-		max_size 60MB
+		max_size 211MB
 	}
 	@public path / /v/* /me /me/* /booklet.pdf /og.png
 	handle @public {
@@ -44,7 +44,7 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 http://:{$FIXTURES_ADMIN_PORT:8081} {
 	bind 127.0.0.1
 	request_body {
-		max_size 60MB
+		max_size 211MB
 	}
 	import portal
 }

@@ -43,6 +43,9 @@ pub struct AppState {
     pub tools: Tools,
     pub ai: Option<Ai>,
     pub bot: Option<Bot>,
+    pub check_token: Option<String>,
+    #[cfg(test)]
+    pub pair_inspector: Option<crate::pairs::Inspector>,
     pub admin_token: String,
     /// Limits how many automatic checks run at once (each decodes a CAD file).
     pub checks: tokio::sync::Semaphore,
@@ -408,6 +411,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}/shot/{qid}", get(admin_shot))
         .route("/admin/{atoken}/file/{uid}", get(admin_file))
         .merge(crate::intercom::routes())
+        .merge(crate::pairs::routes())
         .layer(DefaultBodyLimit::max(MAX_CAD_BYTES + 1024 * 1024))
         .with_state(state)
 }
@@ -581,6 +585,12 @@ async fn signin(
     next: axum::middleware::Next,
 ) -> Response {
     let path = req.uri().path().to_string();
+    if path.starts_with("/api/check/") {
+        if !crate::pairs::authorized(st.check_token.as_deref(), req.headers()) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return next.run(req).await;
+    }
     if path.starts_with("/api/bot/") {
         if !st
             .bot
@@ -1096,7 +1106,7 @@ fn vurl(_v: &Volunteer, rest: &str) -> String {
 
 fn top_right(v: &Volunteer) -> String {
     format!(
-        r#"<a href="/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
+        r#"<a href="/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a> · <a href="/me/files">Your own files</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
         vurl(v, ""),
         crate::intercom::loader(v)
     )
@@ -4534,6 +4544,7 @@ setInterval(function(){{if(document.hidden)return;fetch(location.href,{{cache:"n
         chg = aurl(&st, "/changes"),
         overview = overview_html(&st, &c, &content, &vols)?,
     );
+    body.push_str(&crate::pairs::admin_html(&st, &c)?);
     for m in st.tools.missing() {
         body.push_str(&format!(
             r#"<p class="note"><b>Decoder missing:</b> <span class="mono">{}</span>. Every upload it handles reads "couldn't open" until it's back.</p>"#,
@@ -5546,6 +5557,484 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 mod tests {
     use super::*;
 
+    fn pair_state() -> Arc<AppState> {
+        let mut st = bot_state(Some("bot-secret"));
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.data_dir =
+            std::env::temp_dir().join(format!("fx-pairs-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&state.data_dir).unwrap();
+        state.check_token = Some("check-secret".into());
+        state.pair_inspector = Some(crate::pairs::fixture_inspect);
+        st
+    }
+
+    fn pair_body(files: &[(&str, &str, &str)], fields: &[(&str, &str)]) -> String {
+        let mut body = String::new();
+        for (name, filename, content) in files {
+            body.push_str(&format!("--pairs-boundary\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\n\r\n{content}\r\n"));
+        }
+        for (name, content) in fields {
+            body.push_str(&format!("--pairs-boundary\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{content}\r\n"));
+        }
+        body.push_str("--pairs-boundary--\r\n");
+        body
+    }
+
+    async fn pair_call(
+        st: &Arc<AppState>,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        content_type: &str,
+        body: axum::body::Body,
+    ) -> Response {
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::CONTENT_TYPE, content_type);
+        if let Some(t) = token {
+            req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
+        }
+        router(st.clone())
+            .oneshot(req.body(body).unwrap())
+            .await
+            .unwrap()
+    }
+    async fn pair_json(r: Response) -> serde_json::Value {
+        serde_json::from_slice(
+            &axum::body::to_bytes(r.into_body(), 1_000_000)
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+    }
+    async fn pair_upload(
+        st: &Arc<AppState>,
+        files: &[(&str, &str, &str)],
+        fields: &[(&str, &str)],
+    ) -> Response {
+        pair_call(
+            st,
+            "POST",
+            "/api/bot/pairs",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(pair_body(files, fields)),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn pairs_accept_duplicate_ownership_checker_and_admin() {
+        use std::os::unix::fs::PermissionsExt;
+        let st = pair_state();
+        let files = [
+            ("native", "part.PRT", r#"{"format":"creo","version":"7.0"}"#),
+            ("step", "export.stp", r#"{"format":"step"}"#),
+        ];
+        let fields = [
+            ("discord_user_id", "12345678901234567"),
+            ("note", "a\nb\t<c>"),
+            ("consent", "cc0"),
+        ];
+        let r = pair_upload(&st, &files, &fields).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let p = pair_json(r).await;
+        assert_eq!(
+            p,
+            serde_json::json!({"id":1,"program":"Creo","version":"7.0","has_step":true,"consent":"cc0","status":"new","note_saved":true})
+        );
+        let r = pair_upload(&st, &files, &fields).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_json(r).await, p);
+        for file in ["native.prt", "step.step"] {
+            assert_eq!(
+                std::fs::metadata(st.data_dir.join("pairs/1").join(file))
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+        }
+        for (user, code) in [
+            ("12345678901234567", StatusCode::OK),
+            ("12345678901234568", StatusCode::NOT_FOUND),
+        ] {
+            let r = bot_call(
+                &st,
+                &format!("/api/bot/pairs/1?discord_user_id={user}"),
+                Some("bot-secret"),
+                None,
+            )
+            .await;
+            assert_eq!(r.status(), code);
+            if code == StatusCode::OK {
+                let p = pair_json(r).await;
+                assert_eq!(p["reason"], serde_json::Value::Null);
+                assert!(p.get("note").is_none());
+            }
+        }
+        let list = pair_json(
+            bot_call(
+                &st,
+                "/api/check/pairs?status=new",
+                Some("check-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(list["pairs"].as_array().unwrap().len(), 1);
+        let keys = list["pairs"][0].as_object().unwrap();
+        assert_eq!(keys.len(), 9);
+        assert!(!keys.contains_key("note"));
+        assert!(!keys.contains_key("discord_user_id"));
+        let r = bot_call(&st, "/api/check/pairs/1/native", Some("check-secret"), None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            r.headers()[header::CONTENT_TYPE],
+            "application/octet-stream"
+        );
+        let r = bot_call(&st, &format!("/admin/{}", st.admin_token), None, None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let html = String::from_utf8(
+            axum::body::to_bytes(r.into_body(), 2_000_000)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("<h2>Pairs</h2>"));
+        assert!(html.contains("Discord</td>"));
+        assert!(html.contains("ab&lt;c&gt;"));
+        assert!(html.contains("/pairs/1/native"));
+        for path in [
+            "/pairs/1/native.prt",
+            "/uploads/pairs/1/native.prt",
+            "/api/check/pairs/1/native",
+            "/api/bot/pairs/1/native",
+            "/me/files/1/native",
+            "/v/bad/files/1/native",
+        ] {
+            let r = bot_call(&st, path, None, None).await;
+            assert!(
+                matches!(r.status(), StatusCode::NOT_FOUND | StatusCode::UNAUTHORIZED),
+                "{path}"
+            );
+        }
+        let r = bot_call(
+            &st,
+            &format!("/admin/{}/pairs/1/native", st.admin_token),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let r = bot_call(
+            &st,
+            &format!("/admin/{}/pairs/1/native", "b".repeat(64)),
+            Some("bot-secret"),
+            None,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_reject_bad_intake_and_clean_files() {
+        let st = pair_state();
+        let native = r#"{"format":"creo"}"#;
+        let cases = vec![
+            vec![("native", "one.prt", native), ("native", "two.prt", native)],
+            vec![("native", "one.zip", native)],
+            vec![("native", "one.7z", native)],
+            vec![("native", "one.rar", native)],
+            vec![("native", "one.exe", native)],
+            vec![("native", "one.ipt", native)],
+            vec![("native", "one.prt", native), ("other", "two.prt", native)],
+            vec![("native", "one.prt", native), ("step", "one.stp", native)],
+            vec![("step", "one.stp", r#"{"format":"step"}"#)],
+            vec![("native", "folder/one.prt", native)],
+        ];
+        for files in cases {
+            let r = pair_upload(&st, &files, &[("discord_user_id", "12345678901234567")]).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+            assert!(pair_json(r).await["error"].is_string());
+            assert_eq!(
+                std::fs::read_dir(st.data_dir.join("pairs"))
+                    .unwrap()
+                    .count(),
+                0
+            );
+        }
+        let r = pair_call(
+            &st,
+            "POST",
+            "/api/bot/pairs",
+            Some("bot-secret"),
+            "text/plain",
+            axum::body::Body::from("invalid"),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert!(pair_json(r).await["error"].is_string());
+        for fields in [
+            vec![("discord_user_id", "short")],
+            vec![
+                ("discord_user_id", "12345678901234567"),
+                ("consent", "public"),
+            ],
+            vec![("discord_user_id", "12345678901234567"), ("version", "7.0")],
+        ] {
+            assert_eq!(
+                pair_upload(&st, &[("native", "one.prt", native)], &fields)
+                    .await
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let head="--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"big.prt\"\r\n\r\n";
+        let chunks = std::iter::once(Ok::<_, std::io::Error>(head.as_bytes().to_vec()))
+            .chain((0..101).map(|_| Ok(vec![0; 1024 * 1024])))
+            .chain(std::iter::once(Ok(b"\r\n--pairs-boundary--\r\n".to_vec())));
+        let r = pair_call(
+            &st,
+            "POST",
+            "/api/bot/pairs",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from_stream(futures_util::stream::iter(chunks)),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(pair_json(r).await["error"].is_string());
+        assert_eq!(
+            std::fs::read_dir(st.data_dir.join("pairs"))
+                .unwrap()
+                .count(),
+            0
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_rate_limit_and_volunteer_storage() {
+        let st = pair_state();
+        let user = [("discord_user_id", "12345678901234567")];
+        for i in 0..11 {
+            let text = format!(r#"{{"format":"creo","version":"{i}"}}"#);
+            let r = pair_upload(&st, &[("native", "one.prt", &text)], &user).await;
+            assert_eq!(
+                r.status(),
+                if i < 10 {
+                    StatusCode::CREATED
+                } else {
+                    StatusCode::TOO_MANY_REQUESTS
+                }
+            );
+        }
+        let r = pair_upload(
+            &st,
+            &[("native", "one.prt", r#"{"format":"creo","version":"0"}"#)],
+            &user,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        st.conn()
+            .unwrap()
+            .execute("UPDATE pairs SET created=created-86401", [])
+            .unwrap();
+        assert_eq!(
+            pair_upload(
+                &st,
+                &[("native", "one.prt", r#"{"format":"creo","version":"11"}"#)],
+                &user
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        let v = bot_volunteer(&st, "pair-helper", None, "");
+        let path = format!("/v/{}/files", v.token);
+        let body = pair_body(&[("native", "one.FCStd", r#"{"format":"fcstd"}"#)], &[]);
+        let r = pair_call(
+            &st,
+            "POST",
+            &path,
+            None,
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(body.clone()),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        assert!(db::bytes_for(&st.conn().unwrap(), v.id).unwrap() > 0);
+        let r = bot_call(&st, &path, None, None).await;
+        let html = String::from_utf8(
+            axum::body::to_bytes(r.into_body(), 100000)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("Your own files"));
+        assert!(html.contains("FreeCAD"));
+        assert!(!html.contains("Creo</td>"));
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET native_size=?1 WHERE volunteer_id=?2",
+                rusqlite::params![MAX_BYTES_PER_VOLUNTEER, v.id],
+            )
+            .unwrap();
+        let body = pair_body(&[("native", "two.prt", r#"{"format":"creo"}"#)], &[]);
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                &path,
+                None,
+                "multipart/form-data; boundary=pairs-boundary",
+                axum::body::Body::from(body)
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_checker_guard_and_status_validation() {
+        let mut st = pair_state();
+        for configured in [false, true] {
+            Arc::get_mut(&mut st).unwrap().check_token = configured.then(|| "check-secret".into());
+            for auth in [
+                None,
+                Some("bot-secret"),
+                Some("wrong"),
+                Some("check-secret"),
+            ] {
+                if configured && auth == Some("check-secret") {
+                    continue;
+                }
+                for (path, body) in [
+                    ("/api/check/pairs", None),
+                    ("/api/check/pairs/1/native", None),
+                    ("/api/check/pairs/1/step", None),
+                    ("/api/check/pairs/1/status", Some("bad")),
+                ] {
+                    assert_eq!(
+                        bot_call(&st, path, auth, body).await.status(),
+                        StatusCode::NOT_FOUND
+                    );
+                }
+            }
+        }
+        pair_upload(
+            &st,
+            &[("native", "one.prt", r#"{"format":"creo"}"#)],
+            &[("discord_user_id", "12345678901234567")],
+        )
+        .await;
+        let valid = serde_json::json!({"status":"pass","reason":"Opens correctly.","cadmpeg_rev":"0.6.3","metrics":{"volume":1.5},"losses":["color"]});
+        let mut invalid = Vec::new();
+        for (key, value) in [
+            ("status", serde_json::json!("done")),
+            ("reason", serde_json::json!("x".repeat(301))),
+            ("reason", serde_json::json!("two\nlines")),
+            ("metrics", serde_json::json!({"x":"1"})),
+            ("metrics", serde_json::json!({"x":{}})),
+            ("losses", serde_json::json!(vec!["x"; 51])),
+            ("losses", serde_json::json!(["x".repeat(201)])),
+        ] {
+            let mut v = valid.clone();
+            v[key] = value;
+            invalid.push(v);
+        }
+        let mut too_many = valid.clone();
+        too_many["metrics"] = serde_json::Value::Object(
+            (0..51)
+                .map(|i| (i.to_string(), serde_json::json!(i)))
+                .collect(),
+        );
+        invalid.push(too_many);
+        for v in invalid {
+            let r = bot_call(
+                &st,
+                "/api/check/pairs/1/status",
+                Some("check-secret"),
+                Some(&v.to_string()),
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/pairs/1/status",
+                Some("check-secret"),
+                Some(&valid.to_string())
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        let p = pair_json(
+            bot_call(
+                &st,
+                "/api/bot/pairs/1?discord_user_id=12345678901234567",
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(p["status"], "pass");
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn pairs_assembly_signatures_and_cadmpeg_declarations() {
+        let st = pair_state();
+        let file = st.data_dir.join("fixture");
+        for (ext, bytes, program) in [
+            ("sldasm", &b"\xd0\xcf\x11\xe0rest"[..], "SolidWorks"),
+            ("asm", &b"header #UGC:2 assembly"[..], "Creo"),
+            ("catproduct", &b"V5_CFV2\0rest"[..], "CATIA"),
+        ] {
+            std::fs::write(&file, bytes).unwrap();
+            let (got, version) =
+                crate::pairs::inspect("/nonexistent".into(), file.clone(), ext.into())
+                    .ok()
+                    .unwrap();
+            assert_eq!(got, program);
+            assert_eq!(version, None);
+            std::fs::write(&file, b"wrong signature").unwrap();
+            assert!(
+                crate::pairs::inspect("/nonexistent".into(), file.clone(), ext.into()).is_err()
+            );
+        }
+        for (ext, format, key, version, program) in [
+            ("prt", "creo", "version_line", "7.0", "Creo"),
+            ("ipt", "inventor", "rse_db_schema", "31", "Inventor"),
+            ("catpart", "catia", "last_save_version", "V5R20", "CATIA"),
+            ("sldprt", "sldprt", "sw_version", "2025", "SolidWorks"),
+        ] {
+            let data = serde_json::json!({"command":"inspect","summary":{"identity":{"classification":"classified","dialects":{"primary":{"dialect":format!("{format}:test"),"declared":{key:version}}}}}});
+            std::fs::write(&file, data.to_string()).unwrap();
+            let (got, v) = crate::pairs::fixture_inspect("unused".into(), file.clone(), ext.into())
+                .ok()
+                .unwrap();
+            assert_eq!(got, program);
+            assert_eq!(v.as_deref(), Some(version));
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     fn bot_state(token: Option<&str>) -> Arc<AppState> {
         let mut st = crate::app_state(
             db::open(std::path::Path::new(":memory:")).unwrap(),
@@ -5735,7 +6224,8 @@ mod tests {
             .filter(|w| w["label"].as_str().unwrap().starts_with("Inventor"))
             .count();
         assert_eq!(inventor, 3);
-        assert!(wanted.contains(&serde_json::json!({"label": "SolidWorks 2026", "why": "no files yet"})));
+        assert!(wanted
+            .contains(&serde_json::json!({"label": "SolidWorks 2026", "why": "no files yet"})));
         let text = std::str::from_utf8(&bytes).unwrap();
         for forbidden in [
             "private-",
