@@ -102,6 +102,7 @@ struct File {
     ext: String,
     hash: String,
     size: i64,
+    step_schema: Option<String>,
 }
 struct Intake {
     temp: Temporary,
@@ -116,6 +117,81 @@ fn line(s: &str) -> String {
         .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
         .collect()
 }
+/// Best-effort FILE_SCHEMA extraction from a bounded STEP header. Skip comments and
+/// other quoted strings so descriptions cannot masquerade as schema declarations.
+pub(crate) fn step_schema(header: &[u8]) -> Option<String> {
+    let header = String::from_utf8_lossy(&header[..header.len().min(65536)]);
+    let mut chars = header.chars().peekable();
+    let mut tokens = Vec::new();
+    while let Some(c) = chars.next() {
+        if c.is_whitespace() {
+            continue;
+        }
+        if c == '/' && chars.peek() == Some(&'*') {
+            chars.next();
+            while let Some(c) = chars.next() {
+                if c == '*' && chars.peek() == Some(&'/') {
+                    chars.next();
+                    break;
+                }
+            }
+            continue;
+        }
+        let quoted = matches!(c, '\'' | '"');
+        let mut token = String::new();
+        if quoted {
+            loop {
+                let c2 = chars.next()?;
+                if c2 == c {
+                    if chars.peek() != Some(&c) {
+                        break;
+                    }
+                    chars.next();
+                }
+                token.push(c2);
+            }
+        } else {
+            token.push(c);
+            if c.is_ascii_alphabetic() || c == '_' {
+                while chars
+                    .peek()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_')
+                {
+                    token.push(chars.next()?);
+                }
+            }
+        }
+        tokens.push((quoted, token));
+        if let [keyword, open, inner, name] =
+            tokens.as_slice().get(tokens.len().saturating_sub(4)..)?
+        {
+            if !keyword.0
+                && keyword.1.eq_ignore_ascii_case("FILE_SCHEMA")
+                && !open.0
+                && open.1 == "("
+                && !inner.0
+                && inner.1 == "("
+                && name.0
+            {
+                let raw = name.1.trim();
+                let upper = raw.to_ascii_uppercase();
+                return Some(
+                    if upper.contains("AP203") || upper.contains("CONFIG_CONTROL_DESIGN") {
+                        "AP203".into()
+                    } else if upper.contains("AUTOMOTIVE_DESIGN") || upper.contains("AP214") {
+                        "AP214".into()
+                    } else if upper.contains("AP242") {
+                        "AP242".into()
+                    } else {
+                        raw.chars().take(60).collect()
+                    },
+                );
+            }
+        }
+    }
+    None
+}
+
 fn native_ext(ext: &str) -> bool {
     matches!(
         ext,
@@ -176,6 +252,7 @@ async fn read(st: &AppState, mut mp: Multipart, bot: bool, cap: usize) -> Result
                 .await?;
             let mut hash = Sha256::new();
             let mut size = 0usize;
+            let mut prefix = Vec::new();
             while let Some(chunk) = f
                 .chunk()
                 .await
@@ -187,6 +264,9 @@ async fn read(st: &AppState, mut mp: Multipart, bot: bool, cap: usize) -> Result
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "Each file must be at most 100 MB.".into(),
                     ));
+                }
+                if name == "step" {
+                    prefix.extend_from_slice(&chunk[..chunk.len().min(65536 - prefix.len())]);
                 }
                 hash.update(&chunk);
                 out.write_all(&chunk).await?;
@@ -202,6 +282,7 @@ async fn read(st: &AppState, mut mp: Multipart, bot: bool, cap: usize) -> Result
                     ext,
                     hash: format!("{:x}", hash.finalize()),
                     size: size as i64,
+                    step_schema: step_schema(&prefix),
                 },
             );
         } else {
@@ -359,8 +440,8 @@ pub(crate) fn inspect(
 }
 
 fn rows(c: &Connection) -> Result<Vec<Value>, String> {
-    let mut q = c.prepare("SELECT id,volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,status,reason,created FROM pairs ORDER BY id DESC").map_err(sql)?;
-    let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+    let mut q = c.prepare("SELECT id,volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,status,reason,created,step_schema FROM pairs ORDER BY id DESC").map_err(sql)?;
+    let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -373,7 +454,17 @@ fn select(p: &Value, keys: &[&str]) -> Value {
     Value::Object(keys.iter().map(|k| ((*k).into(), p[*k].clone())).collect())
 }
 fn public(p: &Value, post: bool) -> Value {
-    let mut v = select(p, &["id", "program", "version", "consent", "status"]);
+    let mut v = select(
+        p,
+        &[
+            "id",
+            "program",
+            "version",
+            "consent",
+            "status",
+            "step_schema",
+        ],
+    );
     v["has_step"] = json!(!p["step_sha256"].is_null());
     if post {
         v["note_saved"] = json!(!p["note"].as_str().unwrap_or("").is_empty());
@@ -467,7 +558,7 @@ async fn intake(
     }
     let reason = matches!(native.ext.as_str(), "sldasm" | "asm" | "catproduct")
         .then_some("assembly, format not verified");
-    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now()]).map_err(sql)?;
+    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref())]).map_err(sql)?;
     let id = tx.last_insert_rowid();
     let dest = Temporary(st.data_dir.join("pairs").join(id.to_string()));
     std::fs::create_dir(&dest.0)?;
@@ -536,6 +627,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>) -> R {
                     "native_sha256",
                     "native_size",
                     "step_sha256",
+                    "step_schema",
                     "created",
                 ],
             );
@@ -645,13 +737,13 @@ fn text(p: &Value, key: &str) -> String {
 async fn portal_page(State(st): St, Path(token): Path<String>) -> R {
     let v = st.volunteer(&token)?;
     let mut body = format!(
-        r#"<h1>Your own files</h1><p>{RULE} No archives, folders, or multiple native files. Each file may be at most 100 MB. You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>Has STEP</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
+        r#"<h1>Your own files</h1><p>{RULE} No archives, folders, or multiple native files. Each file may be at most 100 MB. You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><p>STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.</p><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>STEP</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
     );
     for p in rows(&*st.conn()?)?
         .iter()
         .filter(|p| p["volunteer_id"] == v.id)
     {
-        body.push_str(&format!("<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",p["id"],text(p,"program"),text(p,"version"),!p["step_sha256"].is_null(),text(p,"consent"),text(p,"status"),text(p,"reason"),date(p["created"].as_i64().unwrap_or(0))));
+        body.push_str(&format!("<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",p["id"],text(p,"program"),text(p,"version"),esc(p["step_schema"].as_str().unwrap_or("none")),text(p,"consent"),text(p,"status"),text(p,"reason"),date(p["created"].as_i64().unwrap_or(0))));
     }
     body.push_str("</table>");
     Ok((
@@ -666,7 +758,7 @@ async fn portal_page(State(st): St, Path(token): Path<String>) -> R {
 }
 pub fn admin_html(st: &AppState, c: &Connection) -> Result<String, String> {
     let vols = db::volunteers(c)?;
-    let mut s="<h2>Pairs</h2><div class=\"tbl\"><table><tr><th>ID</th><th>Source</th><th>Submitter</th><th>Program</th><th>Version</th><th>Consent</th><th>Status</th><th>Reason</th><th>Sizes (bytes)</th><th>Note</th><th>Files</th></tr>".to_string();
+    let mut s="<h2>Pairs</h2><div class=\"tbl\"><table><tr><th>ID</th><th>Source</th><th>Submitter</th><th>Program</th><th>Version</th><th>Consent</th><th>Status</th><th>Reason</th><th>STEP</th><th>Sizes (bytes)</th><th>Note</th><th>Files</th></tr>".to_string();
     for p in rows(c)? {
         let id = p["id"].as_i64().unwrap_or(0);
         let who = vols
@@ -675,7 +767,7 @@ pub fn admin_html(st: &AppState, c: &Connection) -> Result<String, String> {
             .map(|v| esc(&v.handle))
             .unwrap_or_else(|| "Discord".into());
         let base = crate::web::aurl(st, &format!("/pairs/{id}"));
-        s.push_str(&format!("<tr><td>{id}</td><td>{}</td><td>{who}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td><a href=\"{base}/native\">Native</a>{}</td></tr>",text(&p,"source"),text(&p,"program"),text(&p,"version"),text(&p,"consent"),text(&p,"status"),text(&p,"reason"),p["native_size"],p["step_size"],text(&p,"note"),if p["step_sha256"].is_null(){String::new()}else{format!(" · <a href=\"{base}/step\">STEP</a>")}));
+        s.push_str(&format!("<tr><td>{id}</td><td>{}</td><td>{who}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td><a href=\"{base}/native\">Native</a>{}</td></tr>",text(&p,"source"),text(&p,"program"),text(&p,"version"),text(&p,"consent"),text(&p,"status"),text(&p,"reason"),esc(p["step_schema"].as_str().unwrap_or("none")),p["native_size"],p["step_size"],text(&p,"note"),if p["step_sha256"].is_null(){String::new()}else{format!(" · <a href=\"{base}/step\">STEP</a>")}));
     }
     s.push_str("</table></div>");
     Ok(s)

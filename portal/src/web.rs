@@ -5625,6 +5625,113 @@ mod tests {
         .await
     }
 
+    #[test]
+    fn pairs_step_schema_headers() {
+        for (header, expected) in [
+            ("FILE_SCHEMA(('CONFIG_CONTROL_DESIGN'));", Some("AP203")),
+            ("file_schema ( ( 'ap203_schema' ) );", Some("AP203")),
+            ("FILE_SCHEMA(('AUTOMOTIVE_DESIGN_CC2'));", Some("AP214")),
+            ("FILE_SCHEMA(('ap214'));", Some("AP214")),
+            (
+                "FiLe_ScHeMa\n(\n(\n'AP242_MANAGED_MODEL_BASED_3D_ENGINEERING'\n)\n);",
+                Some("AP242"),
+            ),
+            ("FILE_SCHEMA((\"ap242\"));", Some("AP242")),
+            (
+                "FILE_SCHEMA /* comment */ (('Future_Schema'));",
+                Some("Future_Schema"),
+            ),
+            ("FILE_SCHEMA(('Future''Schema'));", Some("Future'Schema")),
+            ("ISO-10303-21; HEADER; ENDSEC;", None),
+            (
+                "/* FILE_SCHEMA(('AP203')); */ 'FILE_SCHEMA((''AP214''));'",
+                None,
+            ),
+            ("FILE_SCHEMA(('unterminated", None),
+            ("", None),
+        ] {
+            assert_eq!(
+                crate::pairs::step_schema(header.as_bytes()).as_deref(),
+                expected,
+                "{header}"
+            );
+        }
+        let long = format!("FILE_SCHEMA(('{}'));", "é".repeat(70));
+        assert_eq!(
+            crate::pairs::step_schema(long.as_bytes()),
+            Some("é".repeat(60))
+        );
+        let late = format!("{}FILE_SCHEMA(('AP242'));", " ".repeat(65536));
+        assert_eq!(crate::pairs::step_schema(late.as_bytes()), None);
+    }
+
+    #[tokio::test]
+    async fn pairs_step_schema_intake_and_responses() {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().pair_inspector = Some(|prog, path, ext| {
+            if ext == "stp" {
+                Ok(("STEP".into(), None))
+            } else {
+                crate::pairs::fixture_inspect(prog, path, ext)
+            }
+        });
+        for (i, schema) in [
+            Some("AP203"),
+            Some("AP214"),
+            Some("AP242"),
+            Some("Future_Schema"),
+            None,
+        ]
+        .iter()
+        .enumerate()
+        {
+            let native = format!(r#"{{"format":"creo","version":"{i}"}}"#);
+            let header = schema
+                .map(|s| format!("ISO-10303-21; HEADER; FILE_SCHEMA(('{}')); ENDSEC;", s))
+                .unwrap_or_else(|| "ISO-10303-21; HEADER; ENDSEC;".into());
+            let r = pair_upload(
+                &st,
+                &[
+                    ("native", "part.prt", &native),
+                    ("step", "part.stp", &header),
+                ],
+                &[("discord_user_id", "12345678901234567")],
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            let post = pair_json(r).await;
+            let expected = serde_json::json!(schema);
+            assert_eq!(post.get("step_schema"), Some(&expected));
+            let id = post["id"].as_i64().unwrap();
+            let get = pair_json(
+                bot_call(
+                    &st,
+                    &format!("/api/bot/pairs/{id}?discord_user_id=12345678901234567"),
+                    Some("bot-secret"),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(get.get("step_schema"), Some(&expected));
+            let list =
+                pair_json(bot_call(&st, "/api/check/pairs", Some("check-secret"), None).await)
+                    .await;
+            let row = list["pairs"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["id"] == id)
+                .unwrap();
+            assert_eq!(row.get("step_schema"), Some(&expected));
+        }
+        let html = crate::pairs::admin_html(&st, &st.conn().unwrap()).unwrap();
+        assert!(html.contains("<th>STEP</th>"));
+        assert!(html.contains("<td>AP242</td>"));
+        assert!(html.contains("<td>Future_Schema</td>"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn pairs_accept_duplicate_ownership_checker_and_admin() {
         use std::os::unix::fs::PermissionsExt;
@@ -5643,7 +5750,7 @@ mod tests {
         let p = pair_json(r).await;
         assert_eq!(
             p,
-            serde_json::json!({"id":1,"program":"Creo","version":"7.0","has_step":true,"consent":"cc0","status":"new","note_saved":true})
+            serde_json::json!({"id":1,"program":"Creo","version":"7.0","has_step":true,"step_schema":null,"consent":"cc0","status":"new","note_saved":true})
         );
         let r = pair_upload(&st, &files, &fields).await;
         assert_eq!(r.status(), StatusCode::OK);
@@ -5673,6 +5780,7 @@ mod tests {
             if code == StatusCode::OK {
                 let p = pair_json(r).await;
                 assert_eq!(p["reason"], serde_json::Value::Null);
+                assert_eq!(p.get("step_schema"), Some(&serde_json::Value::Null));
                 assert!(p.get("note").is_none());
             }
         }
@@ -5688,7 +5796,8 @@ mod tests {
         .await;
         assert_eq!(list["pairs"].as_array().unwrap().len(), 1);
         let keys = list["pairs"][0].as_object().unwrap();
-        assert_eq!(keys.len(), 9);
+        assert_eq!(keys.len(), 10);
+        assert_eq!(keys["step_schema"], serde_json::Value::Null);
         assert!(!keys.contains_key("note"));
         assert!(!keys.contains_key("discord_user_id"));
         let r = bot_call(&st, "/api/check/pairs/1/native", Some("check-secret"), None).await;
@@ -5881,6 +5990,9 @@ mod tests {
         )
         .unwrap();
         assert!(html.contains("Your own files"));
+        assert!(html.contains("STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly."));
+        assert!(html.contains("<th>STEP</th>"));
+        assert!(html.contains("<td>none</td>"));
         assert!(html.contains("FreeCAD"));
         assert!(!html.contains("Creo</td>"));
         st.conn()

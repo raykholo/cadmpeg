@@ -320,6 +320,11 @@ The form uses the same SameSite session cookie protection as the other portal fo
 Private consent is preselected: only the team sees the files. Public (CC0) consent means
 files may enter the public test collection; publishing remains manual.
 
+STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.
+
+The nullable `step_schema` records FILE_SCHEMA from the first 64 KiB of a STEP: AP203,
+AP214, AP242, or the raw schema name (at most 60 characters). Missing declarations stay null.
+
 Native extensions, without case sensitivity: `ipt`, `iam`, `f3d`, `f3z`, `sldprt`,
 `sldasm`, `prt`, `asm`, `catpart`, `catproduct`, `fcstd`, and `3dm`. STEP accepts `step`
 and `stp`. Each file is limited to 100 MiB (`pairs::MAX_PAIR_BYTES`); each submitter
@@ -356,12 +361,12 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   (optional, one file), `consent` (`private` by default or `cc0`), `note` (optional),
   and `discord_user_id` (required string of 17 to 20 digits). No program or version fields.
   Returns 201, or 200 for the same submitter's existing native SHA-256, with
-  `{"id":12,"program":"Creo","version":"7.0","has_step":true,"consent":"private","status":"new","note_saved":true}`.
+  `{"id":12,"program":"Creo","version":"7.0","has_step":true,"step_schema":"AP242","consent":"private","status":"new","note_saved":true}`.
   Duplicates return the existing row without changing consent, note, STEP, or status.
   Rejection returns 400, 413 (file too large), or 429 (rate limit), with
   `{"error":"plain sentence"}`. No files are retained on rejection.
 - `GET /api/bot/pairs/<id>?discord_user_id=<id>`: returns only
-  `id`, `program`, `version`, `has_step`, `consent`, `status`, and `reason`, or 404
+  `id`, `program`, `version`, `has_step`, `step_schema`, `consent`, `status`, and `reason`, or 404
   unless that Discord user submitted the row. No download is available to the bot.
 
 ## Checker pairs API
@@ -371,6 +376,9 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
 loopback, verifies hashes, runs bounded cadmpeg checks and measurements, and posts sanitized
 numeric results without opening the portal store. See [Pair intake and checking](DEPLOY.md#pair-intake-and-checking)
 for one-time setup, the owner-created token, timers, and public synthetic analysis.
+
+A STEP with no exact solids (tessellated only) is reported by the checker with status
+`partial` and reason `tessellated STEP: no exact geometry to compare`.
 
 The child defaults to a 1200 MiB address-space limit and 300-second deadline. Both services use
 `MemoryHigh=1G`, `MemoryMax=1500M`, `OOMScoreAdjust=800`, and `CPUQuota=50%`.
@@ -386,7 +394,7 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
 
 - `GET /api/check/pairs?status=new`: returns `{"pairs":[...]}` with only `id`,
   `program`, `version`, `native_ext`, `native_sha256`, `native_size`, `has_step`,
-  `step_sha256`, and `created` per row. Status may be `new`, `checked`, `pass`, `partial`,
+  `step_sha256`, `step_schema`, and `created` per row. Status may be `new`, `checked`, `pass`, `partial`,
   or `fail`; default `new`. No submitter or note is included.
 - `GET /api/check/pairs/<id>/native` and `/step`: stream the stored file as
   `application/octet-stream`, with an attachment filename and `Cache-Control: no-store`.

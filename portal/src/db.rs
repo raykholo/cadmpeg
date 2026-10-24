@@ -86,6 +86,15 @@ pub fn open(path: &Path) -> Res<Connection> {
          CREATE UNIQUE INDEX IF NOT EXISTS pairs_discord_hash ON pairs(discord_user_id,native_sha256);
          CREATE INDEX IF NOT EXISTS pairs_status ON pairs(status,id);"
     ).map_err(e)?;
+    // Added later: the schema declared in a pair's STEP header.
+    let has_step_schema: bool = c
+        .prepare("SELECT 1 FROM pragma_table_info('pairs') WHERE name='step_schema'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_step_schema {
+        c.execute_batch("ALTER TABLE pairs ADD COLUMN step_schema TEXT")
+            .map_err(e)?;
+    }
     // Added after the first release: the booklet version each file was made with.
     let has_booklet: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='booklet'")
