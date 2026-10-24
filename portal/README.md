@@ -132,6 +132,9 @@ APP NOTES, per app:
 Ask for a spread of years (or releases) across the last 5–7, since each stores files a little
 differently.
 
+The same message without the link, for volunteers who join through Discord before their link is
+made, is in `portal/welcome.md`, one section per program. Keep the two in step.
+
 ## Intercom (team chat for trusted volunteers)
 
 A volunteer marked trusted (`fixture-portal intercom trust HANDLE on`, or the button on the admin
