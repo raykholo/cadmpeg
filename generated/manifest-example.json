@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "set": "freecad-1.1.4",
+  "freecad": {"version": "1.1.4", "build": "<App.Version() joined>", "addons": {"SheetMetal": "<version>|null"}},
+  "booklet": "1.23",
+  "license": "CC0-1.0",
+  "tolerance": {"length_mm": 0.01, "volume_rel": 1e-4, "angle_deg": 0.01},
+  "fixtures": [
+    {
+      "id": "P03b", "recipe": "P03", "variant": "b", "file": "P03b.FCStd", "kind": "part",
+      "twin_of": "P03a", "change": "<the recipe's twin text, plain>",
+      "expected": {"volume_mm3": 5745.1, "bbox_mm": [[-10,-15,0],[10,15,10]], "flat_mm": null},
+      "measured": {
+        "solids": 1, "volume_mm3": 5745.1, "bbox_mm": [[-10,-15,0],[10,15,10]], "faces": 9, "edges": 21, "vertices": 14,
+        "features": [{"kind": "PartDesign::Pad", "name": "Pad", "label": "Pad"}, {"kind": "PartDesign::Hole", "name": "Hole", "label": "Hole"}],
+        "sketches": [{"name": "Sketch", "support": "XY_Plane", "geometry": 4, "constraints": 10, "dof": 0, "by_type": {"Horizontal": 2, "DistanceX": 1}}],
+        "parameters": [{"name": "plate_w", "value": 20, "unit": "mm"}]
+      },
+      "check": "pass"
+    },
+    {
+      "id": "A02a", "recipe": "A02", "variant": "a", "file": "A02a.FCStd", "kind": "assembly",
+      "parts": [{"name": "P01a", "file": "P01a.FCStd", "placement": {"base": [0,0,0], "rotation_deg_axis": [0,[0,0,1]]}}],
+      "joints": [{"kind": "Grounded", "parts": ["P01a"]}, {"kind": "Distance", "parts": ["P01a","P02a"], "references": ["Face6","Face3"], "offset_mm": 0, "limits": null}],
+      "expected": {"bbox_mm": [[...],[...]]}, "measured": {"bbox_mm": [[...],[...]], "volume_mm3": 0}, "check": "pass"
+    }
+  ],
+  "not_made": [{"recipe": "P14", "reason": "3D sketch has no PartDesign equivalent"}]
+}
