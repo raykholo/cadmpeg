@@ -596,14 +596,14 @@ async fn root(State(st): St) -> Html<String> {
             r#"<div class="landing"><h1>CAD Fixture Recipes</h1>
 <p class="lede">We're building open, clean-room readers for native CAD files (cadmpeg and SolidCraft). To test them we need small, known files made in the real apps: a block, a fillet, a flange, two parts with a mate, each changing one thing at a time. Volunteers make them from short recipes, and every file helps.</p>
 <div class="panel"><h2 style="margin-top:0">How it works</h2>{art}<ol class="howlist">
-<li><b>Get your personal link</b>: ask in Discord. It signs you in; there's no account or password.</li>
+<li><b>Get your personal link</b>: ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a>. It signs you in; there's no account or password.</li>
 <li><b>Pick your app and year.</b> The portal walks you through each file, one per screen, with the recipe and a drawing. About 15 to 45 minutes, depending on how far you go; partial sets are welcome.</li>
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, and CATIA, in any year or release. If you use something else, tell us in Discord which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, and CATIA, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
 {booklet}
-<p class="muted">Already helping and lost your link? Ask in Discord for a new one.</p></div>"#,
+<p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></div>"#,
             booklet = booklet_link(&st),
             art = WELCOME_ART,
         ),
