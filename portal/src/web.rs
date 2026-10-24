@@ -12,9 +12,9 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use rusqlite::Connection;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::SystemTime;
@@ -150,6 +150,17 @@ async fn bot_roster(State(st): St) -> R {
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(serde_json::json!({"volunteers": volunteers})),
+    )
+        .into_response())
+}
+
+async fn bot_scoreboard(State(st): St) -> R {
+    let c = st.conn()?;
+    let content = st.content();
+    let coverage = coverage_data(&c, &content.booklet)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(coverage.scoreboard),
     )
         .into_response())
 }
@@ -340,6 +351,7 @@ fn routes(state: Arc<AppState>) -> Router {
             get(|| async { "User-agent: *\nDisallow: /\n" }),
         )
         .route("/api/bot/roster", get(bot_roster))
+        .route("/api/bot/scoreboard", get(bot_scoreboard))
         .route("/api/bot/roster/match", post(bot_match))
         .route("/healthz", get(healthz))
         .route("/booklet.pdf", get(booklet_pdf))
@@ -1719,30 +1731,157 @@ async fn vol_about(State(st): St, Path(token): Path<String>) -> R {
     Ok(Html(card_page(&v, &st.content().booklet)).into_response())
 }
 
-/// Which app years the project has, across everyone: per app a section, with a tile per year
-/// (helpers and how complete their sets are) or, for Fusion, one bar per helper's set. Counts
-/// only, never names.
-fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
-    let Ok((apps, steps)) = db::coverage_rows(c) else {
-        return String::new();
-    };
-    // Who has which flow, and how many of its files each has sent.
+#[derive(Default, Serialize)]
+struct CoverageCounts {
+    received: usize,
+    checked: usize,
+    total: usize,
+}
+
+#[derive(Serialize)]
+struct ScoreVersion {
+    key: String,
+    label: String,
+    #[serde(flatten)]
+    counts: CoverageCounts,
+    series: BTreeMap<char, CoverageCounts>,
+}
+
+#[derive(Serialize)]
+struct ScoreProgram {
+    program: &'static str,
+    versions: Vec<ScoreVersion>,
+}
+
+#[derive(Serialize)]
+struct WantedFlow {
+    label: String,
+    why: &'static str,
+}
+
+#[derive(Serialize)]
+struct Scoreboard {
+    schema: u32,
+    booklet: String,
+    programs: Vec<ScoreProgram>,
+    wanted: Vec<WantedFlow>,
+}
+
+struct CoverageData {
+    // Selected flows remain visible in the HTML, including sets without uploads.
+    sets: HashMap<App, Vec<(i64, usize)>>,
+    scoreboard: Scoreboard,
+    totals: HashMap<App, usize>,
+}
+
+/// Aggregate once for both presentations. Only anonymous counts reach the bot.
+fn coverage_data(c: &Connection, b: &Booklet) -> db::Res<CoverageData> {
+    let (apps, uploads) = db::coverage_rows(c)?;
     let mut sets: HashMap<App, Vec<(i64, usize)>> = HashMap::new();
     for (vid, list) in &apps {
         for a in steps::parse_apps(list) {
             sets.entry(a).or_default().push((*vid, 0));
         }
     }
-    for (vid, step) in &steps {
-        if let Some(s) = Step::parse(step) {
-            let e = sets.entry(s.app).or_default();
-            match e.iter_mut().find(|(v, _)| v == vid) {
-                Some((_, n)) => *n += 1,
-                None => e.push((*vid, 1)),
+    let mut seen = HashSet::new();
+    let mut latest = HashMap::new();
+    for u in uploads {
+        if let Some(s) = Step::parse(&u.step) {
+            latest.insert(u.step.clone(), u.checked);
+            if seen.insert((u.volunteer_id, u.step)) {
+                let list = sets.entry(s.app).or_default();
+                match list.iter_mut().find(|(v, _)| *v == u.volunteer_id) {
+                    Some((_, n)) => *n += 1,
+                    None => list.push((u.volunteer_id, 1)),
+                }
             }
         }
     }
-    let total = |a: App| steps::steps_for(b, &[a]).len().max(1);
+    let mut totals = HashMap::new();
+    let mut programs = Vec::new();
+    let mut wanted = Vec::new();
+    const CORE: [&str; 9] = [
+        "P01a", "P02a", "P03a", "P04a", "P05a", "S01a", "S02a", "A01a", "A02a",
+    ];
+    for kind in Kind::ALL {
+        let mut flows: Vec<App> = kind
+            .years()
+            .into_iter()
+            .map(|y| App {
+                kind,
+                year: Some(y),
+            })
+            .collect();
+        if kind.years().is_empty() || sets.contains_key(&App { kind, year: None }) {
+            flows.push(App { kind, year: None });
+        }
+        let mut versions = Vec::new();
+        for a in flows {
+            let list = sets.get(&a).map(Vec::as_slice).unwrap_or_default();
+            let mut counts = CoverageCounts::default();
+            let mut series: BTreeMap<char, CoverageCounts> = BTreeMap::new();
+            let mut core_missing = false;
+            for step in steps::steps_for(b, &[a]) {
+                let group = b.recipe(&step.recipe).unwrap().group;
+                let series_counts = series.entry(group).or_default();
+                let received = latest.get(&step.key());
+                for n in [&mut counts, series_counts] {
+                    n.total += 1;
+                    n.received += usize::from(received.is_some());
+                    n.checked += usize::from(received == Some(&true));
+                }
+                core_missing |= CORE.contains(&step.file_id().as_str()) && received.is_none();
+            }
+            totals.insert(a, counts.total);
+            let why = if list.is_empty() && a.year.is_some() {
+                Some("no files yet")
+            } else if counts.received > 0 && core_missing {
+                Some("core files missing")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                if wanted.len() < 12 {
+                    wanted.push(WantedFlow {
+                        label: a.label(),
+                        why,
+                    });
+                }
+            }
+            if counts.received > 0 {
+                versions.push(ScoreVersion {
+                    key: a.key(),
+                    label: a.label(),
+                    counts,
+                    series,
+                });
+            }
+        }
+        programs.push(ScoreProgram {
+            program: kind.label(),
+            versions,
+        });
+    }
+    Ok(CoverageData {
+        sets,
+        totals,
+        scoreboard: Scoreboard {
+            schema: 1,
+            booklet: b.version.clone(),
+            programs,
+            wanted,
+        },
+    })
+}
+
+/// Which app years the project has, across everyone: per app a section, with a tile per year
+/// (helpers and how complete their sets are) or, for Fusion, one bar per helper's set. Counts
+/// only, never names.
+fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
+    let Ok(CoverageData { sets, totals, .. }) = coverage_data(c, b) else {
+        return String::new();
+    };
+    let total = |a: App| totals.get(&a).copied().unwrap_or(0).max(1);
     let bar = |n: usize, t: usize| {
         let pct = (n * 100 / t).min(100);
         format!(
@@ -5480,6 +5619,178 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bot_scoreboard_shape_counts_and_privacy() {
+        let st = bot_state(Some("secret"));
+        let first = bot_volunteer(
+            &st,
+            "private-first",
+            Some("private-discord"),
+            "inventor-2027",
+        );
+        let second = bot_volunteer(&st, "private-second", None, "");
+        bot_volunteer(
+            &st,
+            "private-selected",
+            Some("private-pending"),
+            "inventor-2027,inventor-2025",
+        );
+        let fusion = bot_volunteer(&st, "private-fusion", None, "");
+        {
+            let c = st.conn().unwrap();
+            fake_upload(&c, first.id, "inventor-2027:P01a");
+            fake_upload(&c, first.id, "inventor-2027:P01a");
+            fake_upload(&c, second.id, "inventor-2027:P01a");
+            // The newest upload across helpers determines the check, even after a pass.
+            c.execute(
+                "UPDATE uploads SET verdict = 'mismatch' WHERE id = (SELECT MAX(id) FROM uploads)",
+                [],
+            )
+            .unwrap();
+            fake_upload(&c, first.id, "inventor-2027:P02a");
+            c.execute(
+                "UPDATE uploads SET verdict = 'unchecked' WHERE id = (SELECT MAX(id) FROM uploads)",
+                [],
+            )
+            .unwrap();
+            fake_upload(&c, second.id, "inventor-2027:S01a");
+            fake_upload(&c, first.id, "inventor-2026:A01a");
+            fake_upload(&c, fusion.id, "fusion:F01a");
+            db::set_setting(&c, "test_accounts", "private-configured").unwrap();
+        }
+        for handle in ["demo", "newbie-preview", "ray-test", "private-configured"] {
+            let v = bot_volunteer(
+                &st,
+                handle,
+                Some("private-test"),
+                "inventor-2027,solidworks-2026",
+            );
+            fake_upload(&st.conn().unwrap(), v.id, "inventor-2027:P03a");
+            fake_upload(&st.conn().unwrap(), v.id, "solidworks-2026:P01a");
+        }
+        let r = bot_call(&st, "/api/bot/scoreboard", Some("secret"), None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(!r.headers().contains_key(header::SET_COOKIE));
+        assert!(!r
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+        let bytes = axum::body::to_bytes(r.into_body(), 65536).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let c = st.conn().unwrap();
+        let b = &st.content().booklet;
+        let inventor = App::from_key("inventor-2027").unwrap();
+        let steps = steps::steps_for(b, &[inventor]);
+        let mut series = serde_json::Map::new();
+        for group in ['P', 'S', 'A', 'X', 'E'] {
+            series.insert(
+                group.to_string(),
+                serde_json::json!({
+                    "received": match group { 'P' => 2, 'S' => 1, _ => 0 },
+                    "checked": usize::from(group == 'S'),
+                    "total": steps.iter().filter(|s| s.recipe.starts_with(group)).count(),
+                }),
+            );
+        }
+        assert_eq!(json["schema"], 1);
+        assert_eq!(json["booklet"], b.version);
+        assert_eq!(json.as_object().unwrap().len(), 4);
+        let programs = json["programs"].as_array().unwrap();
+        assert_eq!(programs.len(), Kind::ALL.len());
+        for (p, kind) in programs.iter().zip(Kind::ALL) {
+            assert_eq!(p.as_object().unwrap().len(), 2);
+            assert_eq!(p["program"], kind.label());
+        }
+        assert_eq!(
+            programs[0]["versions"][0],
+            serde_json::json!({
+                "key": "inventor-2027", "label": "Inventor 2027",
+                "received": 3, "checked": 1, "total": steps.len(), "series": series,
+            })
+        );
+        assert_eq!(programs[0]["versions"].as_array().unwrap().len(), 2);
+        assert_eq!(programs[0]["versions"][1]["key"], "inventor-2026");
+        assert_eq!(programs[1]["versions"][0]["series"]["F"]["received"], 1);
+        for p in &programs[2..] {
+            assert_eq!(p["versions"], serde_json::json!([]));
+        }
+        let wanted = json["wanted"].as_array().unwrap();
+        assert_eq!(wanted.len(), 12);
+        assert_eq!(
+            wanted[0],
+            serde_json::json!({"label": "Inventor 2027", "why": "core files missing"})
+        );
+        assert_eq!(
+            wanted[1],
+            serde_json::json!({"label": "Inventor 2026", "why": "core files missing"})
+        );
+        assert_eq!(
+            wanted[2],
+            serde_json::json!({"label": "Inventor 2024", "why": "no files yet"})
+        );
+        assert_eq!(
+            wanted[10],
+            serde_json::json!({"label": "SolidWorks 2026", "why": "no files yet"})
+        );
+        let text = std::str::from_utf8(&bytes).unwrap();
+        for forbidden in [
+            "private-",
+            "demo",
+            "newbie-preview",
+            "ray-test",
+            "discord",
+            "handle",
+            "name",
+            "note",
+            "P01a",
+            "volunteer",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "unexpected private data: {forbidden}"
+            );
+        }
+        // The HTML still includes selected, empty sets; the API lists only flows with uploads.
+        let html = coverage_html(&c, b, &[]);
+        assert!(html.contains("<b>2027</b><span>3 helpers</span>"));
+        assert!(html.contains("<b>2025</b><span>1 helper</span>"));
+    }
+
+    #[test]
+    fn scoreboard_core_requirements_follow_the_flow() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "private-core", None, "");
+        let c = st.conn().unwrap();
+        let b = &st.content().booklet;
+        for id in [
+            "P01a", "P02a", "P03a", "P04a", "P05a", "S01a", "S02a", "A01a", "A02a",
+        ] {
+            fake_upload(&c, v.id, &format!("inventor-2027:{id}"));
+        }
+        fake_upload(&c, v.id, "fusion:F01a");
+        let data = coverage_data(&c, b).unwrap();
+        assert!(!data
+            .scoreboard
+            .wanted
+            .iter()
+            .any(|w| w.label == "Inventor 2027" || w.label == "Fusion"));
+        assert_eq!(data.scoreboard.programs[0].versions[0].counts.checked, 9);
+        // Explicitly accepted files count; an unchecked receipt alone does not.
+        c.execute(
+            "UPDATE uploads SET verdict = 'mismatch', kept = 1 WHERE step = 'inventor-2027:P01a'",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "UPDATE uploads SET verdict = 'unchecked' WHERE step = 'inventor-2027:P02a'",
+            [],
+        )
+        .unwrap();
+        let data = coverage_data(&c, b).unwrap();
+        assert_eq!(data.scoreboard.programs[0].versions[0].counts.checked, 8);
+        assert_eq!(data.scoreboard.programs[0].versions[0].counts.received, 9);
+    }
+
+    #[tokio::test]
     async fn bot_routes_hide_disabled_and_unauthorized_requests() {
         assert!(Bot::configured(None, None).unwrap().is_none());
         assert!(Bot::configured(Some("".into()), None).unwrap().is_none());
@@ -5494,6 +5805,7 @@ mod tests {
                 }
                 for (path, body) in [
                     ("/api/bot/roster", None),
+                    ("/api/bot/scoreboard", None),
                     ("/api/bot/roster/match", Some("malformed")),
                 ] {
                     let r = bot_call(&st, path, auth, body).await;
