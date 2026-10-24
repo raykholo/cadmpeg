@@ -92,10 +92,14 @@ pub fn open(path: &Path) -> Res<Connection> {
         c.execute_batch("ALTER TABLE uploads ADD COLUMN rev INTEGER")
             .map_err(e)?;
     }
-    // Added later: the intercom flags on volunteers.
+    // Added later: volunteer flags and Discord identifiers.
     for (col, def) in [
         ("trusted", "INTEGER NOT NULL DEFAULT 0"),
         ("ic_muted", "INTEGER NOT NULL DEFAULT 0"),
+        ("discord_username", "TEXT"),
+        ("discord_user_id", "TEXT"),
+        ("contributed", "INTEGER NOT NULL DEFAULT 0"),
+        ("started_ping_sent", "INTEGER NOT NULL DEFAULT 0"),
     ] {
         let has: bool = c
             .prepare(&format!(
@@ -136,10 +140,21 @@ pub struct Volunteer {
     pub card: Option<String>,
     pub apps: String,
     pub last_seen: Option<i64>,
+    pub discord_username: Option<String>,
+    pub discord_user_id: Option<String>,
+    pub contributed: bool,
+    pub started_ping_sent: bool,
+    pub upload_count: i64,
     /// Trusted volunteers get the intercom (a chat with the team). Set only from the admin side.
     pub trusted: bool,
     /// The team paused this volunteer's intercom thread.
     pub ic_muted: bool,
+}
+
+impl Volunteer {
+    pub fn started(&self) -> bool {
+        !self.apps.is_empty() || self.upload_count > 0 || self.contributed
+    }
 }
 
 fn vol_row(r: &rusqlite::Row) -> rusqlite::Result<Volunteer> {
@@ -153,15 +168,31 @@ fn vol_row(r: &rusqlite::Row) -> rusqlite::Result<Volunteer> {
         last_seen: r.get(6)?,
         trusted: r.get::<_, i64>(7)? != 0,
         ic_muted: r.get::<_, i64>(8)? != 0,
+        discord_username: r.get(9)?,
+        discord_user_id: r.get(10)?,
+        contributed: r.get::<_, i64>(11)? != 0,
+        started_ping_sent: r.get::<_, i64>(12)? != 0,
+        upload_count: r.get(13)?,
     })
 }
 
-const VOL_COLS: &str = "id, handle, token, created, card, apps, last_seen, trusted, ic_muted";
+const VOL_COLS: &str = "id, handle, token, created, card, apps, last_seen, trusted, ic_muted, discord_username, discord_user_id, contributed, started_ping_sent,
+    (SELECT COUNT(*) FROM uploads WHERE volunteer_id=volunteers.id)";
 
 pub fn volunteer_by_token(c: &Connection, token: &str) -> Res<Option<Volunteer>> {
     c.query_row(
         &format!("SELECT {VOL_COLS} FROM volunteers WHERE token=?1"),
         [token],
+        vol_row,
+    )
+    .optional()
+    .map_err(e)
+}
+
+pub fn volunteer_by_id(c: &Connection, id: i64) -> Res<Option<Volunteer>> {
+    c.query_row(
+        &format!("SELECT {VOL_COLS} FROM volunteers WHERE id=?1"),
+        [id],
         vol_row,
     )
     .optional()
@@ -195,6 +226,72 @@ pub fn create_volunteer(c: &Connection, handle: &str, token: &str) -> Res<()> {
     )
     .map_err(e)?;
     Ok(())
+}
+
+/// Changing the username also drops the old match; setting the same name preserves it.
+pub fn set_discord(c: &Connection, id: i64, username: Option<&str>) -> Res<()> {
+    let username = username.map(|s| s.trim().to_lowercase());
+    if username.as_deref() == Some("") {
+        return Err("give a Discord username".into());
+    }
+    c.execute(
+        "UPDATE volunteers SET discord_user_id=CASE WHEN discord_username=?1 THEN discord_user_id ELSE NULL END,
+         discord_username=?1 WHERE id=?2",
+        params![username, id],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+/// Atomically claim an unknown id; a stored match is never overwritten.
+pub fn match_discord(c: &Connection, username: &str, user_id: &str) -> Res<Option<bool>> {
+    let changed = c
+        .execute(
+            "UPDATE volunteers SET discord_user_id=?1 WHERE discord_username=?2 COLLATE NOCASE
+         AND (discord_user_id IS NULL OR discord_user_id=?1)",
+            params![user_id, username],
+        )
+        .map_err(e)?;
+    if changed > 0 {
+        return Ok(Some(true));
+    }
+    let exists = c
+        .query_row(
+            "SELECT 1 FROM volunteers WHERE discord_username=?1 COLLATE NOCASE",
+            [username],
+            |_| Ok(()),
+        )
+        .optional()
+        .map_err(e)?
+        .is_some();
+    Ok(exists.then_some(false))
+}
+
+pub fn set_contributed(c: &Connection, id: i64, contributed: bool) -> Res<()> {
+    c.execute(
+        "UPDATE volunteers SET contributed=?1 WHERE id=?2",
+        params![contributed, id],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+/// Claim before dispatch, so concurrent requests and restarts cannot repeat a ping attempt.
+pub fn claim_started_ping(c: &Connection, id: i64) -> Res<Option<String>> {
+    let v = volunteer_by_id(c, id)?.ok_or("no volunteer")?;
+    if !v.started() || v.started_ping_sent {
+        return Ok(None);
+    }
+    let Some(username) = v.discord_username else {
+        return Ok(None);
+    };
+    let changed = c
+        .execute(
+            "UPDATE volunteers SET started_ping_sent=1 WHERE id=?1 AND started_ping_sent=0",
+            [id],
+        )
+        .map_err(e)?;
+    Ok((changed == 1).then_some(username))
 }
 
 /// Records an intercom wake line for whoever pulls them; drops lines older than a week.

@@ -19,7 +19,13 @@ use std::sync::{Arc, Mutex, RwLock};
 
 const USAGE: &str = "usage: fixture-portal <command>
   serve [ADDR]            run the site (default 127.0.0.1:8787)
-  invite HANDLE           create a volunteer and print their link
+  invite HANDLE [--discord USERNAME]
+                          create a volunteer and print their link
+  discord HANDLE USERNAME|--clear
+                          set their Discord username, or clear their username and id
+  discord list            handle, Discord username, user id, and started
+  contributed HANDLE on|off
+                          mark a volunteer as contributing outside the portal
   relink HANDLE           give a volunteer a new link (the old one stops working)
   admin-url               print the admin page link
   questions               list questions waiting for a person
@@ -67,6 +73,7 @@ Environment (defaults in brackets):
   FH_CADMPEG_INVENTOR, FH_CADMPEG_F3D [cadmpeg]  FH_SOLIDCRAFT_CLI [solidcraft-cli]
   FH_WAKE_CMD (run with the line 'intercom: HANDLE sent a message (thread N)' on a new intercom message;
     on failure the line goes to FH_DATA/intercom-wake.queue)
+  FIXTURE_BOT_TOKEN (enables the Discord bot API), FIXTURE_BOT_PING_URL (optional https started ping)
   ANTHROPIC_API_KEY (turns on the AI helper), FH_MODEL [claude-opus-5-5], FH_EFFORT [medium]";
 
 fn env_path(k: &str, d: &str) -> PathBuf {
@@ -107,6 +114,20 @@ fn admin_token(c: &rusqlite::Connection) -> Result<String, String> {
     let t = web::new_token();
     db::set_setting(c, "admin_token", &t)?;
     Ok(t)
+}
+
+fn contributed_command(c: &rusqlite::Connection, args: &[String]) -> db::Res<i64> {
+    let [handle, value] = args else {
+        return Err("usage: fixture-portal contributed HANDLE on|off".into());
+    };
+    let contributed = match value.as_str() {
+        "on" => true,
+        "off" => false,
+        _ => return Err("give on or off".into()),
+    };
+    let v = db::volunteer_by_handle(c, handle)?.ok_or_else(|| format!("no volunteer {handle}"))?;
+    db::set_contributed(c, v.id, contributed)?;
+    Ok(v.id)
 }
 
 #[tokio::main]
@@ -158,6 +179,7 @@ fn app_state(
             timeout_secs: 60,
         },
         ai: ai::Ai::from_env(),
+        bot: web::Bot::from_env()?,
         admin_token: admin,
         checks: tokio::sync::Semaphore::new(web::MAX_CHECKS),
         wake_cmd: std::env::var_os("FH_WAKE_CMD")
@@ -254,18 +276,73 @@ async fn run() -> Result<(), String> {
             if !web::valid_handle(h) {
                 return Err("handles use letters, digits, - and _ only".into());
             }
+            let discord = match &args[2.min(args.len())..] {
+                [] => None,
+                [flag, username]
+                    if cmd == "invite" && flag == "--discord" && !username.trim().is_empty() =>
+                {
+                    Some(username.as_str())
+                }
+                _ => return Err(
+                    "usage: fixture-portal invite HANDLE [--discord USERNAME] (or relink HANDLE)"
+                        .into(),
+                ),
+            };
             let token = web::new_token();
             match (cmd, db::volunteer_by_handle(&conn, h)?) {
                 ("invite", Some(v)) => {
                     println!("{} already has a link: {}/v/{}", h, base_url(), v.token);
                     return Ok(());
                 }
-                ("invite", None) => db::create_volunteer(&conn, h, &token)?,
+                ("invite", None) => {
+                    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+                    db::create_volunteer(&tx, h, &token)?;
+                    let v = db::volunteer_by_handle(&tx, h)?.ok_or("volunteer not created")?;
+                    db::set_discord(&tx, v.id, discord)?;
+                    tx.commit().map_err(|e| e.to_string())?;
+                }
                 (_, Some(v)) => db::set_token(&conn, v.id, &token)?,
                 (_, None) => return Err(format!("no volunteer {h}")),
             }
             println!("{}/v/{token}", base_url());
             Ok(())
+        }
+        "contributed" => {
+            let bot = web::Bot::from_env()?;
+            let id = contributed_command(&conn, &args[1..])?;
+            if let Some(bot) = bot.filter(|_| args[2] == "on") {
+                if let Some(ping) = bot.ping_started(&conn, id)? {
+                    // Let the background request finish before the CLI runtime exits.
+                    let _ = ping.await;
+                }
+            }
+            Ok(())
+        }
+        "discord" => {
+            if args.get(1).map(String::as_str) == Some("list") && args.len() == 2 {
+                for v in db::volunteers(&conn)? {
+                    println!(
+                        "{}\t{}\t{}\t{}",
+                        v.handle,
+                        v.discord_username.as_deref().unwrap_or("-"),
+                        v.discord_user_id.as_deref().unwrap_or("-"),
+                        v.started()
+                    );
+                }
+                return Ok(());
+            }
+            if args.len() != 3 {
+                return Err(
+                    "usage: fixture-portal discord HANDLE USERNAME|--clear, or discord list".into(),
+                );
+            }
+            let v = db::volunteer_by_handle(&conn, &args[1])?
+                .ok_or_else(|| format!("no volunteer {}", args[1]))?;
+            db::set_discord(
+                &conn,
+                v.id,
+                (args[2] != "--clear").then_some(args[2].as_str()),
+            )
         }
         "admin-url" => {
             println!("{}/admin/{}", admin_base_url(), admin_token(&conn)?);
