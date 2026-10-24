@@ -53,6 +53,8 @@ pub struct Booklet {
     pub sw_table: String,
     pub creo_intro: String,
     pub creo_table: String,
+    pub catia_intro: String,
+    pub catia_table: String,
 }
 
 impl Booklet {
@@ -60,11 +62,12 @@ impl Booklet {
         self.recipes.iter().find(|r| r.id == id)
     }
 
-    /// For an app made through a tool table (SolidWorks, Creo): its intro and table.
+    /// For an app made through a tool table (SolidWorks, Creo, and CATIA): its intro and table.
     pub fn mapping(&self, kind: crate::steps::Kind) -> Option<(&str, &str)> {
         match kind {
             crate::steps::Kind::SolidWorks => Some((&self.sw_intro, &self.sw_table)),
             crate::steps::Kind::Creo => Some((&self.creo_intro, &self.creo_table)),
+            crate::steps::Kind::Catia => Some((&self.catia_intro, &self.catia_table)),
             _ => None,
         }
     }
@@ -218,6 +221,12 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_string())
         .unwrap_or_default();
+    b.catia_intro = first(&re(r#"(?s)<h2 id="catia">CATIA</h2>\s*<p>(.*?)</p>"#)?, src);
+    b.catia_table = re(r#"(?s)<h2 id="catia">.*?(<div class="tbl"><table>.*?</table></div>)"#)?
+        .captures(src)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default();
     Ok(b)
 }
 
@@ -248,6 +257,12 @@ mod tests {
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
+        assert_eq!(b.version, "1.23");
+        assert_eq!(b.date, "2026-10-24");
+        let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
+        assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
+        assert!(table.contains("Part Design") && table.contains("Wall On Edge"));
+        assert!(table.contains("Assembly Design") && !table.contains("Hole Wizard"));
         assert!(!b.sheet_intro.is_empty() && !b.asm_intro.is_empty());
         assert!(b.recipe("P16").map(|r| r.twins.is_empty()).unwrap_or(false));
         assert!(!b.history_intro.is_empty());

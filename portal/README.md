@@ -33,6 +33,7 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   that volunteer's flow, in that order, ahead of the baseline and the high-priority sets; their
   Start here panel lists them marked "For you". `focus HANDLE --clear` ends it.
 - **A volunteer's plan across years or releases:** `fixture-portal plan HANDLE creo-13 P01a P02a …`
+  (or `catia-r2024` for CATIA V5-6R2024)
   asks for every file in that one flow first, then only the listed files in each of their other
   flows, made fresh in each. Their page shows "Your plan" in place of Start here, with where to
   go next; the other flows count and walk only those files. `plan HANDLE --clear` ends it.
@@ -120,10 +121,13 @@ APP NOTES, per app:
 - Inventor or Fusion: "Each file is checked in seconds when you drop it."
 - Fusion: they also paste their build (Help → About); Fusion has no years, so leave the year
   sentences out.
-- SolidWorks or Creo: "The booklet has a SolidWorks (Creo) section with the matching tool for
+- SolidWorks, Creo, or CATIA: "The booklet has a section for your app with the matching tool for
   each step. If a step has no exact match, use the closest tool and add a note when you drop the
   file." Leave out "checked in seconds": these are checked by hand. For Creo, add "Creo's
   numbered saves (p01a.prt.3) are fine, just drop the newest one", and say "release" for "year".
+- CATIA: export each part or assembly from 3DEXPERIENCE as a CATIA V5 file (Export, format
+  CATPart or CATProduct), name the target V5 release, and choose that release in the portal.
+  For V5, save as `P01a.CATPart` or `A01a.CATProduct`. Say "release" for "year".
 
 Ask for a spread of years (or releases) across the last 5–7, since each stores files a little
 differently.
@@ -183,7 +187,10 @@ N, oldest first): when the portal runs where it can't reach the answering machin
 For a volunteer who can't reach the site (a work network that blocks it), send them the booklet
 PDF and take their folder back the same way. Checks every file named like a step (`P01a.ipt`,
 `F10a.f3z`) in booklet order; a redo saved as `S03a-v2.ipt` counts as S03a, and the highest `-vN`
-wins over older copies in the same folder. Creo's numbered saves (`p01a.prt.3`) count too, the newest save winning. Records each with the booklet version it was made with, and with `--keep-note` keeps the ones that don't match, as
+wins over older copies in the same folder. Creo's numbered saves (`p01a.prt.3`) count too, the
+newest save winning. CATIA `.CATPart` and `.CATProduct` extensions match without case; use
+`--flow catia-r2024` for V5-6R2024. Records each with the booklet version it was made with, and
+with `--keep-note` keeps the ones that don't match, as
 the volunteer would. Files already recorded byte for byte are skipped, so it can run again.
 `delete-upload ID` removes one upload and its file (the upload number is in the admin page's file
 link).
