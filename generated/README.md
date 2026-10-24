@@ -1,9 +1,14 @@
-These CC0-1.0 fixtures were made in FreeCAD from the P-series recipes in
-[the booklet](../recipes.html), version 1.23. Each version directory contains
-30 native `.FCStd` parts and a schema-1 `manifest.json`. The sets target FreeCAD
-0.21.2, 1.0.2, and 1.1.4. P14a and P14b are omitted because Sketcher has no
-3D polyline sketch equivalent that preserves the requested feature history.
-The generator, runner, verifier, and generated files are dedicated to CC0.
+These CC0-1.0 fixtures were made in FreeCAD from the P, A, S, and portable F
+recipes in [the booklet](../recipes.html), version 1.23. Each version directory
+contains native `.FCStd` documents and a schema-1 `manifest.json`. The generator,
+runner, verifier, and generated files are dedicated to CC0. The manifests list
+every supported fixture and give reasons for every omitted recipe or twin.
+
+| FreeCAD | P parts | F parts | S parts | A assemblies | Total |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.21.2 | 30 | 45 | 30 | 0 | 105 |
+| 1.0.2 | 30 | 45 | 30 | 16 | 121 |
+| 1.1.4 | 30 | 47 | 30 | 16 | 123 |
 
 Run from the repository root:
 
@@ -13,37 +18,80 @@ generated/freecad/run.sh 1.0.2 generated/freecad/gen.py
 generated/freecad/run.sh 1.1.4 generated/freecad/gen.py
 ```
 
-The runner selects the read-only distribution in
+The runner selects the read-only distribution at
 `~/.local/share/freecad-runners/<version>/squashfs-root/usr/bin/freecadcmd`.
-Set `FREECAD_RUNNERS` to override that distribution directory. A fresh temporary
-HOME and XDG directories live under `generated/.tmp/` and are removed at exit.
+`FREECAD_RUNNERS` overrides the distribution root. HOME and all XDG directories
+are isolated under `generated/.tmp/`, with temporary profiles removed at exit.
 Execution uses `nice`, one computation thread, software rendering, offscreen Qt,
-and hidden documents. Native view providers persist P15's appearance without
-creating document 3D views. The bootstrap flushes output and exits explicitly
-after saving to avoid offscreen Qt/Coin shutdown problems. No display or GPU is
-required. The runner returns nonzero for script exceptions or process failures.
-Additional script arguments are passed in `sys.argv`.
+and hidden documents. Geometry runs in command-line mode; native view providers
+are initialized for appearance and assembly documents. No display or GPU is
+required. The bootstrap flushes output and exits explicitly to avoid offscreen
+Qt/Coin teardown problems. Exceptions and worker timeouts return nonzero.
 
-Each model uses a native PartDesign Body, dimensioned sketches, and native
-features. There are no static solid replacements. Every twin reopens its saved
-`a` before changing the recipe input and recomputing. P07's pattern length is
-an expression of its occurrence count, preserving 10 mm spacing when only the
-count changes. In 0.21.2 and 1.0.2, two LinearPattern transformations belong to a
-MultiTransform; in 1.1.4, a single LinearPattern has two directions. P06 uses
-Thickness for the shell. Holes use Hole rather than Pocket. P10 uses a tangent,
-dimensioned R10 path and a profile on YZ, normal to the initial +X segment.
-P11 uses FreeCAD's default non-ruled square-to-circle AdditiveLoft. P12 uses a
-Spreadsheet alias, and P11 and P13 use attached offset datum planes.
+The driver starts a fresh FreeCAD process for each recipe family, collecting
+all failures before returning. Existing P files are reopened, recomputed, and
+checked, without resaving. Their original bytes are preserved. Other families
+are regenerated; twins reopen their saved base and change the recipe input.
+Explicit booklet dependencies, such as F04e from F04c and S13d from S13c, are
+recorded in `twin_of`. An individual family can be rerun for diagnosis:
 
-The generator reopens every saved file, recomputes it, measures its geometry,
-and checks all applicable `expect.json` values. A failed check makes the run
-fail after reporting all misses. Bounding boxes use exact geometry with display
-triangulation removed from a copy. Volume tolerance is relative to the answer
-key; lengths are in millimetres, and volumes are in cubic millimetres. P11 has
-only a bounding-box expectation. Null answer-key values are not checked.
+```sh
+generated/freecad/run.sh 1.1.4 generated/freecad/gen.py --only-family A05 --result generated/.tmp/A05.json
+```
 
-To verify the saved sets, including native face colours, twin tree structure,
-spreadsheet propagation, and pattern edits, run the verifier with each version:
+A family run writes its partial manifest to `--result`; rerun the full generator
+to refresh the set manifest.
+
+P parts retain their original constrained sketches, native PartDesign history,
+spreadsheet expressions, datum planes, and face colours. P14 remains omitted:
+planar Sketcher cannot preserve its 3D sketch history. P07 uses a MultiTransform
+on older releases and a two-direction LinearPattern on 1.1.4.
+
+Assemblies use the built-in Assembly workbench in 1.0.2 and 1.1.4. External
+`App::Link` objects reference P files beside the assembly using relative
+filenames. Keep each set together when moving it. Native grounded objects and
+joints are solved before saving and after reopening. Mate and Flush map to
+native Distance joints; Insert maps to Revolute with circular-edge references;
+cylinder-to-plane Tangent maps to Distance with face references. A04 uses the
+native Angle joint. Part-local joint coordinate systems identify the exact
+selected geometry without interactive snapping. A01 includes grounding and
+visibility variants, and A10 uses link material overrides. Component suppression,
+component patterns, model states, and saved view representations are omitted.
+FreeCAD 0.21.2 has no built-in Assembly workbench, so its entire A series is
+listed in `not_made`. The A recipes contain no separate Fixed or Slider case.
+
+Sheet metal requires the local, read-only add-on at
+`~/.local/share/freecad-runners/addons/SheetMetal` (under `FREECAD_RUNNERS` when
+overridden). Nothing is downloaded. The supplied version used for these sets is
+0.8.26, which runs headlessly on all three releases. The runner registers a
+symlink in the isolated profile so native proxies can restore safely. The
+manifest records the package version in `freecad.addons.SheetMetal`. When absent,
+the generator records `null` and the exact omission reason
+`SheetMetal add-on not installed`; installing it at that path enables S on the
+next full run.
+
+S parts use native SheetMetal proxy features, with a constrained Pad as the
+closed base plate and a Spreadsheet holding sheet rules. S03 uses the native
+corner-relief tool; its Tear variant is omitted. S04's implicit hem extent and
+S10's separate-face Bend lack direct equivalents and are omitted. S08 uses the
+native open-contour base with thickness on the outside. S11 records unfolded and
+refolded states through the native bend's `unfold` property. S05 and S13d retain
+the folded Body tip and a hidden native `FlatPattern`; the original tip is linked
+by `Body.FoldedTip`. Flat extents are checked from that feature. The legacy native
+unfolder is available headlessly without optional graph libraries.
+
+Portable F models include native Hole extents, Helix, additive primitives,
+Revolution, datum planes, coordinate systems, Pad extents, and planar emboss or
+deboss. F13's one handedness input also drives the normal section plane. F14 uses
+a linked datum-point adapter where an older Sketcher does not expose a point as
+a vertex. F16 keeps references between bodies through a SubShapeBinder. F18
+uses native PartDesign coordinate systems for joint origins. F21 uses Pad or
+Pocket for planar emboss or deboss. F24 uses the native whole-shape LinearPattern
+with compound bodies enabled on 1.1.4. Fusion component motion, cosmetic threads,
+Base Feature edits, Align/Move history, and face patterns are omitted, along with
+unsupported feature extents. Version-specific reasons are in each manifest.
+
+To verify all saved fixtures, run:
 
 ```sh
 generated/freecad/run.sh 0.21.2 generated/freecad/verify.py
@@ -51,44 +99,64 @@ generated/freecad/run.sh 1.0.2 generated/freecad/verify.py
 generated/freecad/run.sh 1.1.4 generated/freecad/verify.py
 ```
 
-The verifier edits only documents in memory. Rerunning the generator produces
-an identical manifest for the same FreeCAD version. Native file metadata and
-ZIP timestamps can change.
+The verifier checks saved geometry, solver degrees of freedom, native feature
+history, sheet rules, flat patterns, colours, and parameter propagation. It
+perturbs constrained assembly placements and solves again, then copies assemblies
+and their dependencies to a temporary folder with spaces and verifies relative
+links after relocation. Edits stay in memory, and relocation copies stay under
+`generated/.tmp/`. P bytes are also compared with the merged Git baseline.
 
-Manifest fields follow [the example](manifest-example.json), without assembly
-fields:
+All applicable `expect.json` values are checked after saving and reopening.
+Null values are unchecked; manual answer-key cases receive structural and
+recipe-specific checks. A missed value fails the run. Geometry bounds exclude
+display triangulation; analytic sheet-edge extrema avoid kernel tolerance
+padding. Volume tolerance is relative, length is in millimetres, and angle is
+in degrees. Same-version reruns produce identical manifests; newly generated
+native document metadata and ZIP timestamps can change.
+
+Manifest fields follow [the example](manifest-example.json), with the agreed
+assembly measurement and limit additions:
 
 - `schema`, `set`, `booklet`, and `license` identify the format, versioned set,
   source booklet, and dedication.
 - `freecad.version`, `freecad.build`, and `freecad.addons.SheetMetal` record the
-  release, all `App.Version()` strings joined by spaces, and the absent add-on
-  (`null`). No add-ons are required.
+  release, all `App.Version()` strings joined with spaces, and the add-on version
+  or `null`.
 - `tolerance.length_mm`, `tolerance.volume_rel`, and `tolerance.angle_deg` record
-  the prescribed tolerances. The P-series answer key has no angle expectations.
-- `fixtures` contains `id`, `recipe`, `variant`, `file`, `kind`, `twin_of`,
-  `change`, `expected`, `measured`, and `check`. Base fixtures have `null` for
-  `twin_of` and `change`; twin changes are the booklet's plain text.
-- `expected.volume_mm3`, `expected.bbox_mm`, and `expected.flat_mm` reproduce
-  answer-key values or `null`. Bounding boxes are `[minimum, maximum]` XYZ
-  coordinates; individual null coordinates are unchecked. The example schema
-  has no `size` field, so answer-key size checks run directly against measured
-  extents. P-series parts have no flat patterns.
-- `measured.solids`, `volume_mm3`, `bbox_mm`, `faces`, `edges`, and `vertices`
-  describe the saved Body shape. Floating measurements are rounded to eight
-  decimal places after calculation.
-- `measured.features` lists native feature `kind`, `name`, and `label` in the
-  Body's stored group order, including nested pattern transformations.
-- `measured.sketches` lists `name`, attached `support`, `geometry` count,
-  `constraints` count, solver `dof`, and constraint counts `by_type`. Every
-  sketch must have zero degrees of freedom. Face supports include the face name.
-- `measured.parameters` lists `name`, numeric `value`, and `unit` for P12's
-  `plate_w`; it is empty for other parts.
-- `check` is `pass` or `fail`. `not_made` lists omitted `recipe` and `reason`.
+  the acceptance tolerances.
+- Each fixture has `id`, `recipe`, `variant`, `file`, `kind`, `twin_of`, `change`,
+  `expected`, `measured`, and `check`. Base fixtures have null parent and change;
+  twin changes preserve the booklet's plain text.
+- Part `expected` has `volume_mm3`, `bbox_mm`, and `flat_mm`, including nulls.
+  Assembly `expected` has `bbox_mm`, plus `volume_mm3` if provided in the key.
+  Bounds are `[minimum, maximum]` XYZ coordinates. Individual null coordinates
+  are unchecked. Answer-key `size` checks use measured extents directly.
+- Part `measured` has `solids`, `volume_mm3`, `bbox_mm`, `faces`, `edges`,
+  `vertices`, `features`, `sketches`, and `parameters`. F16b/c aggregate two
+  Bodies; F24 contains three native patterned solids. Measurements are rounded
+  to eight decimal places.
+- `features` lists native `kind`, `name`, and `label` in Body group order,
+  including nested transformations. `sketches` lists `name`, attached `support`,
+  `geometry` count, `constraints` count, solver `dof`, and counts `by_type`.
+  Every sketch has zero degrees of freedom.
+- `parameters` lists `name`, numeric `value`, and `unit` for the recorded
+  `plate_w` and helix spreadsheet inputs; dimensionless inputs use an empty unit
+  string. Sheet rules remain in each native document's `SheetRules` spreadsheet.
+- Assembly `parts` lists link `name`, relative `file`, `placement` with `base`
+  and `rotation_deg_axis`, and the added `measured` object containing
+  `volume_mm3` and global `bbox_mm` after solving. Assembly `measured` contains
+  total `volume_mm3` and overall `bbox_mm`, including hidden components.
+- Assembly `joints` lists `kind` and `parts`; nongrounded joints also have
+  `references`, `offset_mm`, and `limits`. Limits are null when disabled, or
+  `{"min": number, "max": number, "unit": "deg"|"mm"}`. Native joint properties
+  retain angles and other joint inputs in the document.
+- `check` is `pass` or `fail`. `not_made` lists `recipe` and a one-line `reason`;
+  a series or recipe entry covers all its variants, and a full ID covers one.
 
-The implementation uses FreeCAD's public scripting API and runtime property
-introspection. Reference documentation includes
+The implementation uses public scripting APIs and runtime property introspection.
+Reference documentation includes
 [Sketcher scripting](https://github.com/FreeCAD/FreeCAD-documentation/blob/main/wiki/Sketcher_scripting.md),
 [Hole](https://github.com/FreeCAD/FreeCAD-documentation/blob/main/wiki/PartDesign_Hole.md),
 [LinearPattern](https://github.com/FreeCAD/FreeCAD-documentation/blob/main/wiki/PartDesign_LinearPattern.md),
 and [MultiTransform](https://github.com/FreeCAD/FreeCAD-documentation/blob/main/wiki/PartDesign_MultiTransform.md).
-No FreeCAD source code was read, copied, or vendored.
+No FreeCAD implementation code is copied or vendored.

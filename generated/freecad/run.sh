@@ -7,7 +7,10 @@ if [[ $# -lt 2 ]]; then
 fi
 version=$1
 case "$version" in 0.21.2|1.0.2|1.1.4) ;; *) echo "Unsupported version: $version" >&2; exit 2;; esac
-runner="${FREECAD_RUNNERS:-$HOME/.local/share/freecad-runners}/$version/squashfs-root/usr/bin/freecadcmd"
+runner_root="${FREECAD_RUNNERS:-$HOME/.local/share/freecad-runners}"
+export FREECAD_RUNNERS="$runner_root"
+export FCGEN_SHEETMETAL_DIR="$runner_root/addons/SheetMetal"
+runner="$runner_root/$version/squashfs-root/usr/bin/freecadcmd"
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 script=$(realpath -- "$2")
 shift 2
@@ -17,8 +20,19 @@ trap 'rm -rf -- "$scratch"' EXIT
 export HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" XDG_DATA_HOME="$scratch/data" XDG_STATE_HOME="$scratch/state" XDG_RUNTIME_DIR="$scratch/runtime"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
+# Register the supplied read-only add-on as an installed user module in this
+# isolated profile. This also permits native FeaturePython proxy restoration.
+if [[ -d "$FCGEN_SHEETMETAL_DIR" ]]; then
+  case "$version" in
+    1.1.4) user_mod="$XDG_DATA_HOME/FreeCAD/v1-1/Mod" ;;
+    *) user_mod="$XDG_DATA_HOME/FreeCAD/Mod" ;;
+  esac
+  mkdir -p "$user_mod"
+  ln -s -- "$FCGEN_SHEETMETAL_DIR" "$user_mod/SheetMetal"
+fi
 unset DISPLAY WAYLAND_DISPLAY
 export QT_QPA_PLATFORM=offscreen LIBGL_ALWAYS_SOFTWARE=1 QT_OPENGL=software
+export PYTHONDONTWRITEBYTECODE=1
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export FCGEN_SCRIPT="$script" FCGEN_STATUS="$scratch/status" FCGEN_VERSION="$version"
 python3 - "$scratch/args.json" "$@" <<'PY'
@@ -31,6 +45,10 @@ cat > "$scratch/bootstrap.py" <<'PY'
 import os, sys, json, traceback
 sys.dont_write_bytecode = True
 try:
+    import FreeCAD as App
+    output = App.ParamGet('User parameter:BaseApp/Preferences/OutputWindow')
+    for kind in ['Error', 'Warning', 'NormalMessage', 'LogMessage']:
+        output.SetBool('checkShowReportViewOn'+kind, False)
     target = os.environ['FCGEN_SCRIPT']
     sys.argv = [target] + json.load(open(os.environ['FCGEN_ARGS']))
     sys.path.insert(0, os.path.dirname(target))
