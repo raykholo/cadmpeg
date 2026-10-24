@@ -21,6 +21,7 @@ die() { echo "install: $*" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || die "run as root (sudo)"
 [[ "$(cd "$(dirname "$0")/../.." && pwd)" == "$REPO" ]] || die "the repo must be checked out at $REPO"
 command -v bwrap >/dev/null || die "bubblewrap is missing: apt install bubblewrap"
+[[ -x $REPO/portal/target/release/fixture-check ]] || die "build both binaries first: cd $REPO/portal && cargo build --release"
 [[ -x $BIN ]] || die "build the portal first: cd $REPO/portal && cargo build --release"
 
 id fixtures >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin fixtures
@@ -54,6 +55,12 @@ if [[ ! -e $REPO/current ]]; then
 	install -m 755 "$BIN" "$REPO/releases/initial/fixture-portal"
 	ln -sfn "$REPO/releases/initial" "$REPO/current"
 fi
+install -m 755 "$REPO/portal/target/release/fixture-check" "$REPO/current/fixture-check"
+id fixture-check >/dev/null 2>&1 || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin fixture-check
+for name in fixture-check fixture-check-recheck; do
+	install -m 644 "$REPO/portal/deploy/$name.service" "/etc/systemd/system/$name.service"
+	install -m 644 "$REPO/portal/deploy/$name.timer" "/etc/systemd/system/$name.timer"
+done
 rm -f "$UNIT"
 install -m 644 "$REPO/portal/deploy/fixture-portal@.service" /etc/systemd/system/fixture-portal@.service
 # Nightly backups (aurora pulls them).
@@ -62,6 +69,7 @@ install -m 644 "$REPO/portal/deploy/fixture-portal-backup.service" /etc/systemd/
 install -m 644 "$REPO/portal/deploy/fixture-portal-backup.timer" /etc/systemd/system/fixture-portal-backup.timer
 systemctl daemon-reload
 systemctl enable --now fixture-portal-backup.timer >/dev/null
+systemctl enable --now fixture-check.timer fixture-check-recheck.timer >/dev/null
 for p in 8787 8788; do
 	systemctl enable fixture-portal@$p >/dev/null
 	systemctl restart fixture-portal@$p

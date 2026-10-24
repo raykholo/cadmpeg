@@ -403,6 +403,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "hkdf",
+ "libc",
  "p256",
  "rand 0.8.8",
  "regex",

@@ -386,3 +386,12 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
   100 characters; strings, nulls, and objects as values are rejected. Losses is at most
   50 one-line strings of at most 200 characters each. Returns 204, 400 for invalid input,
   or 404 for an unknown row. These updates never publish files.
+
+## Private native/STEP pair checks
+
+`fixture-check` is a separate one-shot worker for the token-protected `/api/check/pairs` API.
+It downloads into private temporary storage, verifies hashes, runs bounded cadmpeg checks and
+measurements, and posts sanitized numeric results. It processes 20 new rows by default;
+`--recheck` also includes partial and failed rows. It uses its own system user and never reads
+the portal store. See [Private pair checker](DEPLOY.md#private-pair-checker) for the timers,
+limits, owner-created token, and public synthetic analysis command.

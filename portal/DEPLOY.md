@@ -228,3 +228,78 @@ portal volunteers' 2 GiB total storage cap. Changing the file cap requires chang
 `pairs::MAX_PAIR_BYTES`, rebuilding, and adjusting Caddy's body limit if necessary.
 Reload `deploy/stack/Caddyfile` with its 211 MB request limit when deploying this change.
 Publishing stays manual, including for rows whose submitters chose CC0.
+
+## Private pair checker
+
+Full builds now produce `fixture-portal` and `fixture-check`. Both live in each release under
+`/opt/fixture-portal/current`; the portal's rolling restart is unchanged. `deploy.sh` and
+`install.sh` install the checker user and four units. No token is created by either script.
+The API must implement `/api/check/pairs` from the checker contract before enabling checks.
+The worker talks only to `http://127.0.0.1:8787`, using its own Bearer token, and never opens
+the portal store. Missing tokens skip the services through `ConditionPathExists`.
+
+The owner creates the token on the VM, using the same value for the portal's
+`FIXTURE_CHECK_TOKEN` and `/etc/fixture-check.token`. After installing the user, run these exact
+commands in an interactive Bash session (the token is entered silently, never in argv):
+
+```sh
+sudo install -m 640 -o root -g fixture-check /dev/null /etc/fixture-check.token
+read -rsp 'Checker token (same as portal FIXTURE_CHECK_TOKEN): ' fixture_check_secret; printf '\n'
+printf '%s\n' "$fixture_check_secret" | sudo tee /etc/fixture-check.token >/dev/null
+unset fixture_check_secret
+sudoedit /etc/fixture-portal.env  # set FIXTURE_CHECK_TOKEN to that same value
+```
+
+Restart the portal copies with `portal/deploy/deploy.sh --restart` from aurora. Then on the VM:
+
+```sh
+sudo systemctl start fixture-check.service
+sudo journalctl -u fixture-check.service --no-pager -n 20
+sudo systemctl enable --now fixture-check.timer fixture-check-recheck.timer
+systemctl list-timers 'fixture-check*'
+```
+
+`fixture-check.timer` runs every ten minutes; the weekly timer runs `--recheck`, listing `new`,
+`partial`, and `fail`. Each run handles at most 20 distinct rows, claiming each with `checked`
+before downloading. Both services share a nonblocking lock, so overlapping runs do not check
+the same rows. A busy run causes the other to exit; its next timer activation retries. The cap
+applies across all statuses in API order (`new` first); sustained arrivals may delay rechecks.
+
+Each download goes into a fresh mode 0700 directory under `/run/fixture-check`, removed on
+completion or any handled error. A locked `ExecStopPost` cleanup also removes abandoned scratch
+after forced service termination. Native size and SHA-256 and STEP SHA-256 are verified; optional
+`step_size` is verified if present (the contract does not provide it). Downloads are capped at
+100 MiB and HTTP responses at 4 MiB. The client disables proxies and redirects. Every cadmpeg
+child has no stdin, its cwd/HOME/TMPDIR in scratch, nice 10, a 300-second deadline, a 4 GiB address
+space limit, disabled core dumps, and separate 4 MiB stdout/stderr caps. All child process groups are killed/reaped
+on deadlines or output overflow. Decoder output is captured, never logged. The service runs as
+`fixture-check` with a read-only system, hidden homes, private devices/tmp, loopback-only IP
+access, 5 GiB `MemoryMax`, and one CPU of quota; scratch is its only writable filesystem mount.
+The token is root:fixture-check mode 0640; the worker cannot read the portal env or upload store.
+
+Results contain only numeric counts, mm³ volume, mm box extents, check error/warning counts,
+seconds, distinct loss codes, a short reason, and cadmpeg version (including the report's git
+revision when available). Losses alone do not lower a verdict. Check findings lower it to
+`partial`; equal bodies/faces, volume within 0.1% of STEP, and extents within
+`max(0.01 mm, 1e-5 * STEP diagonal)` pass. Unavailable comparison quantities are partial.
+No STEP is graded on native check findings alone, with `no STEP reference`; unreadable STEP
+is partial. Native detection/decode errors and hash mismatches fail. Timeout, resource kills,
+I/O, output limits and HTTP errors requeue with `new`. Failed status delivery retries three times;
+if the portal stays down the service fails, and an owner may need to reset a stranded `checked`
+row to `new` through the API. No client can guarantee delivery during a portal outage.
+
+Defaults can be overridden in a systemd drop-in: `FIXTURE_CHECK_TOKEN_FILE`, `FIXTURE_CADMPEG`,
+`FIXTURE_CHECK_TIMEOUT_SECS`, `FIXTURE_CHECK_MEMORY_BYTES`, `FIXTURE_CHECK_CAP`,
+`FIXTURE_CHECK_SCRATCH`, and `FIXTURE_CHECK_URL` (HTTP on literal 127.0.0.1 only). Keep scratch
+inside the service's writable directory. Restart the timer units after changing schedules.
+For a pinned decoder update, install cadmpeg in `/opt/fixture-portal/bin/` and run
+`sudo systemctl start fixture-check-recheck.service`.
+
+To analyze two public synthetic STEP fixtures without a token or HTTP connection:
+
+```sh
+FIXTURE_CADMPEG=/path/to/cadmpeg fixture-check --analyze /path/to/public.step /path/to/public.step
+```
+
+This mode copies both inputs into private scratch and prints the same sanitized result JSON.
+Never use private submissions for local analysis outside the server.

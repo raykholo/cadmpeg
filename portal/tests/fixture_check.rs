@@ -1,0 +1,206 @@
+//! Exercise the deployed binary with HTTP and a real child process, without CAD data.
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{Read, Write},
+    net::TcpListener,
+    os::unix::fs::PermissionsExt,
+    process::Command,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    thread,
+    time::Duration,
+};
+
+#[test]
+fn pair_checker_http_and_children() {
+    let root = std::env::temp_dir().join(format!("checker-integration-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    let script = root.join("cadmpeg");
+    fs::write(&script, r#"#!/bin/sh
+if [ "$1" = --version ]; then echo 'cadmpeg 0.6.6+gtest'; exit; fi
+mode=$(cat "$3")
+case "$mode" in
+ timeout) sleep 30;;
+ signal) kill -KILL $$;;
+ overflow) head -c 5000000 /dev/zero; exit;;
+ fail) echo '{"status":"refused","refusal":{"stage":"decode","code":"decode_failed","message":"SECRET/PATH"}}'; exit 2;;
+esac
+if [ "$1" = check ]; then
+ echo '{"ir_version":"8","command":"check","status":"ok","decode_report":{"losses":[]},"check_report":{"findings":[],"losses":[]}}'
+else
+ volume=1000
+ [ "$mode" = partial ] && volume=1002
+ echo '{"ir_version":"8","command":"measure","status":"ok","measure":{"document":{"bodies":1,"faces":6,"closed_volume":{"status":"measured","value":'"$volume"',"unit":"mm³"},"bbox":{"status":"measured","min":[0,0,0],"max":[10,10,10],"unit":"mm"}}}}'
+fi
+"#).unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(root.join("token"), "test-only-token\n").unwrap();
+    let modes = [
+        "pass", "partial", "fail", "no_step", "mismatch", "timeout", "step_bad", "http",
+        "overflow", "signal",
+    ];
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let posts = Arc::new(Mutex::new(Vec::<(usize, Value)>::new()));
+    let received = posts.clone();
+    let done = Arc::new(AtomicBool::new(false));
+    let stop = done.clone();
+    let server = thread::spawn(move || {
+        let mut http_failed = false;
+        while !stop.load(Ordering::Relaxed) {
+            let (mut stream, _) = match listener.accept() {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                Err(e) => panic!("{e}"),
+            };
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = Vec::new();
+            let end;
+            loop {
+                let mut buf = [0; 1024];
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+                if let Some(i) = request.windows(4).position(|b| b == b"\r\n\r\n") {
+                    end = i + 4;
+                    break;
+                }
+            }
+            let headers = String::from_utf8(request[..end].to_vec()).unwrap();
+            assert!(headers
+                .to_ascii_lowercase()
+                .contains("authorization: bearer test-only-token"));
+            let length = headers
+                .lines()
+                .find_map(|s| {
+                    s.to_ascii_lowercase()
+                        .strip_prefix("content-length: ")
+                        .and_then(|v| v.parse::<usize>().ok())
+                })
+                .unwrap_or(0);
+            while request.len() < end + length {
+                let mut buf = [0; 1024];
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+            }
+            let path = headers
+                .lines()
+                .next()
+                .unwrap()
+                .split_whitespace()
+                .nth(1)
+                .unwrap();
+            let mut status = "200 OK";
+            let body = if path.contains('?') {
+                if path.ends_with("status=new") {
+                    serde_json::to_vec(&json!({"pairs":modes.iter().enumerate().map(|(i,mode)|json!({"id":i+1,"native_ext":"prt","native_size":mode.len(),"native_sha256":if *mode=="mismatch" { "0".repeat(64) } else {format!("{:x}",Sha256::digest(mode.as_bytes()))},"has_step":*mode!="no_step","step_sha256":format!("{:x}",Sha256::digest(if *mode=="step_bad" {b"fail"}else{b"pass"})),"step_size":4})).collect::<Vec<_>>()})).unwrap()
+                } else {
+                    b"{\"pairs\":[]}".to_vec()
+                }
+            } else {
+                let parts: Vec<_> = path.split('/').collect();
+                let id: usize = parts[4].parse().unwrap();
+                match parts[5] {
+                    "status" => {
+                        received.lock().unwrap().push((
+                            id,
+                            serde_json::from_slice(&request[end..end + length]).unwrap(),
+                        ));
+                        status = "204 No Content";
+                        Vec::new()
+                    }
+                    "native" => {
+                        if modes[id - 1] == "http" && !http_failed {
+                            http_failed = true;
+                            status = "503 Unavailable";
+                        }
+                        modes[id - 1].as_bytes().to_vec()
+                    }
+                    "step" => {
+                        if modes[id - 1] == "step_bad" {
+                            b"fail".to_vec()
+                        } else {
+                            b"pass".to_vec()
+                        }
+                    }
+                    _ => panic!("unknown path"),
+                }
+            };
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    let output = Command::new(env!("CARGO_BIN_EXE_fixture-check"))
+        .arg("--recheck")
+        .env("FIXTURE_CADMPEG", &script)
+        .env("FIXTURE_CHECK_URL", format!("http://{addr}"))
+        .env("FIXTURE_CHECK_TOKEN_FILE", root.join("token"))
+        .env("FIXTURE_CHECK_SCRATCH", &root)
+        .env("FIXTURE_CHECK_TIMEOUT_SECS", "1")
+        .output()
+        .unwrap();
+    done.store(true, Ordering::Relaxed);
+    server.join().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let posts = posts.lock().unwrap();
+    let expected = [
+        ("pass", "matches STEP reference"),
+        ("partial", "volume_mm3:"),
+        ("fail", "decode decode_failed"),
+        ("pass", "no STEP reference"),
+        ("fail", "download mismatch"),
+        ("new", "requeued: timeout"),
+        ("partial", "STEP unreadable"),
+        ("new", "requeued: http"),
+        ("new", "requeued: output limit"),
+        ("new", "requeued: resource limit"),
+    ];
+    for (i, (status, reason)) in expected.iter().enumerate() {
+        let row: Vec<_> = posts
+            .iter()
+            .filter(|(id, _)| *id == i + 1)
+            .map(|(_, v)| v)
+            .collect();
+        assert_eq!(row.len(), 2, "row {}", i + 1);
+        assert_eq!(row[0]["status"], "checked");
+        assert_eq!(row[1]["status"], *status);
+        assert!(
+            row[1]["reason"].as_str().unwrap().starts_with(reason),
+            "{}",
+            row[1]
+        );
+        assert!(row[1]["metrics"]
+            .as_object()
+            .unwrap()
+            .values()
+            .all(Value::is_number));
+        assert!(!row[1].to_string().contains("SECRET"));
+    }
+    assert!(!fs::read_dir(&root).unwrap().any(|e| e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .starts_with("fixture-check-")));
+    fs::remove_dir_all(root).unwrap();
+}

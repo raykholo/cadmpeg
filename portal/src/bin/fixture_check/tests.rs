@@ -1,0 +1,141 @@
+use super::*;
+use serde_json::json;
+fn reports() -> (Value, Value) {
+    (
+        json!({"ir_version":"8","command":"check","status":"ok","decode_report":{"losses":[{"code":{"scope":"namespaced","namespace":"step","code":"topology.test","kind":"decode_diagnostic"},"message":"private"}]},"check_report":{"findings":[{"severity":"warning","message":"private"}],"losses":[{"code":{"scope":"namespaced","namespace":"step","code":"topology.test"}}]}}),
+        json!({"ir_version":"8","command":"measure","status":"ok","measure":{"document":{"bodies":1,"faces":6,"closed_volume":{"status":"measured","value":1000,"unit":"mm³"},"bbox":{"status":"measured","min":[0,0,0],"max":[10,10,10],"unit":"mm"}}}}),
+    )
+}
+fn sample() -> Analysis {
+    let (c, m) = reports();
+    parse(&c, &m).unwrap()
+}
+#[test]
+fn cli_shapes_and_privacy() {
+    let (mut c, mut m) = reports();
+    let a = parse(&c, &m).unwrap();
+    assert_eq!(a.bodies, 1.);
+    assert_eq!(a.faces, 6.);
+    assert_eq!(a.volume, Some(1000.));
+    assert_eq!(a.bbox, Some([10.; 3]));
+    assert_eq!(a.warnings, 1.);
+    assert_eq!(a.losses.len(), 1);
+    c["status"] = json!("refused");
+    c["refusal"] = json!({"stage":"check","code":"check_failed"});
+    c["check_report"]["findings"] = json!([{"severity":"error"}]);
+    assert_eq!(parse(&c, &m).unwrap().errors, 1.);
+    m["measure"]["document"]["closed_volume"] =
+        json!({"status":"unavailable","reason":"volume.shell-open","message":"private"});
+    assert_eq!(parse(&c, &m).unwrap().volume, None);
+    let mut r = Report::new("partial", "test", "test");
+    r.add("native", &a);
+    let serialized = serde_json::to_string(&r).unwrap();
+    assert!(!serialized.contains("private"));
+    assert!(r.metrics.len() <= 50);
+    assert!(r.metrics.values().all(|n| n.is_finite()));
+    m["measure"]["document"]["bbox"]["min"] = json!([-1e308, 0, 0]);
+    m["measure"]["document"]["bbox"]["max"] = json!([1e308, 10, 10]);
+    assert_eq!(parse(&c, &m).unwrap().bbox, None);
+    assert!(parse(&json!({}), &m).is_err());
+}
+#[test]
+fn verdict_rules() {
+    let a = sample();
+    assert_eq!(verdict(&a, Some(&a)).0, "pass");
+    assert_eq!(verdict(&a, None), ("pass", "no STEP reference".into()));
+    for (field, expected) in [
+        ("bodies", "bodies"),
+        ("faces", "faces"),
+        ("volume", "volume_mm3"),
+        ("bbox", "bbox_dx"),
+        ("errors", "check_errors"),
+    ] {
+        let mut b = a.clone();
+        match field {
+            "bodies" => b.bodies += 1.,
+            "faces" => b.faces += 1.,
+            "volume" => b.volume = Some(1002.),
+            "bbox" => b.bbox = Some([10.02, 10., 10.]),
+            _ => b.errors = 1.,
+        }
+        let (s, r) = verdict(&b, Some(&a));
+        assert_eq!(s, "partial");
+        assert!(r.starts_with(expected));
+        assert!(r.contains("vs"));
+    }
+    let mut b = a.clone();
+    b.volume = Some(1001.);
+    assert_eq!(verdict(&b, Some(&a)).0, "pass");
+    b.volume = Some(1001.001);
+    assert_eq!(verdict(&b, Some(&a)).0, "partial");
+    b = a.clone();
+    b.bbox = Some([10.009, 10., 10.]);
+    assert_eq!(verdict(&b, Some(&a)).0, "pass");
+    b = a.clone();
+    b.errors = 1.;
+    assert_eq!(verdict(&b, None).0, "partial");
+    assert!(verdict(&b, None).1.contains("no STEP reference"));
+    b = a.clone();
+    b.volume = None;
+    assert_eq!(verdict(&b, Some(&a)).0, "partial");
+    assert_eq!(verdict(&b, None).0, "pass");
+    b = a.clone();
+    b.volume = Some(0.);
+    assert_eq!(verdict(&b, Some(&b)).0, "pass");
+    let mut large = a.clone();
+    large.bbox = Some([100000.; 3]);
+    b = large.clone();
+    b.bbox = Some([100001., 100000., 100000.]);
+    assert_eq!(verdict(&b, Some(&large)).0, "pass");
+}
+#[test]
+fn error_classes_are_fixed() {
+    assert!(
+        matches!(refusal(&json!({"refusal":{"stage":"decode","code":"decode_failed","message":"private/path"}})),Error::File(s) if s=="decode decode_failed")
+    );
+    assert!(matches!(
+        refusal(&json!({"refusal":{"code":"resource_limit"}})),
+        Error::Retry("resource limit")
+    ));
+}
+#[test]
+fn scratch_is_private_and_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new(&env::temp_dir()).unwrap();
+    let path = s.0.clone();
+    assert_eq!(
+        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    drop(s);
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn child_limits_output_and_deadlines() {
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let mut config = Config {
+        cadmpeg: "/bin/sh".into(),
+        scratch: env::temp_dir(),
+        timeout: Duration::from_secs(1),
+        memory: 4 * 1024 * 1024 * 1024,
+        cap: 20,
+        recheck: false,
+    };
+    let (ok, out) = invoke(&config, &scratch.0, &["-c", "ulimit -v; ps -o ni= -p $$; test \"$PWD\" = \"$HOME\"; test \"$PWD\" = \"$TMPDIR\"; test -z \"$FIXTURE_CHECK_TOKEN_FILE\""]).await.unwrap();
+    assert!(ok);
+    let text = String::from_utf8(out).unwrap();
+    let nums: Vec<_> = text.split_whitespace().collect();
+    assert_eq!(nums, ["4194304", "10"]);
+    assert!(matches!(
+        invoke(&config, &scratch.0, &["-c", "head -c 5000000 /dev/zero"]).await,
+        Err(Error::Retry("output limit"))
+    ));
+    config.timeout = Duration::from_millis(100);
+    let start = Instant::now();
+    assert!(matches!(
+        invoke(&config, &scratch.0, &["-c", "sleep 30"]).await,
+        Err(Error::Retry("timeout"))
+    ));
+    assert!(start.elapsed() < Duration::from_secs(3));
+}
