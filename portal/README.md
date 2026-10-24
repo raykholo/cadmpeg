@@ -195,7 +195,7 @@ are returned. Both this endpoint and the coverage panel exclude the configured `
 and the built-in test handles `demo`, `newbie-preview`, and `ray-test`.
 `wanted` includes the panel's wanted years and received flows missing any applicable core
 file (P01a–P05a, S01a–S02a, and A01a–A02a), in program order and newest version first,
-limited to 12 entries. Selected flows without uploads remain visible as helpers in the panel,
+limited to 12 entries, at most three per program. Selected flows without uploads remain visible as helpers in the panel,
 so they are neither scoreboard versions nor panel wanted years.
 
 Optionally set `FIXTURE_BOT_PING_URL` to an https URL. When a volunteer with a Discord username
