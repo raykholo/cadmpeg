@@ -584,22 +584,42 @@ pub fn step_helpers(c: &Connection, vid: i64) -> Res<std::collections::HashMap<S
 /// (volunteer id, text): an apps list, or a step key.
 pub type VolRows = Vec<(i64, String)>;
 
-/// For the coverage panel: each real volunteer's id and apps list, and each (volunteer, step)
-/// they have a file for. Test accounts (setting "test_accounts", handles) are left out.
-pub fn coverage_rows(c: &Connection) -> Res<(VolRows, VolRows)> {
-    let tests = setting(c, "test_accounts")?.unwrap_or_default();
+/// Minimal upload data for coverage, with no file names, notes, or volunteer details.
+pub struct CoverageUpload {
+    pub volunteer_id: i64,
+    pub step: String,
+    pub checked: bool,
+}
+
+/// Shared source for the coverage panel and bot scoreboard. Uploads are oldest first,
+/// so replacing a step's status leaves the newest upload's result.
+pub fn coverage_rows(c: &Connection) -> Res<(VolRows, Vec<CoverageUpload>)> {
+    let tests = format!(
+        "demo,newbie-preview,ray-test,{}",
+        setting(c, "test_accounts")?.unwrap_or_default()
+    );
     let apps = c
         .prepare("SELECT id, apps FROM volunteers WHERE apps != '' AND instr(',' || ?1 || ',', ',' || handle || ',') = 0")
         .and_then(|mut s| s.query_map([&tests], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
         .map_err(e)?;
-    let steps = c
+    let uploads = c
         .prepare(
-            "SELECT DISTINCT u.volunteer_id, u.step FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
-             WHERE instr(',' || ?1 || ',', ',' || v.handle || ',') = 0",
+            "SELECT u.volunteer_id, u.step, (u.verdict = 'match' OR u.kept = 1)
+             FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
+             WHERE instr(',' || ?1 || ',', ',' || v.handle || ',') = 0 ORDER BY u.id",
         )
-        .and_then(|mut s| s.query_map([&tests], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .and_then(|mut s| {
+            s.query_map([&tests], |r| {
+                Ok(CoverageUpload {
+                    volunteer_id: r.get(0)?,
+                    step: r.get(1)?,
+                    checked: r.get(2)?,
+                })
+            })?
+            .collect()
+        })
         .map_err(e)?;
-    Ok((apps, steps))
+    Ok((apps, uploads))
 }
 
 /// One line in the activity log: what a volunteer (or the team, for them) did.

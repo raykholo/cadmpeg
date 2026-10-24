@@ -138,7 +138,7 @@ made, is in `portal/welcome.md`, one section per program. Keep the two in step.
 ## Discord roster (for the bot)
 
 Set `FIXTURE_BOT_TOKEN` to a shared secret to enable the bot API. An unset or empty token
-turns it off. Both endpoints require `Authorization: Bearer <token>`; disabled endpoints,
+turns it off. All bot endpoints require `Authorization: Bearer <token>`; disabled endpoints,
 missing tokens, and wrong tokens return the same empty 404 as an unknown route. These endpoints
 use no cookies or CORS. Started means any of these holds: the volunteer has picked their programs
 (`apps` is non-empty), has at least one upload, or is marked as contributing outside the portal.
@@ -153,6 +153,50 @@ Opening their link alone does not count.
   (at most 1 KB). The username matches without case. The id must be a string of 17 to 20 digits.
   It returns 204 for a new or identical match, 404 for an unknown username, 409 if a different id
   is already stored, and 400 for an invalid id or malformed body. It never overwrites an id.
+
+Scoreboard: `GET /api/bot/scoreboard` uses the same token and 404 guard and returns
+`Cache-Control: no-store`. Its shape is:
+
+```json
+{
+  "schema": 1,
+  "booklet": "1.23",
+  "programs": [
+    {
+      "program": "Inventor",
+      "versions": [
+        {
+          "key": "inventor-2025",
+          "label": "Inventor 2025",
+          "received": 130,
+          "checked": 118,
+          "total": 160,
+          "series": {
+            "P": {"received": 32, "checked": 30, "total": 32},
+            "S": {"received": 20, "checked": 18, "total": 24},
+            "A": {"received": 18, "checked": 16, "total": 24},
+            "X": {"received": 30, "checked": 28, "total": 40},
+            "E": {"received": 30, "checked": 26, "total": 40}
+          }
+        }
+      ]
+    }
+  ],
+  "wanted": [{"label": "Inventor 2024", "why": "no files yet"}]
+}
+```
+
+Every program appears in portal order, with only flows containing received files, newest
+version first. Counts are distinct booklet steps the flow makes; `checked` uses the newest
+upload across helpers (a passing check or explicit acceptance stored as `kept`).
+No counts of people: a count of one could point at a person. Series keys are the
+flow's recipe group letters, including `F` for Fusion. No names, handles, file names, or notes
+are returned. Both this endpoint and the coverage panel exclude the configured `test_accounts`
+and the built-in test handles `demo`, `newbie-preview`, and `ray-test`.
+`wanted` includes the panel's wanted years and received flows missing any applicable core
+file (P01a–P05a, S01a–S02a, and A01a–A02a), in program order and newest version first,
+limited to 12 entries. Selected flows without uploads remain visible as helpers in the panel,
+so they are neither scoreboard versions nor panel wanted years.
 
 Optionally set `FIXTURE_BOT_PING_URL` to an https URL. When a volunteer with a Discord username
 becomes started through program selection, a first upload (including an import), or
