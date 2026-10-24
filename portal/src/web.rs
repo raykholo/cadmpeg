@@ -1804,6 +1804,8 @@ fn coverage_data(c: &Connection, b: &Booklet) -> db::Res<CoverageData> {
         "P01a", "P02a", "P03a", "P04a", "P05a", "S01a", "S02a", "A01a", "A02a",
     ];
     for kind in Kind::ALL {
+        // At most three wanted flows per program, so one program's many years can't fill the list.
+        let mut kind_wanted = 0;
         let mut flows: Vec<App> = kind
             .years()
             .into_iter()
@@ -1841,7 +1843,8 @@ fn coverage_data(c: &Connection, b: &Booklet) -> db::Res<CoverageData> {
                 None
             };
             if let Some(why) = why {
-                if wanted.len() < 12 {
+                if wanted.len() < 12 && kind_wanted < 3 {
+                    kind_wanted += 1;
                     wanted.push(WantedFlow {
                         label: a.label(),
                         why,
@@ -5727,10 +5730,12 @@ mod tests {
             wanted[2],
             serde_json::json!({"label": "Inventor 2024", "why": "no files yet"})
         );
-        assert_eq!(
-            wanted[10],
-            serde_json::json!({"label": "SolidWorks 2026", "why": "no files yet"})
-        );
+        let inventor = wanted
+            .iter()
+            .filter(|w| w["label"].as_str().unwrap().starts_with("Inventor"))
+            .count();
+        assert_eq!(inventor, 3);
+        assert!(wanted.contains(&serde_json::json!({"label": "SolidWorks 2026", "why": "no files yet"})));
         let text = std::str::from_utf8(&bytes).unwrap();
         for forbidden in [
             "private-",
