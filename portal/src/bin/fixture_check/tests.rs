@@ -200,3 +200,107 @@ async fn memory_failures_are_terminal() {
             Error::File(s) if s == "too large to check here"));
     }
 }
+
+#[test]
+fn tessellated_step_verdict_and_bounded_fallback() {
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let path = scratch.0.join("reference.step");
+    let text = include_str!("../../../tests/fixtures/tessellated.step");
+    fs::write(&path, text).unwrap();
+    assert!(mesh_only_step(&path).unwrap());
+    let native = sample();
+    let (check, mut measure) = reports();
+    measure["measure"]["document"] = json!({"bodies":0,"faces":0});
+    let step = parse(&check, &measure).unwrap();
+    assert_eq!(
+        verdict(&native, Some(&step)),
+        ("partial", TESSELLATED_REASON.into())
+    );
+    let mut report = Report::new("partial", TESSELLATED_REASON, "test");
+    report.add("native", &native);
+    report.add("step", &step);
+    assert_eq!(report.metrics["native_bodies"], 1.);
+    assert_eq!(report.metrics["step_bodies"], 0.);
+    assert_eq!(
+        verdict(&native, Some(&native)),
+        ("pass", "matches STEP reference".into())
+    );
+
+    for entity in [
+        "TESSELLATED_SOLID",
+        "COMPLEX_TRIANGULATED_FACE",
+        "FACETED_BREP",
+    ] {
+        fs::write(&path, text.replace("TESSELLATED_SHELL", entity)).unwrap();
+        assert!(mesh_only_step(&path).unwrap(), "{entity}");
+    }
+    for text in [
+        "unreadable STEP".to_owned(),
+        text.replace("#3=", "#4=MANIFOLD_SOLID_BREP('',#9);\n#3="),
+        text.replace("DATA;", "/* DATA; #9=TRIANGULATED_FACE(); ENDSEC; */ DATA;")
+            .replace("#2=TRIANGULATED_FACE", "#2=UNKNOWN")
+            .replace("#3=TESSELLATED_SHELL", "#3=UNKNOWN"),
+        text.replace("#2=TRIANGULATED_FACE", "#2=UNKNOWN")
+            .replace("#3=TESSELLATED_SHELL", "#3=UNKNOWN")
+            .replace("synthetic triangle", "TESSELLATED_SOLID(ignored)"),
+        text.replace(
+            "ENDSEC;\nEND-ISO",
+            &format!("{}ENDSEC;\nEND-ISO", " ".repeat(OUTPUT_CAP)),
+        ),
+    ] {
+        fs::write(&path, text).unwrap();
+        assert!(!mesh_only_step(&path).unwrap());
+    }
+}
+
+#[test]
+fn optional_step_schema_is_input_only() {
+    for extra in [json!({}), json!({"step_schema":"AP242"})] {
+        let mut value = json!({"id":1,"native_ext":"prt","native_sha256":"abc",
+            "native_size":3,"has_step":true});
+        value
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let _: Pair = serde_json::from_value(value).unwrap();
+    }
+    let report = serde_json::to_value(Report::new("partial", TESSELLATED_REASON, "test")).unwrap();
+    assert!(report.get("step_schema").is_none());
+}
+
+#[test]
+fn pair_reports_keep_native_metrics_and_unreadable_reason() {
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let path = scratch.0.join("reference.step");
+    let native = sample();
+    let (check, mut measure) = reports();
+    measure["measure"]["document"] = json!({"bodies":0,"faces":0});
+    fs::write(
+        &path,
+        include_str!("../../../tests/fixtures/tessellated.step"),
+    )
+    .unwrap();
+    for step in [
+        Ok(parse(&check, &measure).unwrap()),
+        Err(Error::File("decode refused".into())),
+    ] {
+        let report = pair_report(&native, Some(step), &path, "test").unwrap();
+        assert_eq!(report.status, "partial");
+        assert_eq!(report.reason, TESSELLATED_REASON);
+        assert_eq!(report.metrics["native_volume_mm3"], 1000.);
+    }
+    fs::write(&path, "truly unreadable STEP").unwrap();
+    let report = pair_report(
+        &native,
+        Some(Err(Error::File("decode decode_failed".into()))),
+        &path,
+        "test",
+    )
+    .unwrap();
+    assert_eq!(report.status, "partial");
+    assert_eq!(report.reason, "STEP unreadable");
+    assert_eq!(report.metrics["native_volume_mm3"], 1000.);
+    let report = pair_report(&native, Some(Ok(native.clone())), &path, "test").unwrap();
+    assert_eq!(report.status, "pass");
+    assert_eq!(report.reason, "matches STEP reference");
+}

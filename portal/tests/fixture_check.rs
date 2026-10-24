@@ -17,6 +17,7 @@ use std::{
 
 fn reference(mode: &str) -> &'static [u8] {
     match mode {
+        "step_tessellated" => include_bytes!("fixtures/tessellated.step"),
         "step_bad" => b"fail",
         "step_memory" => b"signal",
         _ => b"pass",
@@ -39,6 +40,14 @@ case "$mode" in
  overflow) head -c 5000000 /dev/zero; exit;;
  fail) echo '{"status":"refused","refusal":{"stage":"decode","code":"decode_failed","message":"SECRET/PATH"}}'; exit 2;;
 esac
+if [ "$mode" != "${mode#ISO-10303-21;}" ]; then
+ if [ "$1" = check ]; then
+  echo '{"status":"ok","check_report":{"entity_counts":{"bodies":0,"faces":0,"tessellations":1},"findings":[]},"decode_report":{"losses":[{"code":{"namespace":"step","code":"tessellation.item-body-unresolved"}}]}}'
+ else
+  echo '{"status":"ok","measure":{"document":{"bodies":0,"faces":0}}}'
+ fi
+ exit
+fi
 if [ "$1" = check ]; then
  echo '{"ir_version":"8","command":"check","status":"ok","decode_report":{"losses":[]},"check_report":{"findings":[],"losses":[]}}'
 else
@@ -62,6 +71,7 @@ fi
         "signal",
         "allocation",
         "step_memory",
+        "step_tessellated",
     ];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -124,7 +134,7 @@ fi
             let mut status = "200 OK";
             let body = if path.contains('?') {
                 if path.ends_with("status=new") {
-                    serde_json::to_vec(&json!({"pairs":modes.iter().enumerate().map(|(i,mode)|json!({"id":i+1,"native_ext":"prt","native_size":mode.len(),"native_sha256":if *mode=="mismatch" { "0".repeat(64) } else {format!("{:x}",Sha256::digest(mode.as_bytes()))},"has_step":*mode!="no_step","step_sha256":format!("{:x}",Sha256::digest(reference(mode))),"step_size":reference(mode).len()})).collect::<Vec<_>>()})).unwrap()
+                    serde_json::to_vec(&json!({"pairs":modes.iter().enumerate().map(|(i,mode)|json!({"id":i+1,"native_ext":"prt","native_size":mode.len(),"native_sha256":if *mode=="mismatch" { "0".repeat(64) } else {format!("{:x}",Sha256::digest(mode.as_bytes()))},"has_step":*mode!="no_step","step_sha256":format!("{:x}",Sha256::digest(reference(mode))),"step_size":reference(mode).len(),"step_schema":"AP242"})).collect::<Vec<_>>()})).unwrap()
                 } else {
                     b"{\"pairs\":[]}".to_vec()
                 }
@@ -193,6 +203,7 @@ fi
         ("fail", "too large to check here"),
         ("fail", "too large to check here"),
         ("fail", "too large to check here"),
+        ("partial", "tessellated STEP: no exact geometry to compare"),
     ];
     for (i, (status, reason)) in expected.iter().enumerate() {
         let row: Vec<_> = posts
@@ -214,6 +225,15 @@ fi
             .values()
             .all(Value::is_number));
         assert!(!row[1].to_string().contains("SECRET"));
+        assert!(row[1].get("step_schema").is_none());
+        if i + 1 == 13 {
+            assert_eq!(
+                row[1]["reason"],
+                "tessellated STEP: no exact geometry to compare"
+            );
+            assert_eq!(row[1]["metrics"]["native_bodies"], 1.0);
+            assert_eq!(row[1]["metrics"]["step_bodies"], 0.0);
+        }
     }
     let timeout: Vec<_> = posts
         .iter()
