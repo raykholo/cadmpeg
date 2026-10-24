@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule CAD fixture pair checks
+
+[Timer]
+OnCalendar=*:0/10
+RandomizedDelaySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

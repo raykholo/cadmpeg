@@ -86,12 +86,15 @@ mkdir -p "$cache/target-portal" "$cache/cargo-home"
 docker run --rm --user "$(id -u):$(id -g)" -v "$repo/portal:/src:ro,Z" -v "$cache:/b:Z" \
 	-e CARGO_HOME=/b/cargo-home -e HOME=/b -w /src rust:1-trixie \
 	nice cargo build --release --target-dir /b/target-portal -q
+checker=$cache/target-portal/release/fixture-check
+[[ -x $checker ]] || die "no checker binary at $checker"
 bin=$cache/target-portal/release/fixture-portal
 [[ -x $bin ]] || die "no binary at $bin"
 
 echo "deploy: installing release $rev"
 ssh "$host" "install -d /opt/fixture-portal/releases/$rev"
 scp -q "$bin" "$host:/opt/fixture-portal/releases/$rev/fixture-portal"
+scp -q "$checker" "$host:/opt/fixture-portal/releases/$rev/fixture-check"
 install_content "/opt/fixture-portal/releases/$rev"
 ssh "$host" "ln -sfn /opt/fixture-portal/releases/$rev /opt/fixture-portal/current.new && mv -T /opt/fixture-portal/current.new /opt/fixture-portal/current"
 
@@ -99,6 +102,23 @@ rolling_restart
 
 echo "deploy: syncing the checkout"
 sync_checkout
+
+# Install the independent checker without changing the portal rolling restart.
+ssh "$host" bash -s <<'EOF'
+set -euo pipefail
+changed=0
+for name in fixture-check fixture-check-recheck; do
+    for kind in service timer; do
+        src="/opt/fixture-portal/portal/deploy/$name.$kind"
+        dst="/etc/systemd/system/$name.$kind"
+        if ! cmp -s "$src" "$dst"; then
+            sudo install -m 644 "$src" "$dst"
+            changed=1
+        fi
+    done
+done
+if [[ $changed == 1 ]]; then sudo systemctl daemon-reload; fi
+EOF
 
 # Keep the last five releases.
 ssh "$host" 'cd /opt/fixture-portal/releases && ls -1t | tail -n +6 | xargs -r rm -rf'

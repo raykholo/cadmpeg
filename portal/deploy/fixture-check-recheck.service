@@ -1,0 +1,42 @@
+[Unit]
+Description=Check private CAD fixture pairs
+After=network.target
+ConditionPathExists=/etc/fixture-check.token
+
+[Service]
+Type=oneshot
+User=fixture-check
+Group=fixture-check
+StateDirectory=fixture-check
+StateDirectoryMode=0700
+RuntimeDirectory=fixture-check
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+Environment=FIXTURE_CHECK_SCRATCH=/run/fixture-check
+Environment=FIXTURE_CHECK_TOKEN_FILE=/etc/fixture-check.token
+Environment=FIXTURE_CADMPEG=/opt/fixture-portal/bin/cadmpeg
+ExecStart=/usr/bin/flock -n /run/fixture-check/lock /opt/fixture-portal/current/fixture-check --recheck
+# Clean abandoned scratch after forced termination, only while holding the shared lock.
+ExecStopPost=-/usr/bin/flock -n /run/fixture-check/lock /usr/bin/find /run/fixture-check -mindepth 1 -maxdepth 1 -type d -name fixture-check-* -exec /usr/bin/rm -rf -- {} +
+TimeoutStartSec=8h
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressAllow=localhost
+IPAddressDeny=any
+MemoryHigh=1G
+MemoryMax=1500M
+OOMScoreAdjust=800
+CPUQuota=50%
+UMask=0077
+LimitCORE=0
+ReadWritePaths=/run/fixture-check /var/lib/fixture-check
+TemporaryFileSystem=/tmp:ro /var/tmp:ro
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
