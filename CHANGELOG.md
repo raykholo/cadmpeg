@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.23 — 2026-10-24
+- CATIA: a tool table for the part, sheet-metal, and assembly recipes, saved as `.CATPart` and `.CATProduct`. Export CATIA V5 files from 3DEXPERIENCE and choose the target V5 release in the portal; each release from V5-6R2012 through V5-6R2026 is its own set, checked by hand. P14, A08, and A09 are omitted because they have no plain equivalent.
+
 ## v1.20 — 2026-10-23
 - Creo: make the part, sheet-metal, and assembly recipes in Creo, any release, with a table of the matching Creo tools. Each release is its own set. Save as `.prt` and `.asm`; Creo's numbered saves (`p01a.prt.3`) are fine.
 

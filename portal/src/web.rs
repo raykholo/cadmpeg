@@ -574,7 +574,7 @@ fn preview_tags() -> String {
         .to_string();
     let (title, desc) = (
         "CAD Fixture Recipes",
-        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, or Creo. Each one is checked in seconds and helps test open readers for native CAD files.",
+        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, or CATIA. Each one is checked in seconds and helps test open readers for native CAD files.",
     );
     format!(
         r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png"><meta name="theme-color" content="#1f6f5c">"##,
@@ -601,7 +601,7 @@ async fn root(State(st): St) -> Html<String> {
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, and Creo, in any year or release. If you use something else, tell us in Discord which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, and CATIA, in any year or release. If you use something else, tell us in Discord which program and year: we'll add recipes for it.</p></div>
 {booklet}
 <p class="muted">Already helping and lost your link? Ask in Discord for a new one.</p></div>"#,
             booklet = booklet_link(&st),
@@ -1113,7 +1113,7 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
             .collect(),
         None => match kind {
             Kind::Fusion => ["F01a", "F01b", "F03a", "F07a", "F10a"],
-            Kind::Inventor | Kind::SolidWorks | Kind::Creo => {
+            Kind::Inventor | Kind::SolidWorks | Kind::Creo | Kind::Catia => {
                 ["P01a", "P01b", "P03a", "S01a", "A01a"]
             }
         }
@@ -1705,7 +1705,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             ));
             continue;
         }
-        // Inventor, SolidWorks, Creo: every year (Creo: release) is its own set of files.
+        // Inventor, SolidWorks, Creo, and CATIA: each year or release is its own flow.
         let mut years = String::new();
         let mut details = String::new();
         for y in kind.years() {
@@ -1716,29 +1716,32 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             .key();
             let on = have.contains(&fk);
             years.push_str(&format!(
-                r#"<label class="check yearbox"><input type="checkbox" name="{fk}" value="yes" data-year="{fk}"{}> <span>{y}{}</span></label>"#,
+                r#"<label class="check yearbox"><input type="checkbox" name="{fk}" value="yes" data-year="{fk}"{}> <span>{}{}</span></label>"#,
                 if on { " checked" } else { "" },
-                kind.release_year(y)
+                if kind == Kind::Catia { format!("V5-6R{y}") } else { y.to_string() },
+                kind.release_year(y).filter(|_| kind != Kind::Catia)
                     .map(|ry| format!(r#" <span class="muted">({ry})</span>"#))
                     .unwrap_or_default()
             ));
             details.push_str(&format!(
-                r#"<div class="yeardetail" data-for="{fk}"{hidden}><label for="{fk}_detail">{l} {y}: exact version <span class="muted">(optional, Help → About)</span></label><input type="text" id="{fk}_detail" name="{fk}_detail" maxlength="200" value="{d}" placeholder="{ph}"></div>"#,
+                r#"<div class="yeardetail" data-for="{fk}"{hidden}><label for="{fk}_detail">{l}: exact version <span class="muted">(optional, Help → About)</span></label><input type="text" id="{fk}_detail" name="{fk}_detail" maxlength="200" value="{d}" placeholder="{ph}"></div>"#,
                 hidden = if on { "" } else { " hidden" },
-                l = kind.label(),
+                l = App { kind, year: Some(y) }.label(),
                 d = esc(&field("details", &fk)),
                 ph = match kind {
                     Kind::Inventor => "e.g. 2025.5, build 498",
                     Kind::Creo => "e.g. 12.2.0.0",
+                    Kind::Catia => "e.g. 3DEXPERIENCE R2024x, saved as V5-6R2024",
                     _ => "e.g. 2024 SP3",
                 },
             ));
         }
         boxes.push_str(&format!(
-            r#"<div class="appcard yearcard"><b class="apphead">{l}</b><p class="muted" style="margin:4px 0 8px">Tick every {w} you'll make files in. Each {w} is its own set of files, with its own list and progress, so make each set in that {w} only.</p>
+            r#"<div class="appcard yearcard"><b class="apphead">{l}</b><p class="muted" style="margin:4px 0 8px">Tick every {w} you'll make files in.{hint} Each {w} is its own set of files, with its own list and progress, so make each set in that {w} only.</p>
 <div class="years">{years}</div><div class="appfields">{details}{tpl_field}</div></div>"#,
             l = kind.label(),
             w = kind.year_word(),
+            hint = if kind == Kind::Catia { " For 3DEXPERIENCE exports, choose the V5 release the files target." } else { "" },
         ));
     }
     page(
@@ -1829,7 +1832,7 @@ async fn vol_apps(
     }
     if keys.is_empty() {
         return Err(bad(
-            "Pick at least one app (and, for Inventor or SolidWorks, its year; for Creo, its release).",
+            "Pick at least one app (and, for Inventor or SolidWorks, its year; for Creo or CATIA, its release).",
         ));
     }
     let c = st.conn()?;
@@ -2046,6 +2049,7 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
                 Kind::Fusion => "Fusion 2705.1.30",
                 Kind::SolidWorks => "SolidWorks 2024 SP3",
                 Kind::Creo => "Creo Parametric 12.2.0.0",
+                Kind::Catia => "3DEXPERIENCE R2024x, saved as V5-6R2024",
             }
         );
         return Ok(Html(page(&app.label(), &top_right(&v), &body)).into_response());
@@ -2171,6 +2175,7 @@ fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
             Kind::Fusion => "right-click the body, Properties",
             Kind::SolidWorks => "Evaluate, Mass Properties",
             Kind::Creo => "Analysis, Mass Properties",
+            Kind::Catia => "Measure Inertia (Measure toolbar)",
         };
         parts.push(format!("volume {} mm³ ({where_})", num(v)));
     }
@@ -2293,7 +2298,9 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
                     .take_while(|x| !x.starts_with(TWIN_HOW)),
             );
         }
-        if base.is_some() {
+        if s.app.kind == Kind::Catia {
+            items.push(format!("Save or export it as {name} in your {folder} folder."));
+        } else if base.is_some() {
             items.push(format!("Save {name}."));
         } else {
             items.push(format!("Save as {name} in your {folder} folder."));
@@ -2347,6 +2354,8 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         items.push(format!("Change only this: <b>{twin}</b>."));
         items.push(if s.app.kind == Kind::Creo {
             format!("<i>Save a Copy</i> as {name} in the same folder.")
+        } else if s.app.kind == Kind::Catia {
+            format!("Save or export it as {name} in the same folder.")
         } else {
             format!("<i>Save As</i> {name} in the same folder.")
         });
@@ -2380,7 +2389,7 @@ fn row_ids(cell: &str) -> Vec<String> {
     out
 }
 
-/// For SolidWorks or Creo: the booklet's tool-mapping rows that this recipe needs.
+/// For SolidWorks, Creo, or CATIA: the booklet's tool-mapping rows that this recipe needs.
 fn map_items(b: &Booklet, kind: Kind, r: &crate::booklet::Recipe) -> Vec<String> {
     const STOP: [&str; 12] = [
         "plane",
@@ -3135,8 +3144,9 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         ));
         return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
     }
-    // Creo saves "p01a.prt.3", which a ".prt" filter would hide in the file picker.
-    let accept: Vec<String> = if s.app.kind == Kind::Creo {
+    // Creo numbers its saves; CATIA uses mixed-case extensions. Let both through file
+    // pickers with case-sensitive filters; the drop box and server check the extension.
+    let accept: Vec<String> = if matches!(s.app.kind, Kind::Creo | Kind::Catia) {
         vec![]
     } else {
         s.extensions().iter().map(|e| format!(".{e}")).collect()
@@ -3524,13 +3534,14 @@ pub async fn import_folder(
     Ok(out)
 }
 
-/// For a folder of (lower-case) file names, which one to import for each "id.ext": a redo saved as
+/// For a folder of file names (matched without case), which one to import for each "id.ext": a redo saved as
 /// "S03a-v2.ipt" counts as S03a, and the highest version wins over the plain name. Creo's
 /// numbered saves ("p01a.prt.3") count too, the newest save winning within a version.
 fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, String> {
     let mut best: HashMap<String, ((u32, u32), String)> = HashMap::new();
     for n in names {
-        let (plain, save) = save_number(n);
+        let lower = n.to_ascii_lowercase();
+        let (plain, save) = save_number(&lower);
         let Some((stem, ext)) = plain.rsplit_once('.') else {
             continue;
         };
@@ -5251,6 +5262,72 @@ mod tests {
     }
 
     #[test]
+    fn catia_extensions_and_imports_match_without_case() {
+        for (name, ext) in [
+            ("P01a.CATPart", "catpart"),
+            ("p01a.cAtPaRt", "catpart"),
+            ("A02a.CATProduct", "catproduct"),
+            ("a02a.catPRODUCT", "catproduct"),
+        ] {
+            assert_eq!(ext_of(name), ext);
+            let id = if ext == "catpart" { "P01a" } else { "A02a" };
+            let s = Step::parse(&format!("catia-r2024:{id}")).unwrap();
+            assert!(s.extensions().contains(&ext_of(name).as_str()));
+            assert!(same_name(name, &s.file_name(1)));
+        }
+        assert!(!same_name("P01a.CATPart", "P01a-v2.CATPart"));
+        let names: Vec<String> = [
+            "P01a.CATPart",
+            "p01a-V2.catpart",
+            "A02a.CATProduct",
+            "A02a-v3.cAtPrOdUcT",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let m = import_names(names.iter());
+        assert_eq!(m["p01a.catpart"], "p01a-V2.catpart");
+        assert_eq!(m["a02a.catproduct"], "A02a-v3.cAtPrOdUcT");
+    }
+
+    #[test]
+    fn catia_steps_use_the_tool_table_and_save_wording() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "ca", &"5".repeat(64)).unwrap();
+        let mut v = db::volunteer_by_handle(&c, "ca").unwrap().unwrap();
+        db::set_apps(&c, v.id, "catia-r2024").unwrap();
+        v.apps = "catia-r2024".into();
+        let p = progress(&c, &content, &v).unwrap();
+        for id in ["P01a", "P01b", "A02a"] {
+            let s = Step::parse(&format!("catia-r2024:{id}")).unwrap();
+            let (_, items) = step_items(&p, &s, "fixtures");
+            let text = items.join(" ");
+            assert!(
+                text.contains("Save or export it as") && text.contains(&s.file_name(1)),
+                "{text}"
+            );
+            if id == "P01a" {
+                assert!(text.contains("Part Design → Pad"));
+            }
+        }
+        let html = apps_page(&v, "");
+        assert!(html.contains("catia-r2024") && html.contains("V5-6R2024"));
+        assert!(html.contains("3DEXPERIENCE R2024x, saved as V5-6R2024"));
+        let e = Expect {
+            volume: Some(6000.0),
+            ..Default::default()
+        };
+        assert!(expect_line(Some(&e), Kind::Catia)
+            .unwrap()
+            .contains("Measure Inertia (Measure toolbar)"));
+    }
+
+    #[test]
     fn creo_save_numbers_are_not_extensions() {
         assert_eq!(ext_of("p01a.prt.3"), "prt");
         assert_eq!(ext_of("A02a.ASM.12"), "asm");
@@ -5806,6 +5883,52 @@ mod tests {
         let p = progress(&c, &content, &v).unwrap();
         assert_eq!(next(&p), None);
         assert_eq!(p.app_done(c9), 3);
+        assert!(plan_panel(&p, &v).unwrap().contains("all in"));
+        assert_eq!(oxford(&["a".into(), "b".into(), "c".into()]), "a, b, and c");
+    }
+
+    #[test]
+    fn a_catia_plan_uses_one_target_release_in_full_and_core_files_elsewhere() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "cr", &"3".repeat(64)).unwrap();
+        let mut v = db::volunteer_by_handle(&c, "cr").unwrap().unwrap();
+        db::set_apps(&c, v.id, "catia-r2024,catia-r2020,catia-r2017").unwrap();
+        v.apps = "catia-r2024,catia-r2020,catia-r2017".into();
+        let plan = Plan {
+            main: "catia-r2024".into(),
+            core: vec!["P01a".into(), "P03a".into(), "S01a".into()],
+        };
+        assert_eq!(Plan::parse(&plan.store()), Some(plan.clone()));
+        assert_eq!(Plan::parse("catia-r2099|P01a"), None);
+        db::set_setting(&c, &format!("plan_{}", v.id), &plan.store()).unwrap();
+        let other_release = App::from_key("catia-r2020").unwrap();
+        let main_release = App::from_key("catia-r2024").unwrap();
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(p.app_wanted(other_release).len(), 3);
+        assert!(
+            p.app_wanted(main_release).len() > 50,
+            "every file of the main flow"
+        );
+        let h = plan_panel(&p, &v).unwrap();
+        assert!(
+            h.contains("First, all of CATIA V5-6R2024")
+                && h.contains("CATIA V5-6R2020 and CATIA V5-6R2017")
+        );
+        assert!(h.contains("only these 3 files"));
+        // The other flows walk only their core files, then are done.
+        let next = |p: &Progress| p.next_after(other_release, None).map(|s| s.file_id());
+        assert_eq!(next(&p).as_deref(), Some("P01a"));
+        for f in ["P01a", "P03a", "S01a"] {
+            fake_upload(&c, v.id, &format!("catia-r2020:{f}"));
+        }
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(next(&p), None);
+        assert_eq!(p.app_done(other_release), 3);
         assert!(plan_panel(&p, &v).unwrap().contains("all in"));
         assert_eq!(oxford(&["a".into(), "b".into(), "c".into()]), "a, b, and c");
     }

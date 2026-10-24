@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.20</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.23</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
 <style>
 /* Layout: single reading column, recipe tables as checklists, one sticky progress bar */
 :root{
@@ -72,10 +72,10 @@ figcaption b{color:var(--fg)}
 
 <div class="wrap">
 <svg id="figdefs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9z" fill="#1d2321"/></marker><g id="lshape"><path d="M10,150 L90,150 A20,20 0 0 0 110,130 L110,30 L98,30 L98,130 A8,8 0 0 1 90,138 L10,138 Z" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5"/></g></defs></svg>
-<div class="ver">Version 1.20 · 2026-10-23</div>
+<div class="ver">Version 1.23 · 2026-10-24</div>
 <h1>CAD Fixture Recipes</h1>
-<p class="lede">Tiny Inventor, Fusion, SolidWorks, and Creo files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
-<div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">SolidWorks (any year; note which)</span><span class="chip">Creo (any release; note which)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
+<p class="lede">Tiny Inventor, Fusion, SolidWorks, Creo, and CATIA files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
+<div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">SolidWorks (any year; note which)</span><span class="chip">Creo (any release; note which)</span><span class="chip">CATIA (V5 file release; note which)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
 
 
 <h2>How to make them</h2>
@@ -381,6 +381,33 @@ figcaption b{color:var(--fg)}
 <tr><td>Insert (A05) · Tangent (A06)</td><td>Coincident axes plus Coincident faces on the hole's top (b: Distance 2) · Tangent</td></tr>
 <tr><td>Pattern Component (A07)</td><td>Pattern of the component, Direction type, 3 members, spacing 70</td></tr>
 <tr><td>Model state (A08) · View representation (A09)</td><td>Family Table: a second instance with P02a suppressed (save with the generic active) · View Manager: a Combined State "View1" with P02a hidden</td></tr>
+</tbody></table></div>
+
+<h2 id="catia">CATIA</h2>
+<p>Make the Inventor part, sheet-metal, and assembly recipes above (P, S, and A IDs, except those marked Inventor only and the omissions below) with the CATIA tools in this table. In CATIA V5, save each part as <span class="mono">P01a.CATPart</span> or <span class="mono">S02b.CATPart</span>, and each assembly as <span class="mono">A02a.CATProduct</span>. In CATIA V6 / 3DEXPERIENCE, export each part or assembly as a CATIA V5 file: Export, format CATPart / CATProduct, and pick the V5 release it targets. Choose that target release in the portal, for example V5-6R2024, and record both versions, for example “3DEXPERIENCE R2024x, saved as V5-6R2024”. Each V5 release is its own set of files. Keep the referenced CATPart files beside each CATProduct. Use millimetres, fully constrain sketches, and make every twin from its <span class="mono">a</span> file with just the one change. Leave out P14 (3D sketch), A08 (model states), and A09 (view representations): these have no plain equivalent here. If another option differs, note what you used on the card. Check volume with Measure Inertia (Measure toolbar).</p>
+<div class="tbl"><table><thead><tr><th>Recipe says</th><th>In CATIA</th></tr></thead><tbody>
+<tr><td>Planes XY · XZ · YZ (coordinates as written)</td><td>xy · zx · yz planes; keep the recipe's x, y, z coordinates and positive directions. Part Design → Sketcher for the profiles, with dimensional and geometric constraints</td></tr>
+<tr><td>Extrude (P01, P07–P09, P12, P13, P16)</td><td>Part Design → Pad; use a circle for the discs and pin, and a sketch on the end face for the boss</td></tr>
+<tr><td>Revolve (P02)</td><td>Part Design → Shaft, 360° about the sketch axis; keep the ring above XY</td></tr>
+<tr><td>Hole command (P03, P07, P08)</td><td>Part Design → Hole, Up To Last, positioned with a constrained positioning sketch (P03b: Counterbored, Ø9, depth 3)</td></tr>
+<tr><td>Fillet (P04) · Chamfer (P05) · Shell (P06)</td><td>Part Design → Edge Fillet, constant radius · Chamfer, Length1/Angle, 45° · Shell, remove the top face, inside thickness</td></tr>
+<tr><td>Rectangular / Circular Pattern (P07, P08) · Mirror (P09)</td><td>Part Design → Rectangular Pattern, Instances &amp; Spacing in both directions · Circular Pattern about Z, complete crown · Mirror of the boss about zx</td></tr>
+<tr><td>Sweep (P10)</td><td>Part Design → Rib with the circle as profile and the rounded sketch path as center curve; Sketcher → Corner for the path's R10. Plane, Normal to curve, at the path start for the circle</td></tr>
+<tr><td>Loft (P11)</td><td>Part Design → Multi-sections Solid between the square and circle sketches; use matching closing points and note the coupling option</td></tr>
+<tr><td>User parameter plate_w (P12)</td><td>Formula: create a Length parameter <span class="mono">plate_w = 20mm</span>; link the sketch width to <span class="mono">plate_w</span>, and the Pad length to <span class="mono">plate_w / 2</span></td></tr>
+<tr><td>Work plane offset (P11, P13)</td><td>Plane, Offset from plane, from xy; sketch on the resulting plane</td></tr>
+<tr><td>Appearance (P15, A10)</td><td>Properties → Graphic → Color on the part or face; in Assembly Design, set the component instance's color for A10</td></tr>
+<tr><td>Sheet Metal Defaults (thickness 2, bend R 1, K 0.44, relief round 4, gap 0.5)</td><td>Generative Sheetmetal Design → Sheet Metal Parameters: thickness 2, bend radius 1, K factor 0.44; set round corner relief size 4 and gap 0.5 where offered, and note the settings</td></tr>
+<tr><td>Face (S01) · Flange (S02, S03)</td><td>Generative Sheetmetal Design → Wall from the rectangle · Wall On Edge, height 20, angle 90°. For S03, select both edges in the same feature; note any limitation of the release</td></tr>
+<tr><td>Height datum · bend position · width (S02)</td><td>Wall On Edge: change the length reference, wall position, or limits to match the named twin, keeping the other values. Record the option used</td></tr>
+<tr><td>Hem (S04)</td><td>Generative Sheetmetal Design → Hem on the flange's free edge, toward −Y, gap 1 (b: 1.5)</td></tr>
+<tr><td>Corner relief / gap (S03) · Bend relief (S06)</td><td>Sheet Metal Parameters and the wall's bend and corner options: use the named relief shape, size, width, or gap; record the option used</td></tr>
+<tr><td>Flat Pattern, back to folded (S05)</td><td>Generative Sheetmetal Design → Unfolding, then return to the folded view before saving</td></tr>
+<tr><td>Corner Round (S07)</td><td>Generative Sheetmetal Design → Corner, on the named wall corner, radius 3; c: all four corners in the same feature</td></tr>
+<tr><td>Place parts · Ground / unground (A01)</td><td>Assembly Design → Existing Component to insert P01a and P02a · Fix on each component for a; remove the Fix constraints for b</td></tr>
+<tr><td>Mate · Flush · Angle (A02–A04)</td><td>Assembly Design → Contact with opposed orientation (A02b: Offset 5) · Coincidence with aligned orientation · Angle constraint; select the recipe's faces and record the orientation</td></tr>
+<tr><td>Insert (A05) · Tangent (A06)</td><td>Assembly Design → Coincidence of the axes plus Contact of the seating faces (A05b: Offset 2) · Contact between the cylindrical and planar faces, with the named inside or outside orientation</td></tr>
+<tr><td>Pattern Component (A07)</td><td>Assembly Design → Define Multi Instantiation of P02a, direction +X, 3 instances, spacing 70 (b: 4); keep P01a in place</td></tr>
 </tbody></table></div>
 
 <h2 id="send">Send them</h2>

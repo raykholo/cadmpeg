@@ -9,10 +9,17 @@ pub enum Kind {
     Fusion,
     SolidWorks,
     Creo,
+    Catia,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Inventor, Kind::Fusion, Kind::SolidWorks, Kind::Creo];
+    pub const ALL: [Kind; 5] = [
+        Kind::Inventor,
+        Kind::Fusion,
+        Kind::SolidWorks,
+        Kind::Creo,
+        Kind::Catia,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -20,6 +27,7 @@ impl Kind {
             Kind::Fusion => "fusion",
             Kind::SolidWorks => "solidworks",
             Kind::Creo => "creo",
+            Kind::Catia => "catia",
         }
     }
 
@@ -29,6 +37,7 @@ impl Kind {
             Kind::Fusion => "Fusion",
             Kind::SolidWorks => "SolidWorks",
             Kind::Creo => "Creo",
+            Kind::Catia => "CATIA",
         }
     }
 
@@ -43,14 +52,15 @@ impl Kind {
             Kind::Inventor => (2017..=2027).rev().collect(),
             Kind::SolidWorks => (2016..=2026).rev().collect(),
             Kind::Creo => (4..=13).rev().collect(),
+            Kind::Catia => (2012..=2026).rev().collect(),
             Kind::Fusion => vec![],
         }
     }
 
-    /// What one of `years()` is called: "year", or "release" for Creo.
+    /// What one of `years()` is called: "year", or "release" for Creo and CATIA.
     pub fn year_word(self) -> &'static str {
         match self {
-            Kind::Creo => "release",
+            Kind::Creo | Kind::Catia => "release",
             _ => "year",
         }
     }
@@ -58,6 +68,7 @@ impl Kind {
     /// The year a numbered release came out, to help pick a spread: Creo 10 is 2023.
     pub fn release_year(self, n: u16) -> Option<u16> {
         match (self, n) {
+            (Kind::Catia, 2012..=2026) => Some(n),
             (Kind::Creo, 4) => Some(2017),
             (Kind::Creo, 5..=13) => Some(2013 + n),
             _ => None,
@@ -67,13 +78,13 @@ impl Kind {
     /// Made from the booklet's Inventor recipes through a table of matching tools, and
     /// checked by hand (no reader for its files yet).
     pub fn mapped(self) -> bool {
-        matches!(self, Kind::SolidWorks | Kind::Creo)
+        matches!(self, Kind::SolidWorks | Kind::Creo | Kind::Catia)
     }
 
     fn groups(self) -> &'static [char] {
         match self {
             Kind::Inventor => &['P', 'X', 'E', 'S', 'A'],
-            Kind::SolidWorks | Kind::Creo => &['P', 'S', 'A'],
+            Kind::SolidWorks | Kind::Creo | Kind::Catia => &['P', 'S', 'A'],
             Kind::Fusion => &['F'],
         }
     }
@@ -91,6 +102,7 @@ impl App {
     /// "inventor-2025", or "fusion" (and "inventor" for files from before years were kept).
     pub fn key(self) -> String {
         match self.year {
+            Some(y) if self.kind == Kind::Catia => format!("catia-r{y}"),
             Some(y) => format!("{}-{y}", self.kind.key()),
             None => self.kind.key().to_string(),
         }
@@ -99,6 +111,7 @@ impl App {
     /// "Inventor 2025", "Fusion".
     pub fn label(self) -> String {
         match self.year {
+            Some(y) if self.kind == Kind::Catia => format!("CATIA V5-6R{y}"),
             Some(y) => format!("{} {y}", self.kind.label()),
             None => self.kind.label().to_string(),
         }
@@ -108,6 +121,11 @@ impl App {
         match k.split_once('-') {
             Some((kind, year)) => {
                 let kind = Kind::from_key(kind)?;
+                let year = if kind == Kind::Catia {
+                    year.strip_prefix('r')?
+                } else {
+                    year
+                };
                 let year: u16 = year.parse().ok()?;
                 kind.years().contains(&year).then_some(App {
                     kind,
@@ -124,7 +142,9 @@ impl App {
 
     /// True if this app makes the recipe: its group, and not marked for another app only.
     pub fn makes(self, r: &Recipe) -> bool {
-        self.groups().contains(&r.group) && r.only.as_deref().is_none_or(|o| o == self.kind.label())
+        self.groups().contains(&r.group)
+            && r.only.as_deref().is_none_or(|o| o == self.kind.label())
+            && !(self.kind == Kind::Catia && matches!(r.id.as_str(), "P14" | "A08" | "A09"))
     }
 }
 
@@ -152,7 +172,7 @@ impl Step {
         self.recipe.starts_with('A') || matches!(self.recipe.as_str(), "F10" | "F12")
     }
 
-    /// Accepted file extensions (lower case), the first one is what we ask for.
+    /// Accepted file extensions (lower case). `file_name` uses canonical spelling.
     pub fn extensions(&self) -> &'static [&'static str] {
         match self.app.kind {
             Kind::Inventor if self.is_assembly() => &["iam"],
@@ -163,6 +183,8 @@ impl Step {
             Kind::SolidWorks => &["sldprt"],
             Kind::Creo if self.is_assembly() => &["asm"],
             Kind::Creo => &["prt"],
+            Kind::Catia if self.is_assembly() => &["catproduct"],
+            Kind::Catia => &["catpart"],
         }
     }
 
@@ -180,7 +202,11 @@ impl Step {
         format!(
             "{}.{}",
             self.versioned_id(version),
-            self.extensions().first().copied().unwrap_or("bin")
+            match self.app.kind {
+                Kind::Catia if self.is_assembly() => "CATProduct",
+                Kind::Catia => "CATPart",
+                _ => self.extensions().first().copied().unwrap_or("bin"),
+            }
         )
     }
 
@@ -467,6 +493,49 @@ mod tests {
         assert_eq!(Kind::Inventor.release_year(2025), None);
         let fu = App::from_key("fusion").expect("app");
         assert!(has(fu, "F20") && !has(inv, "F20") && !has(sw, "F20"));
+    }
+
+    #[test]
+    fn catia_flows_use_the_target_v5_release_and_canonical_file_names() {
+        let b = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
+        let app = App::from_key("catia-r2024").unwrap();
+        assert_eq!(app.label(), "CATIA V5-6R2024");
+        assert_eq!(app.key(), "catia-r2024");
+        assert_eq!(app.year, Some(2024));
+        assert_eq!(Kind::Catia.years(), (2012..=2026).rev().collect::<Vec<_>>());
+        assert_eq!(Kind::Catia.year_word(), "release");
+        assert_eq!(Kind::Catia.release_year(2024), Some(2024));
+        assert!(Kind::Catia.mapped());
+        for key in ["catia-r2011", "catia-r2027", "catia-2024"] {
+            assert!(App::from_key(key).is_none());
+        }
+        for (id, name, ext) in [
+            ("P01a", "P01a.CATPart", "catpart"),
+            ("S01a", "S01a.CATPart", "catpart"),
+            ("A02a", "A02a.CATProduct", "catproduct"),
+        ] {
+            let step = Step::parse(&format!("catia-r2024:{id}")).unwrap();
+            assert!(is_valid(&b, &step));
+            assert_eq!(step.file_name(1), name);
+            assert_eq!(step.extensions(), [ext]);
+        }
+        assert_eq!(
+            Step::parse("catia-r2024:A02a").unwrap().file_name(2),
+            "A02a-v2.CATProduct"
+        );
+        for id in ["P14a", "A08a", "A09a", "S08a", "X01a", "F01a"] {
+            assert!(!is_valid(
+                &b,
+                &Step::parse(&format!("catia-r2024:{id}")).unwrap()
+            ));
+        }
+        assert_eq!(
+            deps(&b, &Step::parse("catia-r2024:A05a").unwrap())
+                .iter()
+                .map(Step::key)
+                .collect::<Vec<_>>(),
+            ["catia-r2024:P03a", "catia-r2024:P16a"]
+        );
     }
 
     #[test]

@@ -28,8 +28,19 @@ pub const PER_HOUR: i64 = 20;
 /// Largest attachment: a screenshot or a CAD file, the same cap as uploads.
 pub const MAX_FILE: usize = web::MAX_CAD_BYTES;
 /// CAD files the intercom accepts as attachments (screenshots are recognised by their bytes).
-const CAD_EXTS: [&str; 10] = [
-    "ipt", "iam", "f3d", "f3z", "sldprt", "sldasm", "prt", "asm", "step", "stp",
+const CAD_EXTS: [&str; 12] = [
+    "ipt",
+    "iam",
+    "f3d",
+    "f3z",
+    "sldprt",
+    "sldasm",
+    "prt",
+    "asm",
+    "catpart",
+    "catproduct",
+    "step",
+    "stp",
 ];
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -343,7 +354,7 @@ async fn vol_send(State(st): St, Path(token): Path<String>, mp: Multipart) -> R 
         if !ok {
             return Err(AppError(
                 StatusCode::BAD_REQUEST,
-                "Attach a screenshot (PNG, JPEG, GIF, WebP) or a CAD file (.ipt, .iam, .f3d, .f3z, .sldprt, .sldasm, .prt, .asm, .step).".into(),
+                "Attach a screenshot (PNG, JPEG, GIF, or WebP) or a CAD file (.ipt, .iam, .f3d, .f3z, .sldprt, .sldasm, .prt, .asm, .CATPart, .CATProduct, or .step).".into(),
             ));
         }
         let dir = st
@@ -1004,11 +1015,24 @@ async fn admin_file(State(st): St, Path((atoken, mid)): Path<(String, i64)>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use axum::body::Body;
     use axum::http::Request;
     use futures_util::StreamExt;
     use std::sync::{Mutex, RwLock};
     use tower::ServiceExt;
+
+    #[test]
+    fn catia_attachments_match_extensions_without_case() {
+        for name in [
+            "P01a.CATPart",
+            "P01a.catpart",
+            "A02a.CATProduct",
+            "A02a.cAtPrOdUcT",
+        ] {
+            assert!(CAD_EXTS.contains(&web::ext_of(name).as_str()));
+        }
+    }
 
     fn state(dir: &std::path::Path) -> Arc<AppState> {
         let booklet_path = std::path::PathBuf::from("../recipes.html");
