@@ -18,6 +18,7 @@ use tokio::{
 };
 
 const OUTPUT_CAP: usize = 4 * 1024 * 1024;
+const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
 const DOWNLOAD_CAP: u64 = 100 * 1024 * 1024;
 type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
@@ -332,7 +333,73 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
     a.seconds = start.elapsed().as_secs_f64();
     Ok(a)
 }
+// cadmpeg counts exact topology separately from tessellations. FACETED_BREP is
+// decoded as an ordinary Solid, without a distinguishing loss or measurement kind.
+// Only for that missing distinction (or a refusal without counts), inspect names.
+// Require the complete bounded exchange so an exact body beyond the cap cannot hide.
+fn mesh_only_step(path: &Path) -> Result<bool> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    fs::File::open(path)?
+        .take((OUTPUT_CAP + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > OUTPUT_CAP {
+        return Ok(false);
+    }
+    // Remove literals and comments before looking at section or entity names.
+    let stripped = regex::Regex::new(r"(?s)'(?:''|[^'])*'|/\*.*?\*/")
+        .expect("fixed regex")
+        .replace_all(std::str::from_utf8(&bytes).unwrap_or(""), " ")
+        .to_ascii_uppercase();
+    if !stripped.trim_start().starts_with("ISO-10303-21;")
+        || !stripped.trim_end().ends_with("END-ISO-10303-21;")
+    {
+        return Ok(false);
+    }
+    let sections = regex::Regex::new(r"(?s)\bDATA\s*(?:\([^;]*\))?\s*;(.*?)\bENDSEC\s*;")
+        .expect("fixed regex");
+    let records = regex::Regex::new(r"(?s)#\s*[0-9]+\s*=([^;]*);").expect("fixed regex");
+    let names = regex::Regex::new(r"\b([A-Z][A-Z0-9_]*)\s*\(").expect("fixed regex");
+    let mut mesh = false;
+    let mut exact = false;
+    for section in sections.captures_iter(&stripped) {
+        for record in records.captures_iter(&section[1]) {
+            let entities: BTreeSet<_> = names
+                .captures_iter(&record[1])
+                .map(|c| c[1].to_owned())
+                .collect();
+            let faceted = entities.contains("FACETED_BREP");
+            mesh |= faceted
+                || entities.iter().any(|n| {
+                    n.starts_with("TESSELLATED_")
+                        || n.starts_with("TRIANGULATED_")
+                        || n == "COMPLEX_TRIANGULATED_FACE"
+                        || n == "COMPLEX_TRIANGULATED_SURFACE_SET"
+                });
+            exact |= !faceted
+                && entities.iter().any(|n| {
+                    matches!(
+                        n.as_str(),
+                        "MANIFOLD_SOLID_BREP"
+                            | "BREP_WITH_VOIDS"
+                            | "ADVANCED_BREP_SHAPE_REPRESENTATION"
+                            | "ADVANCED_FACE"
+                            | "SHELL_BASED_SURFACE_MODEL"
+                            | "FACE_BASED_SURFACE_MODEL"
+                            | "MANIFOLD_SURFACE_SHAPE_REPRESENTATION"
+                            | "GEOMETRIC_CURVE_SET"
+                            | "EDGE_BASED_WIREFRAME_MODEL"
+                    )
+                });
+        }
+    }
+    Ok(mesh && !exact)
+}
+
 fn verdict(native: &Analysis, step: Option<&Analysis>) -> (&'static str, String) {
+    if step.is_some_and(|s| s.bodies == 0.) {
+        return ("partial", TESSELLATED_REASON.into());
+    }
     if native.errors > 0. {
         return (
             "partial",
@@ -456,6 +523,8 @@ struct Pair {
     has_step: bool,
     step_sha256: Option<String>,
     step_size: Option<u64>,
+    #[serde(default, rename = "step_schema")]
+    _step_schema: Option<String>,
 }
 // The current list API omits metrics. Keep a bounded, private fallback across timer runs.
 // Both services hold the same flock, so atomic replacement needs no second lock.
@@ -616,21 +685,41 @@ async fn row(portal: &Portal, config: &Config, pair: &Pair, rev: &str) -> Result
     }
     let native = analyze(config, &scratch.0, &native_name).await?;
     let step = if pair.has_step {
-        match analyze(config, &scratch.0, "reference.step").await {
-            Ok(a) => Some(a),
-            Err(Error::File(s)) if s != "too large to check here" && s != "output limit" => {
-                let mut r = Report::new("partial", "STEP unreadable", rev);
-                r.add("native", &native);
-                return Ok(r);
-            }
-            Err(e) => return Err(e),
-        }
+        Some(analyze(config, &scratch.0, "reference.step").await)
     } else {
         None
     };
-    let (status, reason) = verdict(&native, step.as_ref());
+    pair_report(&native, step, &scratch.0.join("reference.step"), rev)
+}
+fn pair_report(
+    native: &Analysis,
+    step: Option<Result<Analysis>>,
+    step_path: &Path,
+    rev: &str,
+) -> Result<Report> {
+    let step = match step {
+        Some(Ok(a)) => Some(a),
+        Some(Err(Error::File(s))) if s != "too large to check here" && s != "output limit" => {
+            let reason = if mesh_only_step(step_path)? {
+                TESSELLATED_REASON
+            } else {
+                "STEP unreadable"
+            };
+            let mut report = Report::new("partial", reason, rev);
+            report.add("native", native);
+            return Ok(report);
+        }
+        Some(Err(e)) => return Err(e),
+        None => None,
+    };
+    let (status, reason) =
+        if step.as_ref().is_some_and(|s| s.bodies > 0.) && mesh_only_step(step_path)? {
+            ("partial", TESSELLATED_REASON.into())
+        } else {
+            verdict(native, step.as_ref())
+        };
     let mut report = Report::new(status, &reason, rev);
-    report.add("native", &native);
+    report.add("native", native);
     if let Some(a) = step {
         report.add("step", &a);
     }
@@ -659,11 +748,8 @@ async fn run() -> Result<()> {
         fs::copy(&args[2], scratch.0.join("native.step"))?;
         fs::copy(&args[3], scratch.0.join("reference.step"))?;
         let a = analyze(&config, &scratch.0, "native.step").await?;
-        let b = analyze(&config, &scratch.0, "reference.step").await?;
-        let (status, reason) = verdict(&a, Some(&b));
-        let mut r = Report::new(status, &reason, rev);
-        r.add("native", &a);
-        r.add("step", &b);
+        let b = analyze(&config, &scratch.0, "reference.step").await;
+        let r = pair_report(&a, Some(b), &scratch.0.join("reference.step"), rev)?;
         println!(
             "{}",
             serde_json::to_string(&r).map_err(|_| Error::Retry("json"))?

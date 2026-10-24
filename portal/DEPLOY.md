@@ -297,8 +297,14 @@ seconds, distinct loss codes, a short reason, and cadmpeg version (including the
 revision when available). Losses alone do not lower a verdict. Check findings lower it to
 `partial`; equal bodies/faces, volume within 0.1% of STEP, and extents within
 `max(0.01 mm, 1e-5 * STEP diagonal)` pass. Unavailable comparison quantities are partial.
-No STEP is graded on native check findings alone, with `no STEP reference`; unreadable STEP
-is partial. Native detection/decode errors, hash mismatches, and output limits fail. Memory kills,
+A STEP with zero decoded exact bodies, or only tessellated/mesh geometry (including
+`FACETED_BREP`), is `partial` with `tessellated STEP: no exact geometry to compare`;
+native metrics are retained. Detection uses cadmpeg's exact body count. Where cadmpeg
+provides no distinguishing signal (notably faceted solids), a scan of DATA entity names
+is limited to 4 MiB; strings/comments and schema hints do not determine the verdict.
+Optional list field `step_schema` is accepted and never posted back.
+No STEP is graded on native check findings alone, with `no STEP reference`; truly unreadable STEP
+is `partial` with `STEP unreadable`. Native detection/decode errors, hash mismatches, and output limits fail. Memory kills,
 resource-limit refusals, and allocation failures fail with `too large to check here`, including
 when analyzing STEP. Only timeouts and transient host load / portal HTTP errors requeue with
 `new`: `requeued 1/3: timeout`, then `requeued 2/3: timeout`; the third timeout fails with
