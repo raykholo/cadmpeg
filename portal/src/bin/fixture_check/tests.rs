@@ -95,7 +95,7 @@ fn error_classes_are_fixed() {
     );
     assert!(matches!(
         refusal(&json!({"refusal":{"code":"resource_limit"}})),
-        Error::Retry("resource limit")
+        Error::File(s) if s == "too large to check here"
     ));
 }
 #[test]
@@ -117,8 +117,9 @@ async fn child_limits_output_and_deadlines() {
     let mut config = Config {
         cadmpeg: "/bin/sh".into(),
         scratch: env::temp_dir(),
+        state: scratch.0.clone(),
         timeout: Duration::from_secs(1),
-        memory: 4 * 1024 * 1024 * 1024,
+        memory: 1200 * 1024 * 1024,
         cap: 20,
         recheck: false,
     };
@@ -126,10 +127,10 @@ async fn child_limits_output_and_deadlines() {
     assert!(ok);
     let text = String::from_utf8(out).unwrap();
     let nums: Vec<_> = text.split_whitespace().collect();
-    assert_eq!(nums, ["4194304", "10"]);
+    assert_eq!(nums, ["1228800", "10"]);
     assert!(matches!(
         invoke(&config, &scratch.0, &["-c", "head -c 5000000 /dev/zero"]).await,
-        Err(Error::Retry("output limit"))
+        Err(Error::File(s)) if s == "output limit"
     ));
     config.timeout = Duration::from_millis(100);
     let start = Instant::now();
@@ -138,4 +139,64 @@ async fn child_limits_output_and_deadlines() {
         Err(Error::Retry("timeout"))
     ));
     assert!(start.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn retries_persist_and_stop_at_three() {
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let mut pair: Pair = serde_json::from_value(json!({"id":42,"native_ext":"prt",
+        "native_sha256":"abc","native_size":3,"has_step":false}))
+    .unwrap();
+    for count in 1..=3 {
+        let mut state = RetryState::load(&scratch.0).unwrap();
+        let report = state.retry(&pair, "timeout", "test").unwrap();
+        assert_eq!(report.metrics["requeues"], f64::from(count));
+        assert_eq!(report.status, if count == 3 { "fail" } else { "new" });
+        assert_eq!(
+            report.reason,
+            if count == 3 {
+                "timed out 3 times".into()
+            } else {
+                format!("requeued {count}/3: timeout")
+            }
+        );
+    }
+    let mut state = RetryState::load(&scratch.0).unwrap();
+    assert_eq!(
+        state.retry(&pair, "timeout", "test").unwrap().status,
+        "fail"
+    );
+    pair.native_sha256 = "changed".into();
+    assert_eq!(state.count(&pair), 0);
+    assert_eq!(
+        state.retry(&pair, "http", "test").unwrap().reason,
+        "requeued 1/3: http"
+    );
+    pair.id += 1;
+    assert_eq!(state.count(&pair), 0);
+}
+
+#[tokio::test]
+async fn memory_failures_are_terminal() {
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let config = Config {
+        cadmpeg: "/bin/sh".into(),
+        scratch: scratch.0.clone(),
+        state: scratch.0.clone(),
+        timeout: Duration::from_secs(2),
+        memory: 1200 * 1024 * 1024,
+        cap: 20,
+        recheck: false,
+    };
+    for script in [
+        "kill -KILL $$",
+        "echo 'memory allocation of 123 bytes failed SECRET/PATH' >&2; exit 1",
+    ] {
+        assert!(matches!(invoke(&config, &scratch.0, &["-c", script]).await,
+            Err(Error::File(s)) if s == "too large to check here"));
+    }
+    for code in ["resource_limit", "out_of_memory", "allocation_failed"] {
+        assert!(matches!(refusal(&json!({"refusal":{"code":code}})),
+            Error::File(s) if s == "too large to check here"));
+    }
 }

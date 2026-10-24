@@ -39,6 +39,7 @@ impl From<reqwest::Error> for Error {
 struct Config {
     cadmpeg: PathBuf,
     scratch: PathBuf,
+    state: PathBuf,
     timeout: Duration,
     memory: u64,
     cap: usize,
@@ -63,8 +64,11 @@ impl Config {
             scratch: env::var_os("FIXTURE_CHECK_SCRATCH")
                 .unwrap_or_else(|| env::temp_dir().into_os_string())
                 .into(),
+            state: env::var_os("FIXTURE_CHECK_STATE")
+                .unwrap_or_else(|| "/var/lib/fixture-check".into())
+                .into(),
             timeout: Duration::from_secs(number("FIXTURE_CHECK_TIMEOUT_SECS", 300)?),
-            memory: number("FIXTURE_CHECK_MEMORY_BYTES", 4 * 1024 * 1024 * 1024)?,
+            memory: number("FIXTURE_CHECK_MEMORY_BYTES", 1200 * 1024 * 1024)?,
             cap: number("FIXTURE_CHECK_CAP", 20)?.min(1000) as usize,
             recheck: env::args().any(|s| s == "--recheck"),
         })
@@ -100,7 +104,7 @@ async fn bounded<R: AsyncRead + Unpin>(reader: R) -> Result<Vec<u8>> {
         .read_to_end(&mut bytes)
         .await?;
     if bytes.len() > OUTPUT_CAP {
-        return Err(Error::Retry("output limit"));
+        return Err(Error::File("output limit".into()));
     }
     Ok(bytes)
 }
@@ -158,14 +162,33 @@ async fn invoke(config: &Config, cwd: &Path, args: &[&str]) -> Result<(bool, Vec
         libc::kill(-(pid as i32), libc::SIGKILL);
     }
     let _ = child.wait().await;
-    let (status, out, _) = result.map_err(|_| Error::Retry("timeout"))??;
+    let (status, out, err) = result.map_err(|_| Error::Retry("timeout"))??;
     if matches!(
         status.signal(),
         Some(libc::SIGKILL | libc::SIGXCPU | libc::SIGABRT | libc::SIGSEGV)
     ) {
-        return Err(Error::Retry("resource limit"));
+        return Err(Error::File("too large to check here".into()));
+    }
+    if !status.success() && allocation_failure(&out, &err) {
+        return Err(Error::File("too large to check here".into()));
     }
     Ok((status.success(), out))
+}
+// Inspect bounded output only for fixed allocation diagnostics; never expose the text.
+fn allocation_failure(out: &[u8], err: &[u8]) -> bool {
+    [out, err].iter().any(|bytes| {
+        let text = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+        [
+            "memory allocation",
+            "cannot allocate memory",
+            "out of memory",
+            "bad_alloc",
+            "allocation failed",
+            "failed to allocate",
+        ]
+        .iter()
+        .any(|s| text.contains(s))
+    })
 }
 fn json(bytes: &[u8]) -> Result<Value> {
     serde_json::from_slice(bytes).map_err(|_| Error::File("decode invalid_json".into()))
@@ -269,8 +292,11 @@ fn parse(check: &Value, measure: &Value) -> Result<Analysis> {
 }
 fn refusal(v: &Value) -> Error {
     let r = &v["refusal"];
-    if r["code"] == "resource_limit" {
-        return Error::Retry("resource limit");
+    if matches!(
+        r["code"].as_str(),
+        Some("resource_limit" | "out_of_memory" | "allocation_failed")
+    ) {
+        return Error::File("too large to check here".into());
     }
     // Never echo decoder messages or arbitrary strings: they may contain source paths/data.
     let stage = match r["stage"].as_str() {
@@ -431,6 +457,81 @@ struct Pair {
     step_sha256: Option<String>,
     step_size: Option<u64>,
 }
+// The current list API omits metrics. Keep a bounded, private fallback across timer runs.
+// Both services hold the same flock, so atomic replacement needs no second lock.
+struct RetryState {
+    path: PathBuf,
+    counts: BTreeMap<String, u8>,
+}
+impl RetryState {
+    fn load(root: &Path) -> Result<Self> {
+        fs::create_dir_all(root)?;
+        let path = root.join("requeues.json");
+        let counts = match fs::File::open(&path) {
+            Ok(file) => {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(
+                    &mut std::io::Read::take(file, (OUTPUT_CAP + 1) as u64),
+                    &mut bytes,
+                )?;
+                if bytes.len() > OUTPUT_CAP {
+                    return Err(Error::Retry("state limit"));
+                }
+                serde_json::from_slice(&bytes).map_err(|_| Error::Retry("state invalid"))?
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(e) => return Err(e.into()),
+        };
+        Ok(Self { path, counts })
+    }
+    fn key(pair: &Pair) -> String {
+        format!(
+            "{}:{:x}",
+            pair.id,
+            Sha256::digest(pair.native_sha256.to_ascii_lowercase())
+        )
+    }
+    fn count(&self, pair: &Pair) -> u8 {
+        self.counts
+            .get(&Self::key(pair))
+            .copied()
+            .unwrap_or(0)
+            .min(3)
+    }
+    fn retry(&mut self, pair: &Pair, class: &str, rev: &str) -> Result<Report> {
+        let key = Self::key(pair);
+        if self.counts.len() >= 10_000 && !self.counts.contains_key(&key) {
+            return Err(Error::Retry("state limit"));
+        }
+        let count = (self.count(pair) + 1).min(3);
+        self.counts.insert(key, count);
+        let bytes = serde_json::to_vec(&self.counts).map_err(|_| Error::Retry("state json"))?;
+        let temporary = self.path.with_extension("new");
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        std::io::Write::write_all(&mut file, &bytes)?;
+        file.sync_all()?;
+        fs::rename(temporary, &self.path)?;
+        fs::File::open(self.path.parent().ok_or(Error::Retry("state path"))?)?.sync_all()?;
+        let reason = if count == 3 {
+            if class == "timeout" {
+                "timed out 3 times".into()
+            } else {
+                format!("failed after 3 attempts: {class}")
+            }
+        } else {
+            format!("requeued {count}/3: {class}")
+        };
+        let mut report = Report::new(if count == 3 { "fail" } else { "new" }, &reason, rev);
+        report.metrics.insert("requeues".into(), count.into());
+        Ok(report)
+    }
+}
 #[derive(Deserialize)]
 struct Pairs {
     pairs: Vec<Pair>,
@@ -517,7 +618,7 @@ async fn row(portal: &Portal, config: &Config, pair: &Pair, rev: &str) -> Result
     let step = if pair.has_step {
         match analyze(config, &scratch.0, "reference.step").await {
             Ok(a) => Some(a),
-            Err(Error::File(_)) => {
+            Err(Error::File(s)) if s != "too large to check here" && s != "output limit" => {
                 let mut r = Report::new("partial", "STEP unreadable", rev);
                 r.add("native", &native);
                 return Ok(r);
@@ -601,6 +702,7 @@ async fn run() -> Result<()> {
     } else {
         vec!["new"]
     };
+    let mut state = RetryState::load(&config.state)?;
     let mut seen = BTreeSet::new();
     let mut count = 0;
     for status in statuses {
@@ -633,30 +735,45 @@ async fn run() -> Result<()> {
             count += 1;
             let result = async {
                 portal
-                    .post(pair.id, &Report::new("checked", "", rev))
+                    .post(pair.id, &{
+                        let mut claim = Report::new("checked", "", rev);
+                        claim
+                            .metrics
+                            .insert("requeues".into(), state.count(&pair).into());
+                        claim
+                    })
                     .await?;
                 row(&portal, &config, &pair, rev).await
             }
             .await;
-            let report = match result {
+            let mut report = match result {
                 Ok(r) => r,
                 Err(Error::File(s)) => Report::new("fail", &s, rev),
-                Err(Error::Retry(s)) => Report::new("new", &format!("requeued: {s}"), rev),
+                Err(Error::Retry(s)) => state.retry(
+                    &pair,
+                    match s {
+                        "timeout" => "timeout",
+                        "http" => "http",
+                        _ => "host load",
+                    },
+                    rev,
+                )?,
             };
-            if portal.post(pair.id, &report).await.is_err() {
-                // A failed final POST may have reached the server. Replace it with a retry
-                // result; bound retries so an unavailable portal does not hold the service.
-                let retry = Report::new("new", "requeued: http", rev);
-                let mut delivered = false;
-                for _ in 0..3 {
-                    if portal.post(pair.id, &retry).await.is_ok() {
-                        delivered = true;
-                        break;
-                    }
+            report
+                .metrics
+                .entry("requeues".into())
+                .or_insert(state.count(&pair).into());
+            // Re-send the identical result: a lost response may follow a successful update.
+            // Delivery retries do not consume another per-row processing attempt.
+            let mut delivered = false;
+            for _ in 0..3 {
+                if portal.post(pair.id, &report).await.is_ok() {
+                    delivered = true;
+                    break;
                 }
-                if !delivered {
-                    return Err(Error::Retry("status delivery"));
-                }
+            }
+            if !delivered {
+                return Err(Error::Retry("status delivery"));
             }
         }
     }

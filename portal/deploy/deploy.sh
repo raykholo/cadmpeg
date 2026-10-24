@@ -106,13 +106,18 @@ sync_checkout
 # Install the independent checker without changing the portal rolling restart.
 ssh "$host" bash -s <<'EOF'
 set -euo pipefail
-id fixture-check >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin fixture-check
+changed=0
 for name in fixture-check fixture-check-recheck; do
-    sudo install -m 644 "/opt/fixture-portal/portal/deploy/$name.service" "/etc/systemd/system/$name.service"
-    sudo install -m 644 "/opt/fixture-portal/portal/deploy/$name.timer" "/etc/systemd/system/$name.timer"
+    for kind in service timer; do
+        src="/opt/fixture-portal/portal/deploy/$name.$kind"
+        dst="/etc/systemd/system/$name.$kind"
+        if ! cmp -s "$src" "$dst"; then
+            sudo install -m 644 "$src" "$dst"
+            changed=1
+        fi
+    done
 done
-sudo systemctl daemon-reload
-sudo systemctl enable --now fixture-check.timer fixture-check-recheck.timer
+if [[ $changed == 1 ]]; then sudo systemctl daemon-reload; fi
 EOF
 
 # Keep the last five releases.

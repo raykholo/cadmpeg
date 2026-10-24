@@ -15,6 +15,14 @@ use std::{
     time::Duration,
 };
 
+fn reference(mode: &str) -> &'static [u8] {
+    match mode {
+        "step_bad" => b"fail",
+        "step_memory" => b"signal",
+        _ => b"pass",
+    }
+}
+
 #[test]
 fn pair_checker_http_and_children() {
     let root = std::env::temp_dir().join(format!("checker-integration-{}", std::process::id()));
@@ -27,6 +35,7 @@ mode=$(cat "$3")
 case "$mode" in
  timeout) sleep 30;;
  signal) kill -KILL $$;;
+ allocation) echo "memory allocation of 999 bytes failed SECRET/PATH" >&2; exit 1;;
  overflow) head -c 5000000 /dev/zero; exit;;
  fail) echo '{"status":"refused","refusal":{"stage":"decode","code":"decode_failed","message":"SECRET/PATH"}}'; exit 2;;
 esac
@@ -41,8 +50,18 @@ fi
     fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(root.join("token"), "test-only-token\n").unwrap();
     let modes = [
-        "pass", "partial", "fail", "no_step", "mismatch", "timeout", "step_bad", "http",
-        "overflow", "signal",
+        "pass",
+        "partial",
+        "fail",
+        "no_step",
+        "mismatch",
+        "timeout",
+        "step_bad",
+        "http",
+        "overflow",
+        "signal",
+        "allocation",
+        "step_memory",
     ];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -105,7 +124,7 @@ fi
             let mut status = "200 OK";
             let body = if path.contains('?') {
                 if path.ends_with("status=new") {
-                    serde_json::to_vec(&json!({"pairs":modes.iter().enumerate().map(|(i,mode)|json!({"id":i+1,"native_ext":"prt","native_size":mode.len(),"native_sha256":if *mode=="mismatch" { "0".repeat(64) } else {format!("{:x}",Sha256::digest(mode.as_bytes()))},"has_step":*mode!="no_step","step_sha256":format!("{:x}",Sha256::digest(if *mode=="step_bad" {b"fail"}else{b"pass"})),"step_size":4})).collect::<Vec<_>>()})).unwrap()
+                    serde_json::to_vec(&json!({"pairs":modes.iter().enumerate().map(|(i,mode)|json!({"id":i+1,"native_ext":"prt","native_size":mode.len(),"native_sha256":if *mode=="mismatch" { "0".repeat(64) } else {format!("{:x}",Sha256::digest(mode.as_bytes()))},"has_step":*mode!="no_step","step_sha256":format!("{:x}",Sha256::digest(reference(mode))),"step_size":reference(mode).len()})).collect::<Vec<_>>()})).unwrap()
                 } else {
                     b"{\"pairs\":[]}".to_vec()
                 }
@@ -128,13 +147,7 @@ fi
                         }
                         modes[id - 1].as_bytes().to_vec()
                     }
-                    "step" => {
-                        if modes[id - 1] == "step_bad" {
-                            b"fail".to_vec()
-                        } else {
-                            b"pass".to_vec()
-                        }
-                    }
+                    "step" => reference(modes[id - 1]).to_vec(),
                     _ => panic!("unknown path"),
                 }
             };
@@ -147,22 +160,25 @@ fi
             stream.write_all(&body).unwrap();
         }
     });
-    let output = Command::new(env!("CARGO_BIN_EXE_fixture-check"))
-        .arg("--recheck")
-        .env("FIXTURE_CADMPEG", &script)
-        .env("FIXTURE_CHECK_URL", format!("http://{addr}"))
-        .env("FIXTURE_CHECK_TOKEN_FILE", root.join("token"))
-        .env("FIXTURE_CHECK_SCRATCH", &root)
-        .env("FIXTURE_CHECK_TIMEOUT_SECS", "1")
-        .output()
-        .unwrap();
+    for _ in 0..3 {
+        let output = Command::new(env!("CARGO_BIN_EXE_fixture-check"))
+            .arg("--recheck")
+            .env("FIXTURE_CADMPEG", &script)
+            .env("FIXTURE_CHECK_URL", format!("http://{addr}"))
+            .env("FIXTURE_CHECK_TOKEN_FILE", root.join("token"))
+            .env("FIXTURE_CHECK_SCRATCH", &root)
+            .env("FIXTURE_CHECK_STATE", root.join("state"))
+            .env("FIXTURE_CHECK_TIMEOUT_SECS", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
     done.store(true, Ordering::Relaxed);
     server.join().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let posts = posts.lock().unwrap();
     let expected = [
         ("pass", "matches STEP reference"),
@@ -170,11 +186,13 @@ fi
         ("fail", "decode decode_failed"),
         ("pass", "no STEP reference"),
         ("fail", "download mismatch"),
-        ("new", "requeued: timeout"),
+        ("new", "requeued 1/3: timeout"),
         ("partial", "STEP unreadable"),
-        ("new", "requeued: http"),
-        ("new", "requeued: output limit"),
-        ("new", "requeued: resource limit"),
+        ("new", "requeued 1/3: http"),
+        ("fail", "output limit"),
+        ("fail", "too large to check here"),
+        ("fail", "too large to check here"),
+        ("fail", "too large to check here"),
     ];
     for (i, (status, reason)) in expected.iter().enumerate() {
         let row: Vec<_> = posts
@@ -182,7 +200,7 @@ fi
             .filter(|(id, _)| *id == i + 1)
             .map(|(_, v)| v)
             .collect();
-        assert_eq!(row.len(), 2, "row {}", i + 1);
+        assert_eq!(row.len(), 6, "row {}", i + 1);
         assert_eq!(row[0]["status"], "checked");
         assert_eq!(row[1]["status"], *status);
         assert!(
@@ -197,6 +215,18 @@ fi
             .all(Value::is_number));
         assert!(!row[1].to_string().contains("SECRET"));
     }
+    let timeout: Vec<_> = posts
+        .iter()
+        .filter(|(id, _)| *id == 6)
+        .map(|(_, v)| v)
+        .collect();
+    assert_eq!(timeout[1]["metrics"]["requeues"].as_f64(), Some(1.0));
+    assert_eq!(timeout[3]["status"], "new");
+    assert_eq!(timeout[3]["reason"], "requeued 2/3: timeout");
+    assert_eq!(timeout[3]["metrics"]["requeues"].as_f64(), Some(2.0));
+    assert_eq!(timeout[5]["status"], "fail");
+    assert_eq!(timeout[5]["reason"], "timed out 3 times");
+    assert_eq!(timeout[5]["metrics"]["requeues"].as_f64(), Some(3.0));
     assert!(!fs::read_dir(&root).unwrap().any(|e| e
         .unwrap()
         .file_name()

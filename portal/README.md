@@ -366,6 +366,19 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
 
 ## Checker pairs API
 
+`fixture-check` is the separate one-shot worker for this API. It checks 20 new rows per run;
+`--recheck` also lists partial and failed rows. Its private system user downloads files over
+loopback, verifies hashes, runs bounded cadmpeg checks and measurements, and posts sanitized
+numeric results without opening the portal store. See [Pair intake and checking](DEPLOY.md#pair-intake-and-checking)
+for one-time setup, the owner-created token, timers, and public synthetic analysis.
+
+The child defaults to a 1200 MiB address-space limit and 300-second deadline. Both services use
+`MemoryHigh=1G`, `MemoryMax=1500M`, `OOMScoreAdjust=800`, and `CPUQuota=50%`.
+Memory failures fail with `too large to check here`. Timeout and transient host/HTTP failures
+requeue with `metrics.requeues` and a reason such as `requeued 2/3: timeout`; the third timeout
+fails with `timed out 3 times`. Retry counts persist by row ID and native hash in the shared
+`/var/lib/fixture-check` state directory because the list API omits previous results.
+
 Set `FIXTURE_CHECK_TOKEN` to a separate secret, different from `FIXTURE_BOT_TOKEN`.
 All `/api/check/` routes require `Authorization: Bearer <FIXTURE_CHECK_TOKEN>`.
 Unset, empty, missing, and wrong tokens return an empty 404 before reading the body.
@@ -380,18 +393,9 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
   Unknown rows and absent STEP files return 404.
 - `POST /api/check/pairs/<id>/status`: JSON such as
   `{"status":"pass","reason":"Opens correctly.","cadmpeg_rev":"0.6.3","metrics":{"volume":123.4},"losses":["color"]}`.
-  Status must be `checked`, `pass`, `partial`, or `fail`. Reason is one line, at most
+  Status must be `new` (requeue), `checked`, `pass`, `partial`, or `fail`. Reason is one line, at most
   300 characters. `cadmpeg_rev` is a nonempty one-line revision or version, at most 200
   characters. Metrics is an object of at most 50 numeric values, with key lengths at most
   100 characters; strings, nulls, and objects as values are rejected. Losses is at most
   50 one-line strings of at most 200 characters each. Returns 204, 400 for invalid input,
   or 404 for an unknown row. These updates never publish files.
-
-## Private native/STEP pair checks
-
-`fixture-check` is a separate one-shot worker for the token-protected `/api/check/pairs` API.
-It downloads into private temporary storage, verifies hashes, runs bounded cadmpeg checks and
-measurements, and posts sanitized numeric results. It processes 20 new rows by default;
-`--recheck` also includes partial and failed rows. It uses its own system user and never reads
-the portal store. See [Private pair checker](DEPLOY.md#private-pair-checker) for the timers,
-limits, owner-created token, and public synthetic analysis command.
