@@ -1684,11 +1684,7 @@ fn card_page(v: &Volunteer, b: &Booklet) -> String {
         checked = if cc0 { " checked" } else { "" },
         btn = if first { "Let's start" } else { "Save" }
     );
-    page(
-        if first { "Welcome" } else { "About you" },
-        if first { "" } else { "" },
-        &body,
-    )
+    page(if first { "Welcome" } else { "About you" }, "", &body)
 }
 
 #[derive(Deserialize)]
@@ -3068,6 +3064,8 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
             uses.insert(r.clone(), other);
         }
     }
+    // Keep the recursive renderer's shared inputs explicit to avoid a broader context refactor.
+    #[allow(clippy::too_many_arguments)]
     fn set_html(
         r: &str,
         depth: usize,
@@ -3098,16 +3096,17 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
         }
         h.push_str(r#"</div><div class="tfiles">"#);
         let rec = b.recipe(r);
+        let lead_in =
+            regex::Regex::new(r"^(Copy of [PSAFXE]\d\d[a-z]\.\s*|[PSAFXE]\d\d[a-z]\s*\+\s*)");
         for s in steps.iter().filter(|s| s.recipe == r) {
             let desc = if s.variant == 'a' {
                 // The recipe in brief, without the "Copy of P01a." / "S01a +" lead-in the tags show.
                 let make = rec.map(|rc| strip_tags(&rc.make_html)).unwrap_or_default();
                 let make = make.split(" Fig.").next().unwrap_or("").trim().to_string();
-                let cut = regex::Regex::new(
-                    r"^(Copy of [PSAFXE]\d\d[a-z]\.\s*|[PSAFXE]\d\d[a-z]\s*\+\s*)",
-                )
-                .map(|re| re.replace(&make, "").to_string())
-                .unwrap_or(make);
+                let cut = lead_in
+                    .as_ref()
+                    .map(|re| re.replace(&make, "").to_string())
+                    .unwrap_or(make);
                 truncate(&cut, 70)
             } else {
                 rec.and_then(|rc| rc.twins.iter().find(|t| t.letter == s.variant))
@@ -5690,17 +5689,18 @@ mod tests {
             std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
             0o600
         );
-        let c = st.conn().unwrap();
-        c.query_row("SELECT step_sha256,step_size,step_schema,status,reason,metrics,losses,cadmpeg_rev,updated FROM pairs WHERE id=1", [], |r| {
-            assert_eq!(r.get::<_, String>(0)?, format!("{:x}", Sha256::digest(step.as_bytes())));
-            assert_eq!(r.get::<_, i64>(1)?, step.len() as i64);
-            assert_eq!(r.get::<_, String>(2)?, "AP242");
-            assert_eq!(r.get::<_, String>(3)?, "new");
-            for i in 4..8 { assert!(r.get::<_, Option<String>>(i)?.is_none()); }
-            assert!(r.get::<_, i64>(8)? > 0);
-            Ok(())
-        }).unwrap();
-        drop(c);
+        {
+            let c = st.conn().unwrap();
+            c.query_row("SELECT step_sha256,step_size,step_schema,status,reason,metrics,losses,cadmpeg_rev,updated FROM pairs WHERE id=1", [], |r| {
+                assert_eq!(r.get::<_, String>(0)?, format!("{:x}", Sha256::digest(step.as_bytes())));
+                assert_eq!(r.get::<_, i64>(1)?, step.len() as i64);
+                assert_eq!(r.get::<_, String>(2)?, "AP242");
+                assert_eq!(r.get::<_, String>(3)?, "new");
+                for i in 4..8 { assert!(r.get::<_, Option<String>>(i)?.is_none()); }
+                assert!(r.get::<_, i64>(8)? > 0);
+                Ok(())
+            }).unwrap();
+        }
         let files = [("step", "part.step", step)];
         for id in [1, 2, 999] {
             let r = pair_attach(&st, id, &files, &[("discord_user_id", "98765432109876543")]).await;
