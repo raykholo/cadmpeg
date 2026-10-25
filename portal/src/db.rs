@@ -95,6 +95,27 @@ pub fn open(path: &Path) -> Res<Connection> {
         c.execute_batch("ALTER TABLE pairs ADD COLUMN step_schema TEXT")
             .map_err(e)?;
     }
+    for (col, def) in [
+        ("native_name", "TEXT"),
+        ("step_name", "TEXT"),
+        ("step_conflict", "TEXT"),
+        ("checked_at", "INTEGER"),
+    ] {
+        let has = c
+            .prepare(&format!(
+                "SELECT 1 FROM pragma_table_info('pairs') WHERE name='{col}'"
+            ))
+            .and_then(|mut s| s.exists([]))
+            .map_err(e)?;
+        if !has {
+            c.execute_batch(&format!("ALTER TABLE pairs ADD COLUMN {col} {def}"))
+                .map_err(e)?;
+            if col == "checked_at" {
+                c.execute_batch("UPDATE pairs SET checked_at=updated WHERE status!='new'")
+                    .map_err(e)?;
+            }
+        }
+    }
     // Added after the first release: the booklet version each file was made with.
     let has_booklet: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='booklet'")
@@ -128,6 +149,7 @@ pub fn open(path: &Path) -> Res<Connection> {
         ("ic_muted", "INTEGER NOT NULL DEFAULT 0"),
         ("discord_username", "TEXT"),
         ("discord_user_id", "TEXT"),
+        ("github_username", "TEXT"),
         ("contributed", "INTEGER NOT NULL DEFAULT 0"),
         ("started_ping_sent", "INTEGER NOT NULL DEFAULT 0"),
     ] {
@@ -172,6 +194,7 @@ pub struct Volunteer {
     pub last_seen: Option<i64>,
     pub discord_username: Option<String>,
     pub discord_user_id: Option<String>,
+    pub github_username: Option<String>,
     pub contributed: bool,
     pub started_ping_sent: bool,
     pub upload_count: i64,
@@ -203,11 +226,12 @@ fn vol_row(r: &rusqlite::Row) -> rusqlite::Result<Volunteer> {
         contributed: r.get::<_, i64>(11)? != 0,
         started_ping_sent: r.get::<_, i64>(12)? != 0,
         upload_count: r.get(13)?,
+        github_username: r.get(14)?,
     })
 }
 
 const VOL_COLS: &str = "id, handle, token, created, card, apps, last_seen, trusted, ic_muted, discord_username, discord_user_id, contributed, started_ping_sent,
-    (SELECT COUNT(*) FROM uploads WHERE volunteer_id=volunteers.id)";
+    (SELECT COUNT(*) FROM uploads WHERE volunteer_id=volunteers.id), github_username";
 
 pub fn volunteer_by_token(c: &Connection, token: &str) -> Res<Option<Volunteer>> {
     c.query_row(
