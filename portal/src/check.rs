@@ -256,7 +256,7 @@ fn vol_close(a: f64, b: f64) -> bool {
 fn bbox_diffs(m: &Measured, want: &[[Option<f64>; 3]; 2]) -> Vec<String> {
     const AX: [&str; 3] = ["x", "y", "z"];
     let mut out = Vec::new();
-    for i in 0..3 {
+    for (i, axis) in AX.iter().enumerate() {
         let lo = want[0][i]
             .map(|w| close(m.bbox[0][i], w, 0.02))
             .unwrap_or(true);
@@ -267,7 +267,7 @@ fn bbox_diffs(m: &Measured, want: &[[Option<f64>; 3]; 2]) -> Vec<String> {
             let fmt = |v: Option<f64>| v.map(fmt_num).unwrap_or_else(|| "…".into());
             out.push(format!(
                 "Your part spans {} {} to {}; the recipe has {} to {}.",
-                AX[i],
+                axis,
                 fmt_num(m.bbox[0][i]),
                 fmt_num(m.bbox[1][i]),
                 fmt(want[0][i]),
