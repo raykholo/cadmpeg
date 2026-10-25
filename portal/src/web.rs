@@ -5625,6 +5625,203 @@ mod tests {
         .await
     }
 
+    async fn pair_attach(
+        st: &Arc<AppState>,
+        id: i64,
+        files: &[(&str, &str, &str)],
+        fields: &[(&str, &str)],
+    ) -> Response {
+        pair_call(
+            st,
+            "POST",
+            &format!("/api/bot/pairs/{id}/step"),
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(pair_body(files, fields)),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn pairs_attach_step_success_and_conflicts() {
+        use sha2::{Digest, Sha256};
+        use std::os::unix::fs::PermissionsExt;
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().pair_inspector = Some(|prog, path, ext| {
+            if ext == "stp" {
+                assert!(std::fs::read(path).unwrap().starts_with(b"ISO-10303-21;"));
+                Ok(("STEP".into(), None))
+            } else {
+                crate::pairs::fixture_inspect(prog, path, ext)
+            }
+        });
+        let user = [("discord_user_id", "12345678901234567")];
+        let step = "ISO-10303-21; HEADER; FILE_SCHEMA(('AP242')); ENDSEC;";
+        for i in 0..10 {
+            let native = format!(r#"{{"format":"creo","version":"{i}"}}"#);
+            assert_eq!(
+                pair_upload(&st, &[("native", "part.prt", &native)], &user)
+                    .await
+                    .status(),
+                StatusCode::CREATED
+            );
+        }
+        st.conn().unwrap().execute("UPDATE pairs SET status='fail',reason='Old result.',metrics='{}',losses='[]',cadmpeg_rev='old',updated=0 WHERE id=1", []).unwrap();
+        let r = pair_attach(&st, 1, &[("step", "part.STP", step)], &user).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        let attached = pair_json(r).await;
+        assert_eq!(attached["status"], "new");
+        assert_eq!(attached["reason"], serde_json::Value::Null);
+        assert_eq!(attached["has_step"], true);
+        assert_eq!(attached["step_schema"], "AP242");
+        let get = bot_call(
+            &st,
+            "/api/bot/pairs/1?discord_user_id=12345678901234567",
+            Some("bot-secret"),
+            None,
+        )
+        .await;
+        assert_eq!(pair_json(get).await, attached);
+        let path = st.data_dir.join("pairs/1/step.step");
+        assert_eq!(std::fs::read(&path).unwrap(), step.as_bytes());
+        assert_eq!(
+            std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let c = st.conn().unwrap();
+        c.query_row("SELECT step_sha256,step_size,step_schema,status,reason,metrics,losses,cadmpeg_rev,updated FROM pairs WHERE id=1", [], |r| {
+            assert_eq!(r.get::<_, String>(0)?, format!("{:x}", Sha256::digest(step.as_bytes())));
+            assert_eq!(r.get::<_, i64>(1)?, step.len() as i64);
+            assert_eq!(r.get::<_, String>(2)?, "AP242");
+            assert_eq!(r.get::<_, String>(3)?, "new");
+            for i in 4..8 { assert!(r.get::<_, Option<String>>(i)?.is_none()); }
+            assert!(r.get::<_, i64>(8)? > 0);
+            Ok(())
+        }).unwrap();
+        drop(c);
+        let files = [("step", "part.step", step)];
+        for id in [1, 2, 999] {
+            let r = pair_attach(&st, id, &files, &[("discord_user_id", "98765432109876543")]).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND);
+            assert_eq!(pair_json(r).await["error"], "Not found.");
+        }
+        let r = pair_attach(&st, 1, &files, &user).await;
+        assert_eq!(r.status(), StatusCode::CONFLICT);
+        assert_eq!(
+            pair_json(r).await["error"],
+            "This pair already has a STEP export."
+        );
+        st.conn()
+            .unwrap()
+            .execute("UPDATE pairs SET created=created-86401 WHERE id=2", [])
+            .unwrap();
+        let r = pair_attach(&st, 2, &files, &user).await;
+        assert_eq!(r.status(), StatusCode::CONFLICT);
+        assert_eq!(pair_json(r).await["error"], "A STEP export can be added within 24 hours of sending the CAD file. Send the pair again with both files.");
+        assert!(!st.data_dir.join("pairs/2/step.step").exists());
+        assert!(std::fs::read_dir(st.data_dir.join("pairs"))
+            .unwrap()
+            .all(|e| !e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".incoming-")));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_attach_step_rejects_invalid_multipart_and_formats() {
+        let st = pair_state();
+        let user = [("discord_user_id", "12345678901234567")];
+        pair_upload(
+            &st,
+            &[("native", "part.prt", r#"{"format":"creo"}"#)],
+            &user,
+        )
+        .await;
+        let step = r#"{"format":"step"}"#;
+        for files in [
+            vec![("step", "part.prt", step)],
+            vec![("step", "part.step", r#"{"format":"creo"}"#)],
+            vec![("native", "part.prt", r#"{"format":"creo"}"#)],
+            vec![("other", "part.step", step)],
+            vec![("step", "part.step", step), ("step", "other.stp", step)],
+            vec![("step", "part.step", step), ("native", "part.prt", step)],
+            vec![],
+        ] {
+            let r = pair_attach(&st, 1, &files, &user).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+            assert!(pair_json(r).await["error"].is_string());
+        }
+        for fields in [
+            vec![],
+            vec![("discord_user_id", "invalid")],
+            vec![user[0], user[0]],
+            vec![user[0], ("note", "extra")],
+            vec![user[0], ("step", "text")],
+        ] {
+            assert_eq!(
+                pair_attach(&st, 1, &[("step", "part.step", step)], &fields)
+                    .await
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        use futures_util::StreamExt;
+        let head = "--pairs-boundary\r\nContent-Disposition: form-data; name=\"step\"; filename=\"big.step\"\r\n\r\n";
+        let chunks = std::iter::once(Ok::<_, std::io::Error>(head.as_bytes().to_vec()))
+            .chain((0..101).map(|_| Ok(vec![b'x'; 1024 * 1024])))
+            .chain(std::iter::once(Ok(b"\r\n--pairs-boundary--\r\n".to_vec())));
+        let r = pair_call(
+            &st,
+            "POST",
+            "/api/bot/pairs/1/step",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from_stream(futures_util::stream::iter(chunks).boxed()),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            pair_json(r).await["error"],
+            "Each file must be at most 100 MB."
+        );
+        assert!(!st.data_dir.join("pairs/1/step.step").exists());
+        assert_eq!(
+            std::fs::read_dir(st.data_dir.join("pairs"))
+                .unwrap()
+                .count(),
+            1
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_attach_step_uses_bot_guard() {
+        let mut st = pair_state();
+        for token in [None, Some("wrong"), Some("bot-secret")] {
+            if token == Some("bot-secret") {
+                Arc::get_mut(&mut st).unwrap().bot = None;
+            }
+            let r = pair_call(
+                &st,
+                "POST",
+                "/api/bot/pairs/1/step",
+                token,
+                "text/plain",
+                axum::body::Body::from("malformed"),
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND);
+            assert!(axum::body::to_bytes(r.into_body(), 1000)
+                .await
+                .unwrap()
+                .is_empty());
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[test]
     fn pairs_step_schema_headers() {
         for (header, expected) in [

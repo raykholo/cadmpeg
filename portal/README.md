@@ -369,6 +369,18 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   `id`, `program`, `version`, `has_step`, `step_schema`, `consent`, `status`, and `reason`, or 404
   unless that Discord user submitted the row. No download is available to the bot.
 
+- `POST /api/bot/pairs/<id>/step`: multipart with exactly `step` (one `.step` or `.stp`
+  file) and `discord_user_id` (required string of 17 to 20 digits). Uses the same
+  100 MB file limit, format verification, hashing, and STEP schema reading as intake.
+  Returns 404 for an unknown row or a different submitter, or 409 with
+  `{"error":"This pair already has a STEP export."}` if a STEP is already stored.
+  Rows older than 24 hours return 409 with
+  `{"error":"A STEP export can be added within 24 hours of sending the CAD file. Send the pair again with both files."}`.
+  Success returns 200 with the same body as GET, resets status to `new`, clears the
+  previous reason and check results, and updates the timestamp. Invalid fields or files
+  return 400, and oversized files return 413. This does not count toward the 10-pairs-a-day
+  limit; stored STEP bytes count toward a portal volunteer's storage limit.
+
 ## Checker pairs API
 
 `fixture-check` is the separate one-shot worker for this API. It checks 20 new rows per run;
