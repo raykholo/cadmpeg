@@ -19,6 +19,7 @@ use tokio::{
 
 const OUTPUT_CAP: usize = 4 * 1024 * 1024;
 const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
+const PNG_CAP: usize = 2 * 1024 * 1024;
 const DOWNLOAD_CAP: u64 = 100 * 1024 * 1024;
 type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
@@ -39,6 +40,7 @@ impl From<reqwest::Error> for Error {
 
 struct Config {
     cadmpeg: PathBuf,
+    renderer: PathBuf,
     scratch: PathBuf,
     state: PathBuf,
     timeout: Duration,
@@ -61,6 +63,9 @@ impl Config {
         Ok(Self {
             cadmpeg: env::var_os("FIXTURE_CADMPEG")
                 .unwrap_or_else(|| "/opt/fixture-portal/bin/cadmpeg".into())
+                .into(),
+            renderer: env::var_os("FIXTURE_SOLIDCRAFT_CLI")
+                .unwrap_or_else(|| "/opt/fixture-portal/bin/solidcraft-cli".into())
                 .into(),
             scratch: env::var_os("FIXTURE_CHECK_SCRATCH")
                 .unwrap_or_else(|| env::temp_dir().into_os_string())
@@ -110,7 +115,25 @@ async fn bounded<R: AsyncRead + Unpin>(reader: R) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 async fn invoke(config: &Config, cwd: &Path, args: &[&str]) -> Result<(bool, Vec<u8>)> {
-    let mut cmd = Command::new(&config.cadmpeg);
+    child(
+        &config.cadmpeg,
+        cwd,
+        args,
+        config.memory,
+        config.timeout,
+        false,
+    )
+    .await
+}
+async fn child(
+    executable: &Path,
+    cwd: &Path,
+    args: &[&str],
+    memory: u64,
+    timeout: Duration,
+    renderer: bool,
+) -> Result<(bool, Vec<u8>)> {
+    let mut cmd = Command::new(executable);
     cmd.args(args)
         .current_dir(cwd)
         .env_clear()
@@ -121,7 +144,9 @@ async fn invoke(config: &Config, cwd: &Path, args: &[&str]) -> Result<(bool, Vec
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let memory = config.memory;
+    if renderer {
+        cmd.env("SOLIDCRAFT_GPU", "cpu");
+    }
     // Only async-signal-safe syscalls between fork and exec. Give each invocation its own
     // process group so deadlines and pipe limits also terminate descendants.
     unsafe {
@@ -150,7 +175,7 @@ async fn invoke(config: &Config, cwd: &Path, args: &[&str]) -> Result<(bool, Vec
     let pid = child.id().ok_or(Error::Retry("spawn"))?;
     let stdout = child.stdout.take().ok_or(Error::Retry("pipe"))?;
     let stderr = child.stderr.take().ok_or(Error::Retry("pipe"))?;
-    let result = tokio::time::timeout(config.timeout, async {
+    let result = tokio::time::timeout(timeout, async {
         tokio::try_join!(
             async { child.wait().await.map_err(Error::from) },
             bounded(stdout),
@@ -174,6 +199,69 @@ async fn invoke(config: &Config, cwd: &Path, args: &[&str]) -> Result<(bool, Vec
         return Err(Error::File("too large to check here".into()));
     }
     Ok((status.success(), out))
+}
+// Check the bounded PNG header before sending any renderer-produced bytes.
+fn valid_png(bytes: &[u8]) -> bool {
+    bytes.len() <= PNG_CAP
+        && bytes.len() >= 33
+        && &bytes[..8] == b"\x89PNG\r\n\x1a\n"
+        && bytes[8..12] == 13_u32.to_be_bytes()
+        && &bytes[12..16] == b"IHDR"
+        && bytes[16..20] == 1200_u32.to_be_bytes()
+        && bytes[20..24] == 800_u32.to_be_bytes()
+}
+async fn preview(config: &Config, cwd: &Path, native: &str, geometry: bool) -> Result<Vec<u8>> {
+    if !geometry {
+        return Err(Error::Retry("empty geometry"));
+    }
+    let (ok, _) = invoke(config, cwd, &["convert", native, "-o", "preview.step"]).await?;
+    if !ok {
+        return Err(Error::Retry("conversion failed"));
+    }
+    let (ok, _) = child(
+        &config.renderer,
+        cwd,
+        &[
+            "snapshot",
+            "preview.step",
+            "--out",
+            "preview.png",
+            "--width",
+            "1200",
+            "--height",
+            "800",
+            "--view",
+            "iso",
+            "--no-grid",
+        ],
+        2 * 1024 * 1024 * 1024,
+        Duration::from_secs(120),
+        true,
+    )
+    .await?;
+    if !ok {
+        return Err(Error::Retry("render failed"));
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(
+            fs::File::open(cwd.join("preview.png"))?,
+            (PNG_CAP + 1) as u64,
+        ),
+        &mut bytes,
+    )?;
+    if !valid_png(&bytes) {
+        return Err(Error::Retry("invalid PNG"));
+    }
+    Ok(bytes)
+}
+fn log_preview(error: Error) {
+    // All classes originate here or in the sandbox runner; never log child output or paths.
+    let class = match error {
+        Error::Retry(s) => s,
+        Error::File(_) => "child failed",
+    };
+    eprintln!("fixture-check: preview skipped: {class}");
 }
 // Inspect bounded output only for fixed allocation diagnostics; never expose the text.
 fn allocation_failure(out: &[u8], err: &[u8]) -> bool {
@@ -506,7 +594,7 @@ impl Report {
             }
         }
         if let Some(b) = a.bbox {
-            for (k, v) in ["dx", "dy", "dz"].iter().zip(b) {
+            for (k, v) in ["x_mm", "y_mm", "z_mm"].iter().zip(b) {
                 self.metrics.insert(format!("{prefix}_bbox_{k}"), v);
             }
         }
@@ -666,7 +754,12 @@ impl Portal {
         Ok(())
     }
 }
-async fn row(portal: &Portal, config: &Config, pair: &Pair, rev: &str) -> Result<Report> {
+async fn row(
+    portal: &Portal,
+    config: &Config,
+    pair: &Pair,
+    rev: &str,
+) -> Result<(Report, Scratch, String, bool)> {
     let scratch = Scratch::new(&config.scratch)?;
     if pair.native_ext.is_empty()
         || pair.native_ext.len() > 16
@@ -689,7 +782,8 @@ async fn row(portal: &Portal, config: &Config, pair: &Pair, rev: &str) -> Result
     } else {
         None
     };
-    pair_report(&native, step, &scratch.0.join("reference.step"), rev)
+    let report = pair_report(&native, step, &scratch.0.join("reference.step"), rev)?;
+    Ok((report, scratch, native_name, native.bodies > 0.))
 }
 fn pair_report(
     native: &Analysis,
@@ -742,18 +836,47 @@ async fn run() -> Result<()> {
         return Err(Error::Retry("version"));
     }
     if args.get(1).is_some_and(|s| s == "--analyze") {
-        if args.len() != 4 {
+        if args.len() != 4 && !(args.len() == 6 && args[4] == "--out-dir") {
             return Err(Error::Retry("arguments"));
         }
-        fs::copy(&args[2], scratch.0.join("native.step"))?;
+        let extension = Path::new(&args[2])
+            .extension()
+            .and_then(|s| s.to_str())
+            .filter(|s| {
+                !s.is_empty() && s.len() <= 16 && s.bytes().all(|c| c.is_ascii_alphanumeric())
+            })
+            .unwrap_or("step");
+        let native_name = format!("native.{extension}");
+        fs::copy(&args[2], scratch.0.join(&native_name))?;
         fs::copy(&args[3], scratch.0.join("reference.step"))?;
-        let a = analyze(&config, &scratch.0, "native.step").await?;
+        let a = analyze(&config, &scratch.0, &native_name).await?;
         let b = analyze(&config, &scratch.0, "reference.step").await;
         let r = pair_report(&a, Some(b), &scratch.0.join("reference.step"), rev)?;
         println!(
             "{}",
             serde_json::to_string(&r).map_err(|_| Error::Retry("json"))?
         );
+        if let Some(out_dir) = args.get(5) {
+            fs::create_dir_all(out_dir)?;
+            fs::write(
+                Path::new(out_dir).join("result.json"),
+                serde_json::to_vec(&r).map_err(|_| Error::Retry("json"))?,
+            )?;
+            if matches!(r.status.as_str(), "pass" | "partial") {
+                match preview(&config, &scratch.0, &native_name, a.bodies > 0.).await {
+                    Ok(png) => {
+                        if let Err(e) = fs::write(Path::new(out_dir).join("preview.png"), png) {
+                            log_preview(e.into());
+                        }
+                    }
+                    Err(e) => log_preview(e),
+                }
+            } else {
+                eprintln!("fixture-check: preview skipped: verdict fail");
+            }
+        } else {
+            eprintln!("fixture-check: preview skipped: no output directory");
+        }
         return Ok(());
     }
     if args.iter().skip(1).any(|s| s != "--recheck") {
@@ -832,8 +955,12 @@ async fn run() -> Result<()> {
                 row(&portal, &config, &pair, rev).await
             }
             .await;
+            let mut preview_source = None;
             let mut report = match result {
-                Ok(r) => r,
+                Ok((r, scratch, name, geometry)) => {
+                    preview_source = Some((scratch, name, geometry));
+                    r
+                }
                 Err(Error::File(s)) => Report::new("fail", &s, rev),
                 Err(Error::Retry(s)) => state.retry(
                     &pair,
@@ -860,6 +987,32 @@ async fn run() -> Result<()> {
             }
             if !delivered {
                 return Err(Error::Retry("status delivery"));
+            }
+            if matches!(report.status.as_str(), "pass" | "partial") {
+                if let Some((scratch, name, geometry)) = preview_source {
+                    let result = async {
+                        let png = preview(&config, &scratch.0, &name, geometry).await?;
+                        let response = portal
+                            .client
+                            .post(format!(
+                                "{}/api/check/pairs/{}/preview",
+                                portal.base, pair.id
+                            ))
+                            .bearer_auth(&portal.token)
+                            .header(reqwest::header::CONTENT_TYPE, "image/png")
+                            .body(png)
+                            .send()
+                            .await?;
+                        if response.status() != reqwest::StatusCode::NO_CONTENT {
+                            return Err(Error::Retry("upload failed"));
+                        }
+                        Ok(())
+                    }
+                    .await;
+                    if let Err(e) = result {
+                        log_preview(e);
+                    }
+                }
             }
         }
     }
