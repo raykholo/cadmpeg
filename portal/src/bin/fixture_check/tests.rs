@@ -274,6 +274,30 @@ fn optional_step_schema_is_input_only() {
 }
 
 #[test]
+fn formats_without_a_geometry_reader_are_not_checkable_yet() {
+    let pair: Pair =
+        serde_json::from_value(json!({"id":1,"native_ext":"prt","native_sha256":"abc",
+        "native_size":3,"has_step":false,"program":"Creo"}))
+        .unwrap();
+    assert!(geometry_optional(&pair.program));
+    for ext in ["sldasm", "asm", "catproduct"] {
+        assert!(no_reader(ext));
+    }
+    for (ext, program) in [
+        ("prt", "Creo View"),
+        ("sat", "ACIS"),
+        ("iges", "IGES"),
+        ("ipt", "Inventor"),
+    ] {
+        assert!(!no_reader(ext));
+        assert!(!geometry_optional(program));
+    }
+    let report =
+        serde_json::to_value(Report::new("partial", NOT_CHECKABLE_REASON, "test")).unwrap();
+    assert_eq!(report["reason"], NOT_CHECKABLE_REASON);
+}
+
+#[test]
 fn pair_reports_keep_native_metrics_and_unreadable_reason() {
     let scratch = Scratch::new(&env::temp_dir()).unwrap();
     let path = scratch.0.join("reference.step");

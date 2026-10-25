@@ -16,7 +16,7 @@ server runs from a checkout of this repo.
   - `solidcraft-cli`: install version **0.22.0** at `/opt/fixture-portal/bin/solidcraft-cli`
     for checker previews, from SolidCraft's GitHub release tarball (`solidcraft-X-linux-x86_64.tar.gz`,
     built for glibc 2.35); check it against the release's `SHA256SUMS.txt`.
-  - `cadmpeg`: the VM currently has 0.6.5 at `63ebaddbeb78`, with STEP support.
+  - `cadmpeg`: the VM currently has 0.6.6 at `66550bbc598e`, with STEP, IGES, ACIS, and Creo View support.
     For updates, use its GitHub release binary (`cadmpeg-x86_64-unknown-linux-gnu.tar.xz`) when the
     fixes we need are released; otherwise main, built on aurora in a Debian 13 container
     (`docker run --rm -v SRC:/b rust:1-trixie cargo build --release -p cadmpeg`) and copied over.
@@ -221,7 +221,7 @@ The examples are in `deploy/fixture-portal.env.example`, and request shapes are 
 [the README](README.md#checker-pairs-api). Both APIs remain excluded from the public
 Caddy allowlist and are available through the tailnet address on :8443.
 
-Pair inspection reuses `FH_CADMPEG_INVENTOR=/opt/fixture-portal/bin/cadmpeg` (0.6.5 at `63ebaddbeb78`, including STEP support),
+Pair inspection reuses `FH_CADMPEG_INVENTOR=/opt/fixture-portal/bin/cadmpeg` (0.6.6 at `66550bbc598e`, including STEP, IGES, ACIS, and Creo View support),
 bubblewrap, and a 60-second timeout. Ensure `timeout`, `nice`, and `bwrap` are installed.
 The SQLite migration runs at startup. Files live under `FH_DATA/pairs/`, outside served
 paths, and the backup command includes them. Each file has a 100 MiB application cap;
@@ -320,7 +320,10 @@ provides no distinguishing signal (notably faceted solids), a scan of DATA entit
 is limited to 4 MiB; strings/comments and schema hints do not determine the verdict.
 Optional list field `step_schema` is accepted and never posted back.
 No STEP is graded on native check findings alone, with `no STEP reference`; truly unreadable STEP
-is `partial` with `STEP unreadable`. Native detection/decode errors, hash mismatches, and output limits fail. Memory kills,
+is `partial` with `STEP unreadable`. Formats with no geometry reader yet are `partial` with `not checkable yet: no geometry reader for this format`
+and get no preview: SolidWorks, Creo, and CATIA assemblies always, and Creo or NX parts when cadmpeg
+refuses them or decodes no body (a decoded body is checked as usual, so a decoder update needs no
+code change; the recheck timer picks these rows up again). Other native detection/decode errors, hash mismatches, and output limits fail. Memory kills,
 resource-limit refusals, and allocation failures fail with `too large to check here`, including
 when analyzing STEP. Only timeouts and transient host load / portal HTTP errors requeue with
 `new`: `requeued 1/3: timeout`, then `requeued 2/3: timeout`; the third timeout fails with

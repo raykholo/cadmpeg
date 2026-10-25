@@ -19,6 +19,7 @@ use tokio::{
 
 const OUTPUT_CAP: usize = 4 * 1024 * 1024;
 const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
+const NOT_CHECKABLE_REASON: &str = "not checkable yet: no geometry reader for this format";
 const PNG_CAP: usize = 2 * 1024 * 1024;
 const DOWNLOAD_CAP: u64 = 100 * 1024 * 1024;
 type Result<T> = std::result::Result<T, Error>;
@@ -619,6 +620,17 @@ struct Pair {
     step_size: Option<u64>,
     #[serde(default, rename = "step_schema")]
     _step_schema: Option<String>,
+    #[serde(default)]
+    program: String,
+}
+// The portal accepts these assemblies by container signature; cadmpeg has no reader for them.
+fn no_reader(ext: &str) -> bool {
+    matches!(ext, "sldasm" | "asm" | "catproduct")
+}
+// Creo and NX parts open in cadmpeg but may decode without geometry. A decoded body is checked
+// as usual, so a decoder update needs no change here.
+fn geometry_optional(program: &str) -> bool {
+    matches!(program, "Creo" | "NX")
 }
 // The current list API omits metrics. Keep a bounded, private fallback across timer runs.
 // Both services hold the same flock, so atomic replacement needs no second lock.
@@ -782,7 +794,29 @@ async fn row(
             .download(pair, "step", &scratch.0.join("reference.step"))
             .await?;
     }
-    let native = analyze(config, &scratch.0, &native_name).await?;
+    let not_checkable = |scratch, name| {
+        Ok((
+            Report::new("partial", NOT_CHECKABLE_REASON, rev),
+            scratch,
+            name,
+            false,
+        ))
+    };
+    if no_reader(&pair.native_ext) {
+        return not_checkable(scratch, native_name);
+    }
+    let native = match analyze(config, &scratch.0, &native_name).await {
+        Ok(a) if a.bodies > 0. || !geometry_optional(&pair.program) => a,
+        Ok(_) => return not_checkable(scratch, native_name),
+        Err(Error::File(s))
+            if geometry_optional(&pair.program)
+                && s != "too large to check here"
+                && s != "output limit" =>
+        {
+            return not_checkable(scratch, native_name)
+        }
+        Err(e) => return Err(e),
+    };
     let step = if pair.has_step {
         Some(analyze(config, &scratch.0, "reference.step").await)
     } else {
