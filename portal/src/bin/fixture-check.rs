@@ -255,13 +255,14 @@ async fn preview(config: &Config, cwd: &Path, native: &str, geometry: bool) -> R
     }
     Ok(bytes)
 }
-fn log_preview(error: Error) {
+fn log_preview(error: Error) -> &'static str {
     // All classes originate here or in the sandbox runner; never log child output or paths.
     let class = match error {
         Error::Retry(s) => s,
         Error::File(_) => "child failed",
     };
     eprintln!("fixture-check: preview skipped: {class}");
+    class
 }
 // Inspect bounded output only for fixed allocation diagnostics; never expose the text.
 fn allocation_failure(out: &[u8], err: &[u8]) -> bool {
@@ -819,6 +820,21 @@ fn pair_report(
     }
     Ok(report)
 }
+// Inputs are local status/class constants, numeric metadata, and the sanitized posted report.
+fn run_line(status: &str, http: u16, bytes: usize, seen: usize, checked: usize) -> String {
+    format!(
+        "fixture-check: list http={http} bytes={bytes} run status={status} seen={seen} checked={checked}{}",
+        if seen == 0 { " (no rows)" } else { "" }
+    )
+}
+fn pair_line(id: u64, report: &Report, elapsed: Duration, preview: &str) -> String {
+    format!(
+        "fixture-check: pair #{id} -> {} ({}) in {:.1}s, preview {preview}",
+        report.status,
+        report.reason,
+        elapsed.as_secs_f64()
+    )
+}
 async fn run() -> Result<()> {
     let config = Config::load()?;
     // A local-only analysis mode for public synthetic fixtures; never contacts the portal.
@@ -869,7 +885,9 @@ async fn run() -> Result<()> {
                             log_preview(e.into());
                         }
                     }
-                    Err(e) => log_preview(e),
+                    Err(e) => {
+                        log_preview(e);
+                    }
                 }
             } else {
                 eprintln!("fixture-check: preview skipped: verdict fail");
@@ -915,33 +933,71 @@ async fn run() -> Result<()> {
     let mut seen = BTreeSet::new();
     let mut count = 0;
     for status in statuses {
-        let bytes = portal
-            .get(&format!("/api/check/pairs?status={status}"))
+        let mut response = portal
+            .client
+            .get(format!("{}/api/check/pairs?status={status}", portal.base))
+            .bearer_auth(&portal.token)
+            .send()
             .await?;
-        if bytes
-            .content_length()
-            .is_some_and(|n| n > OUTPUT_CAP as u64)
-        {
-            return Err(Error::Retry("response limit"));
+        let http = response.status();
+        if let Some(length) = response.content_length().filter(|n| *n > OUTPUT_CAP as u64) {
+            eprintln!(
+                "fixture-check: list http={} bytes={length} run status={status} response limit",
+                http.as_u16()
+            );
+            return Err(Error::Retry(
+                if http.is_client_error() || http.is_server_error() {
+                    "http"
+                } else {
+                    "response limit"
+                },
+            ));
         }
-        let mut response = bytes;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             if bytes.len() + chunk.len() > OUTPUT_CAP {
+                eprintln!(
+                    "fixture-check: list http={} bytes={} run status={status} response limit",
+                    http.as_u16(),
+                    bytes.len() + chunk.len()
+                );
                 return Err(Error::Retry("response limit"));
             }
             bytes.extend_from_slice(&chunk);
         }
-        let pairs: Pairs =
-            serde_json::from_slice(&bytes).map_err(|_| Error::Retry("portal json"))?;
+        // Log metadata even for an HTTP error or malformed JSON, without echoing the body.
+        if http.is_client_error() || http.is_server_error() {
+            eprintln!(
+                "fixture-check: list http={} bytes={} run status={status} http error",
+                http.as_u16(),
+                bytes.len()
+            );
+            return Err(Error::Retry("http"));
+        }
+        let pairs: Pairs = serde_json::from_slice(&bytes).map_err(|_| {
+            eprintln!(
+                "fixture-check: list http={} bytes={} run status={status} invalid list",
+                http.as_u16(),
+                bytes.len()
+            );
+            Error::Retry("portal json")
+        })?;
+        let listed = pairs.pairs.len();
+        let mut checked = 0;
         for pair in pairs.pairs {
             if count >= config.cap {
+                eprintln!(
+                    "{}; cap reached",
+                    run_line(status, http.as_u16(), bytes.len(), listed, checked)
+                );
                 return Ok(());
             }
             if !seen.insert(pair.id) {
                 continue;
             }
             count += 1;
+            checked += 1;
+            let start = Instant::now();
             let result = async {
                 portal
                     .post(pair.id, &{
@@ -988,6 +1044,7 @@ async fn run() -> Result<()> {
             if !delivered {
                 return Err(Error::Retry("status delivery"));
             }
+            let mut preview_status = "skipped".to_owned();
             if matches!(report.status.as_str(), "pass" | "partial") {
                 if let Some((scratch, name, geometry)) = preview_source {
                     let result = async {
@@ -1009,12 +1066,28 @@ async fn run() -> Result<()> {
                         Ok(())
                     }
                     .await;
-                    if let Err(e) = result {
-                        log_preview(e);
-                    }
+                    preview_status = match result {
+                        Ok(()) => "ok".into(),
+                        Err(e) => {
+                            let class = log_preview(e);
+                            if config.renderer.is_file() {
+                                format!("failed ({class})")
+                            } else {
+                                "skipped".into()
+                            }
+                        }
+                    };
                 }
             }
+            eprintln!(
+                "{}",
+                pair_line(pair.id, &report, start.elapsed(), &preview_status)
+            );
         }
+        eprintln!(
+            "{}",
+            run_line(status, http.as_u16(), bytes.len(), listed, checked)
+        );
     }
     Ok(())
 }

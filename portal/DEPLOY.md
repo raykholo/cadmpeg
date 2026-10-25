@@ -273,6 +273,21 @@ sudo journalctl -u fixture-check.service --no-pager -n 20
 systemctl list-timers 'fixture-check*'
 ```
 
+Read checker stderr in journald with `sudo journalctl -u fixture-check.service` (use
+`-u fixture-check-recheck.service` for weekly rechecks). Each listed status produces a line
+such as `fixture-check: list http=200 bytes=123 run status=new seen=2 checked=2`.
+`seen` counts rows in that response; `checked` counts distinct rows handled from it, within
+the shared per-run cap. Empty lists append `(no rows)`; stopping at the cap appends
+`cap reached`. HTTP errors and invalid lists log the HTTP status and response byte count
+before the existing error line. Response bodies are never logged.
+Each delivered row logs, for example,
+`fixture-check: pair #42 -> pass (matches STEP reference) in 1.2s, preview ok`.
+The reason matches the sanitized posted reason; time includes claim, checking, status delivery,
+and preview. Preview is `skipped` for failed/requeued rows or a missing renderer, or
+`failed (CLASS)` with the existing short preview error class. Preview failures retain their
+existing separate line and do not change the verdict. Logs contain no filenames, paths,
+submitter data, or decoder messages. Run errors retain their error line and exit code 1.
+
 `fixture-check.timer` runs every ten minutes; the weekly timer runs `--recheck`, listing `new`,
 `partial`, and `fail`. Each run handles at most 20 distinct rows, claiming each with `checked`
 before downloading. Both services share a nonblocking lock, so overlapping runs do not check
