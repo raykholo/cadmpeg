@@ -6898,6 +6898,9 @@ mod tests {
             ("ipt", "inventor", "rse_db_schema", "31", "Inventor"),
             ("catpart", "catia", "last_save_version", "V5R20", "CATIA"),
             ("sldprt", "sldprt", "sw_version", "2025", "SolidWorks"),
+            ("pvz", "pvz", "file_version", "0303", "Creo View"),
+            ("smt", "sat", "file_version", "7.0", "ACIS"),
+            ("igs", "iges", "file_version", "5.3", "IGES"),
         ] {
             let data = serde_json::json!({"command":"inspect","summary":{"identity":{"classification":"classified","dialects":{"primary":{"dialect":format!("{format}:test"),"declared":{key:version}}}}}});
             std::fs::write(&file, data.to_string()).unwrap();
@@ -6908,6 +6911,20 @@ mod tests {
             assert_eq!(v.as_deref(), Some(version));
         }
         std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn pair_extensions_read_numbered_creo_saves() {
+        for (name, ext) in [
+            ("P01a.prt.3", "prt"),
+            ("a01a.ASM.12", "asm"),
+            ("P01a.CATPart", "catpart"),
+            ("part.x.3", "3"),
+            ("part.prt.", ""),
+            ("part", ""),
+        ] {
+            assert_eq!(crate::pairs::extension(name), ext);
+        }
     }
 
     fn bot_state(token: Option<&str>) -> Arc<AppState> {

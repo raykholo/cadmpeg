@@ -333,8 +333,9 @@ The nullable `step_schema` records FILE_SCHEMA from the first 64 KiB of a STEP: 
 AP214, AP242, or the raw schema name (at most 60 characters). Missing declarations stay null.
 
 Native extensions, without case sensitivity: `ipt`, `iam`, `f3d`, `f3z`, `sldprt`,
-`sldasm`, `prt`, `asm`, `catpart`, `catproduct`, `fcstd`, and `3dm`. STEP accepts `step`
-and `stp`. Each file is limited to 100 MiB (`pairs::MAX_PAIR_BYTES`); each submitter
+`sldasm`, `prt`, `asm`, `catpart`, `catproduct`, `fcstd`, `3dm`, `pvz`, `sat`, `sab`,
+`smt`, `smb`, `igs`, and `iges`. Creo's numbered saves (`p01a.prt.3`, `a01a.asm.2`) count
+as `prt` and `asm`. STEP accepts `step` and `stp`. Each file is limited to 100 MiB (`pairs::MAX_PAIR_BYTES`); each submitter
 may create 10 pairs per rolling 24 hours. Pair files count toward the existing 2 GiB
 per-volunteer cap alongside recipe uploads and intercom attachments. Notes have control
 characters stripped and must then fit on one line of at most 200 characters.

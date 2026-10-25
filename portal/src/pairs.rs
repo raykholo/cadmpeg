@@ -223,7 +223,29 @@ fn native_ext(ext: &str) -> bool {
             | "catproduct"
             | "fcstd"
             | "3dm"
+            | "pvz"
+            | "sat"
+            | "sab"
+            | "smt"
+            | "smb"
+            | "igs"
+            | "iges"
     )
+}
+/// The lower-case extension, with Creo's numbered saves (`p01a.prt.3`) read as `prt`.
+pub(crate) fn extension(filename: &str) -> String {
+    let lower = filename.to_ascii_lowercase();
+    let mut parts = lower.rsplit('.');
+    let last = parts.next().unwrap_or_default();
+    match parts.next() {
+        Some(base @ ("prt" | "asm"))
+            if !last.is_empty() && last.bytes().all(|c| c.is_ascii_digit()) =>
+        {
+            base.into()
+        }
+        Some(_) => last.into(),
+        None => String::new(),
+    }
 }
 struct UploadParts {
     temp: Temporary,
@@ -263,10 +285,7 @@ async fn read_parts(
             }
             let saved_name = clean_name(filename);
             let filename = line(filename.rsplit(['/', '\\']).next().unwrap_or(""));
-            let ext = filename
-                .rsplit_once('.')
-                .map(|(_, e)| e.to_ascii_lowercase())
-                .unwrap_or_default();
+            let ext = extension(&filename);
             if (name == "native" && !native_ext(&ext))
                 || (name == "step" && !matches!(ext.as_str(), "step" | "stp"))
             {
@@ -399,6 +418,9 @@ fn reported(v: &Value, ext: &str) -> Result<(String, Option<String>), Error> {
         "catpart" => format == "catia",
         "fcstd" => format == "fcstd",
         "3dm" => format == "rhino",
+        "pvz" => format == "pvz",
+        "sat" | "sab" | "smt" | "smb" => format == "sat",
+        "igs" | "iges" => format == "iges",
         "step" | "stp" => format == "step",
         _ => false,
     };
@@ -416,6 +438,9 @@ fn reported(v: &Value, ext: &str) -> Result<(String, Option<String>), Error> {
         "catia" => "CATIA",
         "fcstd" => "FreeCAD",
         "rhino" => "Rhino",
+        "pvz" => "Creo View",
+        "sat" => "ACIS",
+        "iges" => "IGES",
         _ => "STEP",
     };
     // cadmpeg 0.6.3 exposes verbatim version declarations on the primary dialect.
@@ -1005,7 +1030,7 @@ struct PageQuery {
 async fn portal_page(State(st): St, Path(token): Path<String>, Query(q): Query<PageQuery>) -> R {
     let v = st.volunteer(&token)?;
     let mut body = format!(
-        r#"<h1>Your own files</h1><p>{RULE} No archives, folders, or multiple native files. Each file may be at most 100 MB. You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><p>STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.</p><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>STEP</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
+        r#"<h1>Your own files</h1><p>{RULE} Formats: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), CATIA V5 (.CATPart, .CATProduct), Creo and NX (.prt, .asm, including numbered saves such as .prt.3), Creo View (.pvz), Rhino (.3dm), ACIS (.sat, .sab, .smt, .smb), FreeCAD (.FCStd), and IGES (.igs, .iges). No archives, folders, or multiple native files. Each file may be at most 100 MB. You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><p>STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.</p><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>STEP</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
     );
     let message = match q.duplicate.as_deref() {
         Some("plain") => Some("This CAD file was already sent. Your existing submission is unchanged."),
