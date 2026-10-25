@@ -3,7 +3,7 @@ use serde_json::json;
 fn reports() -> (Value, Value) {
     (
         json!({"ir_version":"8","command":"check","status":"ok","decode_report":{"losses":[{"code":{"scope":"namespaced","namespace":"step","code":"topology.test","kind":"decode_diagnostic"},"message":"private"}]},"check_report":{"findings":[{"severity":"warning","message":"private"}],"losses":[{"code":{"scope":"namespaced","namespace":"step","code":"topology.test"}}]}}),
-        json!({"ir_version":"8","command":"measure","status":"ok","measure":{"document":{"bodies":1,"faces":6,"closed_volume":{"status":"measured","value":1000,"unit":"mm³"},"bbox":{"status":"measured","min":[0,0,0],"max":[10,10,10],"unit":"mm"}}}}),
+        json!({"ir_version":"8","command":"measure","status":"ok","measure":{"document":{"bodies":1,"faces":6,"closed_volume":{"status":"measured","value":1000,"unit":"mm³"},"bbox":{"status":"measured","min":{"x":0,"y":0,"z":0},"max":{"x":10,"y":10,"z":10},"unit":"mm"}}}}),
     )
 }
 fn sample() -> Analysis {
@@ -33,6 +33,9 @@ fn cli_shapes_and_privacy() {
     assert!(!serialized.contains("private"));
     assert!(r.metrics.len() <= 50);
     assert!(r.metrics.values().all(|n| n.is_finite()));
+    m["measure"]["document"]["bbox"]["min"] = json!([0, 0, 0]);
+    m["measure"]["document"]["bbox"]["max"] = json!([10, 20, 30]);
+    assert_eq!(parse(&c, &m).unwrap().bbox, Some([10., 20., 30.]));
     m["measure"]["document"]["bbox"]["min"] = json!([-1e308, 0, 0]);
     m["measure"]["document"]["bbox"]["max"] = json!([1e308, 10, 10]);
     assert_eq!(parse(&c, &m).unwrap().bbox, None);
