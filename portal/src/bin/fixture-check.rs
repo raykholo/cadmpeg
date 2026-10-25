@@ -346,9 +346,14 @@ fn parse(check: &Value, measure: &Value) -> Result<Analysis> {
         if b["status"] != "measured" {
             return None;
         }
+        // cadmpeg writes each corner as {"x", "y", "z"}; an [x, y, z] array is also accepted.
+        let corner = |v: &Value, i: usize| match v {
+            Value::Array(_) => finite(&v[i]),
+            _ => finite(&v[["x", "y", "z"][i]]),
+        };
         let mut extents = [0.; 3];
         for (i, extent) in extents.iter_mut().enumerate() {
-            *extent = finite(&b["max"][i])? - finite(&b["min"][i])?;
+            *extent = corner(&b["max"], i)? - corner(&b["min"], i)?;
             if !extent.is_finite() || *extent < 0. {
                 return None;
             }

@@ -97,7 +97,7 @@ if [ "$1" = check ]; then
 else
  volume=1000
  [ "$mode" = partial ] && volume=1002
- echo '{"ir_version":"8","command":"measure","status":"ok","measure":{"document":{"bodies":1,"faces":6,"closed_volume":{"status":"measured","value":'"$volume"',"unit":"mm³"},"bbox":{"status":"measured","min":[0,0,0],"max":[10,10,10],"unit":"mm"}}}}'
+ echo '{"ir_version":"8","command":"measure","status":"ok","measure":{"document":{"bodies":1,"faces":6,"closed_volume":{"status":"measured","value":'"$volume"',"unit":"mm³"},"bbox":{"status":"measured","min":{"x":0,"y":0,"z":0},"max":{"x":10,"y":10,"z":10},"unit":"mm"}}}}'
 fi
 "#).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
