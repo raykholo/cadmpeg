@@ -213,15 +213,22 @@ fixture-portal invite HANDLE --discord USERNAME
 fixture-portal discord HANDLE USERNAME
 fixture-portal discord HANDLE --clear
 fixture-portal discord list
+fixture-portal github HANDLE NAME
+fixture-portal github HANDLE --clear
 fixture-portal contributed HANDLE on|off
 ```
 
 Usernames are trimmed and lower-cased. Changing a username drops its old id; setting the same
 username preserves its id. `--clear` clears both fields. `discord list` prints handle, username,
-user id, and started, one volunteer per line (`-` for unknown fields). `invite` only sets the
+user id, started, and GitHub username, one volunteer per line (`-` for unknown fields). `invite` only sets the
 username on creation; use `discord` to update an existing volunteer. `contributed HANDLE on`
 marks outside contributions; `off` removes that mark (default off). Uploads and selected programs
 still count independently.
+
+`github HANDLE NAME` sets a volunteer's GitHub username; `github HANDLE --clear`
+clears it. Names must have 1 to 39 ASCII alphanumeric characters or single hyphens,
+with no leading or trailing hyphen. `discord list` also includes the GitHub username
+as its final column, or `-` when unset.
 
 ## Intercom (team chat for trusted volunteers)
 
@@ -361,13 +368,30 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   (optional, one file), `consent` (`private` by default or `cc0`), `note` (optional),
   and `discord_user_id` (required string of 17 to 20 digits). No program or version fields.
   Returns 201, or 200 for the same submitter's existing native SHA-256, with
-  `{"id":12,"program":"Creo","version":"7.0","has_step":true,"step_schema":"AP242","consent":"private","status":"new","note_saved":true}`.
-  Duplicates return the existing row without changing consent, note, STEP, or status.
+  the full card row described below.
+  Duplicate native files from the same submitter return 200 with the normal row body
+  plus a string `duplicate`: `plain` when no STEP was supplied; `step_added` when the
+  row had no STEP and the supplied export was attached; `same_step` when the supplied
+  STEP has the stored SHA-256; or `step_conflict` when its SHA-256 differs. New rows
+  return 201 without `duplicate`. Consent and note remain unchanged on duplicates.
+  `step_added` reuses STEP verification and storage checks, stores its name and schema,
+  deletes the preview, resets status to `new`, and clears checker results. Resending
+  the pair can add a STEP at any age, without the dedicated attach route's 24-hour
+  limit. `has_step` reflects the resulting row. `plain` and `same_step` change nothing;
+  `step_conflict` keeps the first STEP and records the rejected export's SHA-256,
+  sanitized filename, and date in the nullable admin-only `step_conflict` column.
+  The own-files form uses the same handling and shows a sentence explaining the result.
   Rejection returns 400, 413 (file too large), or 429 (rate limit), with
   `{"error":"plain sentence"}`. No files are retained on rejection.
-- `GET /api/bot/pairs/<id>?discord_user_id=<id>`: returns only
-  `id`, `program`, `version`, `has_step`, `step_schema`, `consent`, `status`, and `reason`, or 404
-  unless that Discord user submitted the row. No download is available to the bot.
+- `GET /api/bot/pairs/<id>`: returns the full card row. An optional
+  `?discord_user_id=<id>` must match the submitter for Discord rows; a mismatch returns
+  404. Omitting it allows staff card reads, including portal rows.
+- `GET /api/bot/pairs?after=<id>&limit=N`: returns `{"pairs":[row,...]}` for IDs
+  greater than `after`, ascending. Default `after` is 0; default limit is 50, capped
+  at 100. A limit of 0 returns an empty list.
+- `GET /api/bot/pairs/<id>/preview`: returns the stored PNG with `Content-Type: image/png`
+  and `Cache-Control: no-store`, or 404 when absent. Native and STEP downloads remain
+  available only to the checker and admin.
 
 - `POST /api/bot/pairs/<id>/step`: multipart with exactly `step` (one `.step` or `.stp`
   file) and `discord_user_id` (required string of 17 to 20 digits). Uses the same
@@ -377,9 +401,25 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   Rows older than 24 hours return 409 with
   `{"error":"A STEP export can be added within 24 hours of sending the CAD file. Send the pair again with both files."}`.
   Success returns 200 with the same body as GET, resets status to `new`, clears the
-  previous reason and check results, and updates the timestamp. Invalid fields or files
+  previous reason, check results, and `checked_at`, deletes any old preview, stores
+  `step_name`, and updates the timestamp. Invalid fields or files
   return 400, and oversized files return 413. This does not count toward the 10-pairs-a-day
   limit; stored STEP bytes count toward a portal volunteer's storage limit.
+
+The full card row, shared by POST intake, GET, list, and attach-STEP, contains all of:
+`id`, `program`, `version`, `has_step`, `native_name`, `native_size`, `step_name`,
+`step_size`, `step_schema`, `note`, `consent`, `source`, `status`, `reason`,
+`discord_user_id`, `portal_login`, `github_username`, `created_at`, `checked_at`,
+`cadmpeg_rev`, `preview_ready`, and `metrics`. Sizes are bytes. Names are multipart
+filenames reduced to their basename, stripped of control characters, and limited to
+200 characters; existing rows keep null names. Optional fields are present as null.
+`source` is `portal` or `discord`. `portal_login` is the volunteer's handle for a
+portal row, otherwise null. `github_username` comes from that volunteer, or a volunteer
+whose Discord user ID matches a Discord row, otherwise null. Timestamps are ISO 8601
+UTC strings. `checked_at` is the last posted status other than `new`, or null if none;
+a requeue preserves it. `metrics` is the stored flat map of numbers, or null.
+`preview_ready` reports whether a preview file exists. The bot never receives an admin
+link, an admin token, or a volunteer sign-in token.
 
 ## Checker pairs API
 
@@ -411,6 +451,12 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
 - `GET /api/check/pairs/<id>/native` and `/step`: stream the stored file as
   `application/octet-stream`, with an attachment filename and `Cache-Control: no-store`.
   Unknown rows and absent STEP files return 404.
+- `POST /api/check/pairs/<id>/preview`: raw PNG body with `Content-Type: image/png`,
+  limited to 2 MiB (413 when exceeded). The PNG signature and IHDR must declare
+  1200 by 800 pixels (400 otherwise). Uses the same check-token guard as all checker
+  routes. Stores `pairs/<id>/preview.png` with mode 600 using atomic rename, replacing
+  an earlier preview, and returns 204. Unknown rows return 404. Admin Pairs lists
+  show both submitted filenames and an admin-only preview link when one is present.
 - `POST /api/check/pairs/<id>/status`: JSON such as
   `{"status":"pass","reason":"Opens correctly.","cadmpeg_rev":"0.6.3","metrics":{"volume":123.4},"losses":["color"]}`.
   Status must be `new` (requeue), `checked`, `pass`, `partial`, or `fail`. Reason is one line, at most

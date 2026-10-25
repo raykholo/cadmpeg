@@ -81,7 +81,9 @@ pub fn authorized(token: Option<&str>, headers: &HeaderMap) -> bool {
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/v/{token}/files", get(portal_page).post(portal_post))
-        .route("/api/bot/pairs", post(bot_post))
+        .route("/api/bot/pairs", get(bot_list).post(bot_post))
+        .route("/api/bot/pairs/{id}/preview", get(bot_preview))
+        .route("/api/check/pairs/{id}/preview", post(check_preview))
         .route("/api/bot/pairs/{id}", get(bot_get))
         .route("/api/bot/pairs/{id}/step", post(bot_step))
         .route("/api/check/pairs", get(check_list))
@@ -99,6 +101,7 @@ impl Drop for Temporary {
     }
 }
 struct File {
+    name: String,
     path: PathBuf,
     ext: String,
     hash: String,
@@ -117,6 +120,18 @@ fn line(s: &str) -> String {
     s.chars()
         .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
         .collect()
+}
+fn clean_name(name: &str) -> String {
+    line(name.rsplit(['/', '\\']).next().unwrap_or(""))
+        .chars()
+        .take(200)
+        .collect()
+}
+fn preview_path(st: &AppState, id: i64) -> PathBuf {
+    st.data_dir
+        .join("pairs")
+        .join(id.to_string())
+        .join("preview.png")
 }
 /// Best-effort FILE_SCHEMA extraction from a bounded STEP header. Skip comments and
 /// other quoted strings so descriptions cannot masquerade as schema declarations.
@@ -239,7 +254,6 @@ async fn read_parts(
             if (step_only && name != "step")
                 || !matches!(name.as_str(), "native" | "step")
                 || !seen_files.insert(name.clone())
-                || filename.contains(['/', '\\'])
             {
                 return Err(bad(RULE));
             }
@@ -247,6 +261,8 @@ async fn read_parts(
             if !step_only && filename.is_empty() && name == "step" {
                 continue;
             }
+            let saved_name = clean_name(filename);
+            let filename = line(filename.rsplit(['/', '\\']).next().unwrap_or(""));
             let ext = filename
                 .rsplit_once('.')
                 .map(|(_, e)| e.to_ascii_lowercase())
@@ -291,6 +307,7 @@ async fn read_parts(
             files.insert(
                 name,
                 File {
+                    name: saved_name,
                     path,
                     ext,
                     hash: format!("{:x}", hash.finalize()),
@@ -483,8 +500,19 @@ async fn inspect_file(st: &AppState, file: &File) -> Result<(String, Option<Stri
 }
 
 fn rows(c: &Connection) -> Result<Vec<Value>, String> {
-    let mut q = c.prepare("SELECT id,volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,status,reason,created,step_schema FROM pairs ORDER BY id DESC").map_err(sql)?;
-    let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+    let mut q = c.prepare("SELECT id,volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,status,reason,created,step_schema,native_name,step_name,cadmpeg_rev,metrics,
+        strftime('%Y-%m-%dT%H:%M:%SZ',created,'unixepoch') AS created_at,
+        strftime('%Y-%m-%dT%H:%M:%SZ',checked_at,'unixepoch') AS checked_at,
+        (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id) AS portal_login,
+        (SELECT github_username FROM volunteers WHERE id=pairs.volunteer_id OR
+            (pairs.source='discord' AND discord_user_id=pairs.discord_user_id) ORDER BY id LIMIT 1) AS github_username,step_conflict
+        FROM pairs ORDER BY id DESC").map_err(sql)?;
+    let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
+        "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
+        "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
+        "metrics":r.get::<_,Option<String>>(20)?.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
+        "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
+        "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -496,25 +524,76 @@ fn row(c: &Connection, id: i64) -> Result<Value, Error> {
 fn select(p: &Value, keys: &[&str]) -> Value {
     Value::Object(keys.iter().map(|k| ((*k).into(), p[*k].clone())).collect())
 }
-fn public(p: &Value, post: bool) -> Value {
+fn public(st: &AppState, p: &Value) -> Value {
     let mut v = select(
         p,
         &[
             "id",
             "program",
             "version",
-            "consent",
-            "status",
+            "native_name",
+            "native_size",
+            "step_name",
+            "step_size",
             "step_schema",
+            "note",
+            "consent",
+            "source",
+            "status",
+            "reason",
+            "discord_user_id",
+            "portal_login",
+            "github_username",
+            "created_at",
+            "checked_at",
+            "cadmpeg_rev",
+            "metrics",
         ],
     );
-    v["has_step"] = json!(!p["step_sha256"].is_null());
-    if post {
-        v["note_saved"] = json!(!p["note"].as_str().unwrap_or("").is_empty());
-    } else {
-        v["reason"] = p["reason"].clone();
+    if let Some(kind) = p.get("duplicate") {
+        v["duplicate"] = kind.clone();
     }
+    v["has_step"] = json!(!p["step_sha256"].is_null());
+    v["preview_ready"] = json!(preview_path(st, p["id"].as_i64().unwrap_or(0)).is_file());
     v
+}
+fn owns(p: &Value, volunteer: Option<i64>, discord: Option<&str>) -> bool {
+    if let Some(id) = volunteer {
+        p["volunteer_id"] == id
+    } else {
+        p["discord_user_id"].as_str() == discord
+    }
+}
+fn duplicate(
+    st: &AppState,
+    tx: rusqlite::Transaction<'_>,
+    p: &Value,
+    step: Option<&File>,
+) -> Result<Value, Error> {
+    let mut result = p.clone();
+    let kind = match step {
+        None => "plain",
+        Some(step) if p["step_sha256"].is_null() => {
+            result = attach_step(st, tx, p, step)?;
+            result["duplicate"] = json!("step_added");
+            return Ok(result);
+        }
+        Some(step) if p["step_sha256"] == step.hash => "same_step",
+        Some(step) => {
+            tx.execute(
+                "UPDATE pairs SET step_conflict=?1 WHERE id=?2",
+                params![
+                    format!("{} | {} | {}", step.hash, step.name, date(db::now())),
+                    p["id"].as_i64()
+                ],
+            )
+            .map_err(sql)?;
+            "step_conflict"
+        }
+    };
+    tx.commit().map_err(sql)?;
+    result["duplicate"] = json!(kind);
+    Ok(result)
 }
 async fn intake(
     st: &Arc<AppState>,
@@ -522,49 +601,40 @@ async fn intake(
     volunteer: Option<i64>,
 ) -> Result<(Value, bool), Error> {
     let input = read(st, mp, volunteer.is_none(), MAX_PAIR_BYTES).await?;
-    {
-        let c = st.conn()?;
-        if let Some(existing) = rows(&c)?.into_iter().find(|p| {
-            let own = if let Some(id) = volunteer {
-                p["volunteer_id"] == id
-            } else {
-                p["discord_user_id"].as_str() == input.discord.as_deref()
-            };
-            own && p["native_sha256"] == input.native.hash
-        }) {
-            return Ok((existing, false));
-        }
-    }
-    // Keep decoder concurrency bounded, and keep all filesystem cleanup in the owning task.
+    let existing = rows(&*st.conn()?)?.into_iter().find(|p| {
+        owns(p, volunteer, input.discord.as_deref()) && p["native_sha256"] == input.native.hash
+    });
+    // Keep decoder concurrency bounded, and inspect a new STEP before attaching it.
     let _permit = st
         .checks
         .acquire()
         .await
         .map_err(|_| bad("Try again later."))?;
     let native = &input.native;
-    let (program, version) = inspect_file(st, native).await?;
-    if let Some(step) = &input.step {
-        inspect_file(st, step).await?;
+    let identity = if existing.is_none() {
+        Some(inspect_file(st, native).await?)
+    } else {
+        None
+    };
+    if existing.as_ref().is_none_or(|p| p["step_sha256"].is_null()) {
+        if let Some(step) = &input.step {
+            inspect_file(st, step).await?;
+        }
     }
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
-    let own = |p: &&Value| {
-        if let Some(id) = volunteer {
-            p["volunteer_id"] == id
-        } else {
-            p["discord_user_id"].as_str() == input.discord.as_deref()
-        }
-    };
+    let own = |p: &&Value| owns(p, volunteer, input.discord.as_deref());
     let all = rows(&tx)?;
     if let Some(p) = all
         .iter()
         .filter(own)
         .find(|p| p["native_sha256"] == native.hash)
     {
-        return Ok((p.clone(), false));
+        return Ok((duplicate(st, tx, p, input.step.as_ref())?, false));
     }
+    let (program, version) = identity.ok_or_else(|| bad("Try again later."))?;
     if all
         .iter()
         .filter(own)
@@ -585,7 +655,7 @@ async fn intake(
     }
     let reason = matches!(native.ext.as_str(), "sldasm" | "asm" | "catproduct")
         .then_some("assembly, format not verified");
-    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref())]).map_err(sql)?;
+    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name)]).map_err(sql)?;
     let id = tx.last_insert_rowid();
     let dest = Temporary(st.data_dir.join("pairs").join(id.to_string()));
     std::fs::create_dir(&dest.0)?;
@@ -612,24 +682,105 @@ async fn bot_post(State(st): St, mp: Upload) -> R {
             StatusCode::OK
         },
         [(header::CACHE_CONTROL, "no-store")],
-        Json(public(&p, true)),
+        Json(public(&st, &p)),
     )
         .into_response())
 }
 #[derive(Deserialize)]
 struct DiscordQuery {
-    discord_user_id: String,
+    discord_user_id: Option<String>,
 }
 async fn bot_get(State(st): St, Path(id): Path<i64>, Query(q): Query<DiscordQuery>) -> R {
     let p = row(&*st.conn()?, id)?;
-    if p["discord_user_id"].as_str() != Some(&q.discord_user_id) {
+    if p["source"] == "discord"
+        && q.discord_user_id
+            .as_deref()
+            .is_some_and(|id| p["discord_user_id"].as_str() != Some(id))
+    {
         return Err(missing());
     }
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(public(&st, &p))).into_response())
+}
+#[derive(Deserialize)]
+struct ListQuery {
+    after: Option<i64>,
+    limit: Option<usize>,
+}
+async fn bot_list(State(st): St, Query(q): Query<ListQuery>) -> R {
+    let pairs: Vec<_> = rows(&*st.conn()?)?
+        .iter()
+        .rev()
+        .filter(|p| p["id"].as_i64().unwrap_or(0) > q.after.unwrap_or(0))
+        .take(q.limit.unwrap_or(50).min(100))
+        .map(|p| public(&st, p))
+        .collect();
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(public(&p, false)),
+        Json(json!({"pairs": pairs})),
     )
         .into_response())
+}
+const MAX_PREVIEW_BYTES: usize = 2 * 1024 * 1024;
+async fn check_preview(State(st): St, Path(id): Path<i64>, req: axum::extract::Request) -> R {
+    row(&*st.conn()?, id)?;
+    let png_type = req
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v == "image/png");
+    let bytes = axum::body::to_bytes(req.into_body(), MAX_PREVIEW_BYTES)
+        .await
+        .map_err(|_| {
+            Error(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "The preview must be at most 2 MB.".into(),
+            )
+        })?;
+    if !png_type
+        || bytes.len() < 33
+        || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+        || bytes[8..12] != 13u32.to_be_bytes()
+        || &bytes[12..16] != b"IHDR"
+        || bytes[16..20] != 1200u32.to_be_bytes()
+        || bytes[20..24] != 800u32.to_be_bytes()
+    {
+        return Err(bad("Use a 1200 by 800 PNG preview."));
+    }
+    let dest = preview_path(&st, id);
+    // The drop guard removes the private staging directory on every exit path.
+    let temp = Temporary(
+        dest.parent()
+            .ok_or_else(missing)?
+            .join(format!(".preview-{:032x}", rand::random::<u128>())),
+    );
+    tokio::fs::create_dir(&temp.0).await?;
+    let path = temp.0.join("preview.png");
+    let mut out = tokio::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .mode(0o600)
+        .open(&path)
+        .await?;
+    out.write_all(&bytes).await?;
+    out.flush().await?;
+    tokio::fs::rename(&path, &dest).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+async fn preview(st: &AppState, id: i64) -> R {
+    row(&*st.conn()?, id)?;
+    let bytes = tokio::fs::read(preview_path(st, id))
+        .await
+        .map_err(|_| missing())?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+async fn bot_preview(State(st): St, Path(id): Path<i64>) -> R {
+    preview(&st, id).await
 }
 // Check ownership before reporting either conflict, including after inspection.
 fn step_target(c: &Connection, id: i64, discord: &str) -> Result<Value, Error> {
@@ -670,12 +821,26 @@ async fn bot_step(State(st): St, Path(id): Path<i64>, mp: Upload) -> R {
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
     let p = step_target(&tx, id, discord)?;
+    let result = attach_step(&st, tx, &p, &step)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(public(&st, &result)),
+    )
+        .into_response())
+}
+fn attach_step(
+    st: &AppState,
+    tx: rusqlite::Transaction<'_>,
+    p: &Value,
+    step: &File,
+) -> Result<Value, Error> {
+    let id = p["id"].as_i64().ok_or_else(missing)?;
     if let Some(volunteer) = p["volunteer_id"].as_i64() {
         if db::bytes_for(&tx, volunteer)? + step.size > MAX_BYTES_PER_VOLUNTEER {
             return Err(bad("Your stored files would exceed the 2 GB limit."));
         }
     }
-    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,updated=?4 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id]).map_err(sql)?;
+    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
     let result = row(&tx, id)?;
     let dest = st
         .data_dir
@@ -687,11 +852,12 @@ async fn bot_step(State(st): St, Path(id): Path<i64>, mp: Upload) -> R {
         let _ = std::fs::remove_file(&dest);
         return Err(sql(e).into());
     }
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(public(&result, false)),
-    )
-        .into_response())
+    match std::fs::remove_file(preview_path(st, id)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(result)
 }
 #[derive(Deserialize)]
 struct StatusQuery {
@@ -769,6 +935,9 @@ async fn check_file(State(st): St, Path((id, file)): Path<(i64, String)>) -> R {
 }
 async fn admin_file(State(st): St, Path((token, id, file)): Path<(String, i64, String)>) -> R {
     st.admin(&token)?;
+    if file == "preview" {
+        return preview(&st, id).await;
+    }
     download(&st, id, &file).await
 }
 #[derive(Deserialize)]
@@ -810,7 +979,7 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
         .map_err(|_| bad("The status body is too large."))?;
     let u: Update = serde_json::from_slice(&bytes).map_err(|_| bad("Invalid status body."))?;
     validate(&u)?;
-    let n = st.conn()?.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6 WHERE id=?7",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id]).map_err(sql)?;
+    let n = st.conn()?.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END WHERE id=?7",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id]).map_err(sql)?;
     if n == 0 {
         return Err(missing());
     }
@@ -819,17 +988,35 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
 async fn portal_post(State(st): St, Path(token): Path<String>, mp: Upload) -> R {
     let v = st.volunteer(&token)?;
     let mp = mp.map_err(|_| bad(RULE))?;
-    intake(&st, mp, Some(v.id)).await?;
-    Ok(Redirect::to("/me/files").into_response())
+    let (p, _) = intake(&st, mp, Some(v.id)).await?;
+    let dest = p["duplicate"]
+        .as_str()
+        .map(|kind| format!("/me/files?duplicate={kind}"))
+        .unwrap_or_else(|| "/me/files".into());
+    Ok(Redirect::to(&dest).into_response())
 }
 fn text(p: &Value, key: &str) -> String {
     esc(p[key].as_str().unwrap_or(""))
 }
-async fn portal_page(State(st): St, Path(token): Path<String>) -> R {
+#[derive(Deserialize)]
+struct PageQuery {
+    duplicate: Option<String>,
+}
+async fn portal_page(State(st): St, Path(token): Path<String>, Query(q): Query<PageQuery>) -> R {
     let v = st.volunteer(&token)?;
     let mut body = format!(
         r#"<h1>Your own files</h1><p>{RULE} No archives, folders, or multiple native files. Each file may be at most 100 MB. You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><p>STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.</p><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>STEP</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
     );
+    let message = match q.duplicate.as_deref() {
+        Some("plain") => Some("This CAD file was already sent. Your existing submission is unchanged."),
+        Some("step_added") => Some("This CAD file was already sent. Your STEP export was added, and the pair will be checked again."),
+        Some("same_step") => Some("This CAD file and STEP export were already sent. Your existing submission is unchanged."),
+        Some("step_conflict") => Some("This CAD file already has a different STEP export. We kept the first export and recorded the conflict for the team."),
+        _ => None,
+    };
+    if let Some(message) = message {
+        body = format!("<p role=\"status\">{message}</p>{body}");
+    }
     for p in rows(&*st.conn()?)?
         .iter()
         .filter(|p| p["volunteer_id"] == v.id)
@@ -849,7 +1036,7 @@ async fn portal_page(State(st): St, Path(token): Path<String>) -> R {
 }
 pub fn admin_html(st: &AppState, c: &Connection) -> Result<String, String> {
     let vols = db::volunteers(c)?;
-    let mut s="<h2>Pairs</h2><div class=\"tbl\"><table><tr><th>ID</th><th>Source</th><th>Submitter</th><th>Program</th><th>Version</th><th>Consent</th><th>Status</th><th>Reason</th><th>STEP</th><th>Sizes (bytes)</th><th>Note</th><th>Files</th></tr>".to_string();
+    let mut s="<h2>Pairs</h2><div class=\"tbl\"><table><tr><th>ID</th><th>Source</th><th>Submitter</th><th>Program</th><th>Version</th><th>Consent</th><th>Status</th><th>Reason</th><th>STEP</th><th>Sizes (bytes)</th><th>Note</th><th>Native name</th><th>STEP name</th><th>STEP conflict</th><th>Files</th></tr>".to_string();
     for p in rows(c)? {
         let id = p["id"].as_i64().unwrap_or(0);
         let who = vols
@@ -858,7 +1045,12 @@ pub fn admin_html(st: &AppState, c: &Connection) -> Result<String, String> {
             .map(|v| esc(&v.handle))
             .unwrap_or_else(|| "Discord".into());
         let base = crate::web::aurl(st, &format!("/pairs/{id}"));
-        s.push_str(&format!("<tr><td>{id}</td><td>{}</td><td>{who}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td><a href=\"{base}/native\">Native</a>{}</td></tr>",text(&p,"source"),text(&p,"program"),text(&p,"version"),text(&p,"consent"),text(&p,"status"),text(&p,"reason"),esc(p["step_schema"].as_str().unwrap_or("none")),p["native_size"],p["step_size"],text(&p,"note"),if p["step_sha256"].is_null(){String::new()}else{format!(" · <a href=\"{base}/step\">STEP</a>")}));
+        let preview = if preview_path(st, id).is_file() {
+            format!(" · <small><a href=\"{base}/preview\">Preview</a></small>")
+        } else {
+            String::new()
+        };
+        s.push_str(&format!("<tr><td>{id}</td><td>{}</td><td>{who}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td><a href=\"{base}/native\">Native</a>{}{preview}</td></tr>",text(&p,"source"),text(&p,"program"),text(&p,"version"),text(&p,"consent"),text(&p,"status"),text(&p,"reason"),esc(p["step_schema"].as_str().unwrap_or("none")),p["native_size"],p["step_size"],text(&p,"note"),text(&p,"native_name"),text(&p,"step_name"),text(&p,"step_conflict"),if p["step_sha256"].is_null(){String::new()}else{format!(" · <a href=\"{base}/step\">STEP</a>")}));
     }
     s.push_str("</table></div>");
     Ok(s)

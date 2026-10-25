@@ -5666,12 +5666,13 @@ mod tests {
                 StatusCode::CREATED
             );
         }
-        st.conn().unwrap().execute("UPDATE pairs SET status='fail',reason='Old result.',metrics='{}',losses='[]',cadmpeg_rev='old',updated=0 WHERE id=1", []).unwrap();
+        st.conn().unwrap().execute("UPDATE pairs SET status='fail',reason='Old result.',metrics='{}',losses='[]',cadmpeg_rev='old',updated=0,checked_at=60 WHERE id=1", []).unwrap();
         let r = pair_attach(&st, 1, &[("step", "part.STP", step)], &user).await;
         assert_eq!(r.status(), StatusCode::OK);
         assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
         let attached = pair_json(r).await;
         assert_eq!(attached["status"], "new");
+        assert!(attached["checked_at"].is_null());
         assert_eq!(attached["reason"], serde_json::Value::Null);
         assert_eq!(attached["has_step"], true);
         assert_eq!(attached["step_schema"], "AP242");
@@ -5822,6 +5823,522 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
+    #[tokio::test]
+    async fn pairs_duplicate_intake_keeps_or_adds_step() {
+        use sha2::{Digest, Sha256};
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().pair_inspector = Some(|prog, path, ext| {
+            if std::fs::read(&path)?.starts_with(b"ISO-10303-21;") {
+                Ok(("STEP".into(), None))
+            } else {
+                crate::pairs::fixture_inspect(prog, path, ext)
+            }
+        });
+        let user = [
+            ("discord_user_id", "12345678901234567"),
+            ("note", "Original note"),
+        ];
+        let native = ("native", "part.prt", r#"{"format":"creo"}"#);
+        let step = (
+            "step",
+            "dir/export\t.stp",
+            "ISO-10303-21; HEADER; FILE_SCHEMA(('AP242')); ENDSEC;",
+        );
+        let r = pair_upload(&st, &[native], &user).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let original = pair_json(r).await;
+        assert!(original.get("duplicate").is_none());
+        let r = pair_upload(&st, &[native], &user).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let plain = pair_json(r).await;
+        assert_eq!(plain["duplicate"], "plain");
+        assert_eq!(plain["has_step"], false);
+        let mut expected = original.clone();
+        expected["duplicate"] = serde_json::json!("plain");
+        assert_eq!(plain, expected);
+        st.conn().unwrap().execute_batch("UPDATE pairs SET created=created-172800,status='fail',reason='old',metrics='{}',losses='[]',cadmpeg_rev='old',checked_at=60;").unwrap();
+        std::fs::write(st.data_dir.join("pairs/1/preview.png"), b"old preview").unwrap();
+        // A bad replacement does not clear the original check or preview.
+        assert_eq!(
+            pair_upload(&st, &[native, ("step", "bad.step", "invalid")], &user)
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert!(st.data_dir.join("pairs/1/preview.png").exists());
+        let r = pair_upload(&st, &[native, step], &user).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let added = pair_json(r).await;
+        assert_eq!(added["id"], 1);
+        assert_eq!(added["duplicate"], "step_added");
+        assert_eq!(added["has_step"], true);
+        assert_eq!(added["step_name"], "export.stp");
+        assert_eq!(added["step_schema"], "AP242");
+        assert_eq!(added["status"], "new");
+        assert_eq!(added["note"], "Original note");
+        assert_eq!(added["preview_ready"], false);
+        for key in ["reason", "metrics", "cadmpeg_rev", "checked_at"] {
+            assert!(added[key].is_null(), "{key}");
+        }
+        assert!(!st.data_dir.join("pairs/1/preview.png").exists());
+        let stored = st.data_dir.join("pairs/1/step.step");
+        assert_eq!(std::fs::read_to_string(&stored).unwrap(), step.2);
+        let r = pair_upload(&st, &[native, ("step", "renamed.stp", step.2)], &user).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let same = pair_json(r).await;
+        expected = added.clone();
+        expected["duplicate"] = serde_json::json!("same_step");
+        assert_eq!(same, expected);
+        let conflict = (
+            "step",
+            "folder/different\t.stp",
+            r#"{"format":"step","version":"different"}"#,
+        );
+        let r = pair_upload(&st, &[native, conflict], &user).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        expected["duplicate"] = serde_json::json!("step_conflict");
+        assert_eq!(pair_json(r).await, expected);
+        assert_eq!(std::fs::read_to_string(&stored).unwrap(), step.2);
+        let c = st.conn().unwrap();
+        let line: String = c
+            .query_row("SELECT step_conflict FROM pairs WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(line.contains(&format!("{:x}", Sha256::digest(conflict.2.as_bytes()))));
+        assert!(line.contains("different.stp"));
+        assert!(line.contains(&crate::html::date(db::now())));
+        assert!(!line.chars().any(char::is_control));
+        assert!(crate::pairs::admin_html(&st, &c).unwrap().contains(&line));
+        assert_eq!(
+            c.query_row("SELECT COUNT(*) FROM pairs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert!(c
+            .query_row("SELECT losses FROM pairs", [], |r| r
+                .get::<_, Option<String>>(0))
+            .unwrap()
+            .is_none());
+        drop(c);
+        assert!(std::fs::read_dir(st.data_dir.join("pairs"))
+            .unwrap()
+            .all(|p| !p
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".incoming")));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_duplicate_page_adds_step_and_explains_each_case() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "pair-helper", None, "");
+        let native = ("native", "part.prt", r#"{"format":"creo"}"#);
+        let step = ("step", "export.step", r#"{"format":"step"}"#);
+        // Sign in and use the actual /me/files form route with its session cookie.
+        use tower::ServiceExt;
+        let signin = router(st.clone())
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(format!("/v/{}/files", v.token))
+                    .header(header::ACCEPT, "text/html")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let cookie = signin.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let call = |method: &str, uri: &str, body: String| {
+            use tower::ServiceExt;
+            router(st.clone()).oneshot(
+                axum::http::Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header(header::COOKIE, &cookie)
+                    .header(
+                        header::CONTENT_TYPE,
+                        "multipart/form-data; boundary=pairs-boundary",
+                    )
+                    .body(axum::body::Body::from(body))
+                    .unwrap(),
+            )
+        };
+        assert_eq!(
+            call("POST", "/me/files", pair_body(&[native], &[]))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        st.conn().unwrap().execute_batch("UPDATE pairs SET created=created-172800,status='fail',reason='old',metrics='{}',losses='[]',cadmpeg_rev='old',checked_at=60;").unwrap();
+        std::fs::write(st.data_dir.join("pairs/1/preview.png"), b"old").unwrap();
+        for (files, kind, message) in [
+            (
+                vec![native],
+                "plain",
+                "Your existing submission is unchanged.",
+            ),
+            (
+                vec![native, step],
+                "step_added",
+                "Your STEP export was added",
+            ),
+            (
+                vec![native, step],
+                "same_step",
+                "This CAD file and STEP export were already sent.",
+            ),
+            (
+                vec![
+                    native,
+                    (
+                        "step",
+                        "other.step",
+                        r#"{"format":"step","version":"other"}"#,
+                    ),
+                ],
+                "step_conflict",
+                "We kept the first export",
+            ),
+        ] {
+            let response = call("POST", "/me/files", pair_body(&files, &[]))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SEE_OTHER);
+            let location = response.headers()[header::LOCATION].to_str().unwrap();
+            assert_eq!(location, format!("/me/files?duplicate={kind}"));
+            let response = call("GET", location, String::new()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let html = String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 100_000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert!(html.contains(message), "{kind}");
+        }
+        let card =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(card["has_step"], true);
+        assert_eq!(card["step_name"], "export.step");
+        assert_eq!(card["status"], "new");
+        assert!(card["checked_at"].is_null());
+        assert!(!st.data_dir.join("pairs/1/preview.png").exists());
+        assert_eq!(
+            std::fs::read_to_string(st.data_dir.join("pairs/1/step.step")).unwrap(),
+            step.2
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_cards_names_identity_list_and_preview() {
+        use std::os::unix::fs::PermissionsExt;
+        let st = pair_state();
+        let v = bot_volunteer(&st, "card-helper", Some("helper_account"), "");
+        db::match_discord(&st.conn().unwrap(), "helper_account", "12345678901234567").unwrap();
+        crate::github_command(
+            &st.conn().unwrap(),
+            &["card-helper".into(), "helper-account".into()],
+        )
+        .unwrap();
+        let user = [("discord_user_id", "12345678901234567")];
+        let p = pair_json(
+            pair_upload(
+                &st,
+                &[("native", "folder/sub/pa\trt.PRT", r#"{"format":"creo"}"#)],
+                &user,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(p["native_name"], "part.PRT");
+        assert_eq!(p["github_username"], "helper-account");
+        assert!(p["portal_login"].is_null());
+        assert_eq!(
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await,
+            p
+        );
+        let long = format!("{}.prt", "x".repeat(210));
+        let p2 = pair_json(
+            pair_upload(
+                &st,
+                &[("native", &long, r#"{"format":"creo","version":"2"}"#)],
+                &user,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(p2["native_name"].as_str().unwrap().chars().count(), 200);
+        let portal = pair_body(&[("native", "own.prt", r#"{"format":"creo"}"#)], &[]);
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                &format!("/v/{}/files", v.token),
+                None,
+                "multipart/form-data; boundary=pairs-boundary",
+                axum::body::Body::from(portal)
+            )
+            .await
+            .status(),
+            StatusCode::SEE_OTHER
+        );
+        let own =
+            pair_json(bot_call(&st, "/api/bot/pairs/3", Some("bot-secret"), None).await).await;
+        assert_eq!(own["portal_login"], "card-helper");
+        assert_eq!(own["github_username"], "helper-account");
+        // Additional rows exercise both the default and maximum page sizes without intake rate limits.
+        st.conn().unwrap().execute_batch("WITH RECURSIVE n(x) AS (SELECT 4 UNION ALL SELECT x+1 FROM n WHERE x<105)
+            INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,created,updated)
+            SELECT x,'12345678901234567','discord','Creo','prt','hash-'||x,1,0,0 FROM n;").unwrap();
+        for (query, count, first) in [
+            ("", 50, 1),
+            ("?limit=500", 100, 1),
+            ("?after=2&limit=2", 2, 3),
+            ("?after=104", 1, 105),
+            ("?limit=0", 0, 0),
+        ] {
+            let list = pair_json(
+                bot_call(
+                    &st,
+                    &format!("/api/bot/pairs{query}"),
+                    Some("bot-secret"),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            let rows = list["pairs"].as_array().unwrap();
+            assert_eq!(rows.len(), count);
+            if count > 0 {
+                assert_eq!(rows[0]["id"], first);
+            }
+            assert!(rows
+                .windows(2)
+                .all(|r| r[0]["id"].as_i64() < r[1]["id"].as_i64()));
+        }
+        assert_eq!(
+            bot_call(&st, "/api/bot/pairs", None, None).await.status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            bot_call(&st, "/api/bot/pairs/1/preview", Some("bot-secret"), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend(13u32.to_be_bytes());
+        png.extend(b"IHDR");
+        png.extend(1200u32.to_be_bytes());
+        png.extend(800u32.to_be_bytes());
+        png.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+        let mut wrong = png.clone();
+        wrong[16..20].copy_from_slice(&800u32.to_be_bytes());
+        for (content_type, bytes, status) in [
+            ("image/png", b"not PNG".to_vec(), StatusCode::BAD_REQUEST),
+            ("image/png", wrong, StatusCode::BAD_REQUEST),
+            (
+                "application/octet-stream",
+                png.clone(),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "image/png",
+                vec![0; 2 * 1024 * 1024 + 1],
+                StatusCode::PAYLOAD_TOO_LARGE,
+            ),
+            ("image/png", png.clone(), StatusCode::NO_CONTENT),
+            ("image/png", png.clone(), StatusCode::NO_CONTENT),
+        ] {
+            let r = pair_call(
+                &st,
+                "POST",
+                "/api/check/pairs/1/preview",
+                Some("check-secret"),
+                content_type,
+                bytes.into(),
+            )
+            .await;
+            assert_eq!(r.status(), status);
+        }
+        for token in [None, Some("bot-secret"), Some("wrong")] {
+            assert_eq!(
+                pair_call(
+                    &st,
+                    "POST",
+                    "/api/check/pairs/1/preview",
+                    token,
+                    "image/png",
+                    png.clone().into()
+                )
+                .await
+                .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        let preview = bot_call(&st, "/api/bot/pairs/1/preview", Some("bot-secret"), None).await;
+        assert_eq!(preview.status(), StatusCode::OK);
+        assert_eq!(preview.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(preview.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            axum::body::to_bytes(preview.into_body(), 4096)
+                .await
+                .unwrap()
+                .as_ref(),
+            png
+        );
+        assert_eq!(
+            std::fs::metadata(st.data_dir.join("pairs/1/preview.png"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        let card =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(card["preview_ready"], true);
+        let html = crate::pairs::admin_html(&st, &st.conn().unwrap()).unwrap();
+        assert!(html.contains("part.PRT"));
+        assert!(html.contains("/pairs/1/preview"));
+        assert_eq!(
+            bot_call(
+                &st,
+                &format!("/admin/{}/pairs/1/preview", st.admin_token),
+                None,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            bot_call(&st, "/admin/wrong/pairs/1/preview", None, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let attached = pair_json(
+            pair_attach(
+                &st,
+                1,
+                &[("step", "dir/expo\trt.STP", r#"{"format":"step"}"#)],
+                &user,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(attached["step_name"], "export.STP");
+        assert_eq!(attached["preview_ready"], false);
+        assert!(!st.data_dir.join("pairs/1/preview.png").exists());
+        assert_eq!(
+            bot_call(&st, "/api/bot/pairs/1/preview", Some("bot-secret"), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn pairs_card_columns_migrate_without_inventing_names() {
+        let path = std::env::temp_dir().join(format!(
+            "fx-card-migration-{:032x}.db",
+            rand::random::<u128>()
+        ));
+        let c = db::open(&path).unwrap();
+        db::create_volunteer(&c, "card-helper", "private-token").unwrap();
+        c.execute_batch("ALTER TABLE pairs DROP COLUMN native_name;
+            ALTER TABLE pairs DROP COLUMN step_name;
+            ALTER TABLE pairs DROP COLUMN step_conflict;
+            ALTER TABLE pairs DROP COLUMN checked_at;
+            ALTER TABLE volunteers DROP COLUMN github_username;
+            INSERT INTO pairs(discord_user_id,source,program,native_ext,native_sha256,native_size,created,updated,status)
+            VALUES('12345678901234567','discord','Creo','prt','hash',1,0,60,'pass');").unwrap();
+        drop(c);
+        let c = db::open(&path).unwrap();
+        c.query_row(
+            "SELECT native_name,step_name,checked_at,step_conflict FROM pairs",
+            [],
+            |r| {
+                assert!(r.get::<_, Option<String>>(0)?.is_none());
+                assert!(r.get::<_, Option<String>>(1)?.is_none());
+                assert_eq!(r.get::<_, i64>(2)?, 60);
+                assert!(r.get::<_, Option<String>>(3)?.is_none());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert!(db::volunteer_by_handle(&c, "card-helper")
+            .unwrap()
+            .unwrap()
+            .github_username
+            .is_none());
+        drop(c);
+        let c = db::open(&path).unwrap();
+        assert_eq!(
+            c.query_row("SELECT COUNT(*) FROM pairs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn pairs_github_cli_validation() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "card-helper", None, "");
+        let c = st.conn().unwrap();
+        for name in [
+            "",
+            "-a",
+            "a-",
+            "a--b",
+            "a_b",
+            "a.b",
+            "a b",
+            "é",
+            &"a".repeat(40),
+        ] {
+            assert!(
+                crate::github_command(&c, &[v.handle.clone(), name.into()]).is_err(),
+                "{name}"
+            );
+        }
+        for name in ["a", "A1-b2", &"a".repeat(39)] {
+            crate::github_command(&c, &[v.handle.clone(), name.into()]).unwrap();
+            assert_eq!(
+                db::volunteer_by_id(&c, v.id)
+                    .unwrap()
+                    .unwrap()
+                    .github_username
+                    .as_deref(),
+                Some(name)
+            );
+        }
+        crate::github_command(&c, &[v.handle.clone(), "--clear".into()]).unwrap();
+        assert!(db::volunteer_by_id(&c, v.id)
+            .unwrap()
+            .unwrap()
+            .github_username
+            .is_none());
+        assert!(crate::github_command(&c, &[]).is_err());
+        assert!(crate::github_command(&c, &["missing".into(), "valid".into()]).is_err());
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[test]
     fn pairs_step_schema_headers() {
         for (header, expected) in [
@@ -5945,13 +6462,48 @@ mod tests {
         let r = pair_upload(&st, &files, &fields).await;
         assert_eq!(r.status(), StatusCode::CREATED);
         let p = pair_json(r).await;
-        assert_eq!(
-            p,
-            serde_json::json!({"id":1,"program":"Creo","version":"7.0","has_step":true,"step_schema":null,"consent":"cc0","status":"new","note_saved":true})
-        );
+        let expected_keys = [
+            "id",
+            "program",
+            "version",
+            "has_step",
+            "native_name",
+            "native_size",
+            "step_name",
+            "step_size",
+            "step_schema",
+            "note",
+            "consent",
+            "source",
+            "status",
+            "reason",
+            "discord_user_id",
+            "portal_login",
+            "github_username",
+            "created_at",
+            "checked_at",
+            "cadmpeg_rev",
+            "preview_ready",
+            "metrics",
+        ];
+        assert_eq!(p.as_object().unwrap().len(), expected_keys.len());
+        for key in expected_keys {
+            assert!(p.get(key).is_some(), "missing {key}");
+        }
+        assert_eq!(p["native_name"], "part.PRT");
+        assert_eq!(p["step_name"], "export.stp");
+        assert_eq!(p["native_size"], files[0].2.len());
+        assert_eq!(p["step_size"], files[1].2.len());
+        assert_eq!(p["note"], "ab<c>");
+        assert_eq!(p["source"], "discord");
+        assert_eq!(p["preview_ready"], false);
+        assert!(p["created_at"].as_str().unwrap().ends_with('Z'));
+        assert!(p["checked_at"].is_null());
         let r = pair_upload(&st, &files, &fields).await;
         assert_eq!(r.status(), StatusCode::OK);
-        assert_eq!(pair_json(r).await, p);
+        let mut duplicate = p.clone();
+        duplicate["duplicate"] = serde_json::json!("same_step");
+        assert_eq!(pair_json(r).await, duplicate);
         for file in ["native.prt", "step.step"] {
             assert_eq!(
                 std::fs::metadata(st.data_dir.join("pairs/1").join(file))
@@ -5978,7 +6530,7 @@ mod tests {
                 let p = pair_json(r).await;
                 assert_eq!(p["reason"], serde_json::Value::Null);
                 assert_eq!(p.get("step_schema"), Some(&serde_json::Value::Null));
-                assert!(p.get("note").is_none());
+                assert_eq!(p["note"], "ab<c>");
             }
         }
         let list = pair_json(
@@ -6064,7 +6616,6 @@ mod tests {
             vec![("native", "one.prt", native), ("other", "two.prt", native)],
             vec![("native", "one.prt", native), ("step", "one.stp", native)],
             vec![("step", "one.stp", r#"{"format":"step"}"#)],
-            vec![("native", "folder/one.prt", native)],
         ];
         for files in cases {
             let r = pair_upload(&st, &files, &[("discord_user_id", "12345678901234567")]).await;
@@ -6303,6 +6854,21 @@ mod tests {
         )
         .await;
         assert_eq!(p["status"], "pass");
+        assert_eq!(p["metrics"], valid["metrics"]);
+        assert_eq!(p["cadmpeg_rev"], valid["cadmpeg_rev"]);
+        assert!(p["checked_at"].as_str().unwrap().ends_with('Z'));
+        let mut requeue = valid.clone();
+        requeue["status"] = serde_json::json!("new");
+        bot_call(
+            &st,
+            "/api/check/pairs/1/status",
+            Some("check-secret"),
+            Some(&requeue.to_string()),
+        )
+        .await;
+        let requeued =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(requeued["checked_at"], p["checked_at"]);
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 

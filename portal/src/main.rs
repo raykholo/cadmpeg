@@ -24,7 +24,9 @@ const USAGE: &str = "usage: fixture-portal <command>
                           create a volunteer and print their link
   discord HANDLE USERNAME|--clear
                           set their Discord username, or clear their username and id
-  discord list            handle, Discord username, user id, and started
+  discord list            handle, Discord username, user id, started, and GitHub username
+  github HANDLE NAME|--clear
+                          set or clear their GitHub username
   contributed HANDLE on|off
                           mark a volunteer as contributing outside the portal
   relink HANDLE           give a volunteer a new link (the old one stops working)
@@ -130,6 +132,33 @@ fn contributed_command(c: &rusqlite::Connection, args: &[String]) -> db::Res<i64
     let v = db::volunteer_by_handle(c, handle)?.ok_or_else(|| format!("no volunteer {handle}"))?;
     db::set_contributed(c, v.id, contributed)?;
     Ok(v.id)
+}
+
+fn github_command(c: &rusqlite::Connection, args: &[String]) -> db::Res<()> {
+    let [handle, name] = args else {
+        return Err("usage: fixture-portal github HANDLE NAME|--clear".into());
+    };
+    let name = if name == "--clear" {
+        None
+    } else {
+        if name.is_empty()
+            || name.len() > 39
+            || name.starts_with('-')
+            || name.ends_with('-')
+            || name.contains("--")
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return Err("Use a GitHub username of 1 to 39 alphanumeric characters or single hyphens, with no leading or trailing hyphen.".into());
+        }
+        Some(name.as_str())
+    };
+    let v = db::volunteer_by_handle(c, handle)?.ok_or_else(|| format!("no volunteer {handle}"))?;
+    c.execute(
+        "UPDATE volunteers SET github_username=?1 WHERE id=?2",
+        rusqlite::params![name, v.id],
+    )
+    .map_err(|e| format!("database: {e}"))?;
+    Ok(())
 }
 
 #[tokio::main]
@@ -325,15 +354,17 @@ async fn run() -> Result<(), String> {
             }
             Ok(())
         }
+        "github" => github_command(&conn, &args[1..]),
         "discord" => {
             if args.get(1).map(String::as_str) == Some("list") && args.len() == 2 {
                 for v in db::volunteers(&conn)? {
                     println!(
-                        "{}\t{}\t{}\t{}",
+                        "{}\t{}\t{}\t{}\t{}",
                         v.handle,
                         v.discord_username.as_deref().unwrap_or("-"),
                         v.discord_user_id.as_deref().unwrap_or("-"),
-                        v.started()
+                        v.started(),
+                        v.github_username.as_deref().unwrap_or("-")
                     );
                 }
                 return Ok(());
