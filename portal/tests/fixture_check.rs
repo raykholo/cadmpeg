@@ -24,6 +24,49 @@ fn reference(mode: &str) -> &'static [u8] {
     }
 }
 
+// A complete 1200x800, one-bit grayscale PNG with a stored-deflate zlib stream.
+fn preview_png() -> Vec<u8> {
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut crc = !0_u32;
+        for byte in bytes {
+            crc ^= u32::from(*byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xedb88320_u32 & 0_u32.wrapping_sub(crc & 1));
+            }
+        }
+        !crc
+    }
+    fn chunk(png: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
+        png.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        let start = png.len();
+        png.extend_from_slice(kind);
+        png.extend_from_slice(data);
+        let checksum = crc(&png[start..]);
+        png.extend_from_slice(&checksum.to_be_bytes());
+    }
+    let pixels = vec![0_u8; 151 * 800];
+    let mut zlib = vec![0x78, 0x01];
+    let blocks: Vec<_> = pixels.chunks(65535).collect();
+    for (i, block) in blocks.iter().enumerate() {
+        zlib.push(u8::from(i + 1 == blocks.len()));
+        let len = block.len() as u16;
+        zlib.extend_from_slice(&len.to_le_bytes());
+        zlib.extend_from_slice(&(!len).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
+    // All pixels and filter bytes are zero: Adler-32 has A=1 and B=length mod 65521.
+    zlib.extend_from_slice(&(((pixels.len() as u32 % 65521) << 16) | 1).to_be_bytes());
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&1200_u32.to_be_bytes());
+    ihdr.extend_from_slice(&800_u32.to_be_bytes());
+    ihdr.extend_from_slice(&[1, 0, 0, 0, 0]);
+    chunk(&mut png, b"IHDR", &ihdr);
+    chunk(&mut png, b"IDAT", &zlib);
+    chunk(&mut png, b"IEND", &[]);
+    png
+}
+
 #[test]
 fn pair_checker_http_and_children() {
     let root = std::env::temp_dir().join(format!("checker-integration-{}", std::process::id()));
@@ -32,6 +75,7 @@ fn pair_checker_http_and_children() {
     let script = root.join("cadmpeg");
     fs::write(&script, r#"#!/bin/sh
 if [ "$1" = --version ]; then echo 'cadmpeg 0.6.6+gtest'; exit; fi
+if [ "$1" = convert ]; then cp "$2" "$4"; exit; fi
 mode=$(cat "$3")
 case "$mode" in
  timeout) sleep 30;;
@@ -57,6 +101,19 @@ else
 fi
 "#).unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    let png = preview_png();
+    fs::write(root.join("valid.png"), &png).unwrap();
+    let renderer = root.join("renderer");
+    fs::write(&renderer, format!(r#"#!/bin/sh
+[ "$*" = 'snapshot preview.step --out preview.png --width 1200 --height 800 --view iso --no-grid' ] || exit 1
+[ "$SOLIDCRAFT_GPU" = cpu ] || exit 1
+[ "$HOME" = "$PWD" ] && [ "$TMPDIR" = "$PWD" ] || exit 1
+[ "$(ulimit -v)" = 2097152 ] || exit 1
+[ "$(ps -o ni= -p $$ | tr -d ' ')" = 10 ] || exit 1
+if [ "$(cat preview.step)" = render_fail ]; then echo SECRET/PATH >&2; exit 1; fi
+cp '{}/valid.png' preview.png
+"#, root.display())).unwrap();
+    fs::set_permissions(&renderer, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(root.join("token"), "test-only-token\n").unwrap();
     let modes = [
         "pass",
@@ -72,12 +129,15 @@ fi
         "allocation",
         "step_memory",
         "step_tessellated",
+        "render_fail",
     ];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
     let posts = Arc::new(Mutex::new(Vec::<(usize, Value)>::new()));
     let received = posts.clone();
+    let previews = Arc::new(Mutex::new(Vec::new()));
+    let uploaded = previews.clone();
     let done = Arc::new(AtomicBool::new(false));
     let stop = done.clone();
     let server = thread::spawn(move || {
@@ -150,6 +210,26 @@ fi
                         status = "204 No Content";
                         Vec::new()
                     }
+                    "preview" => {
+                        assert!(headers
+                            .to_ascii_lowercase()
+                            .contains("content-type: image/png"));
+                        assert_eq!(&request[end..end + length], png.as_slice());
+                        let posts = received.lock().unwrap();
+                        let last = posts.iter().rev().find(|(row, _)| *row == id).unwrap();
+                        assert!(matches!(
+                            last.1["status"].as_str(),
+                            Some("pass" | "partial")
+                        ));
+                        uploaded.lock().unwrap().push(id);
+                        // Exercise a rejected upload without changing the posted verdict.
+                        status = if id == 2 {
+                            "400 Bad Request"
+                        } else {
+                            "204 No Content"
+                        };
+                        Vec::new()
+                    }
                     "native" => {
                         if modes[id - 1] == "http" && !http_failed {
                             http_failed = true;
@@ -174,6 +254,7 @@ fi
         let output = Command::new(env!("CARGO_BIN_EXE_fixture-check"))
             .arg("--recheck")
             .env("FIXTURE_CADMPEG", &script)
+            .env("FIXTURE_SOLIDCRAFT_CLI", &renderer)
             .env("FIXTURE_CHECK_URL", format!("http://{addr}"))
             .env("FIXTURE_CHECK_TOKEN_FILE", root.join("token"))
             .env("FIXTURE_CHECK_SCRATCH", &root)
@@ -181,6 +262,7 @@ fi
             .env("FIXTURE_CHECK_TIMEOUT_SECS", "1")
             .output()
             .unwrap();
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("SECRET"));
         assert!(
             output.status.success(),
             "{}",
@@ -204,6 +286,7 @@ fi
         ("fail", "too large to check here"),
         ("fail", "too large to check here"),
         ("partial", "tessellated STEP: no exact geometry to compare"),
+        ("pass", "matches STEP reference"),
     ];
     for (i, (status, reason)) in expected.iter().enumerate() {
         let row: Vec<_> = posts
@@ -235,6 +318,12 @@ fi
             assert_eq!(row[1]["metrics"]["step_bodies"], 0.0);
         }
     }
+    let previews = previews.lock().unwrap();
+    for id in [1, 2, 4, 7, 13] {
+        assert_eq!(previews.iter().filter(|row| **row == id).count(), 3);
+    }
+    assert_eq!(previews.iter().filter(|row| **row == 8).count(), 2);
+    assert_eq!(previews.len(), 17); // Includes rejected uploads; excludes failed renderer row 14.
     let timeout: Vec<_> = posts
         .iter()
         .filter(|(id, _)| *id == 6)

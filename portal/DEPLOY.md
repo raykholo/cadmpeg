@@ -13,7 +13,8 @@ server runs from a checkout of this repo.
   `bwrap --ro-bind / / true`; it must print nothing.
 - The decoders the automatic check runs, in `/opt/fixture-portal/bin/`, each with a `.VERSION` note
   saying where it came from. A binary must match the VM's glibc (2.41 on Debian 13) or be older:
-  - `solidcraft-cli`: from SolidCraft's GitHub release tarball (`solidcraft-X-linux-x86_64.tar.gz`,
+  - `solidcraft-cli`: install version **0.22.0** at `/opt/fixture-portal/bin/solidcraft-cli`
+    for checker previews, from SolidCraft's GitHub release tarball (`solidcraft-X-linux-x86_64.tar.gz`,
     built for glibc 2.35); check it against the release's `SHA256SUMS.txt`.
   - `cadmpeg`: the VM currently has 0.6.5 at `63ebaddbeb78`, with STEP support.
     For updates, use its GitHub release binary (`cadmpeg-x86_64-unknown-linux-gnu.tar.xz`) when the
@@ -317,7 +318,24 @@ at zero. Failed status delivery retries the identical report up to three times;
 if the portal stays down the service fails, and an owner may need to reset a stranded `checked`
 row to `new` through the API. No client can guarantee delivery during a portal outage.
 
+After a `pass` or `partial`, the worker first delivers the final status, then converts the
+native with `cadmpeg convert NATIVE -o preview.step` in the row's scratch directory and runs
+`solidcraft-cli snapshot preview.step --out preview.png --width 1200 --height 800 --view iso --no-grid`.
+The renderer uses `SOLIDCRAFT_GPU=cpu`, cleared environment, scratch cwd/HOME/TMPDIR, no stdin,
+nice 10, disabled core dumps, bounded captured output, process-group cleanup and a 120-second
+deadline. Only this child gets a **2 GiB RLIMIT_AS**: its address reservations exceed 1200 MiB,
+while the unit's `MemoryMax=1500M` still caps real memory. Conversion retains normal cadmpeg limits.
+The PNG must have the PNG signature and a 1200×800 IHDR and be at most 2 MiB. It is posted as
+raw `image/png` to `/api/check/pairs/<id>/preview` (204 success; 400 invalid PNG; 413 oversized).
+Missing renderer, conversion/render failure, timeout, empty native geometry, invalid PNG and
+upload errors produce a short sanitized log line; they never change the verdict or requeue a row.
+Fail verdicts skip previews. Preview scratch files are removed with the row's other files.
+Metric extent keys are `native_bbox_x_mm`, `native_bbox_y_mm`, `native_bbox_z_mm` and the
+corresponding `step_` keys; counts and volume use `native_bodies`, `native_faces`,
+`native_volume_mm3` and corresponding `step_` keys. Unavailable measurements remain omitted.
+
 Defaults can be overridden in a systemd drop-in: `FIXTURE_CHECK_TOKEN_FILE`, `FIXTURE_CADMPEG`,
+`FIXTURE_SOLIDCRAFT_CLI` (default `/opt/fixture-portal/bin/solidcraft-cli`),
 `FIXTURE_CHECK_TIMEOUT_SECS`, `FIXTURE_CHECK_MEMORY_BYTES`, `FIXTURE_CHECK_CAP`,
 `FIXTURE_CHECK_SCRATCH`, `FIXTURE_CHECK_STATE` (default `/var/lib/fixture-check`), and
 `FIXTURE_CHECK_URL` (HTTP on literal 127.0.0.1 only). Keep scratch and state inside their
@@ -328,8 +346,11 @@ For a pinned decoder update, install cadmpeg in `/opt/fixture-portal/bin/` and r
 To analyze two public synthetic STEP fixtures without a token or HTTP connection:
 
 ```sh
-FIXTURE_CADMPEG=/path/to/cadmpeg fixture-check --analyze /path/to/public.step /path/to/public.step
+FIXTURE_CADMPEG=/path/to/cadmpeg FIXTURE_SOLIDCRAFT_CLI=/path/to/solidcraft-cli \
+  fixture-check --analyze /path/to/public.step /path/to/public.step --out-dir /tmp/public-result
 ```
 
 This mode copies both inputs into private scratch and prints the same sanitized result JSON.
+With `--out-dir DIR` it also writes `result.json` and attempts `preview.png` beside it. Without
+an output directory it logs that the preview is skipped. Preview failures remain nonfatal.
 Never use private submissions for local analysis outside the server.

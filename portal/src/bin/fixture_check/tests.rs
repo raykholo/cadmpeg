@@ -116,6 +116,7 @@ async fn child_limits_output_and_deadlines() {
     let scratch = Scratch::new(&env::temp_dir()).unwrap();
     let mut config = Config {
         cadmpeg: "/bin/sh".into(),
+        renderer: "/bin/sh".into(),
         scratch: env::temp_dir(),
         state: scratch.0.clone(),
         timeout: Duration::from_secs(1),
@@ -181,6 +182,7 @@ async fn memory_failures_are_terminal() {
     let scratch = Scratch::new(&env::temp_dir()).unwrap();
     let config = Config {
         cadmpeg: "/bin/sh".into(),
+        renderer: "/bin/sh".into(),
         scratch: scratch.0.clone(),
         state: scratch.0.clone(),
         timeout: Duration::from_secs(2),
@@ -303,4 +305,108 @@ fn pair_reports_keep_native_metrics_and_unreadable_reason() {
     let report = pair_report(&native, Some(Ok(native.clone())), &path, "test").unwrap();
     assert_eq!(report.status, "pass");
     assert_eq!(report.reason, "matches STEP reference");
+}
+
+#[test]
+fn metric_keys_match_portal_contract() {
+    let mut report = Report::new("pass", "test", "test");
+    for prefix in ["native", "step"] {
+        report.add(prefix, &sample());
+        for suffix in [
+            "bodies",
+            "faces",
+            "volume_mm3",
+            "bbox_x_mm",
+            "bbox_y_mm",
+            "bbox_z_mm",
+        ] {
+            assert!(report.metrics.contains_key(&format!("{prefix}_{suffix}")));
+        }
+        for old in ["bbox_dx", "bbox_dy", "bbox_dz"] {
+            assert!(!report.metrics.contains_key(&format!("{prefix}_{old}")));
+        }
+        assert_eq!(report.metrics[&format!("{prefix}_bbox_x_mm")], 10.);
+        assert!(report
+            .metrics
+            .contains_key(&format!("{prefix}_check_errors")));
+    }
+    assert!(serde_json::to_value(report).unwrap()["metrics"]
+        .as_object()
+        .unwrap()
+        .values()
+        .all(Value::is_number));
+}
+
+#[test]
+fn png_validation_bounds_and_dimensions() {
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&13_u32.to_be_bytes());
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&1200_u32.to_be_bytes());
+    png.extend_from_slice(&800_u32.to_be_bytes());
+    png.extend_from_slice(&[8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    assert!(valid_png(&png));
+    for index in [0, 8, 12, 16, 20] {
+        let mut bad = png.clone();
+        bad[index] ^= 1;
+        assert!(!valid_png(&bad));
+    }
+    for length in 0..33 {
+        assert!(!valid_png(&png[..length]));
+    }
+    png.resize(PNG_CAP, 0);
+    assert!(valid_png(&png));
+    png.push(0);
+    assert!(!valid_png(&png));
+}
+
+#[tokio::test]
+async fn preview_child_has_its_own_budget_and_failures_are_optional() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let converter = scratch.0.join("converter");
+    let renderer = scratch.0.join("renderer");
+    fs::write(&converter, "#!/bin/sh\n[ \"$(ulimit -v)\" = 1228800 ] || exit 1\n[ \"$*\" = 'convert native.prt -o preview.step' ] || exit 1\ncp native.prt preview.step\n").unwrap();
+    fs::write(&renderer, "#!/bin/sh\n[ \"$(ulimit -v)\" = 2097152 ] || exit 1\n[ \"$SOLIDCRAFT_GPU\" = cpu ] || exit 1\n[ \"$HOME\" = \"$PWD\" ] && [ \"$TMPDIR\" = \"$PWD\" ] || exit 1\ncp fixture.png preview.png\n").unwrap();
+    for path in [&converter, &renderer] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(&13_u32.to_be_bytes());
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&1200_u32.to_be_bytes());
+    png.extend_from_slice(&800_u32.to_be_bytes());
+    png.resize(33, 0);
+    fs::write(scratch.0.join("fixture.png"), &png).unwrap();
+    fs::write(scratch.0.join("native.prt"), "public synthetic").unwrap();
+    let mut config = Config {
+        cadmpeg: converter,
+        renderer,
+        scratch: scratch.0.clone(),
+        state: scratch.0.clone(),
+        timeout: Duration::from_secs(2),
+        memory: 1200 * 1024 * 1024,
+        cap: 20,
+        recheck: false,
+    };
+    assert_eq!(
+        preview(&config, &scratch.0, "native.prt", true)
+            .await
+            .unwrap(),
+        png
+    );
+    assert!(matches!(
+        preview(&config, &scratch.0, "native.prt", false).await,
+        Err(Error::Retry("empty geometry"))
+    ));
+    config.renderer = "/bin/false".into();
+    assert!(matches!(
+        preview(&config, &scratch.0, "native.prt", true).await,
+        Err(Error::Retry("render failed"))
+    ));
+    config.renderer = scratch.0.join("missing");
+    assert!(preview(&config, &scratch.0, "native.prt", true)
+        .await
+        .is_err());
+    assert_eq!(config.memory, 1200 * 1024 * 1024);
 }
