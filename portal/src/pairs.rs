@@ -83,6 +83,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/v/{token}/files", get(portal_page).post(portal_post))
         .route("/api/bot/pairs", post(bot_post))
         .route("/api/bot/pairs/{id}", get(bot_get))
+        .route("/api/bot/pairs/{id}/step", post(bot_step))
         .route("/api/check/pairs", get(check_list))
         .route("/api/check/pairs/{id}/{file}", get(check_file))
         .route("/api/check/pairs/{id}/status", post(check_status))
@@ -209,7 +210,18 @@ fn native_ext(ext: &str) -> bool {
             | "3dm"
     )
 }
-async fn read(st: &AppState, mut mp: Multipart, bot: bool, cap: usize) -> Result<Intake, Error> {
+struct UploadParts {
+    temp: Temporary,
+    files: std::collections::HashMap<String, File>,
+    fields: std::collections::HashMap<String, String>,
+}
+async fn read_parts(
+    st: &AppState,
+    mut mp: Multipart,
+    bot: bool,
+    step_only: bool,
+    cap: usize,
+) -> Result<UploadParts, Error> {
     let root = st.data_dir.join("pairs");
     tokio::fs::create_dir_all(&root).await?;
     let temp = Temporary(root.join(format!(".incoming-{:032x}", rand::random::<u128>())));
@@ -224,14 +236,15 @@ async fn read(st: &AppState, mut mp: Multipart, bot: bool, cap: usize) -> Result
     {
         let name = f.name().unwrap_or("").to_string();
         if let Some(filename) = f.file_name() {
-            if !matches!(name.as_str(), "native" | "step")
+            if (step_only && name != "step")
+                || !matches!(name.as_str(), "native" | "step")
                 || !seen_files.insert(name.clone())
                 || filename.contains(['/', '\\'])
             {
                 return Err(bad(RULE));
             }
             // Browsers send an empty optional file input.
-            if filename.is_empty() && name == "step" {
+            if !step_only && filename.is_empty() && name == "step" {
                 continue;
             }
             let ext = filename
@@ -286,7 +299,8 @@ async fn read(st: &AppState, mut mp: Multipart, bot: bool, cap: usize) -> Result
                 },
             );
         } else {
-            if !matches!(name.as_str(), "consent" | "note" | "discord_user_id")
+            if (step_only && name != "discord_user_id")
+                || !matches!(name.as_str(), "consent" | "note" | "discord_user_id")
                 || (name == "discord_user_id" && !bot)
                 || fields.contains_key(&name)
             {
@@ -303,6 +317,26 @@ async fn read(st: &AppState, mut mp: Multipart, bot: bool, cap: usize) -> Result
             fields.insert(name, text);
         }
     }
+    Ok(UploadParts {
+        temp,
+        files,
+        fields,
+    })
+}
+fn discord_id(discord: Option<&str>) -> Result<(), Error> {
+    if !discord
+        .is_some_and(|s| (17..=20).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(bad("Invalid Discord user id."));
+    }
+    Ok(())
+}
+async fn read(st: &AppState, mp: Multipart, bot: bool, cap: usize) -> Result<Intake, Error> {
+    let UploadParts {
+        temp,
+        mut files,
+        mut fields,
+    } = read_parts(st, mp, bot, false, cap).await?;
     let native = files.remove("native").ok_or_else(|| bad(RULE))?;
     let consent = fields.remove("consent").unwrap_or_else(|| "private".into());
     if !matches!(consent.as_str(), "private" | "cc0") {
@@ -313,12 +347,8 @@ async fn read(st: &AppState, mut mp: Multipart, bot: bool, cap: usize) -> Result
         return Err(bad("The note must be at most 200 characters."));
     }
     let discord = fields.remove("discord_user_id");
-    if bot
-        && !discord
-            .as_ref()
-            .is_some_and(|s| (17..=20).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
-    {
-        return Err(bad("Invalid Discord user id."));
+    if bot {
+        discord_id(discord.as_deref())?;
     }
     Ok(Intake {
         temp,
@@ -439,6 +469,19 @@ pub(crate) fn inspect(
     )
 }
 
+async fn inspect_file(st: &AppState, file: &File) -> Result<(String, Option<String>), Error> {
+    #[cfg(test)]
+    let inspector = st.pair_inspector.unwrap_or(inspect);
+    #[cfg(not(test))]
+    let inspector = inspect;
+    let prog = st.tools.cadmpeg_inventor.clone();
+    let path = file.path.clone();
+    let ext = file.ext.clone();
+    tokio::task::spawn_blocking(move || inspector(prog, path, ext))
+        .await
+        .map_err(|_| bad("The CAD format could not be verified."))?
+}
+
 fn rows(c: &Connection) -> Result<Vec<Value>, String> {
     let mut q = c.prepare("SELECT id,volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,status,reason,created,step_schema FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
@@ -499,25 +542,9 @@ async fn intake(
         .await
         .map_err(|_| bad("Try again later."))?;
     let native = &input.native;
-    #[cfg(test)]
-    let inspector = st.pair_inspector.unwrap_or(inspect);
-    #[cfg(not(test))]
-    let inspector = inspect;
-    let (program, version) = tokio::task::spawn_blocking({
-        let prog = st.tools.cadmpeg_inventor.clone();
-        let path = native.path.clone();
-        let ext = native.ext.clone();
-        move || inspector(prog, path, ext)
-    })
-    .await
-    .map_err(|_| bad("The CAD format could not be verified."))??;
+    let (program, version) = inspect_file(st, native).await?;
     if let Some(step) = &input.step {
-        let prog = st.tools.cadmpeg_inventor.clone();
-        let path = step.path.clone();
-        let ext = step.ext.clone();
-        tokio::task::spawn_blocking(move || inspector(prog, path, ext))
-            .await
-            .map_err(|_| bad("The STEP format could not be verified."))??;
+        inspect_file(st, step).await?;
     }
     let mut c = st.conn()?;
     let tx = c
@@ -601,6 +628,68 @@ async fn bot_get(State(st): St, Path(id): Path<i64>, Query(q): Query<DiscordQuer
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(public(&p, false)),
+    )
+        .into_response())
+}
+// Check ownership before reporting either conflict, including after inspection.
+fn step_target(c: &Connection, id: i64, discord: &str) -> Result<Value, Error> {
+    let p = row(c, id)?;
+    if p["discord_user_id"].as_str() != Some(discord) {
+        return Err(missing());
+    }
+    if !p["step_sha256"].is_null() {
+        return Err(Error(
+            StatusCode::CONFLICT,
+            "This pair already has a STEP export.".into(),
+        ));
+    }
+    if p["created"].as_i64().unwrap_or(0) < db::now() - 86400 {
+        return Err(Error(
+            StatusCode::CONFLICT,
+            "A STEP export can be added within 24 hours of sending the CAD file. Send the pair again with both files.".into(),
+        ));
+    }
+    Ok(p)
+}
+async fn bot_step(State(st): St, Path(id): Path<i64>, mp: Upload) -> R {
+    let mp = mp.map_err(|_| bad(RULE))?;
+    let mut input = read_parts(&st, mp, true, true, MAX_PAIR_BYTES).await?;
+    let discord = input.fields.remove("discord_user_id");
+    discord_id(discord.as_deref())?;
+    let discord = discord.as_deref().ok_or_else(|| bad(RULE))?;
+    let step = input.files.remove("step").ok_or_else(|| bad(RULE))?;
+    step_target(&*st.conn()?, id, discord)?;
+    let _permit = st
+        .checks
+        .acquire()
+        .await
+        .map_err(|_| bad("Try again later."))?;
+    inspect_file(&st, &step).await?;
+    let mut c = st.conn()?;
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    let p = step_target(&tx, id, discord)?;
+    if let Some(volunteer) = p["volunteer_id"].as_i64() {
+        if db::bytes_for(&tx, volunteer)? + step.size > MAX_BYTES_PER_VOLUNTEER {
+            return Err(bad("Your stored files would exceed the 2 GB limit."));
+        }
+    }
+    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,updated=?4 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id]).map_err(sql)?;
+    let result = row(&tx, id)?;
+    let dest = st
+        .data_dir
+        .join("pairs")
+        .join(id.to_string())
+        .join("step.step");
+    std::fs::rename(&step.path, &dest)?;
+    if let Err(e) = tx.commit() {
+        let _ = std::fs::remove_file(&dest);
+        return Err(sql(e).into());
+    }
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(public(&result, false)),
     )
         .into_response())
 }
@@ -692,8 +781,10 @@ struct Update {
     losses: Vec<String>,
 }
 fn validate(u: &Update) -> Result<(), Error> {
-    if !matches!(u.status.as_str(), "new" | "checked" | "pass" | "partial" | "fail")
-        || u.reason.chars().count() > 300
+    if !matches!(
+        u.status.as_str(),
+        "new" | "checked" | "pass" | "partial" | "fail"
+    ) || u.reason.chars().count() > 300
         || u.reason
             .chars()
             .any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
