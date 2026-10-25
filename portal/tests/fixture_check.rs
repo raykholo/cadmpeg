@@ -140,6 +140,8 @@ cp '{}/valid.png' preview.png
     let uploaded = previews.clone();
     let done = Arc::new(AtomicBool::new(false));
     let stop = done.clone();
+    let list_lengths = Arc::new(Mutex::new(Vec::new()));
+    let listed_lengths = list_lengths.clone();
     let server = thread::spawn(move || {
         let mut http_failed = false;
         while !stop.load(Ordering::Relaxed) {
@@ -241,6 +243,9 @@ cp '{}/valid.png' preview.png
                     _ => panic!("unknown path"),
                 }
             };
+            if path.contains('?') {
+                listed_lengths.lock().unwrap().push(body.len());
+            }
             write!(
                 stream,
                 "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -250,7 +255,7 @@ cp '{}/valid.png' preview.png
             stream.write_all(&body).unwrap();
         }
     });
-    for _ in 0..3 {
+    for run in 0..3 {
         let output = Command::new(env!("CARGO_BIN_EXE_fixture-check"))
             .arg("--recheck")
             .env("FIXTURE_CADMPEG", &script)
@@ -262,7 +267,59 @@ cp '{}/valid.png' preview.png
             .env("FIXTURE_CHECK_TIMEOUT_SECS", "1")
             .output()
             .unwrap();
-        assert!(!String::from_utf8_lossy(&output.stderr).contains("SECRET"));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("SECRET"));
+        assert!(!stderr.contains("test-only-token"));
+        assert!(!stderr.contains(root.to_str().unwrap()));
+        let lengths = list_lengths.lock().unwrap();
+        for (offset, status) in ["new", "partial", "fail"].iter().enumerate() {
+            let counts = if offset == 0 {
+                format!("seen={} checked={}", modes.len(), modes.len())
+            } else {
+                "seen=0 checked=0 (no rows)".into()
+            };
+            assert!(
+                stderr.lines().any(|line| line
+                    == format!(
+                        "fixture-check: list http=200 bytes={} run status={status} {counts}",
+                        lengths[run * 3 + offset]
+                    )),
+                "{stderr}"
+            );
+        }
+        let posts = posts.lock().unwrap();
+        for id in 1..=modes.len() {
+            let report = &posts.iter().rev().find(|(row, _)| *row == id).unwrap().1;
+            let prefix = format!(
+                "fixture-check: pair #{id} -> {} ({}) in ",
+                report["status"].as_str().unwrap(),
+                report["reason"].as_str().unwrap()
+            );
+            let line = stderr
+                .lines()
+                .find_map(|line| line.strip_prefix(&prefix))
+                .unwrap_or_else(|| panic!("missing {prefix} in {stderr}"));
+            let (seconds, preview) = line.split_once("s, preview ").unwrap();
+            assert!(seconds.parse::<f64>().unwrap() >= 0.0);
+            assert_eq!(seconds.split_once('.').unwrap().1.len(), 1);
+            let expected_preview = if report["status"] == "fail" || report["status"] == "new" {
+                "skipped"
+            } else if id == 2 {
+                "failed (upload failed)"
+            } else if id == 14 {
+                "failed (render failed)"
+            } else {
+                "ok"
+            };
+            assert_eq!(preview, expected_preview);
+        }
+        assert_eq!(
+            stderr
+                .lines()
+                .filter(|line| line.starts_with("fixture-check: pair #"))
+                .count(),
+            modes.len()
+        );
         assert!(
             output.status.success(),
             "{}",

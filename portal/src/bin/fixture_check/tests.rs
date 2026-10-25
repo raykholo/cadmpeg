@@ -410,3 +410,22 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
         .is_err());
     assert_eq!(config.memory, 1200 * 1024 * 1024);
 }
+
+#[test]
+fn sanitized_log_line_formats() {
+    assert_eq!(
+        run_line("new", 200, 123, 4, 3),
+        "fixture-check: list http=200 bytes=123 run status=new seen=4 checked=3"
+    );
+    for status in ["new", "partial", "fail"] {
+        assert_eq!(run_line(status, 200, 12, 0, 0), format!("fixture-check: list http=200 bytes=12 run status={status} seen=0 checked=0 (no rows)"));
+    }
+    for preview in ["ok", "skipped", "failed (render failed)"] {
+        let report = Report::new("partial", TESSELLATED_REASON, "test");
+        assert_eq!(pair_line(42, &report, Duration::from_millis(1250), preview), format!("fixture-check: pair #42 -> partial ({TESSELLATED_REASON}) in 1.2s, preview {preview}"));
+    }
+    let report = Report::new("fail", &"x".repeat(301), "test");
+    assert!(pair_line(1, &report, Duration::ZERO, "skipped")
+        .contains(&format!("({}) in 0.0s", report.reason)));
+    assert_eq!(report.reason.len(), 300);
+}
