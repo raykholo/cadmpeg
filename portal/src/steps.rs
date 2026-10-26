@@ -158,6 +158,11 @@ pub struct Step {
 }
 
 impl Step {
+    /// The recipe group in this flow ("fusion:F10"): its files build on each other.
+    pub fn group(&self) -> String {
+        format!("{}:{}", self.app.key(), self.recipe)
+    }
+
     /// The file id, e.g. "P04c".
     pub fn file_id(&self) -> String {
         format!("{}{}", self.recipe, self.variant)
