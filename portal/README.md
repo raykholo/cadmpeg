@@ -95,45 +95,43 @@ a session asks for the link.
 
 ## Welcome a new volunteer
 
+Approve on the volunteer card in #team-review now does steps 1–4 automatically through
+`portal/deploy/invite-volunteer.sh DISCORD_USERNAME`, run on the bot's machine. It connects to
+`fixtures-vm` as the fixtures user with `/etc/fixture-portal.env` loaded, reuses only the same
+Discord person's handle, makes the link, turns on team chat, checks HTTP 200, and sends one
+combined welcome by DM. The card names the failed step otherwise; finish it by hand with
+these fallback steps. The link goes only in the DM.
+
 1. On the server, as the portal user with its environment loaded (`/etc/fixture-portal.env`, or
    the link points at localhost and the command writes to a new empty database in `./data`):
-   `fixture-portal invite HANDLE`. It prints their link.
+   `fixture-portal invite HANDLE --discord USERNAME`. It prints their link. Reuse a handle only
+   when `fixture-portal discord list` confirms it belongs to this Discord username.
 2. Turn on their team chat, since the message points them to it: `fixture-portal intercom trust
    HANDLE on`.
 3. Open the link once to check it loads (200).
-4. Send it as a **direct message**, never in a channel: the link signs anyone in as them. Use
-   this message, filling in the app part, in Discord markdown, no emojis:
+4. Send it as a **direct message**, never in a channel: the link signs anyone in as them.
+   Use the `## Message` body in `portal/welcome.md`, in Discord markdown, no emojis.
+   Replace the `PORTAL LINK` line with:
 
-```md
-Here's your own link to the portal: LINK
-It signs you in, so please keep it to yourself.
+   ```md
+   Here's your own link to the portal: LINK
+   It signs you in, so please keep it to yourself.
+   ```
 
-When it asks for your apps, pick **APP** and tick **YEARS OR RELEASES**, with the exact version of each from Help → About if you have it. Each year is its own set of files with its own progress, so make each set in that year only. No need to do them all at once: finish one, then move to the next.
+At `APP NOTES`, insert the matching `## Notes: <App>` bodies from `portal/welcome.md`,
+in file order, with blank lines between them. If any program they listed has no matching
+section, add the `## Not in the portal yet` body once after the app notes. Do not repeat
+the volunteer's submitted words. That source covers Inventor, Fusion, SolidWorks, Creo,
+and CATIA, including versions, releases, file names, and checks.
 
-The portal walks you through every file, one per screen, with the recipe and a drawing. Drop each file on its box when it's done. Start with the **Start here** box: those files help us most right now.
-
-APP NOTES
-
-Keep your own folder of the files too, just in case. Questions: the Team chat button, bottom right. The booklet PDF is linked at the top.
-```
-
-APP NOTES, per app:
-- Inventor or Fusion: "Each file is checked in seconds when you drop it."
-- Fusion: they also paste their build (Help → About); Fusion has no years, so leave the year
-  sentences out.
-- SolidWorks, Creo, or CATIA: "The booklet has a section for your app with the matching tool for
-  each step. If a step has no exact match, use the closest tool and add a note when you drop the
-  file." Leave out "checked in seconds": these are checked by hand. For Creo, add "Creo's
-  numbered saves (p01a.prt.3) are fine, just drop the newest one", and say "release" for "year".
-- CATIA: export each part or assembly from 3DEXPERIENCE as a CATIA V5 file (Export, format
-  CATPart or CATProduct), name the target V5 release, and choose that release in the portal.
-  For V5, save as `P01a.CATPart` or `A01a.CATProduct`. Say "release" for "year".
+If the invite fails, the bot replaces `PORTAL LINK` with "Your own link to the portal follows
+in a direct message soon. It signs you in, so please keep it to yourself." The fixtures lead
+then finishes the failed step and sends the link privately. If the link was made but the DM
+failed, resend it privately (relink if needed). Keep this procedure and `portal/welcome.md`
+in step.
 
 Ask for a spread of years (or releases) across the last 5–7, since each stores files a little
 differently.
-
-The same message without the link, for volunteers who join through Discord before their link is
-made, is in `portal/welcome.md`, one section per program. Keep the two in step.
 
 ## Discord roster (for the bot)
 
