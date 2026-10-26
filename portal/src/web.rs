@@ -3214,6 +3214,7 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
             uses.insert(r.clone(), other);
         }
     }
+    #[allow(clippy::too_many_arguments)]
     fn set_html(
         r: &str,
         parent_file: &HashMap<String, String>,
@@ -3222,6 +3223,8 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
         p: &Progress,
         v: &Volunteer,
         current: Option<&str>,
+        // In "We need these", a group's baseline file is listed once more, greyed, for its place.
+        in_baseline: bool,
     ) -> String {
         let b = &p.booklet;
         let mut h = format!(
@@ -3257,9 +3260,15 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
                     .map(|t| truncate(&strip_tags(&t.html), 60))
                     .unwrap_or_default()
             };
+            let elsewhere = in_baseline && p.priority(s) == Priority::Baseline;
+            let desc = if elsewhere {
+                "in Baseline above".to_string()
+            } else {
+                desc
+            };
             h.push_str(&format!(
                 r#"<a class="tfile {cls}{here}" href="{href}" title="{title}"><span class="fid">{fid}</span><span class="tdesc">{desc}</span></a>"#,
-                cls = chip_class(p.of(s)),
+                cls = if elsewhere { "locked" } else { chip_class(p.of(s)) },
                 here = if Some(s.key().as_str()) == current { " here" } else { "" },
                 href = vurl(v, &format!("/step/{}", s.key())),
                 title = esc(&desc),
@@ -3301,7 +3310,16 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
             .iter()
             .filter(|r| shown.iter().any(|s| &s.recipe == *r))
         {
-            out.push_str(&set_html(r, &parent_file, &uses, &shown, p, v, current));
+            out.push_str(&set_html(
+                r,
+                &parent_file,
+                &uses,
+                &shown,
+                p,
+                v,
+                current,
+                priority == Priority::Needed,
+            ));
         }
         out.push_str("</section>");
     }
@@ -8241,6 +8259,20 @@ mod tests {
         ] {
             assert!(!toc.contains(label), "{label}");
         }
+        // In section 2, P03's baseline twin is listed greyed, pointing back to section 1.
+        let needed = toc
+            .split("<section ")
+            .find(|section| section.contains(Priority::Needed.heading()))
+            .unwrap();
+        let p03b = needed.split(r#"class="fid">P03b"#).nth(1).unwrap();
+        assert!(p03b
+            .split("</a>")
+            .next()
+            .unwrap()
+            .contains("in Baseline above"));
+        let before = needed.split(r#"class="fid">P03b"#).next().unwrap();
+        let row = &before[before.rfind("<a ").unwrap()..];
+        assert!(row.contains(r#"class="tfile locked"#), "{row}");
         // P03's baseline twin is in section 1, its Needed base file in section 2.
         assert!(
             toc.find(r#"class="fid">P03b"#).unwrap() < toc.find(r#"class="fid">P03a"#).unwrap()
