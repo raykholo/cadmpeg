@@ -802,6 +802,23 @@ enum Status {
     Redo,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Priority {
+    Baseline,
+    Needed,
+    Covered,
+}
+
+impl Priority {
+    fn badge(self) -> &'static str {
+        match self {
+            Self::Baseline => r#"<span class="baseline">Baseline: do this</span>"#,
+            Self::Needed => r#"<span class="prio">We need this: prioritize</span>"#,
+            Self::Covered => r#"<span class="covered">Already covered: optional</span>"#,
+        }
+    }
+}
+
 struct Progress {
     booklet: Booklet,
     steps: Vec<Step>,
@@ -864,6 +881,44 @@ pub fn plan_for(c: &Connection, volunteer: i64) -> Option<Plan> {
 impl Progress {
     fn of(&self, s: &Step) -> Status {
         self.status.get(&s.key()).copied().unwrap_or(Status::Todo)
+    }
+
+    fn priority(&self, s: &Step) -> Priority {
+        let uncovered = |key: &str| self.others.get(key).copied().unwrap_or(0) == 0;
+        if self.baseline.contains(&s.key()) {
+            Priority::Baseline
+        } else if uncovered(&s.key())
+            // A covered file is still needed here when a missing twin starts from it.
+            || self.deps.iter().any(|(k, d)| {
+                d.iter().any(|b| b.key() == s.key())
+                    && !self.baseline.contains(k)
+                    && uncovered(k)
+                    && !matches!(self.status.get(k), Some(Status::Done | Status::Unchecked))
+            })
+        {
+            Priority::Needed
+        } else {
+            Priority::Covered
+        }
+    }
+
+    fn set_priority(&self, files: &[&Step]) -> Priority {
+        files
+            .iter()
+            .filter(|s| !matches!(self.of(s), Status::Done | Status::Unchecked))
+            .map(|s| self.priority(s))
+            .min()
+            .unwrap_or(Priority::Covered)
+    }
+
+    fn chip(&self, v: &Volunteer, s: &Step) -> String {
+        format!(
+            r#"<a class="chip {}" href="{}">{} {}</a>"#,
+            chip_class(self.of(s)),
+            vurl(v, &format!("/step/{}", s.key())),
+            esc(&self.fid(s)),
+            self.priority(s).badge()
+        )
     }
 
     /// The file id with its redo version, e.g. "P04c" or "P04c-v2". A redone file never
@@ -937,7 +992,7 @@ impl Progress {
             .copied()
             .filter(|s| self.wanted(s))
             .collect();
-        let ready = |s: &&&Step, want: Status| self.of(s) == want && self.blockers(s).is_empty();
+        let ready = |s: &Step, want: Status| self.of(s) == want && self.blockers(s).is_empty();
         // 0. This volunteer's own batch, recipe by recipe in the order asked.
         for id in &self.focus {
             for want in [Status::Redo, Status::Todo, Status::Attention] {
@@ -946,29 +1001,41 @@ impl Progress {
                 }
             }
         }
-        // 1. The baseline everyone makes, 2. high-priority sets, 3. redos the team asked for (a
-        // twin's redo waits for its redone base), 4. the files the fewest other helpers have,
-        // 5. what was skipped.
-        let base = |s: &Step| self.baseline.contains(&s.key());
-        let prio = |s: &Step| self.booklet.recipe(&s.recipe).is_some_and(|r| r.priority);
-        for pick in [&base as &dyn Fn(&Step) -> bool, &prio] {
-            for want in [Status::Redo, Status::Todo, Status::Attention] {
-                if let Some(s) = all.iter().find(|s| pick(s) && ready(s, want)) {
-                    return Some(s);
-                }
+        // 1. The baseline everyone makes, 2. redos the team asked for (a twin waits for its
+        // redone base), 3. Needed files, high-priority recipes first, 4. Covered files with the
+        // fewest other helpers, 5. what was skipped.
+        for want in [Status::Redo, Status::Todo, Status::Attention] {
+            if let Some(s) = all
+                .iter()
+                .find(|s| self.priority(s) == Priority::Baseline && ready(s, want))
+            {
+                return Some(s);
             }
         }
         if let Some(s) = all.iter().find(|s| ready(s, Status::Redo)) {
             return Some(s);
         }
-        let least = all
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| ready(s, Status::Todo) || ready(s, Status::Attention))
-            .min_by_key(|(i, s)| (self.others.get(&s.key()).copied().unwrap_or(0), *i))
-            .map(|(_, s)| *s);
-        if least.is_some() {
-            return least;
+        for priority in [Priority::Needed, Priority::Covered] {
+            let pick = steps
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| {
+                    self.wanted(s)
+                        && self.priority(s) == priority
+                        && (ready(s, Status::Todo) || ready(s, Status::Attention))
+                })
+                .min_by_key(|(i, s)| {
+                    let rank = match priority {
+                        Priority::Needed => {
+                            usize::from(!self.booklet.recipe(&s.recipe).is_some_and(|r| r.priority))
+                        }
+                        _ => self.others.get(&s.key()).copied().unwrap_or(0),
+                    };
+                    (rank, *i)
+                });
+            if let Some((_, s)) = pick {
+                return Some(s);
+            }
         }
         all.iter().find(|s| ready(s, Status::Skipped)).copied()
     }
@@ -1149,7 +1216,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     for app in steps::parse_apps(&v.apps) {
         let total = p.app_wanted(app).len();
         let done = p.app_done(app);
-        let pct = if total == 0 { 0 } else { done * 100 / total };
+        let pct = (done * 100).checked_div(total).unwrap_or(0);
         let ver = versions
             .get(&app.key())
             .map(|x| x.strip_prefix(&app.label()).unwrap_or(x).trim().to_string())
@@ -1169,9 +1236,12 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
                 app.label()
             ));
         }
-        // This volunteer's own batch, then the sets the booklet marks high priority, that this app
-        // still has files left in.
-        for (r, mine) in p.first_sets().into_iter().filter(|_| !core_only) {
+        // This volunteer's own batch that this app still has files left in.
+        for (r, mine) in p
+            .first_sets()
+            .into_iter()
+            .filter(|(_, mine)| !core_only && *mine)
+        {
             let left: Vec<&Step> = p
                 .app_steps(app)
                 .into_iter()
@@ -1181,13 +1251,14 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
                 .collect();
             if let Some(first) = left.first() {
                 body.push_str(&format!(
-                    r#"<p><span class="prio">{}</span><a href="{}"><b>{} {}</b></a>: {} file{} left. These help us most right now.</p>"#,
+                    r#"<p>{badge}<span class="prio">{}</span><a href="{}"><b>{} {}</b></a>: {} file{} left. These help us most right now.</p>"#,
                     if mine { "For you" } else { "High priority" },
                     vurl(&v, &format!("/step/{}", first.key())),
                     esc(&r.id),
                     steps::title(&r.id),
                     left.len(),
-                    if left.len() == 1 { "" } else { "s" }
+                    if left.len() == 1 { "" } else { "s" },
+                    badge = p.set_priority(&left).badge()
                 ));
             }
         }
@@ -1307,15 +1378,7 @@ fn plan_panel(p: &Progress, v: &Volunteer) -> Option<String> {
     let main = apps.iter().copied().find(|a| a.key() == pl.main)?;
     let others: Vec<App> = apps.iter().copied().filter(|a| *a != main).collect();
     let (done, total) = (p.app_done(main), p.app_wanted(main).len());
-    let chip = |s: &Step| {
-        let ok = matches!(p.of(s), Status::Done | Status::Unchecked);
-        format!(
-            r#"<a class="chip {}" href="{}">{}</a>"#,
-            if ok { "done" } else { "" },
-            vurl(v, &format!("/step/{}", s.key())),
-            esc(&p.fid(s))
-        )
-    };
+    let chip = |s: &Step| p.chip(v, s);
     let main_next = p.next_after(main, None);
     let mut h = format!(
         r#"<div class="panel prio-panel"><h2 style="margin-top:0"><span class="prio">For you</span>Your plan</h2><ol class="plan">
@@ -1335,7 +1398,8 @@ fn plan_panel(p: &Progress, v: &Volunteer) -> Option<String> {
         let names: Vec<String> = others.iter().map(|a| a.label()).collect();
         let mut rows = String::new();
         for a in &others {
-            let want = p.app_wanted(*a);
+            let mut want = p.app_wanted(*a);
+            want.sort_by_key(|s| p.priority(s));
             let left = want
                 .iter()
                 .filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked))
@@ -1372,68 +1436,81 @@ fn oxford(items: &[String]) -> String {
     }
 }
 
-/// "Start here": the sets the booklet marks high priority that still have files to do.
+/// The baseline, missing files, and optional files for each chosen flow.
 fn priority_panel(p: &Progress, v: &Volunteer) -> String {
     let mut rows = String::new();
-    let mut start: Option<&Step> = None;
-    let (mine, prio): (Vec<_>, Vec<_>) = p.first_sets().into_iter().partition(|(_, m)| *m);
-    rows.push_str(&set_rows(p, v, &mine, &mut start));
-    // The baseline: the same few files from every helper, so their builds can be compared.
+    let mine: Vec<_> = p.first_sets().into_iter().filter(|(_, m)| *m).collect();
+    let focus = set_rows(p, v, &mine, &mut None);
+    if !focus.is_empty() {
+        rows.push_str(&format!("<ul>{focus}</ul>"));
+    }
     for app in steps::parse_apps(&v.apps) {
-        let base: Vec<&Step> = p
-            .steps
-            .iter()
-            .filter(|s| s.app == app && p.baseline.contains(&s.key()))
-            .collect();
-        let left: Vec<&&Step> = base
-            .iter()
-            .filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked))
-            .collect();
-        if left.is_empty() {
-            continue;
+        rows.push_str(&format!("<h3>{}</h3><ol class=\"plan\">", app.label()));
+        let mut current = false;
+        for (priority, title) in [
+            (
+                Priority::Baseline,
+                "Step 1: the baseline set (everyone does these)".to_string(),
+            ),
+            (
+                Priority::Needed,
+                format!("Step 2: files we still need for {}", app.label()),
+            ),
+            (
+                Priority::Covered,
+                "Step 3: the rest (already covered by someone, optional)".to_string(),
+            ),
+        ] {
+            let mut files: Vec<_> = p
+                .app_steps(app)
+                .into_iter()
+                .filter(|s| p.priority(s) == priority)
+                .collect();
+            if priority == Priority::Needed {
+                files.sort_by_key(|s| !p.booklet.recipe(&s.recipe).is_some_and(|r| r.priority));
+            }
+            let left = files
+                .iter()
+                .filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked))
+                .count();
+            let state = if left == 0 {
+                "done"
+            } else if !current {
+                current = true;
+                "current"
+            } else {
+                ""
+            };
+            let chips = match priority {
+                Priority::Baseline => files
+                    .iter()
+                    .map(|s| p.chip(v, s))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                Priority::Needed => files
+                    .iter()
+                    .filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked))
+                    .take(6)
+                    .map(|s| p.chip(v, s))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                Priority::Covered => format!(
+                    r#"<a href="{}">See the full list</a>"#,
+                    vurl(v, &format!("/toc/{}", app.key()))
+                ),
+            };
+            rows.push_str(&format!(r#"<li class="{state}"><b>{tick}{title}</b> {badge} <span class="muted">{left} files left</span><div class="chips">{chips}</div></li>"#, tick = if left == 0 { "✓ " } else { "" }, badge = priority.badge()));
         }
-        start = start.or(left.iter().find(|s| p.blockers(s).is_empty()).map(|s| **s));
-        let chips: Vec<String> = base
-            .iter()
-            .map(|s| {
-                let done = matches!(p.of(s), Status::Done | Status::Unchecked);
-                format!(
-                    r#"<a class="chip {}" href="{}">{}</a>"#,
-                    if done { "done" } else { "" },
-                    vurl(v, &format!("/step/{}", s.key())),
-                    esc(&p.fid(s))
-                )
-            })
-            .collect();
-        rows.push_str(&format!(
-            r#"<li><b>Baseline</b> <span class="muted">{}</span>: {} {} of {} left. Everyone makes these first, so we can compare builds on the same parts.</li>"#,
-            app.label(),
-            chips.join(" "),
-            left.len(),
-            base.len()
-        ));
-    }
-    rows.push_str(&set_rows(p, v, &prio, &mut start));
-    if rows.is_empty() {
-        return String::new();
-    }
-    let btn = start
-        .map(|s| {
-            format!(
+        rows.push_str("</ol>");
+        if let Some(s) = p.next_after(app, None) {
+            rows.push_str(&format!(
                 r#"<div class="row"><a class="btn" href="{}">Start with {}</a></div>"#,
                 vurl(v, &format!("/step/{}", s.key())),
                 esc(&p.name(s))
-            )
-        })
-        .unwrap_or_default();
-    format!(
-        r#"<div class="panel prio-panel"><h2 style="margin-top:0"><span class="prio">High priority</span>Start here</h2><p>These help us most right now. Please do them first{}.</p><ul>{rows}</ul>{btn}</div>"#,
-        if p.redos.is_empty() {
-            ""
-        } else {
-            ", then the files we asked for again below"
+            ));
         }
-    )
+    }
+    format!(r#"<div class="panel prio-panel"><h2 style="margin-top:0">Start here</h2>{rows}</div>"#)
 }
 
 /// The "Start here" rows for a list of sets, each with the files left and where to begin.
@@ -1450,6 +1527,8 @@ fn set_rows<'a>(
             .iter()
             .filter(|s| s.recipe == r.id && !matches!(p.of(s), Status::Done | Status::Unchecked))
             .collect();
+        let mut left = left;
+        left.sort_by_key(|s| p.priority(s));
         let Some(first) = left.first() else { continue };
         let ready = left.iter().find(|s| p.blockers(s).is_empty());
         *start = start.or(ready.copied());
@@ -1462,8 +1541,9 @@ fn set_rows<'a>(
                 .unwrap_or_default(),
         };
         rows.push_str(&format!(
-            r#"<li>{}<a href="{}"><b>{} {}</b></a> <span class="muted">{}</span>{waits}: {} file{} left. {}</li>"#,
+            r#"<li>{}{}<a href="{}"><b>{} {}</b></a> <span class="muted">{}</span>{waits}: {} file{} left. {}</li>"#,
             if *mine { r#"<span class="prio">For you</span>"# } else { "" },
+            p.set_priority(&left).badge(),
             vurl(v, &format!("/step/{}", first.key())),
             esc(&r.id),
             steps::title(&r.id),
@@ -1498,9 +1578,10 @@ fn redo_panel(p: &Progress, v: &Volunteer) -> String {
     );
     let link = |s: &Step| {
         format!(
-            r#"<a class="mono" href="{}"><b>{}</b></a>"#,
+            r#"<a class="mono" href="{}"><b>{}</b> {}</a>"#,
             vurl(v, &format!("/step/{}", s.key())),
-            esc(&p.fid(s))
+            esc(&p.fid(s)),
+            p.priority(s).badge()
         )
     };
     // A twin waiting for its own redone 'a' is listed under that 'a'.
@@ -3014,18 +3095,16 @@ ta.value="";shot=null;dz.classList.remove("has");dz.innerHTML=dzText;rebind();er
     )
 }
 
-/// One app's table of contents: sections, then recipe sets, each nested under the set it starts
-/// from (P04 Fillet under P01 Block). Sets that start fresh are roots; assemblies list the parts
-/// they use.
+/// One app's table of contents, ordered by the strongest label among each set's files left.
+/// Sets name the files they start from and assemblies list the parts they use.
 fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> String {
-    let steps = p.app_steps(app);
+    let mut steps = p.app_steps(app);
     let mut recipes: Vec<String> = Vec::new();
     for s in &steps {
         if !recipes.contains(&s.recipe) {
             recipes.push(s.recipe.clone());
         }
     }
-    let mut parent: HashMap<String, String> = HashMap::new();
     let mut parent_file: HashMap<String, String> = HashMap::new();
     let mut uses: HashMap<String, Vec<String>> = HashMap::new();
     for r in &recipes {
@@ -3039,7 +3118,6 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
             .iter()
             .find(|d| steps::section(&d.recipe) == steps::section(r) && &d.recipe != r);
         if let Some(d) = same {
-            parent.insert(r.clone(), d.recipe.clone());
             parent_file.insert(r.clone(), d.file_id());
         }
         // Parts the set uses that its parent set doesn't already use.
@@ -3064,27 +3142,23 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
             uses.insert(r.clone(), other);
         }
     }
-    // Keep the recursive renderer's shared inputs explicit to avoid a broader context refactor.
-    #[allow(clippy::too_many_arguments)]
     fn set_html(
         r: &str,
-        depth: usize,
-        recipes: &[String],
-        parent: &HashMap<String, String>,
         parent_file: &HashMap<String, String>,
         uses: &HashMap<String, Vec<String>>,
         steps: &[&Step],
         p: &Progress,
         v: &Volunteer,
         current: Option<&str>,
-        b: &Booklet,
     ) -> String {
+        let b = &p.booklet;
         let mut h = format!(
-            r#"<div class="tset{}"><div class="thead"><span class="tid">{}</span><b>{}</b>"#,
-            if depth == 0 { " root" } else { "" },
+            r#"<div class="tset root"><div class="thead"><span class="tid">{}</span><b>{}</b>"#,
             esc(r),
             esc(steps::title(r))
         );
+        let files: Vec<_> = steps.iter().copied().filter(|s| s.recipe == r).collect();
+        h.push_str(p.set_priority(&files).badge());
         if let Some(pf) = parent_file.get(r) {
             h.push_str(&format!(r#"<span class="tag">from {}</span>"#, esc(pf)));
         }
@@ -3114,80 +3188,47 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
                     .unwrap_or_default()
             };
             h.push_str(&format!(
-                r#"<a class="tfile {cls}{here}" href="{href}" title="{title}"><span class="fid">{fid}</span><span class="tdesc">{desc}</span></a>"#,
+                r#"<a class="tfile {cls}{here}" href="{href}" title="{title}"><span class="fid">{fid}</span><span class="tdesc">{desc}</span>{badge}</a>"#,
                 cls = chip_class(p.of(s)),
                 here = if Some(s.key().as_str()) == current { " here" } else { "" },
                 href = vurl(v, &format!("/step/{}", s.key())),
                 title = esc(&desc),
                 fid = esc(&s.file_id()),
                 desc = esc(&desc),
+                badge = p.priority(s).badge(),
             ));
         }
-        h.push_str("</div>");
-        let kids: Vec<&String> = recipes
-            .iter()
-            .filter(|k| parent.get(*k).map(String::as_str) == Some(r))
-            .collect();
-        if !kids.is_empty() {
-            h.push_str(r#"<div class="tkids">"#);
-            for k in kids {
-                h.push_str(&set_html(
-                    k,
-                    depth + 1,
-                    recipes,
-                    parent,
-                    parent_file,
-                    uses,
-                    steps,
-                    p,
-                    v,
-                    current,
-                    b,
-                ));
-            }
-            h.push_str("</div>");
-        }
-        h.push_str("</div>");
+        h.push_str("</div></div>");
         h
     }
-    let b = &p.booklet;
+    steps.sort_by_key(|s| p.priority(s));
     let mut out = String::from(r#"<div class="toccols">"#);
-    for sec in ["Parts", "Feature history", "Sheet metal", "Assemblies"] {
-        let roots: Vec<&String> = recipes
+    for priority in [Priority::Baseline, Priority::Needed, Priority::Covered] {
+        let sets: Vec<&String> = recipes
             .iter()
-            .filter(|r| steps::section(r) == sec && !parent.contains_key(*r))
+            .filter(|r| {
+                let files: Vec<_> = steps.iter().copied().filter(|s| &s.recipe == *r).collect();
+                p.set_priority(&files) == priority
+            })
             .collect();
-        if roots.is_empty() {
+        if sets.is_empty() {
             continue;
         }
-        let n = steps
+        let files: Vec<_> = steps
             .iter()
-            .filter(|s| steps::section(&s.recipe) == sec)
-            .count();
-        let done = steps
+            .filter(|s| sets.iter().any(|r| **r == s.recipe))
+            .collect();
+        let n = files.len();
+        let done = files
             .iter()
-            .filter(|s| {
-                steps::section(&s.recipe) == sec
-                    && matches!(p.of(s), Status::Done | Status::Unchecked)
-            })
+            .filter(|s| matches!(p.of(s), Status::Done | Status::Unchecked))
             .count();
         out.push_str(&format!(
-            r#"<section class="tocsec"><h3>{sec} <span class="muted">{done} of {n}</span></h3>"#
+            r#"<section class="tocsec"><h3>{} <span class="muted">{done} of {n}</span></h3>"#,
+            priority.badge()
         ));
-        for r in roots {
-            out.push_str(&set_html(
-                r,
-                0,
-                &recipes,
-                &parent,
-                &parent_file,
-                &uses,
-                &steps,
-                p,
-                v,
-                current,
-                b,
-            ));
+        for r in sets {
+            out.push_str(&set_html(r, &parent_file, &uses, &steps, p, v, current));
         }
         out.push_str("</section>");
     }
@@ -3217,7 +3258,7 @@ async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R
     });
     let body = format!(
         r#"<div class="stephead"><h1>Contents</h1><span class="where">{ver} · {done} of {total} files done</span><span class="spacer"></span>{next}</div>
-<p class="muted" style="max-width:none">Sets are nested under the set they start from: P04 Fillet starts from P01a, so it sits under P01 Block. Sets on their own start fresh. Click any file to open it.</p>{TOC_LEGEND}{toc}"#,
+<p class="muted" style="max-width:none">Sets and files are ordered Baseline, Needed, then Covered. The tags show which files a set starts from or uses. Covered files are optional. Click any file to open it.</p>{TOC_LEGEND}{toc}"#,
         ver = esc(&ver),
         done = p.app_done(app),
         total = p.app_wanted(app).len(),
@@ -3247,13 +3288,16 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
 
     // Header: file, where we are, this recipe's files, previous/next, skip.
     let mut chips = String::new();
-    for x in app_steps.iter().filter(|x| x.recipe == s.recipe) {
+    let mut files: Vec<_> = app_steps.iter().filter(|x| x.recipe == s.recipe).collect();
+    files.sort_by_key(|x| p.priority(x));
+    for x in files {
         chips.push_str(&format!(
-            r#"<a class="chip {}{}" href="{}">{}</a>"#,
+            r#"<a class="chip {}{}" href="{}">{} {}</a>"#,
             chip_class(p.of(x)),
             if x.key() == s.key() { " here" } else { "" },
             vurl(&v, &format!("/step/{}", x.key())),
-            esc(&x.file_id())
+            esc(&x.file_id()),
+            p.priority(x).badge()
         ));
     }
     let prev = pos.checked_sub(1).and_then(|i| app_steps.get(i)).map(|x| {
@@ -3279,7 +3323,7 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
         )
     };
     let mut body = format!(
-        r##"<div class="stephead"><button type="button" class="ghost" id="toc-open" aria-controls="tocd" title="All files (C)">☰ Contents</button><h1>{fid}</h1><span class="where">{app} · file {n} of {total}</span><span class="chips">{chips}</span><span class="spacer"></span>{prev}{next}{skip}</div>
+        r##"<div class="stephead"><button type="button" class="ghost" id="toc-open" aria-controls="tocd" title="All files (C)">☰ Contents</button><h1>{fid}</h1>{badge}<span class="where">{app} · file {n} of {total}</span><span class="chips">{chips}</span><span class="spacer"></span>{prev}{next}{skip}</div>
 <div id="tocback" hidden></div><aside id="tocd" hidden aria-label="Contents"><div class="tochead"><b>{app} contents</b><a href="{toc}">Open as a page</a><button type="button" class="ghost" id="toc-close" aria-label="Close">×</button></div>{legend}{tree}</aside>
 <script>
 (function(){{var d=document.getElementById("tocd"),bk=document.getElementById("tocback");
@@ -3293,6 +3337,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         legend = TOC_LEGEND,
         tree = toc_html(&p, &v, s.app, Some(&s.key())),
         fid = esc(&s.file_id()),
+        badge = p.priority(&s).badge(),
         n = pos + 1,
         total = app_steps.len(),
         prev = prev.unwrap_or_default(),
@@ -3403,10 +3448,11 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
             .map(|b| format!(r#"<b class="mono">{}</b>"#, esc(&b.file_id())))
             .collect();
         drop_col.push_str(&format!(
-            r##"<div class="dropzone locked"><svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="28" width="36" height="26" rx="4" fill="none" stroke="#5b6662" stroke-width="4"/><path d="M22 28v-8a10 10 0 0 1 20 0v8" fill="none" stroke="#5b6662" stroke-width="4"/></svg>
+            r##"<div class="dropzone locked">{badge}<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="14" y="28" width="36" height="26" rx="4" fill="none" stroke="#5b6662" stroke-width="4"/><path d="M22 28v-8a10 10 0 0 1 20 0v8" fill="none" stroke="#5b6662" stroke-width="4"/></svg>
 <div class="big">Not yet</div><p>{fid} starts from {names}. {why}</p>
 <div class="row" style="justify-content:center"><a class="btn" href="{go}">Go to {first}</a>{skip}</div></div>"##,
             fid = esc(&s.file_id()),
+            badge = p.priority(&s).badge(),
             names = names.join(" and "),
             why = esc(&why),
             go = vurl(&v, &format!("/step/{}", first.key())),
@@ -3456,7 +3502,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         s.extensions().iter().map(|e| format!(".{e}")).collect()
     };
     drop_col.push_str(&format!(
-        r#"<div class="dropzone" id="drop">{UPLOAD_ICON}<div class="big">{verb}</div><div class="name">{name}</div>
+        r#"<div class="dropzone" id="drop">{badge}{UPLOAD_ICON}<div class="big">{verb}</div><div class="name">{name}</div>
 <div class="muted">from your {folder} folder · checked in seconds</div>
 <div class="dz-actions"><label class="pick">Choose the file<input type="file" id="cad-file" accept="{acc}" hidden></label><span class="muted">·</span><button type="button" class="linkish" id="note-open">Add a note</button></div>
 <input type="text" id="cad-note" maxlength="1000" hidden placeholder="Did anything differently? Say so here, then drop the file"><div class="err" id="drop-err"></div></div>"#,
@@ -3464,6 +3510,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         name = esc(&p.name(&s)),
         folder = esc(&folder),
         acc = accept.join(","),
+        badge = p.priority(&s).badge(),
     ));
     drop_col.push_str(&widget(
         &v,
@@ -5259,8 +5306,7 @@ pub fn redo_suggestions(c: &Connection, content: &Content) -> Result<Vec<Suggest
             let Some((ch, fc)) =
                 crate::changes::touching(&content.revisions, &s.recipe, &fid, made)
                     .into_iter()
-                    .filter(|(ch, _)| ch.kind == crate::changes::Kind::Remake)
-                    .next_back()
+                    .rfind(|(ch, _)| ch.kind == crate::changes::Kind::Remake)
             else {
                 continue;
             };
@@ -7933,7 +7979,217 @@ mod tests {
     }
 
     #[test]
-    fn high_priority_files_come_before_redos() {
+    fn a_covered_base_is_needed_while_its_twin_is_missing() {
+        let st = bot_state(None);
+        let v = bot_volunteer(&st, "labels", None, "inventor-2024");
+        let other = bot_volunteer(&st, "other", None, "inventor-2024");
+        let content = st.content();
+        let c = st.conn().unwrap();
+        let base = Step::parse("inventor-2024:P04a").unwrap();
+        let twin = Step::parse("inventor-2024:P04b").unwrap();
+        fake_upload(&c, other.id, &base.key());
+        let p = progress(&c, &content, &v).unwrap();
+        assert!(p.blockers(&twin).iter().any(|b| b.key() == base.key()));
+        assert_eq!(
+            p.priority(&base),
+            Priority::Needed,
+            "the twin starts from it"
+        );
+        for t in ["b", "c", "d", "e"] {
+            fake_upload(&c, other.id, &format!("inventor-2024:P04{t}"));
+        }
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(p.priority(&base), Priority::Covered);
+    }
+
+    #[test]
+    fn labels_use_the_exact_flow_and_refresh_from_uploads() {
+        let st = bot_state(None);
+        let v = bot_volunteer(&st, "labels", None, "inventor-2025,inventor-2024");
+        let other = bot_volunteer(&st, "other", None, "inventor-2024");
+        let content = st.content();
+        let c = st.conn().unwrap();
+        let base = Step::parse("inventor-2025:P01a").unwrap();
+        let target = Step::parse("inventor-2025:P02a").unwrap();
+        let older = Step::parse("inventor-2024:P02a").unwrap();
+        // Every 2024 file, so it isn't needed as the base of a missing twin or assembly.
+        let all = progress(&c, &content, &v).unwrap();
+        for s in all.app_steps(older.app) {
+            fake_upload(&c, other.id, &s.key());
+        }
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(p.priority(&base), Priority::Baseline);
+        assert_eq!(p.priority(&target), Priority::Needed);
+        assert_eq!(p.priority(&older), Priority::Covered);
+        fake_upload(&c, v.id, &target.key());
+        assert_eq!(
+            progress(&c, &content, &v).unwrap().priority(&target),
+            Priority::Needed
+        );
+        // Every 2025 file, so P02a isn't needed as the base of a missing file either.
+        for s in progress(&c, &content, &v).unwrap().app_steps(target.app) {
+            fake_upload(&c, other.id, &s.key());
+        }
+        assert_eq!(
+            progress(&c, &content, &v).unwrap().priority(&target),
+            Priority::Covered
+        );
+        fake_upload(&c, other.id, &base.key());
+        assert_eq!(
+            progress(&c, &content, &v).unwrap().priority(&base),
+            Priority::Baseline
+        );
+    }
+
+    #[test]
+    fn next_walks_focus_baseline_redos_needed_covered_then_skipped() {
+        let st = bot_state(None);
+        let v = bot_volunteer(&st, "order", None, "fusion");
+        let mut p = progress(&st.conn().unwrap(), &st.content(), &v).unwrap();
+        let app = App::from_key("fusion").unwrap();
+        // Isolate the groups from dependency ordering, which the redo tests cover separately.
+        p.deps.clear();
+        for s in &p.steps {
+            p.status.insert(s.key(), Status::Done);
+        }
+        p.focus = vec!["F02".into()];
+        p.baseline = vec!["fusion:F01a".into()];
+        for (id, status, others) in [
+            ("F02a", Status::Todo, 3),
+            ("F01a", Status::Todo, 3),
+            ("F08a", Status::Redo, 3),
+            ("F12a", Status::Todo, 0),
+            ("F13a", Status::Todo, 0),
+            ("F03a", Status::Todo, 0),
+            ("F05a", Status::Todo, 0),
+            ("F04a", Status::Todo, 2),
+            ("F07a", Status::Attention, 1),
+            ("F09a", Status::Skipped, 0),
+        ] {
+            p.status.insert(format!("fusion:{id}"), status);
+            p.others.insert(format!("fusion:{id}"), others);
+        }
+        for id in [
+            "F02a", "F01a", "F08a", "F12a", "F13a", "F03a", "F05a", "F07a", "F04a", "F09a",
+        ] {
+            let next = p.next_after(app, Some("fusion:F14a")).unwrap().key();
+            assert_eq!(next, format!("fusion:{id}"));
+            p.status.insert(next, Status::Done);
+        }
+        assert!(p.next_after(app, None).is_none());
+    }
+
+    #[tokio::test]
+    async fn progress_shows_the_ordered_plan_and_live_badges() {
+        let st = bot_state(None);
+        let mut v = bot_volunteer(&st, "planlabels", None, "inventor-2025");
+        db::set_card(&st.conn().unwrap(), v.id, "{}").unwrap();
+        v.card = Some("{}".into());
+        let other = bot_volunteer(&st, "coverage", None, "inventor-2025");
+        {
+            let c = st.conn().unwrap();
+            db::set_setting(&c, "baseline_inventor", "P03b").unwrap();
+            // Every P01 file, so P01a isn't needed as the base of a missing twin.
+            let p01 = st.content().booklet.recipe("P01").unwrap().clone();
+            for t in std::iter::once('a').chain(p01.twins.iter().map(|t| t.letter)) {
+                fake_upload(&c, other.id, &format!("inventor-2025:P01{t}"));
+            }
+        }
+        let content = st.content();
+        let p = progress(&st.conn().unwrap(), &content, &v).unwrap();
+        let app = App::from_key("inventor-2025").unwrap();
+        let response = vol_home(State(st.clone()), Path(v.token.clone()))
+            .await
+            .unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 2_000_000)
+            .await
+            .unwrap();
+        let h = std::str::from_utf8(&bytes).unwrap();
+        assert!(h.contains("Step 1: the baseline set (everyone does these)"));
+        assert!(h.contains("Step 2: files we still need for Inventor 2025"));
+        assert!(h.contains("Step 3: the rest (already covered by someone, optional)"));
+        for label in [
+            "Baseline: do this",
+            "We need this: prioritize",
+            "Already covered: optional",
+        ] {
+            assert!(h.contains(label), "{label}");
+        }
+        for priority in [Priority::Baseline, Priority::Needed, Priority::Covered] {
+            let left = p
+                .app_steps(app)
+                .iter()
+                .filter(|s| p.priority(s) == priority)
+                .count();
+            let row = h
+                .split("<li ")
+                .find(|row| row.contains(priority.badge()))
+                .unwrap();
+            assert!(row.contains(&format!("{left} files left")), "{row}");
+        }
+        let next = p.next_after(app, None).unwrap();
+        assert!(h.contains(&format!(
+            r#"href="{}">Start with {}"#,
+            vurl(&v, &format!("/step/{}", next.key())),
+            p.name(next)
+        )));
+        let toc = toc_html(&p, &v, app, None);
+        // Sets run Baseline, then Needed, then Covered.
+        let order: Vec<Priority> = toc
+            .split(r#"class="tid">"#)
+            .skip(1)
+            .filter_map(|t| {
+                let id = t.get(..3)?;
+                let left: Vec<&Step> = p
+                    .app_steps(app)
+                    .into_iter()
+                    .filter(|s| s.recipe == id)
+                    .collect();
+                Some(p.set_priority(&left))
+            })
+            .collect();
+        assert!(order.windows(2).all(|w| w[0] <= w[1]), "{order:?}");
+        assert_eq!(order.first(), Some(&Priority::Baseline));
+        // Inside P03, its baseline twin precedes the Needed base file.
+        assert!(
+            toc.find(r#"class="fid">P03b"#).unwrap() < toc.find(r#"class="fid">P03a"#).unwrap()
+        );
+        fake_upload(&st.conn().unwrap(), v.id, "inventor-2025:P03b");
+        let p = progress(&st.conn().unwrap(), &content, &v).unwrap();
+        let h = priority_panel(&p, &v);
+        assert!(h.contains(r#"class="done"><b>✓ Step 1"#));
+        assert!(h.contains(r#"class="current"><b>Step 2"#));
+        assert!(h.contains(r#"class="chip done"#));
+        // Everything else too, so P02a isn't needed as the base of a missing file.
+        for s in p.app_steps(app) {
+            fake_upload(&st.conn().unwrap(), other.id, &s.key());
+        }
+        let p = progress(&st.conn().unwrap(), &content, &v).unwrap();
+        let toc = toc_html(&p, &v, app, None);
+        let file = toc
+            .split(r#"class="fid">P02a"#)
+            .nth(1)
+            .unwrap()
+            .split("</a>")
+            .next()
+            .unwrap();
+        assert!(file.contains("Already covered: optional"));
+        let response = vol_step(
+            State(st.clone()),
+            Path((v.token.clone(), "inventor-2025:P02a".into())),
+        )
+        .await
+        .unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 2_000_000)
+            .await
+            .unwrap();
+        let html = std::str::from_utf8(&bytes).unwrap();
+        assert!(html.contains("</h1><span class=\"covered\">Already covered: optional"));
+        assert!(html.contains(r#"id="drop"><span class="covered">Already covered: optional"#));
+    }
+
+    #[test]
+    fn redos_come_after_the_baseline_before_needed_files() {
         let content = load_content(
             std::path::Path::new("../recipes.html"),
             std::path::Path::new("../expect.json"),
@@ -7958,14 +8214,15 @@ mod tests {
             };
             p.next_after(fusion, after).map(|s| s.key())
         };
-        // The baseline first (F01b and F03a are left of it), then high-priority sets (F04, F10, F12,
-        // F13, F14) before the F08c redo, each file once its base is in.
+        // The baseline first, then the redo, then Needed files from high-priority recipes.
         assert_eq!(next(None).as_deref(), Some("fusion:F01b"));
         fake_upload(&c, v.id, "fusion:F01b");
         assert_eq!(next(None).as_deref(), Some("fusion:F03a"));
         fake_upload(&c, v.id, "fusion:F03a");
         assert_eq!(next(None).as_deref(), Some("fusion:F10a"));
         fake_upload(&c, v.id, "fusion:F10a");
+        assert_eq!(next(None).as_deref(), Some("fusion:F08c"));
+        fake_upload(&c, v.id, "fusion:F08c");
         assert_eq!(next(None).as_deref(), Some("fusion:F04a"));
         for l in "abcde".chars() {
             fake_upload(&c, v.id, &format!("fusion:F04{l}"));
@@ -8000,7 +8257,11 @@ mod tests {
                 fake_upload(&c, v.id, &format!("fusion:{id}"));
             }
         }
-        assert_eq!(next(None).as_deref(), Some("fusion:F08c"), "then the redo");
+        assert_eq!(
+            next(None).as_deref(),
+            Some("fusion:F02a"),
+            "then other Needed files"
+        );
     }
 
     #[test]

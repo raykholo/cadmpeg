@@ -21,14 +21,20 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   over to a person when unsure. The volunteer can always press "Ask a person".
 - **Redo requests:** the team can ask for a file again, with a reason the volunteer sees (from a
   file's row on the admin page, or `fixture-portal redo`). Asking for an `a` can also ask for its
-  uploaded twins; they wait until the new `a` is in. Redos come first in the volunteer's flow, the
-  progress page lists them, and the old file is kept. The same file dropped again is refused.
+  uploaded twins; they wait until the new `a` is in. Redos follow the baseline in the volunteer's
+  flow; the progress page lists them, and the old file is kept. The same file dropped again is refused.
   A redone file gets a new name, never the old one: `P04c-v2.ipt`, then `P04c-v3.ipt`. Saving
   over the first file would lose it, and for a part would change every assembly that uses it, so
   a redo saved under any other name is refused. Twins of a redone `a` open `P04a-v2`.
   Each upload records the booklet version it was made with.
-- **High priority:** a recipe marked High priority in the booklet comes first in the flow (before
-  redos), with a badge on its screens and a line on the progress page.
+- **Start here:** each chosen app/version shows an ordered plan: the shared baseline (everyone
+  makes these), files nobody else has sent for that flow, then optional files already covered.
+  Each file is labelled "Baseline: do this", "We need this: prioritize", or
+  "Already covered: optional"; sets use the strongest label among their files left. Labels update
+  from uploads.
+  After focus and baseline come redos, then Needed files (High priority recipes first, then
+  booklet order), Covered files (fewest other helpers first), and skipped files. Files wait for
+  their bases. The Start with button uses the same next-file selection as the flow.
 - **A volunteer's own batch:** `fixture-portal focus HANDLE S01 S02 …` puts those recipes first in
   that volunteer's flow, in that order, ahead of the baseline and the high-priority sets; their
   Start here panel lists them marked "For you". `focus HANDLE --clear` ends it.
