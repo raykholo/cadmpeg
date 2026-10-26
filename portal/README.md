@@ -118,7 +118,8 @@ these fallback steps. The link goes only in the DM.
    It signs you in, so please keep it to yourself.
    ```
 
-At `APP NOTES`, insert the matching `## Notes: <App>` bodies from `portal/welcome.md`,
+At `APP CHOICE`, use the matching `## Apps:` section from `portal/welcome.md` (their apps
+named in bold, Fusion's own wording, or the generic one). At `APP NOTES`, insert the matching `## Notes: <App>` bodies from `portal/welcome.md`,
 in file order, with blank lines between them. If any program they listed has no matching
 section, add the `## Not in the portal yet` body once after the app notes. Do not repeat
 the volunteer's submitted words. That source covers Inventor, Fusion, SolidWorks, Creo,
