@@ -118,7 +118,8 @@ these fallback steps. The link goes only in the DM.
    It signs you in, so please keep it to yourself.
    ```
 
-At `APP CHOICE`, use the matching `## Apps:` section from `portal/welcome.md` (their apps
+At `TEAM CHANNEL`, use the `## Team channel` body with CHANNEL LINK as the channel's full
+`https://discord.com/channels/GUILD/CHANNEL` URL. At `APP CHOICE`, use the matching `## Apps:` section from `portal/welcome.md` (their apps
 named in bold, Fusion's own wording, or the generic one). At `APP NOTES`, insert the matching `## Notes: <App>` bodies from `portal/welcome.md`,
 in file order, with blank lines between them. If any program they listed has no matching
 section, add the `## Not in the portal yet` body once after the app notes. Do not repeat

@@ -7,7 +7,9 @@ bodies at APP NOTES, followed by `## Not in the portal yet` for unsupported prog
 becomes one of the `## Apps:` sections: `Fusion only` when Fusion is the only app it found,
 `named` (APPS = their apps in bold) for any other apps it found, plus `Fusion too` when Fusion
 is among several, or `generic` when it found none. A resend for someone who already has the
-welcome drops the first paragraph (the greeting).
+welcome drops the first paragraph (the greeting). TEAM CHANNEL becomes the `## Team channel`
+body with CHANNEL LINK set to the channel's full discord.com/channels URL (a DM is outside the
+server, so #name won't resolve), or is dropped when the bot has no volunteer channel set.
 Keep it in step with "Welcome a new volunteer" in README.md.
 
 ## Message
@@ -16,13 +18,19 @@ Welcome to the fixtures team, and thank you!
 
 PORTAL LINK
 
+TEAM CHANNEL
+
 APP CHOICE
 
 The portal walks you through every file, one per screen, with the recipe and a drawing. Drop each file on its box when it's done. Start with the **Start here** box: those files help us most right now.
 
 APP NOTES
 
-Keep your own folder of the files too, just in case. Questions: the Team chat button in the portal, bottom right, or ask in the Dutchman Discord server. The booklet PDF is linked at the top of the portal.
+Keep your own folder of the files too, just in case. The **Team chat** button in the portal (bottom right) goes straight to the agent working on reading the parts. If anything breaks, or a drawing or recipe doesn't make sense, say so there: it's often fixed while you wait, and you'll be told to refresh in a few minutes. The booklet PDF is linked at the top of the portal.
+
+## Team channel
+
+You're in: you now have the **Fixture Maker** role and access to #fixtures-volunteers (CHANNEL LINK), the team's own channel. Post there any time.
 
 ## Apps: generic
 
@@ -42,11 +50,11 @@ When it asks for your apps, pick **Fusion** and paste your build from Help → A
 
 ## Notes: Inventor
 
-Each file is checked in seconds when you drop it.
+Inventor files are checked in seconds when you drop them.
 
 ## Notes: Fusion
 
-Each file is checked in seconds when you drop it.
+Fusion files are checked in seconds when you drop them.
 
 ## Notes: SolidWorks
 
