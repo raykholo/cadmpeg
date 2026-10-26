@@ -21,14 +21,26 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   over to a person when unsure. The volunteer can always press "Ask a person".
 - **Redo requests:** the team can ask for a file again, with a reason the volunteer sees (from a
   file's row on the admin page, or `fixture-portal redo`). Asking for an `a` can also ask for its
-  uploaded twins; they wait until the new `a` is in. Redos come first in the volunteer's flow, the
-  progress page lists them, and the old file is kept. The same file dropped again is refused.
+  uploaded twins; they wait until the new `a` is in. Redos follow the baseline in the volunteer's
+  flow; the progress page lists them, and the old file is kept. The same file dropped again is refused.
   A redone file gets a new name, never the old one: `P04c-v2.ipt`, then `P04c-v3.ipt`. Saving
   over the first file would lose it, and for a part would change every assembly that uses it, so
   a redo saved under any other name is refused. Twins of a redone `a` open `P04a-v2`.
   Each upload records the booklet version it was made with.
-- **High priority:** a recipe marked High priority in the booklet comes first in the flow (before
-  redos), with a badge on its screens and a line on the progress page.
+- **Start here:** each chosen app/version shows three sections with counts of files left:
+  **1. Baseline** — "Everyone does these."; **2. We need these** — "Nobody has sent these
+  yet for <app version label>."; **3. Already covered** — "Do these at the end."
+  The files of a recipe group build on each other, so section 2 works by group: a group with
+  any file nobody has sent yet (for that app and version) goes there whole, started from its
+  first file even where that one is covered, shown as "F10 (a–h, 5 still needed)". Its count
+  is the files left to make in those groups. Section 3 holds the groups where every file is
+  covered. Baseline files stay in section 1, finished or not; finished files show in the done
+  colour. Everything is in recipe order (F01, F02 …, and a, b, c … inside a group) on Start
+  here, the full list, and the next-file walk. Groups update from uploads. Only the step page
+  shows a small label beside the title: "Baseline", "We need this", "Already covered: do at
+  the end", or "Done" when finished. After focus and baseline come redos, then the needed
+  groups, then the covered ones, then skipped files. Files wait for their bases. The Start
+  with button uses the same next-file selection as the flow.
 - **A volunteer's own batch:** `fixture-portal focus HANDLE S01 S02 …` puts those recipes first in
   that volunteer's flow, in that order, ahead of the baseline and the high-priority sets; their
   Start here panel lists them marked "For you". `focus HANDLE --clear` ends it.
