@@ -1,13 +1,16 @@
 # Volunteer welcome
 
-The message a new volunteer gets when they join, in Discord markdown (no emojis). Their
-personal portal link is never in it: that comes separately, by direct message. A bot may load
-the `## Message` section verbatim and add the `## Notes:` section for each program they picked,
-at the APP NOTES line. Keep it in step with "Welcome a new volunteer" in README.md.
+The message a new volunteer gets when they join, in Discord markdown (no emojis). The bot
+loads the `## Message` section and fills PORTAL LINK with the personal link sentence when the
+invite works, or with the fallback sentence when it does not. It adds matching `## Notes:`
+bodies at APP NOTES, followed by `## Not in the portal yet` for unsupported programs.
+Keep it in step with "Welcome a new volunteer" in README.md.
 
 ## Message
 
-Welcome to the fixtures team, and thank you! Your own link to the portal comes in a direct message from Ray, usually within a day. It signs you in, so please keep it to yourself.
+Welcome to the fixtures team, and thank you!
+
+PORTAL LINK
 
 When it asks for your apps, pick your program and tick each year (or release) you'll make files in, with the exact version of each from Help → About if you have it. Each year is its own set of files with its own progress, so make each set in that year only. No need to do them all at once: finish one, then move to the next.
 
@@ -36,3 +39,7 @@ The booklet has a Creo section with the matching tool for each step. If a step h
 ## Notes: CATIA
 
 The booklet has a CATIA section with the matching tool for each step. If a step has no exact match, use the closest tool and add a note when you drop the file. Each CATIA V5 release is its own set: from 3DEXPERIENCE, export each file as a CATIA V5 file (CATPart, or CATProduct for assemblies) to the release you picked, named as the portal shows (P01a.CATPart).
+
+## Not in the portal yet
+
+Some of the programs you listed don't have a section in the portal yet, so pick from the apps it shows. We'll say in the server when more are added.
