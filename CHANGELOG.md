@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.24 — 2026-10-27
+- New: Drawings. Fusion, high priority: D01, a drawing of F01a with one Front view and twins for projected views, an isometric view, an A3 sheet, a detail view, dimensions, a note, and a filled title block; D02, a second sheet; D03, a section view through F04a's hole, with a twin that dimensions it. Send each as a Fusion Archive (`.f3z`) with its sheets as a PDF and a DXF.
+- Inventor and SolidWorks: D04, a small L-shaped bracket, and D05, its drawing with two projected views and four dimensions, saved beside the bracket (`.idw` or `.slddrw`) with a PDF of the sheet.
+
 ## v1.23 — 2026-10-24
 - CATIA: a tool table for the part, sheet-metal, and assembly recipes, saved as `.CATPart` and `.CATProduct`. Export CATIA V5 files from 3DEXPERIENCE and choose the target V5 release in the portal; each release from V5-6R2012 through V5-6R2026 is its own set, checked by hand. P14, A08, and A09 are omitted because they have no plain equivalent.
 

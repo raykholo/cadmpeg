@@ -15,6 +15,12 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   with `../expect.json`. The volunteer sees "matches", or what differs plus a hint: it matches
   another twin (made from the wrong file), it's upside down, it's turned 90°, or a twin is identical
   to its `a` (the change didn't save). Assemblies and SolidWorks files are received and checked by hand.
+- **Drawings (D recipes):** a drawing goes in one drop with its exports, kept beside it under the
+  same name: a PDF of its sheets from Inventor (`D05a.idw`) and SolidWorks (`D05a.slddrw`), and
+  a PDF and a DXF (or a `.zip` of one DXF per sheet) from Fusion, whose drawings arrive as a Fusion
+  Archive (`D01a.f3z`). Nothing reads drawings yet, so they are checked by hand; the admin page
+  links each export beside the file, and `delete-upload` removes them with it. D04, the bracket
+  the Inventor and SolidWorks drawing shows, is an ordinary part and is checked automatically.
 - **Questions widget** (bottom-right, on every page): a text box plus a screenshot drop zone that
   also takes a pasted image. With `ANTHROPIC_API_KEY` set,
   an AI helper answers in seconds (recipe, latest check result and screenshot as context) and hands
@@ -49,7 +55,8 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   asks for every file in that one flow first, then only the listed files in each of their other
   flows, made fresh in each. Their page shows "Your plan" in place of Start here, with where to
   go next; the other flows count and walk only those files. `plan HANDLE --clear` ends it.
-- **Inventor only, Fusion only:** a recipe marked Inventor only (and the Feature history sets, X and
+- **Inventor only, Fusion only:** a recipe can name more than one app ("Inventor and SolidWorks
+  only", the D04 bracket and its drawing). A recipe marked Inventor only (and the Feature history sets, X and
   E) is left out of the SolidWorks flow; one marked Fusion only (F15 onward, Fusion's Feature
   history) is Fusion's alone. Each step page lists the values the check compares (volume, extents,
   and, for sheet metal, the flat-pattern size) so a volunteer can check them before saving.
@@ -299,7 +306,8 @@ PDF and take their folder back the same way. Checks every file named like a step
 `F10a.f3z`) in booklet order; a redo saved as `S03a-v2.ipt` counts as S03a, and the highest `-vN`
 wins over older copies in the same folder. Creo's numbered saves (`p01a.prt.3`) count too, the
 newest save winning. CATIA `.CATPart` and `.CATProduct` extensions match without case; use
-`--flow catia-r2024` for V5-6R2024. Records each with the booklet version it was made with, and
+`--flow catia-r2024` for V5-6R2024. A drawing needs its exports beside it under the same name
+(`D05a.pdf`; from Fusion also `D01a.dxf` or `D01a.zip`), or it is skipped. Records each with the booklet version it was made with, and
 with `--keep-note` keeps the ones that don't match, as
 the volunteer would. Files already recorded byte for byte are skipped, so it can run again.
 `delete-upload ID` removes one upload and its file (the upload number is in the admin page's file

@@ -729,7 +729,14 @@ async fn run() -> Result<(), String> {
                 .ok_or("give an upload number")?;
             match db::delete_upload(&conn, id)? {
                 Some((_, step, path)) => {
-                    let _ = std::fs::remove_file(data.join(&path));
+                    let file = data.join(&path);
+                    // A drawing's exports sit beside it under the same name.
+                    for e in ["pdf", "dxf", "zip"] {
+                        if file.extension().and_then(|x| x.to_str()) != Some(e) {
+                            let _ = std::fs::remove_file(file.with_extension(e));
+                        }
+                    }
+                    let _ = std::fs::remove_file(&file);
                     println!("deleted upload #{id} ({step}) and its file");
                     Ok(())
                 }
