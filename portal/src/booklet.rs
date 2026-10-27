@@ -49,6 +49,7 @@ pub struct Booklet {
     pub history_intro: String,
     pub fusion_history_intro: String,
     pub asm_intro: String,
+    pub drawings_intro: String,
     pub sw_intro: String,
     pub sw_table: String,
     pub creo_intro: String,
@@ -99,7 +100,7 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
     )?;
     let fig_ref = re(r"Fig\. (\d+)(?:, (\d+))?")?;
     let twin_re = re(r"(?s)^([a-z]): (.*)$")?;
-    let only_re = re(r#"<span class="only">(\w+) only</span>"#)?;
+    let only_re = re(r#"<span class="only">([\w ]+?) only</span>"#)?;
     for c in row.captures_iter(src) {
         let id = c.get(1).map(|m| m.as_str()).unwrap_or_default().to_string();
         let rev = c
@@ -206,6 +207,10 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         src,
     );
     b.asm_intro = first(&re(r#"(?s)<h3>Assemblies</h3>\s*<p>(.*?)</p>"#)?, src);
+    b.drawings_intro = first(
+        &re(r#"(?s)<h2 id="drawings">Drawings</h2>\s*<p>(.*?)</p>"#)?,
+        src,
+    );
     b.sw_intro = first(
         &re(r#"(?s)<h2 id="solidworks">SolidWorks</h2>\s*<p>(.*?)</p>"#)?,
         src,
@@ -257,8 +262,8 @@ mod tests {
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.23");
-        assert_eq!(b.date, "2026-10-24");
+        assert_eq!(b.version, "1.24");
+        assert_eq!(b.date, "2026-10-27");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
         assert!(table.contains("Part Design") && table.contains("Wall On Edge"));
@@ -280,5 +285,10 @@ mod tests {
         assert!(!b.fusion_history_intro.is_empty());
         let f17 = b.recipe("F17").expect("F17");
         assert!(f17.only.as_deref() == Some("Fusion") && f17.priority && f17.twins.len() == 6);
+        let d01 = b.recipe("D01").expect("D01");
+        assert!(d01.group == 'D' && d01.only.as_deref() == Some("Fusion") && d01.twins.len() == 7);
+        let d05 = b.recipe("D05").expect("D05");
+        assert_eq!(d05.only.as_deref(), Some("Inventor and SolidWorks"));
+        assert!(!b.drawings_intro.is_empty() && b.sw_table.contains("D05a.slddrw"));
     }
 }

@@ -83,9 +83,10 @@ impl Kind {
 
     fn groups(self) -> &'static [char] {
         match self {
-            Kind::Inventor => &['P', 'X', 'E', 'S', 'A'],
-            Kind::SolidWorks | Kind::Creo | Kind::Catia => &['P', 'S', 'A'],
-            Kind::Fusion => &['F'],
+            Kind::Inventor => &['P', 'X', 'E', 'S', 'A', 'D'],
+            Kind::SolidWorks => &['P', 'S', 'A', 'D'],
+            Kind::Creo | Kind::Catia => &['P', 'S', 'A'],
+            Kind::Fusion => &['F', 'D'],
         }
     }
 }
@@ -143,7 +144,9 @@ impl App {
     /// True if this app makes the recipe: its group, and not marked for another app only.
     pub fn makes(self, r: &Recipe) -> bool {
         self.groups().contains(&r.group)
-            && r.only.as_deref().is_none_or(|o| o == self.kind.label())
+            && r.only
+                .as_deref()
+                .is_none_or(|o| o.split(" and ").any(|x| x == self.kind.label()))
             && !(self.kind == Kind::Catia && matches!(r.id.as_str(), "P14" | "A08" | "A09"))
     }
 }
@@ -177,9 +180,29 @@ impl Step {
         self.recipe.starts_with('A') || matches!(self.recipe.as_str(), "F10" | "F12")
     }
 
+    /// A 2D drawing (every D recipe but D04, the bracket the Inventor and SolidWorks drawing
+    /// shows): sent with exports of its sheets, and checked by hand.
+    pub fn is_drawing(&self) -> bool {
+        self.recipe.starts_with('D') && self.recipe != "D04"
+    }
+
+    /// The exports a drawing comes with, as (form field, accepted extensions): its sheets as a
+    /// PDF, and from Fusion also as DXF (a .zip when Fusion writes one file per sheet).
+    pub fn companions(&self) -> &'static [(&'static str, &'static [&'static str])] {
+        match self.app.kind {
+            _ if !self.is_drawing() => &[],
+            Kind::Fusion => &[("pdf", &["pdf"]), ("dxf", &["dxf", "zip"])],
+            _ => &[("pdf", &["pdf"])],
+        }
+    }
+
     /// Accepted file extensions (lower case). `file_name` uses canonical spelling.
     pub fn extensions(&self) -> &'static [&'static str] {
         match self.app.kind {
+            Kind::Inventor if self.is_drawing() => &["idw"],
+            // Fusion keeps drawings online; its Fusion Archive export of one is an .f3z.
+            Kind::Fusion if self.is_drawing() => &["f3z"],
+            Kind::SolidWorks if self.is_drawing() => &["slddrw"],
             Kind::Inventor if self.is_assembly() => &["iam"],
             Kind::Inventor => &["ipt"],
             Kind::Fusion if self.is_assembly() => &["f3z", "f3d"],
@@ -331,6 +354,11 @@ pub fn title(recipe: &str) -> &'static str {
         "F12" => "Joint motion and limits",
         "F13" => "Coil handedness",
         "F14" => "Box and cylinder primitives",
+        "D01" => "Block drawing",
+        "D02" => "Two sheets",
+        "D03" => "Section view",
+        "D04" => "Bracket",
+        "D05" => "Bracket drawing",
         _ => "",
     }
 }
@@ -340,6 +368,7 @@ pub fn section(recipe: &str) -> &'static str {
     match recipe.chars().next() {
         Some('S') => "Sheet metal",
         Some('A') => "Assemblies",
+        Some('D') => "Drawings",
         Some('X' | 'E') => "Feature history",
         Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
         Some('F') if matches!(recipe, "F10" | "F12") => "Assemblies",
@@ -372,7 +401,7 @@ pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {
             variant: twin_base(r, s.variant),
         }];
     }
-    let Ok(re) = regex::Regex::new(r"\b([PSAFXE]\d\d)([a-z])?\b") else {
+    let Ok(re) = regex::Regex::new(r"\b([PSAFXED]\d\d)([a-z])?\b") else {
         return vec![];
     };
     let text = crate::html::strip_tags(&r.make_html);
@@ -541,6 +570,47 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["catia-r2024:P03a", "catia-r2024:P16a"]
         );
+    }
+
+    #[test]
+    fn drawings_come_with_their_exports() {
+        let b = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
+        let keys = |k: &str| {
+            deps(&b, &Step::parse(k).unwrap())
+                .iter()
+                .map(Step::key)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(keys("fusion:D01a"), ["fusion:F01a"]);
+        assert_eq!(keys("fusion:D01h"), ["fusion:D01a"]);
+        assert_eq!(keys("fusion:D02a"), ["fusion:D01a"]);
+        assert_eq!(keys("fusion:D03a"), ["fusion:F04a"]);
+        assert_eq!(keys("solidworks-2024:D05a"), ["solidworks-2024:D04a"]);
+        let d = Step::parse("fusion:D01b").unwrap();
+        assert!(d.is_drawing() && d.file_name(1) == "D01b.f3z");
+        assert_eq!(d.companions().len(), 2);
+        let inv = Step::parse("inventor-2025:D05a").unwrap();
+        assert_eq!(
+            (inv.file_name(2), inv.companions().len()),
+            ("D05a-v2.idw".into(), 1)
+        );
+        assert_eq!(
+            Step::parse("solidworks-2024:D05a").unwrap().file_name(1),
+            "D05a.slddrw"
+        );
+        let bracket = Step::parse("inventor-2025:D04a").unwrap();
+        assert!(!bracket.is_drawing() && bracket.companions().is_empty());
+        // Fusion makes D01 to D03; Inventor and SolidWorks the bracket; Creo and CATIA none.
+        let has = |app: &str, id: &str| {
+            steps_for(&b, &[App::from_key(app).unwrap()])
+                .iter()
+                .any(|s| s.recipe == id)
+        };
+        assert!(has("fusion", "D01") && has("fusion", "D03") && !has("fusion", "D04"));
+        assert!(has("inventor-2025", "D05") && !has("inventor-2025", "D01"));
+        assert!(has("solidworks-2024", "D04") && !has("solidworks-2024", "D02"));
+        assert!(!has("creo-13", "D04") && !has("catia-r2024", "D05"));
+        assert_eq!(section("D03"), "Drawings");
     }
 
     #[test]

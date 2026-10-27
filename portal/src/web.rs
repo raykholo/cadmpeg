@@ -410,6 +410,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}/q/{qid}/answer", post(admin_answer))
         .route("/admin/{atoken}/shot/{qid}", get(admin_shot))
         .route("/admin/{atoken}/file/{uid}", get(admin_file))
+        .route("/admin/{atoken}/file/{uid}/{ext}", get(admin_file_export))
         .merge(crate::intercom::routes())
         .merge(crate::pairs::routes())
         .layer(DefaultBodyLimit::max(MAX_CAD_BYTES + 1024 * 1024))
@@ -2600,7 +2601,8 @@ fn coords_for(b: &Booklet, s: &Step) -> Option<String> {
     if steps::section(&r.id) == "Sheet metal" {
         return Some(sheet.to_string()).filter(|x| !x.is_empty());
     }
-    if r.group == 'A' {
+    // The block's coordinates name nothing in an assembly or a drawing set.
+    if matches!(r.group, 'A' | 'D') {
         return None;
     }
     let twins: String = r
@@ -2705,7 +2707,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             .next()
             .filter(|w| {
                 w.len() == 4
-                    && w.chars().next().is_some_and(|c| "PSAFXE".contains(c))
+                    && w.chars().next().is_some_and(|c| "PSAFXED".contains(c))
                     && w[1..3].chars().all(|c| c.is_ascii_digit())
             })
             .map(str::to_string);
@@ -2734,6 +2736,9 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         }
         if steps::fusion_history(&r.id) && !b.fusion_history_intro.is_empty() {
             items.push(b.fusion_history_intro.clone());
+        }
+        if r.group == 'D' && !b.drawings_intro.is_empty() {
+            items.push(b.drawings_intro.clone());
         }
         if r.group == 'A' && !b.asm_intro.is_empty() {
             items.push(format!(
@@ -2793,7 +2798,8 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             .unwrap_or(twin);
         let base_id = format!("{}{base}", r.id);
         goal = format!(
-            r#"The same part as <b class="mono">{}</b>, with one change (step 2)."#,
+            r#"The same {} as <b class="mono">{}</b>, with one change (step 2)."#,
+            if s.is_drawing() { "drawing" } else { "part" },
             esc(&base_id)
         );
         items.push(format!(
@@ -2814,13 +2820,49 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             format!("<i>Save As</i> {name} in the same folder.")
         });
     }
+    if s.is_drawing() {
+        // In place of the plain save: the drawing, its exports, and (for a drawing saved as its
+        // own file) the part it names beside it.
+        items.pop();
+        if s.app.kind == Kind::Fusion {
+            items.push("Export its sheets from the drawing's Export panel as a PDF and a DXF, then the drawing itself from the web: in the Data Panel, Open on the Web, open the drawing, Export → Fusion Archive.".to_string());
+        }
+        let mut files = vec![name.clone()];
+        for (_, exts) in s.companions() {
+            files.push(format!(
+                r#"<b class="mono">{}.{}</b>"#,
+                esc(&p.fid(s)),
+                exts.first().copied().unwrap_or("")
+            ));
+        }
+        let part = steps::deps(b, s)
+            .into_iter()
+            .find(|d| !d.is_drawing())
+            .filter(|_| s.app.kind != Kind::Fusion);
+        items.push(format!(
+            "Put {} in your {folder} folder{}.",
+            and_list(&files),
+            part.map(|d| format!(r#", beside <b class="mono">{}</b>"#, esc(&p.name(&d))))
+                .unwrap_or_default()
+        ));
+    }
     (goal, items)
+}
+
+/// "a", "a and b", "a, b, and c".
+fn and_list(xs: &[String]) -> String {
+    match xs {
+        [] => String::new(),
+        [a] => a.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [rest @ .., last] => format!("{}, and {last}", rest.join(", ")),
+    }
 }
 
 /// Recipe ids a tool-mapping row names, e.g. "(P03, P07, P08)", "(A02–A04)", "(S02d/e)".
 fn row_ids(cell: &str) -> Vec<String> {
     let Ok(re) =
-        regex::Regex::new(r"([PSAF])(\d\d)(?:[a-z](?:/[a-z])*)?(?:\s*[–-]\s*[PSAF]?(\d\d))?")
+        regex::Regex::new(r"([PSAFD])(\d\d)(?:[a-z](?:/[a-z])*)?(?:\s*[–-]\s*[PSAFD]?(\d\d))?")
     else {
         return vec![];
     };
@@ -2968,6 +3010,7 @@ fn step_text(p: &Progress, s: &Step) -> String {
             (_, 'X' | 'E') => strip_tags(&b.history_intro),
             (_, 'F') if steps::fusion_history(&r.id) => strip_tags(&b.fusion_history_intro),
             (_, 'A') => strip_tags(&b.asm_intro),
+            (_, 'D') => strip_tags(&b.drawings_intro),
             _ => String::new(),
         };
         if !intro.is_empty() {
@@ -3244,7 +3287,7 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
         h.push_str(r#"</div><div class="tfiles">"#);
         let rec = b.recipe(r);
         let lead_in =
-            regex::Regex::new(r"^(Copy of [PSAFXE]\d\d[a-z]\.\s*|[PSAFXE]\d\d[a-z]\s*\+\s*)");
+            regex::Regex::new(r"^(Copy of [PSAFXED]\d\d[a-z]\.\s*|[PSAFXED]\d\d[a-z]\s*\+\s*)");
         for s in steps.iter().filter(|s| s.recipe == r) {
             let desc = if s.variant == 'a' {
                 // The recipe in brief, without the "Copy of P01a." / "S01a +" lead-in the tags show.
@@ -3584,19 +3627,38 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     }
     // Creo numbers its saves; CATIA uses mixed-case extensions. Let both through file
     // pickers with case-sensitive filters; the drop box and server check the extension.
-    let accept: Vec<String> = if matches!(s.app.kind, Kind::Creo | Kind::Catia) {
+    let mut accept: Vec<String> = if matches!(s.app.kind, Kind::Creo | Kind::Catia) {
         vec![]
     } else {
         s.extensions().iter().map(|e| format!(".{e}")).collect()
     };
+    // A drawing comes with exports of its sheets: they all go in one drop.
+    let drawing = s.is_drawing();
+    if !accept.is_empty() {
+        for (_, exts) in s.companions() {
+            accept.extend(exts.iter().map(|e| format!(".{e}")));
+        }
+    }
     drop_col.push_str(&format!(
         r#"<div class="dropzone" id="drop">{UPLOAD_ICON}<div class="big">{verb}</div><div class="name">{name}</div>
-<div class="muted">from your {folder} folder · checked in seconds</div>
-<div class="dz-actions"><label class="pick">Choose the file<input type="file" id="cad-file" accept="{acc}" hidden></label><span class="muted">·</span><button type="button" class="linkish" id="note-open">Add a note</button></div>
+<div class="muted">{from}</div>
+<div class="dz-actions"><label class="pick">{choose}<input type="file" id="cad-file" accept="{acc}"{multi} hidden></label><span class="muted">·</span><button type="button" class="linkish" id="note-open">Add a note</button></div>
 <input type="text" id="cad-note" maxlength="1000" hidden placeholder="Did anything differently? Say so here, then drop the file"><div class="err" id="drop-err"></div></div>"#,
         verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
-        name = esc(&p.name(&s)),
-        folder = esc(&folder),
+        name = {
+            let mut names = vec![esc(&p.name(&s))];
+            for (_, exts) in s.companions() {
+                names.push(format!("{}.{}", esc(&p.fid(&s)), exts.first().copied().unwrap_or("")));
+            }
+            and_list(&names)
+        },
+        from = if drawing {
+            format!("all at once, from your {} folder · checked by hand", esc(&folder))
+        } else {
+            format!("from your {} folder · checked in seconds", esc(&folder))
+        },
+        choose = if drawing { "Choose the files" } else { "Choose the file" },
+        multi = if drawing { " multiple" } else { "" },
         acc = accept.join(","),
     ));
     drop_col.push_str(&widget(
@@ -3613,19 +3675,24 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
 <script>
 (function(){{
 var zone=document.getElementById("drop"),input=document.getElementById("cad-file"),err=document.getElementById("drop-err"),note=document.getElementById("cad-note");
-var upUrl={up},here={here},exts={exts},depth=0,busy=false;
+var upUrl={up},here={here},exts={exts},extras={extras},depth=0,busy=false;
 function hasFiles(e){{var t=e.dataTransfer&&e.dataTransfer.types;return t&&Array.prototype.indexOf.call(t,"Files")>=0}}
 function inWidget(e){{var w=document.getElementById("hw");return w&&w.contains(e.target)}}
 document.addEventListener("dragenter",function(e){{if(!hasFiles(e)||inWidget(e))return;depth++;document.body.classList.add("dragging")}});
 document.addEventListener("dragleave",function(e){{if(!hasFiles(e))return;depth=Math.max(0,depth-1);if(!depth)document.body.classList.remove("dragging")}});
 document.addEventListener("dragover",function(e){{if(hasFiles(e))e.preventDefault()}});
-document.addEventListener("drop",function(e){{if(!hasFiles(e))return;e.preventDefault();depth=0;document.body.classList.remove("dragging");if(inWidget(e))return;send(e.dataTransfer.files[0])}});
-input.onchange=function(){{send(input.files[0])}};
+document.addEventListener("drop",function(e){{if(!hasFiles(e))return;e.preventDefault();depth=0;document.body.classList.remove("dragging");if(inWidget(e))return;send(e.dataTransfer.files)}});
+input.onchange=function(){{send(input.files)}};
 document.getElementById("note-open").onclick=function(){{note.hidden=false;this.hidden=true;note.focus()}};
-function send(f){{if(!f||busy)return;var ext=(f.name.toLowerCase().replace(/\.(prt|asm)\.\d+$/,".$1").split(".").pop()||"");
+function extOf(f){{return f.name.toLowerCase().replace(/\.(prt|asm)\.\d+$/,".$1").split(".").pop()||""}}
+function send(list){{if(!list||!list.length||busy)return;var files=Array.prototype.slice.call(list),f=files[0],got=[];
+if(extras.length){{f=files.filter(function(x){{return exts.indexOf(extOf(x))>=0}})[0];
+var miss=!f;extras.forEach(function(c){{var x=files.filter(function(y){{return c[1].indexOf(extOf(y))>=0}})[0];if(x)got.push([c[0],x]);else miss=true}});
+if(miss){{err.textContent="Drop the drawing and its exports together ("+[exts].concat(extras.map(function(c){{return c[1]}})).map(function(e){{return "."+e.join(" or .")}}).join(", ")+"): select them all, then drop or choose them.";return}}}}
+var ext=extOf(f);
 if(exts.indexOf(ext)<0){{err.textContent="This screen needs a ."+exts.join(" or .")+" file; that one is ."+ext+".";return}}
 busy=true;err.textContent="";zone.classList.add("busy");zone.querySelector(".big").textContent="Uploading and checking…";
-var fd=new FormData();fd.append("file",f,f.name);if(note.value.trim())fd.append("note",note.value.trim());
+var fd=new FormData();fd.append("file",f,f.name);got.forEach(function(g){{fd.append(g[0],g[1],g[1].name)}});if(note.value.trim())fd.append("note",note.value.trim());
 fetch(upUrl,{{method:"POST",body:fd}}).then(function(r){{if(r.ok){{location.href=here+"?t="+Date.now()+"#result";return}}
 return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/html").querySelector("p");throw new Error(p?p.textContent:"Upload failed.")}})}})
 .catch(function(x){{busy=false;zone.classList.remove("busy");zone.querySelector(".big").textContent="Drop";err.textContent=x.message+" Your copy in the folder is safe; try again."}})}}
@@ -3635,6 +3702,7 @@ return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/
         up = serde_json::to_string(&vurl(&v, &format!("/step/{}/upload", s.key()))).unwrap_or_default(),
         here = serde_json::to_string(&vurl(&v, &format!("/step/{}", s.key()))).unwrap_or_default(),
         exts = serde_json::to_string(&s.extensions()).unwrap_or_default(),
+        extras = serde_json::to_string(&s.companions()).unwrap_or_default(),
     ));
 
     Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response())
@@ -3722,6 +3790,8 @@ pub fn hex(bytes: &[u8]) -> String {
 
 pub struct Parts {
     pub file: Option<(String, Vec<u8>)>,
+    /// A drawing's exports, by form field ("pdf", "dxf").
+    pub extras: HashMap<String, (String, Vec<u8>)>,
     pub fields: HashMap<String, String>,
 }
 
@@ -3732,6 +3802,7 @@ pub async fn read_multipart(
 ) -> Result<Parts, AppError> {
     let mut out = Parts {
         file: None,
+        extras: HashMap::new(),
         fields: HashMap::new(),
     };
     while let Some(field) = mp
@@ -3740,7 +3811,7 @@ pub async fn read_multipart(
         .map_err(|e| bad(&format!("upload failed: {e}")))?
     {
         let name = field.name().unwrap_or("").to_string();
-        if name == file_field {
+        if name == file_field || matches!(name.as_str(), "pdf" | "dxf") {
             let fname = field.file_name().unwrap_or("").to_string();
             let data = field
                 .bytes()
@@ -3750,7 +3821,11 @@ pub async fn read_multipart(
                 return Err(bad("That file is too large."));
             }
             if !data.is_empty() {
-                out.file = Some((fname, data.to_vec()));
+                if name == file_field {
+                    out.file = Some((fname, data.to_vec()));
+                } else {
+                    out.extras.insert(name, (fname, data.to_vec()));
+                }
             }
         } else {
             let text = field
@@ -3786,8 +3861,11 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
             s.app.kind.label()
         )));
     }
-    let parts = read_multipart(mp, "file", MAX_CAD_BYTES).await?;
-    let (orig, bytes) = parts.file.ok_or_else(|| bad("Pick a file to upload."))?;
+    let mut parts = read_multipart(mp, "file", MAX_CAD_BYTES).await?;
+    let (orig, bytes) = parts
+        .file
+        .take()
+        .ok_or_else(|| bad("Pick a file to upload."))?;
     let ext = ext_of(&orig);
     if !s.extensions().contains(&ext.as_str()) {
         return Err(bad(&format!(
@@ -3795,6 +3873,28 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
             s.extensions().join(" or ."),
             if ext.is_empty() { "?" } else { &ext }
         )));
+    }
+    let mut extras: Vec<(String, Vec<u8>)> = Vec::new();
+    for (field, exts) in s.companions() {
+        let (xname, xbytes) = parts.extras.remove(*field).ok_or_else(|| {
+            bad(&format!(
+                "Send the drawing's .{} export with it: select all the files together.",
+                exts.join(" or .")
+            ))
+        })?;
+        let xext = ext_of(&xname);
+        let looks_right = match xext.as_str() {
+            "pdf" => xbytes.starts_with(b"%PDF-"),
+            "zip" => xbytes.starts_with(b"PK"),
+            _ => true,
+        };
+        if !exts.contains(&xext.as_str()) || !looks_right {
+            return Err(bad(&format!(
+                "{xname} isn't a .{} export of the drawing.",
+                exts.join(" or .")
+            )));
+        }
+        extras.push((xext, xbytes));
     }
     let sha = hex(&Sha256::digest(&bytes));
     {
@@ -3824,7 +3924,10 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
         .get("note")
         .map(|n| n.trim())
         .filter(|n| !n.is_empty());
-    if db::bytes_for(&*st.conn()?, v.id)? + bytes.len() as i64 > MAX_BYTES_PER_VOLUNTEER {
+    let extra_len: usize = extras.iter().map(|x| x.1.len()).sum();
+    if db::bytes_for(&*st.conn()?, v.id)? + (bytes.len() + extra_len) as i64
+        > MAX_BYTES_PER_VOLUNTEER
+    {
         return Err(bad("You've sent us a lot of files already, more than we have room for. Ask us in the help box and we'll make space."));
     }
     let id = store_upload(
@@ -3835,6 +3938,7 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
         Incoming {
             orig: &orig,
             bytes: &bytes,
+            extras: &extras,
             note,
             booklet: &content.booklet.version,
         },
@@ -3913,6 +4017,30 @@ pub async fn import_folder(
         }) else {
             continue;
         };
+        let stem = name
+            .rsplit_once('.')
+            .map_or(name.as_str(), |x| x.0)
+            .to_string();
+        let mut extras = Vec::new();
+        for (_, exts) in s.companions() {
+            if let Some((e, pp)) = exts
+                .iter()
+                .find_map(|e| files.get(&format!("{stem}.{e}")).map(|pp| (*e, pp)))
+            {
+                used.insert(format!("{stem}.{e}"));
+                extras.push((
+                    e.to_string(),
+                    std::fs::read(pp).map_err(|e| format!("{}: {e}", pp.display()))?,
+                ));
+            }
+        }
+        if extras.len() < s.companions().len() {
+            out.push(format!(
+                "{}: its exports aren't all beside it, skipped",
+                s.key()
+            ));
+            continue;
+        }
         used.insert(name);
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         if bytes.len() > MAX_CAD_BYTES {
@@ -3943,6 +4071,7 @@ pub async fn import_folder(
             Incoming {
                 orig: &orig,
                 bytes: &bytes,
+                extras: &extras,
                 note: None,
                 booklet,
             },
@@ -4011,6 +4140,8 @@ fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, 
 pub struct Incoming<'a> {
     pub orig: &'a str,
     pub bytes: &'a [u8],
+    /// A drawing's exports as (extension, bytes), kept beside it under the same name.
+    pub extras: &'a [(String, Vec<u8>)],
     pub note: Option<&'a str>,
     /// The booklet version it was made with.
     pub booklet: &'a str,
@@ -4045,6 +4176,20 @@ pub async fn store_upload(
         ext
     ));
     std::fs::write(&stored, bytes).map_err(|e| format!("storage: {e}"))?;
+    for (e, x) in up.extras {
+        std::fs::write(stored.with_extension(e), x).map_err(|e| format!("storage: {e}"))?;
+    }
+    // Nothing reads drawings yet: a person looks at the drawing and its PDF.
+    if s.is_drawing() {
+        let outcome = Outcome {
+            verdict: Verdict::Unchecked,
+            summary: "Got it. We check drawings by hand for now.".into(),
+            notes: vec![],
+            measured: None,
+            internal: String::new(),
+        };
+        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome);
+    }
 
     let work = st
         .data_dir
@@ -4108,20 +4253,35 @@ pub async fn store_upload(
             },
         }
     };
+    record_upload(st, v, s, &up, &stored, &sha, rev, &outcome)
+}
+
+/// Saves a stored upload's row and wakes the team when it's a file they're waiting for.
+#[allow(clippy::too_many_arguments)]
+fn record_upload(
+    st: &AppState,
+    v: &Volunteer,
+    s: &Step,
+    up: &Incoming<'_>,
+    stored: &std::path::Path,
+    sha: &str,
+    rev: u32,
+    outcome: &Outcome,
+) -> Result<i64, AppError> {
     let verdict = serde_json::to_value(outcome.verdict)
         .ok()
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_else(|| "unchecked".into());
-    let outcome_json = serde_json::to_string(&outcome).map_err(|e| format!("outcome: {e}"))?;
+    let outcome_json = serde_json::to_string(outcome).map_err(|e| format!("outcome: {e}"))?;
     let id = db::insert_upload(
         &*st.conn()?,
         &db::NewUpload {
             volunteer_id: v.id,
             step: &s.key(),
-            original_name: &truncate(orig, 200),
-            stored_path: &rel_path(&st.data_dir, &stored),
-            sha256: &sha,
-            size: bytes.len() as i64,
+            original_name: &truncate(up.orig, 200),
+            stored_path: &rel_path(&st.data_dir, stored),
+            sha256: sha,
+            size: up.bytes.len() as i64,
             verdict: &verdict,
             outcome: &outcome_json,
             note: up.note,
@@ -4747,11 +4907,12 @@ setInterval(function(){{if(document.hidden)return;fetch(location.href,{{cache:"n
             .unwrap_or("?");
         let o: Option<Outcome> = serde_json::from_str(&u.outcome).ok();
         body.push_str(&format!(
-            r#"<tr><td>{}</td><td>{}</td><td><a href="{}">{}</a></td><td>{}{}</td><td>{}</td></tr>"#,
+            r#"<tr><td>{}</td><td>{}</td><td><a href="{}">{}</a>{}</td><td>{}{}</td><td>{}</td></tr>"#,
             ago(u.created),
             esc(h),
             aurl(&st, &format!("/file/{}", u.id)),
             esc(&u.step),
+            export_links(&st, u),
             esc(&u.verdict),
             if u.kept { " (kept)" } else { "" },
             esc(&o.map(|o| {
@@ -5216,9 +5377,10 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
             esc(&s.key()),
             p.of(s),
             u.map(|u| format!(
-                r#"<a href="{}">{}</a>{} · {}"#,
+                r#"<a href="{}">{}</a>{}{} · {}"#,
                 aurl(&st, &format!("/file/{}", u.id)),
                 esc(&u.verdict),
+                export_links(&st, u),
                 if n_versions > 1 {
                     format!(" (v{n_versions})")
                 } else {
@@ -5658,6 +5820,65 @@ async fn admin_shot(State(st): St, Path((atoken, qid)): Path<(String, i64)>) -> 
     st.admin(&atoken)?;
     let q = db::question(&*st.conn()?, qid)?.ok_or_else(not_found)?;
     image_response(&st, q.screenshot.as_deref().ok_or_else(not_found)?)
+}
+
+/// The exports kept beside a drawing upload ("pdf", "dxf", "zip"), those that exist.
+fn exports_of(st: &AppState, stored_path: &str) -> Vec<&'static str> {
+    let stored = st.data_dir.join(stored_path);
+    ["pdf", "dxf", "zip"]
+        .into_iter()
+        .filter(|e| ext_of(stored_path) != *e && stored.with_extension(e).is_file())
+        .collect()
+}
+
+/// Links to a drawing upload's exports, for the admin tables.
+fn export_links(st: &AppState, u: &db::Upload) -> String {
+    exports_of(st, &u.stored_path)
+        .into_iter()
+        .map(|e| {
+            format!(
+                r#" · <a href="{}">{e}</a>"#,
+                aurl(st, &format!("/file/{}/{e}", u.id))
+            )
+        })
+        .collect()
+}
+
+async fn admin_file_export(
+    State(st): St,
+    Path((atoken, uid, ext)): Path<(String, i64, String)>,
+) -> R {
+    st.admin(&atoken)?;
+    let u = db::upload(&*st.conn()?, uid)?.ok_or_else(not_found)?;
+    let e = exports_of(&st, &u.stored_path)
+        .into_iter()
+        .find(|e| *e == ext)
+        .ok_or_else(not_found)?;
+    let bytes = std::fs::read(st.data_dir.join(&u.stored_path).with_extension(e))
+        .map_err(|_| not_found())?;
+    let name = format!(
+        "{}.{e}",
+        Step::parse(&u.step)
+            .map(|s| s.file_id())
+            .unwrap_or_default()
+    );
+    let (kind, disp) = if e == "pdf" {
+        ("application/pdf", "inline")
+    } else {
+        ("application/octet-stream", "attachment")
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, kind.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("{disp}; filename=\"{name}\""),
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> R {
@@ -7071,6 +7292,56 @@ mod tests {
         Arc::new(st)
     }
 
+    #[tokio::test]
+    async fn a_drawing_needs_its_exports_and_keeps_them_beside_it() {
+        use tower::ServiceExt;
+        let mut st = bot_state(None);
+        let dir = std::env::temp_dir().join(format!("fx-draw-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&dir).unwrap();
+        Arc::get_mut(&mut st).unwrap().data_dir = dir.clone();
+        let v = bot_volunteer(&st, "drafter", None, "inventor-2025");
+        fake_upload(&st.conn().unwrap(), v.id, "inventor-2025:D04a");
+        let send = |files: &[(&str, &str, &str)]| {
+            let req =
+                axum::http::Request::post(format!("/v/{}/step/inventor-2025:D05a/upload", v.token))
+                    .header(
+                        header::CONTENT_TYPE,
+                        "multipart/form-data; boundary=pairs-boundary",
+                    )
+                    .body(axum::body::Body::from(pair_body(files, &[])))
+                    .unwrap();
+            router(st.clone()).oneshot(req)
+        };
+        let alone = send(&[("file", "D05a.idw", "drawing")]).await.unwrap();
+        assert_eq!(alone.status(), StatusCode::BAD_REQUEST);
+        let not_pdf = send(&[("file", "D05a.idw", "drawing"), ("pdf", "D05a.pdf", "text")])
+            .await
+            .unwrap();
+        assert_eq!(not_pdf.status(), StatusCode::BAD_REQUEST);
+        let ok = send(&[
+            ("file", "D05a.idw", "drawing"),
+            ("pdf", "D05a.pdf", "%PDF-1.7 sheet"),
+        ])
+        .await
+        .unwrap();
+        assert_eq!(ok.status(), StatusCode::SEE_OTHER);
+        let c = st.conn().unwrap();
+        let u = db::uploads_for(&c, v.id)
+            .unwrap()
+            .into_iter()
+            .find(|u| u.step == "inventor-2025:D05a")
+            .unwrap();
+        assert_eq!(u.verdict, "unchecked");
+        let stored = dir.join(&u.stored_path);
+        assert_eq!(std::fs::read(&stored).unwrap(), b"drawing");
+        assert_eq!(
+            std::fs::read(stored.with_extension("pdf")).unwrap(),
+            b"%PDF-1.7 sheet"
+        );
+        assert_eq!(exports_of(&st, &u.stored_path), ["pdf"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn bot_volunteer(st: &AppState, handle: &str, username: Option<&str>, apps: &str) -> Volunteer {
         let c = st.conn().unwrap();
         db::create_volunteer(&c, handle, &format!("{handle:0>64}")).unwrap();
@@ -7198,7 +7469,7 @@ mod tests {
         let inventor = App::from_key("inventor-2027").unwrap();
         let steps = steps::steps_for(b, &[inventor]);
         let mut series = serde_json::Map::new();
-        for group in ['P', 'S', 'A', 'X', 'E'] {
+        for group in ['P', 'S', 'A', 'X', 'E', 'D'] {
             series.insert(
                 group.to_string(),
                 serde_json::json!({
