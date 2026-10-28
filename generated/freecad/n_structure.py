@@ -129,7 +129,7 @@ def change(d, recipe, variant):
     d.recompute(None, True)
 
 
-def measure(d):
+def measure(d, result=None):
     actual = gen.measure_part(d)
     bodies = [o for o in d.Objects if o.TypeId == 'PartDesign::Body']
     objects = bodies[:]
