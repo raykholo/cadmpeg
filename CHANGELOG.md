@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.28 — 2026-10-28
+- New for Inventor, high priority: E03, Split on a 100 × 60 × 10 block at x = 30. a splits the solid into two bodies; the twins trim away the +X side, trim away the −X side, split only the top face, and split with a surface instead of the work plane.
+
 ## v1.27 — 2026-10-28
 - S03f: the two-edge flange with only the Bend tab's relief shape set to round.
 

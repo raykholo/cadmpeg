@@ -262,7 +262,7 @@ mod tests {
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.27");
+        assert_eq!(b.version, "1.28");
         assert_eq!(b.date, "2026-10-28");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
@@ -281,6 +281,7 @@ mod tests {
             .recipe("X02")
             .is_some_and(|r| r.group == 'X' && r.twins.len() == 2));
         assert!(b.recipe("E01").is_some_and(|r| r.twins.len() == 5));
+        assert!(b.recipe("E03").is_some_and(|r| r.twins.len() == 4));
         assert!(b.recipe("S07").expect("S07").only.is_none());
         assert!(!b.fusion_history_intro.is_empty());
         let f17 = b.recipe("F17").expect("F17");
