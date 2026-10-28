@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.27 — 2026-10-28
+- S03f: the two-edge flange with only the Bend tab's relief shape set to round.
+
 ## v1.26 — 2026-10-28
 - New for Inventor, high priority: D06, a plate with a sloped corner and a hole, and D07, its drawing on two sheets (A4 portrait and Letter landscape), each with a base view and two projected views at 1:1, 1:2, and 2:1, labels on, plus linear, aligned, radial, and angular dimensions. Send the drawing with a PDF and a DXF of each sheet (or one .zip), and note the dimension values.
 - Inventor sheet metal, new twins: S02h (bend relief depth 1), S04c to S04g (double, teardrop, and rolled hems; the hem folded toward +Y; a hem 12 long), and S06c and S06d (the relief width alone, the round shape alone).

@@ -2609,6 +2609,38 @@
   "S06d": {
    "volume": 15428.32,
    "differs_from": "a"
+  },
+  "S03f": {
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "differs_from": "a",
+   "hints": [
+    {
+     "bbox": [
+      [
+       null,
+       null,
+       null
+      ],
+      [
+       null,
+       null,
+       25
+      ]
+     ],
+     "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+    }
+   ]
   }
  },
  "revisions": {
@@ -2757,6 +2789,12 @@
     "booklet": "1.6",
     "kind": "wording",
     "what": "Bend radius 1 stated; Fig. 5 shows the corner."
+   },
+   {
+    "rev": 4,
+    "booklet": "1.27",
+    "kind": "added",
+    "what": "f: the bend relief shape alone, on the two-edge flange."
    }
   ],
   "A01": [
