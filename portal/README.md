@@ -314,7 +314,7 @@ under the same name
 (`D05a.pdf`; from Fusion also `D01a.dxf` or `D01a.zip`), or it is skipped. Records each with the booklet version it was made with, and
 with `--keep-note` keeps the ones that don't match, as
 the volunteer would. Files already recorded byte for byte are skipped, so it can run again.
-`mark-test-pair ID` marks one of our own test pairs (status fail, reason and note "Internal test upload, not a submission."), so its Discord card is refreshed as not a submission. `delete-upload ID` removes one upload and its file (the upload number is in the admin page's file
+`previews` makes previews for stored pairs that have none, from the thumbnail their file carries (run once after deploying previews; new pairs get theirs automatically). `mark-test-pair ID` marks one of our own test pairs (status fail, reason and note "Internal test upload, not a submission."), so its Discord card is refreshed as not a submission. `delete-upload ID` removes one upload and its file (the upload number is in the admin page's file
 link).
 
 ## Booklet PDF

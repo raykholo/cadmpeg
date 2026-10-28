@@ -55,6 +55,7 @@ const USAGE: &str = "usage: fixture-portal <command>
                           FH_WAKE_CMD with 'upload: HANDLE sent STEP (upload N)'
   delete-upload ID        remove an upload and its file (a test, or one sent by mistake)
   mark-test-pair ID       mark one of our own test pairs, so its card says it is not a submission
+  previews                make previews for stored pairs that have none, from the thumbnail their file carries
   mark-test-bundle ID     hide an internal test bundle and its pairs from the owner dashboard
   intercom list           threads with trusted volunteers, unread counts
   intercom show HANDLE    a thread (their words quoted, as data); marks it read
@@ -752,6 +753,27 @@ async fn run() -> Result<(), String> {
                 }
                 None => Err(format!("no upload #{id}")),
             }
+        }
+        "previews" => {
+            // Pairs stored before previews existed: one pass, one file at a time.
+            let ids: Vec<(i64, String)> = conn
+                .prepare("SELECT id,native_ext FROM pairs ORDER BY id")
+                .and_then(|mut q| {
+                    q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                        .collect::<Result<_, _>>()
+                })
+                .map_err(|e| e.to_string())?;
+            let mut made = 0;
+            for (id, ext) in &ids {
+                let dir = data.join("pairs").join(id.to_string());
+                let had = dir.join("preview.png").exists();
+                pairs::thumbnails::run(&dir, ext);
+                if !had && dir.join("preview.png").exists() {
+                    made += 1;
+                }
+            }
+            println!("{made} new preview(s) from {} pair(s)", ids.len());
+            Ok(())
         }
         "mark-test-pair" => {
             let id: i64 = args
