@@ -638,10 +638,21 @@ async fn signin(
             })
             .map(|v| v.token);
         let Some(token) = token else {
-            return signed_out(
-                StatusCode::UNAUTHORIZED,
-                "This browser isn't signed in. Open the personal link we sent you; it signs you in here and takes you back to your pages.",
-            );
+            let message = "This browser isn't signed in. Open the personal link we sent you; it signs you in here and takes you back to your pages.";
+            if matches!(path.as_str(), "/me/files" | "/me/files/bundle")
+                && req
+                    .headers()
+                    .get(header::ACCEPT)
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.contains("application/json"))
+            {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    axum::Json(serde_json::json!({"error":message})),
+                )
+                    .into_response();
+            }
+            return signed_out(StatusCode::UNAUTHORIZED, message);
         };
         if let Ok(u) = format!("/v/{token}{rest}{query}").parse() {
             *req.uri_mut() = u;
@@ -6084,6 +6095,382 @@ mod tests {
         );
     }
     #[tokio::test]
+    async fn volunteer_offer_request_is_idempotent_and_bot_feed_is_private() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let path = upload_link_path(&st).await;
+        let post = |path: &str, accept: &str| {
+            router(st.clone()).oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header(header::ACCEPT, accept)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+        };
+        let html = upload_link_html(bot_call(&st, &path, None, None).await).await;
+        assert!(html.contains("Want to help more?"));
+        assert!(html.contains("See what it involves"));
+        assert!(html.contains(&format!("action=\"{path}/volunteer\"")));
+        let response = post(&format!("{path}/volunteer"), "application/json")
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let first = pair_json(response).await;
+        assert_eq!(first["ok"], true);
+        assert_eq!(first["already_volunteer"], false);
+        assert!(first["message"]
+            .as_str()
+            .unwrap()
+            .contains("Check your Discord DMs"));
+        let response = post(&format!("{path}/volunteer"), "text/html")
+            .await
+            .unwrap();
+        let html = upload_link_html(response).await;
+        assert!(html.contains("Thanks! Check your Discord DMs"));
+        assert!(!html.contains("id=\"volunteer-request\""));
+        let response = upload_link_replace(&st, "12345678901234567").await;
+        let replacement = pair_json(response).await;
+        let url = replacement["url"].as_str().unwrap();
+        let path = &url[url.find("/u/").unwrap()..];
+        let response = post(&format!("{path}/volunteer"), "application/json")
+            .await
+            .unwrap();
+        assert_eq!(pair_json(response).await, first);
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM volunteer_requests", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        for token in [None, Some("wrong")] {
+            assert_eq!(
+                bot_call(&st, "/api/bot/volunteer-requests", token, None)
+                    .await
+                    .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        let feed = pair_json(
+            bot_call(
+                &st,
+                "/api/bot/volunteer-requests?after=0",
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(feed["requests"].as_array().unwrap().len(), 1);
+        assert_eq!(feed["requests"][0]["discord_user_id"], "12345678901234567");
+        assert_eq!(feed["requests"][0]["username"], "link-user");
+        assert_eq!(feed["next"], 1);
+        let empty = pair_json(
+            bot_call(
+                &st,
+                "/api/bot/volunteer-requests?after=1",
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(empty, serde_json::json!({"requests":[],"next":1}));
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/bot/volunteer-requests?after=-1",
+                Some("bot-secret"),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let response = post("/u/unknown/volunteer", "application/json")
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::GONE);
+        assert!(pair_json(response).await["error"].is_string());
+        let v = bot_volunteer(&st, "existing-volunteer", Some("existing.user"), "");
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE volunteers SET discord_user_id='22345678901234567' WHERE id=?1",
+                [v.id],
+            )
+            .unwrap();
+        let existing = pair_json(upload_link_create(&st, "22345678901234567").await).await;
+        let url = existing["url"].as_str().unwrap();
+        let path = &url[url.find("/u/").unwrap()..];
+        let html = upload_link_html(bot_call(&st, path, None, None).await).await;
+        assert!(html.contains("already a fixture volunteer"));
+        assert!(!html.contains("id=\"volunteer-request\""));
+        let response = post(&format!("{path}/volunteer"), "application/json")
+            .await
+            .unwrap();
+        let result = pair_json(response).await;
+        assert_eq!(result["already_volunteer"], true);
+        assert!(result["message"]
+            .as_str()
+            .unwrap()
+            .contains("already a fixture volunteer"));
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM volunteer_requests", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn bot_pair_identity_is_stored_updated_and_escaped_for_owner() {
+        let st = owner_state();
+        let files = [("native", "one.prt", r#"{"format":"creo"}"#)];
+        let fields = [
+            ("discord_user_id", "12345678901234567"),
+            ("discord_username", "draft.user"),
+            ("discord_display_name", "Alex <CAD>"),
+        ];
+        let response = pair_upload(&st, &files, &fields).await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let pair = pair_json(response).await;
+        assert_eq!(pair["discord_username"], "draft.user");
+        assert_eq!(pair["discord_display_name"], "Alex <CAD>");
+        let html =
+            owner_text(owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await).await;
+        assert!(html.contains("Alex &lt;CAD&gt; <small>@draft.user</small>"));
+        assert!(!html.contains("12345678901234567"));
+        let duplicate = pair_upload(
+            &st,
+            &files,
+            &[
+                ("discord_user_id", "12345678901234567"),
+                ("discord_username", "new.user"),
+            ],
+        )
+        .await;
+        assert_eq!(pair_json(duplicate).await["discord_username"], "new.user");
+        let response = pair_call(
+            &st,
+            "POST",
+            "/api/bot/pairs/1/step",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(pair_body(
+                &[("step", "one.step", r#"{"format":"step"}"#)],
+                &[
+                    ("discord_user_id", "12345678901234567"),
+                    ("discord_username", "step.user"),
+                ],
+            )),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(pair_json(response).await["discord_username"], "step.user");
+        let invalid = pair_upload(
+            &st,
+            &files,
+            &[
+                ("discord_user_id", "12345678901234567"),
+                ("discord_username", "bad\nname"),
+            ],
+        )
+        .await;
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn owner_hides_test_pairs_and_bundles_unless_requested() {
+        let st = owner_state();
+        owner_seed(&st, 1, "new", "Fusion", "private");
+        owner_seed(&st, 2, "new", "Fusion", "private");
+        let v = bot_volunteer(&st, "internal-tests", None, "");
+        {
+            let c = st.conn().unwrap();
+            c.execute("UPDATE pairs SET is_test=1 WHERE id=1", [])
+                .unwrap();
+            c.execute("INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status,is_test) VALUES(1,?1,'internal-bundle.zip',3,'zip',1,'done',1)", [v.id]).unwrap();
+            c.execute("UPDATE pairs SET bundle_id=1 WHERE id=2", [])
+                .unwrap();
+        }
+        let hidden =
+            owner_text(owner_call(&st, "/owner/pairs", Some("raykholo@github")).await).await;
+        assert!(hidden.contains("0 submissions"));
+        assert!(!hidden.contains("internal-bundle.zip"));
+        let shown =
+            owner_text(owner_call(&st, "/owner/pairs?tests=1", Some("raykholo@github")).await)
+                .await;
+        assert!(shown.contains("2 submissions"));
+        assert!(shown.contains("internal-bundle.zip"));
+        assert!(shown.contains("href=\"/owner/pairs/1\""));
+        assert!(shown.contains("href=\"/owner/pairs/2\""));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn send_pages_and_json_uploads_for_links_and_volunteers() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let link = upload_link_path(&st).await;
+        let v = bot_volunteer(&st, "send-page-helper", None, "");
+        let sid = new_token();
+        db::session_create(&st.conn().unwrap(), v.id, &sid).unwrap();
+        let cookie = format!("{COOKIE}={sid}");
+        let call = |method: &str, uri: &str, body: Vec<u8>, accept: &str| {
+            router(st.clone()).oneshot(
+                axum::http::Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .header(header::COOKIE, &cookie)
+                    .header(header::ACCEPT, accept)
+                    .header(
+                        header::CONTENT_TYPE,
+                        "multipart/form-data; boundary=pairs-boundary",
+                    )
+                    .body(axum::body::Body::from(body))
+                    .unwrap(),
+            )
+        };
+        for (page, files, bundle) in [
+            (
+                link.clone(),
+                format!("{link}/files"),
+                format!("{link}/bundle"),
+            ),
+            (
+                "/me/files".into(),
+                "/me/files".into(),
+                "/me/files/bundle".into(),
+            ),
+        ] {
+            let response = call("GET", &page, Vec::new(), "text/html").await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let html = String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 1_000_000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert!(html.contains("Dutchman CAD</span>"));
+            assert!(html.contains("Send us files</span>"));
+            assert!(html.contains("id=\"drop-zone\""));
+            assert!(html.contains("Nothing sent yet"));
+            let fallback = html
+                .split("<noscript>")
+                .nth(1)
+                .unwrap()
+                .split("</noscript>")
+                .next()
+                .unwrap();
+            for field in ["native", "step", "bundle", "note"] {
+                assert!(fallback.contains(&format!("name=\"{field}\"")));
+            }
+            assert!(html.contains(&format!("action=\"{files}\"")));
+            assert!(html.contains(&format!("action=\"{bundle}\"")));
+            assert!(!html.contains("CAD Fixture Recipes"));
+            if page == "/me/files" {
+                assert!(html.contains("My progress"));
+                assert!(html.contains("name=\"model\" multiple"));
+            }
+            let native = r#"{"format":"creo"}"#;
+            let response = call(
+                "POST",
+                &files,
+                pair_body(&[("native", "<model>.prt", native)], &[]).into_bytes(),
+                "application/json",
+            )
+            .await
+            .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                pair_json(response).await,
+                serde_json::json!({"ok":true,"name":"<model>.prt","size":native.len()}),
+            );
+            let response = call(
+                "POST",
+                &files,
+                pair_body(&[("step", "alone.step", "ISO-10303-21;")], &[]).into_bytes(),
+                "application/json",
+            )
+            .await
+            .unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            assert!(pair_json(response).await["error"].is_string());
+            for valid in [true, false] {
+                let zip = if valid {
+                    bundle_zip(&[])
+                } else {
+                    b"not a zip".to_vec()
+                };
+                let size = zip.len();
+                let mut body = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"<bundle>.zip\"\r\n\r\n".to_vec();
+                body.extend(zip);
+                body.extend(b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\ncc0\r\n--pairs-boundary--\r\n");
+                let response = call("POST", &bundle, body, "application/json")
+                    .await
+                    .unwrap();
+                if valid {
+                    assert_eq!(response.status(), StatusCode::OK);
+                    assert_eq!(
+                        pair_json(response).await,
+                        serde_json::json!({"ok":true,"name":"<bundle>.zip","size":size}),
+                    );
+                } else {
+                    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+                    assert!(pair_json(response).await["error"].is_string());
+                }
+            }
+            let response = call("GET", &page, Vec::new(), "text/html").await.unwrap();
+            let html = String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 1_000_000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert!(html.contains("&lt;model&gt;.prt"));
+            assert!(html.contains("&lt;bundle&gt;.zip"));
+            assert!(
+                html.find("&lt;bundle&gt;.zip").unwrap() < html.find("&lt;model&gt;.prt").unwrap()
+            );
+            assert!(!html.contains("<model>"));
+            assert!(!html.contains("<bundle>"));
+        }
+        let response = call(
+            "POST",
+            "/u/unknown/files",
+            pair_body(&[], &[]).into_bytes(),
+            "application/json",
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::GONE);
+        assert!(pair_json(response).await["error"]
+            .as_str()
+            .unwrap()
+            .contains("no longer works"));
+        db::session_end(&st.conn().unwrap(), &sid).unwrap();
+        let response = call("POST", "/me/files", Vec::new(), "application/json")
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(pair_json(response).await["error"].is_string());
+        // Wait for the accepted bundles before removing their data directories.
+        let _ = bundle_finished(&st, 1).await;
+        let _ = bundle_finished(&st, 2).await;
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn upload_links_creation_auth_hash_reuse_and_replacement_limit() {
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
         let st = pair_state();
@@ -6196,15 +6583,15 @@ mod tests {
         let good = bot_call(&st, &path, None, None).await;
         assert_eq!(good.status(), StatusCode::OK);
         let good = upload_link_html(good).await;
-        assert!(good.contains("Send privately (only the Dutchman CAD team sees it)"));
+        assert!(good.contains("Private: only the Dutchman CAD team sees it."));
         assert!(good.contains("Public (CC0)"));
-        assert_eq!(good.matches("value=\"private\" checked").count(), 2);
+        assert_eq!(good.matches("value=\"private\" checked").count(), 3);
         let unknown = bot_call(&st, "/u/unknown", None, None).await;
         assert_eq!(unknown.status(), StatusCode::GONE);
         let expected = upload_link_html(unknown).await;
         assert!(expected.contains("This link no longer works. Type /upload in the Dutchman CAD Discord (or DM Dutchy) to get yours."));
-        assert!(good.contains("This link is yours to keep. Keep it private."));
-        assert!(good.contains("If it leaks, type /upload new to replace it."));
+        assert!(good.contains("This link is yours; keep it private."));
+        assert!(good.contains("If it leaks, type /upload new in Discord to replace it."));
         assert!(!good.contains("7 days"));
         // Old creation and expiry timestamps do not disable a permanent link.
         st.conn()
@@ -6899,6 +7286,67 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
     #[test]
+    fn bundle_consent_migration_preserves_ownership_files_and_test_flags() {
+        let path =
+            std::env::temp_dir().join(format!("bundle-consent-{:032x}.db", rand::random::<u128>()));
+        let c = db::open(&path).unwrap();
+        db::create_volunteer(&c, "migration-helper", "migration-token").unwrap();
+        c.execute_batch("PRAGMA foreign_keys=OFF;
+          DROP TABLE bundles;
+          CREATE TABLE bundles(
+            id INTEGER PRIMARY KEY, volunteer_id INTEGER REFERENCES volunteers(id),
+            original_name TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL,
+            created INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('unpacking','done','failed')),
+            note TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL DEFAULT '{}',extracted_size INTEGER NOT NULL DEFAULT 0,claimed_at INTEGER,
+            link_id INTEGER REFERENCES upload_links(id),discord_user_id TEXT,
+            consent TEXT NOT NULL DEFAULT 'private' CHECK(consent IN ('private','cc0')),
+            CHECK((volunteer_id IS NOT NULL AND link_id IS NULL AND discord_user_id IS NULL AND consent='private')
+              OR (volunteer_id IS NULL AND link_id IS NOT NULL AND discord_user_id IS NOT NULL)));
+          CREATE INDEX bundles_volunteer ON bundles(volunteer_id,id);
+          INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status) VALUES(1,1,'kept.zip',12,'zip',1,'done');
+          INSERT INTO pairs(id,volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated,bundle_id,note) VALUES(1,1,'portal','Creo','prt','part',3,1,1,1,'Internal test upload, not a submission.');
+          INSERT INTO pair_files VALUES(1,'model',0,'part.prt','prt','part',3);").unwrap();
+        drop(c);
+        for _ in 0..2 {
+            let c = db::open(&path).unwrap();
+            c.execute("UPDATE bundles SET consent='cc0' WHERE id=1", [])
+                .unwrap();
+            assert_eq!(
+                c.query_row("SELECT original_name FROM bundles WHERE id=1", [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap(),
+                "kept.zip"
+            );
+            assert!(c
+                .query_row("SELECT is_test FROM pairs WHERE id=1", [], |r| r
+                    .get::<_, bool>(0))
+                .unwrap());
+            assert_eq!(
+                c.query_row("SELECT COUNT(*) FROM pair_files WHERE pair_id=1", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+            assert!(c
+                .execute("UPDATE bundles SET volunteer_id=NULL WHERE id=1", [])
+                .is_err());
+            assert!(c
+                .execute("UPDATE bundles SET consent='invalid' WHERE id=1", [])
+                .is_err());
+            assert_eq!(
+                c.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r
+                    .get::<_, i64>(
+                    0
+                ))
+                .unwrap(),
+                0
+            );
+        }
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn upload_links_migrate_existing_bundle_and_pair_foreign_keys() {
         let path =
             std::env::temp_dir().join(format!("link-migration-{:032x}.db", rand::random::<u128>()));
@@ -6945,7 +7393,10 @@ mod tests {
                 1
             );
             assert_eq!(db::bytes_for(&c, 1).unwrap(), 30);
-            assert!(c.execute("INSERT INTO bundles(volunteer_id,original_name,size,sha256,created,status,consent) VALUES(1,'public.zip',1,'h',1,'done','cc0')",[]).is_err());
+            // Volunteers choose private or public CC0 on the shared send page, so a volunteer bundle may be CC0.
+            assert!(c.execute("INSERT INTO bundles(volunteer_id,original_name,size,sha256,created,status,consent) VALUES(1,'public.zip',1,'h',1,'done','cc0')",[]).is_ok());
+            c.execute("DELETE FROM bundles WHERE original_name='public.zip'", [])
+                .unwrap();
             assert!(c.execute("INSERT INTO bundles(original_name,size,sha256,created,status) VALUES('ownerless.zip',1,'h',1,'done')",[]).is_err());
         }
         std::fs::remove_file(path).unwrap();
@@ -7687,7 +8138,7 @@ mod tests {
             "Checker metrics",
             "faces",
             "Bundle 1",
-            "1 files",
+            "1 file",
             "/owner/pairs/1/sheet-1",
             "/owner/bundles/1/zip",
         ] {
@@ -8717,6 +9168,8 @@ mod tests {
             "reason",
             "discord_user_id",
             "discord_username",
+            "discord_display_name",
+            "is_test",
             "portal_login",
             "github_username",
             "created_at",
@@ -8925,7 +9378,10 @@ mod tests {
     #[tokio::test]
     async fn pairs_take_a_drawing_with_its_part_and_sheets() {
         let st = pair_state();
-        let user = [("discord_user_id", "12345678901234567")];
+        let user = [
+            ("discord_user_id", "12345678901234567"),
+            ("discord_username", "drawing.user"),
+        ];
         let part = r#"{"format":"inventor"}"#;
         let dwg = ("native", "Bracket.dwg", "AC1032 drawing");
         let model = ("model", "Bracket.ipt", part);
@@ -8947,6 +9403,7 @@ mod tests {
         let r = pair_upload(&st, &[dwg, model, sheet, pdf], &user).await;
         assert_eq!(r.status(), StatusCode::CREATED);
         let p = pair_json(r).await;
+        assert_eq!(p["discord_username"], "drawing.user");
         assert_eq!(
             (
                 &p["program"],
@@ -9082,13 +9539,20 @@ mod tests {
         )
         .unwrap();
         assert!(html.contains("Your own files"));
-        assert!(html.contains("STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly."));
-        assert!(
-            html.contains("<th>STEP or sheets</th>") && html.contains(crate::pairs::DXF_SETTINGS)
-        );
-        assert!(html.contains("<td>none</td>"));
+        assert!(html.contains("STEP: AP242 if available, otherwise AP214"));
+        assert!(html.contains(crate::pairs::DXF_SETTINGS));
+        assert!(html.contains("one.FCStd"));
+        assert!(html.contains("id=\"received\""));
         assert!(html.contains("FreeCAD"));
-        assert!(!html.contains("Creo</td>"));
+        let received = html
+            .split("<section id=\"received\">")
+            .nth(1)
+            .unwrap()
+            .split("</section>")
+            .next()
+            .unwrap();
+        assert!(!received.contains("one.prt"));
+        assert!(received.contains("received</span>"));
         st.conn()
             .unwrap()
             .execute(

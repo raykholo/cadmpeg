@@ -15,7 +15,6 @@ const HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3
 #[cfg(test)]
 const HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(20);
 const LIMIT: &str = "Your stored files would exceed the 5 GB limit (zip plus unpacked files).";
-pub(super) const FORM: &str = r#"<h2>A bundle</h2><p>one .zip, up to 1.5 GB. Name each drawing, its parts and its exports alike; put different designs in separate folders. PDF is optional. We unpack and pair the files in the background; refresh this page to see the results. We keep the original zip and every file, including anything we cannot pair. Bundles are private. Your total storage limit is 5 GB, including the zip and unpacked files.</p><form method="post" enctype="multipart/form-data" action="/me/files/bundle"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label><label>Note <textarea name="note" maxlength="200"></textarea></label><button>Send bundle</button></form>"#;
 
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -139,7 +138,7 @@ async fn receive_budget(
             upload = Some((name, size as i64, format!("{:x}", hash.finalize())));
         } else {
             if !(key == "note"
-                || (key == "consent" && budget.is_some())
+                || (key == "consent" && (budget.is_some() || volunteer.is_some()))
                 || (key == "discord_user_id" && budget.is_none()))
                 || fields.contains_key(&key)
                 || (volunteer.is_some() && key == "discord_user_id")
@@ -231,7 +230,12 @@ async fn receive_budget(
 fn zip_signature(head: &[u8]) -> bool {
     matches!(head, b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08")
 }
-async fn portal_post(State(st): St, Path(token): Path<String>, mp: Upload) -> R {
+async fn portal_post(
+    State(st): St,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+    mp: Upload,
+) -> R {
     let v = st.volunteer(&token)?;
     let id = receive(
         &st,
@@ -240,7 +244,11 @@ async fn portal_post(State(st): St, Path(token): Path<String>, mp: Upload) -> R 
         MAX_BUNDLE_BYTES,
     )
     .await?;
+    let response = send_page::bundle_success(&*st.conn()?, id)?;
     start(st, id);
+    if send_page::wants_json(&headers) {
+        return Ok(response);
+    }
     Ok(Redirect::to("/me/files").into_response())
 }
 async fn bot_post(State(st): St, mp: Upload) -> R {
@@ -832,6 +840,25 @@ pub(super) fn classify(entries: &[Entry], ids: &[usize]) -> Result<Set, &'static
         "ambiguous or incomplete set; name drawing, models and exports alike"
     })
 }
+// After folder and cross-folder matching: a CAD file left on its own is a design by itself (the
+// STEP export is optional, as on the single-set form). Never used while grouping, so a CAD file and
+// its STEP in different folders still find each other first.
+pub(super) fn classify_final(entries: &[Entry], ids: &[usize]) -> Result<Set, &'static str> {
+    classify(entries, ids).or_else(|e| match ids {
+        [only]
+            if native_ext(&entries[*only].file.ext) && !drawing_ext(&entries[*only].file.ext) =>
+        {
+            Ok(Set {
+                native: *only,
+                step: None,
+                models: vec![],
+                sheets: vec![],
+                pdf: None,
+            })
+        }
+        _ => Err(e),
+    })
+}
 fn verified(st: &AppState, f: &File) -> Result<(String, Option<String>), Error> {
     if drawing_ext(&f.ext) {
         return drawing_identity(&f.path, &f.ext);
@@ -920,6 +947,11 @@ fn save_set(
     }
     tx.execute("INSERT INTO pairs(volunteer_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,step_schema,native_name,step_name,created,updated,bundle_id,reason,discord_user_id,link_id,consent,note) VALUES(?1,CASE WHEN ?15 IS NULL THEN 'portal' ELSE 'discord' END,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14,?15,?16,?17,?18)",params![vid,program,version,native.ext,native.hash,native.size,step.map(|f|&f.hash),step.map(|f|f.size),step.and_then(|f|f.step_schema.as_deref()),native.name,step.map(|f|&f.name),db::now(),bundle,(!set.sheets.is_empty()).then_some("drawing, checked by hand"),discord,link,consent,note]).map_err(sql)?;
     let id = tx.last_insert_rowid();
+    tx.execute(
+        "UPDATE pairs SET is_test=(SELECT is_test FROM bundles WHERE id=?1) WHERE id=?2",
+        params![bundle, id],
+    )
+    .map_err(sql)?;
     let markers = root(st, bundle).join("pair-ids");
     std::fs::create_dir_all(&markers)?;
     std::fs::write(markers.join(id.to_string()), b"")?;
@@ -961,7 +993,7 @@ fn pair_entries(
     summary: &mut Value,
 ) -> Result<(), Error> {
     for ids in groups(entries) {
-        let result = classify(entries, &ids)
+        let result = classify_final(entries, &ids)
             .map_err(str::to_string)
             .and_then(|set| save_set(st, bundle, vid, entries, &set).map_err(|e| e.1));
         match result {

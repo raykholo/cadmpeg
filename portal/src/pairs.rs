@@ -2,11 +2,12 @@
 mod bundles;
 mod links;
 mod owner;
+mod send_page;
 pub(crate) use owner::gate as owner_gate;
 
 use crate::{
     check, db,
-    html::{date, esc, page},
+    html::{date, esc},
     web::{AppError, AppState, MAX_BYTES_PER_VOLUNTEER},
 };
 use axum::{
@@ -150,6 +151,8 @@ struct Intake {
     consent: String,
     note: String,
     discord: Option<String>,
+    discord_username: Option<String>,
+    discord_display_name: Option<String>,
 }
 fn line(s: &str) -> String {
     s.chars()
@@ -440,9 +443,23 @@ async fn read_parts_budget(
                 files.insert(name, file);
             }
         } else {
-            if (step_only && name != "discord_user_id")
-                || !matches!(name.as_str(), "consent" | "note" | "discord_user_id")
-                || (name == "discord_user_id" && !bot)
+            if (step_only
+                && !matches!(
+                    name.as_str(),
+                    "discord_user_id" | "discord_username" | "discord_display_name"
+                ))
+                || !matches!(
+                    name.as_str(),
+                    "consent"
+                        | "note"
+                        | "discord_user_id"
+                        | "discord_username"
+                        | "discord_display_name"
+                )
+                || (matches!(
+                    name.as_str(),
+                    "discord_user_id" | "discord_username" | "discord_display_name"
+                ) && !bot)
                 || fields.contains_key(&name)
             {
                 return Err(bad(RULE));
@@ -473,6 +490,37 @@ fn discord_id(discord: Option<&str>) -> Result<(), Error> {
     }
     Ok(())
 }
+fn identity_field(value: Option<String>) -> Result<Option<String>, Error> {
+    value
+        .map(|value| {
+            let trimmed = value.trim();
+            if trimmed.is_empty()
+                || trimmed.chars().count() > 100
+                || value.chars().any(char::is_control)
+            {
+                return Err(bad(
+                    "Use a Discord name of 1 to 100 characters without control characters.",
+                ));
+            }
+            Ok(trimmed.to_string())
+        })
+        .transpose()
+}
+
+fn save_identity(
+    c: &Connection,
+    id: i64,
+    username: Option<&str>,
+    display_name: Option<&str>,
+) -> Result<(), Error> {
+    c.execute(
+        "UPDATE pairs SET discord_username=COALESCE(?1,discord_username),discord_display_name=COALESCE(?2,discord_display_name) WHERE id=?3",
+        params![username, display_name, id],
+    )
+    .map_err(sql)?;
+    Ok(())
+}
+
 async fn read(st: &AppState, mp: Multipart, bot: bool, cap: usize) -> Result<Intake, Error> {
     read_budget(st, mp, bot, cap, None).await
 }
@@ -542,6 +590,8 @@ async fn read_budget(
     if bot {
         discord_id(discord.as_deref())?;
     }
+    let discord_username = identity_field(fields.remove("discord_username"))?;
+    let discord_display_name = identity_field(fields.remove("discord_display_name"))?;
     Ok(Intake {
         temp,
         native,
@@ -552,6 +602,8 @@ async fn read_budget(
         consent,
         note,
         discord,
+        discord_username,
+        discord_display_name,
     })
 }
 
@@ -724,8 +776,12 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='model'),
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='sheet'),
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='pdf'),
-        COALESCE((SELECT username FROM upload_links WHERE id=pairs.link_id),
-            (SELECT discord_username FROM volunteers WHERE id=pairs.volunteer_id)),bundle_id
+        COALESCE(pairs.discord_username,(SELECT username FROM upload_links WHERE id=pairs.link_id),
+            (SELECT discord_username FROM volunteers WHERE id=pairs.volunteer_id)),bundle_id,
+        COALESCE(pairs.discord_display_name,(SELECT username FROM upload_links WHERE id=pairs.link_id),
+            (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
+        (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
+        ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
         FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
@@ -734,7 +790,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
         "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
-        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -765,6 +821,8 @@ fn public(st: &AppState, p: &Value) -> Value {
             "reason",
             "discord_user_id",
             "discord_username",
+            "discord_display_name",
+            "is_test",
             "portal_login",
             "github_username",
             "created_at",
@@ -873,6 +931,13 @@ async fn save_input(
         .filter(own)
         .find(|p| p["native_sha256"] == native.hash)
     {
+        save_identity(
+            &tx,
+            p["id"].as_i64().ok_or_else(missing)?,
+            input.discord_username.as_deref(),
+            input.discord_display_name.as_deref(),
+        )?;
+        let p = &row(&tx, p["id"].as_i64().ok_or_else(missing)?)?;
         if let Some(link) = link {
             links::receipt(
                 &tx,
@@ -919,6 +984,12 @@ async fn save_input(
     };
     tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name)]).map_err(sql)?;
     let id = tx.last_insert_rowid();
+    save_identity(
+        &tx,
+        id,
+        input.discord_username.as_deref(),
+        input.discord_display_name.as_deref(),
+    )?;
     if let Some(link) = link {
         tx.execute(
             "UPDATE pairs SET link_id=?1 WHERE id=?2",
@@ -1127,6 +1198,8 @@ async fn bot_step(State(st): St, Path(id): Path<i64>, mp: Upload) -> R {
     let discord = input.fields.remove("discord_user_id");
     discord_id(discord.as_deref())?;
     let discord = discord.as_deref().ok_or_else(|| bad(RULE))?;
+    let username = identity_field(input.fields.remove("discord_username"))?;
+    let display_name = identity_field(input.fields.remove("discord_display_name"))?;
     let step = input.files.remove("step").ok_or_else(|| bad(RULE))?;
     step_target(&*st.conn()?, id, discord)?;
     let _permit = st
@@ -1140,6 +1213,7 @@ async fn bot_step(State(st): St, Path(id): Path<i64>, mp: Upload) -> R {
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
     let p = step_target(&tx, id, discord)?;
+    save_identity(&tx, id, username.as_deref(), display_name.as_deref())?;
     let result = attach_step(&st, tx, &p, &step, false)?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
@@ -1345,10 +1419,20 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }
-async fn portal_post(State(st): St, Path(token): Path<String>, mp: Upload) -> R {
+async fn portal_post(
+    State(st): St,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+    mp: Upload,
+) -> R {
     let v = st.volunteer(&token)?;
     let mp = mp.map_err(|_| bad(RULE))?;
-    let (p, _) = intake(&st, mp, Some(v.id)).await?;
+    let input = read(&st, mp, false, MAX_PAIR_BYTES).await?;
+    let (name, size) = send_page::summary(&input);
+    let (p, _) = save_input(&st, input, Some(v.id), None).await?;
+    if send_page::wants_json(&headers) {
+        return Ok(send_page::success(&name, size));
+    }
     let dest = p["duplicate"]
         .as_str()
         .map(|kind| format!("/me/files?duplicate={kind}"))
@@ -1364,9 +1448,6 @@ struct PageQuery {
 }
 async fn portal_page(State(st): St, Path(token): Path<String>, Query(q): Query<PageQuery>) -> R {
     let v = st.volunteer(&token)?;
-    let mut body = format!(
-        r#"<h1>Your own files</h1><p>{RULE} Formats: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), CATIA V5 (.CATPart, .CATProduct), Creo (.prt, .asm, including numbered saves such as .prt.3), NX parts and assemblies (.prt), Creo View (.pvz), Rhino (.3dm), ACIS (.sat, .sab, .smt, .smb), FreeCAD (.FCStd), and IGES (.igs, .iges). For this single-set form, no archives, folders, or multiple native files, except with a drawing (below). Each file may be at most 300 MB; a bigger one goes in a bundle (below). You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><p>STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.</p><h2>A drawing</h2><p>A drawing is welcome too: Inventor (.idw, .dwg), SolidWorks (.slddrw), Creo (.drw), CATIA (.CATDrawing), or Fusion (the drawing exported as a Fusion Archive, .f3z). Put the drawing in the CAD file box above, the part or assembly it shows below, and a DXF export of each sheet (or one .zip of them). DXF export: {DXF_SETTINGS}. A PDF of the sheets is welcome but optional. A drawing takes no STEP export.</p><label>Part or assembly the drawing shows <input type="file" name="model" multiple></label><label>DXF of each sheet, or one .zip <input type="file" name="dxf" accept=".dxf,.zip" multiple></label><label>PDF of the sheets (optional) <input type="file" name="pdf" accept=".pdf"></label><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>STEP or sheets</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
-    );
     let message = match q.duplicate.as_deref() {
         Some("plain") => Some("This CAD file was already sent. Your existing submission is unchanged."),
         Some("step_added") => Some("This CAD file was already sent. Your STEP export was added, and the pair will be checked again."),
@@ -1374,28 +1455,21 @@ async fn portal_page(State(st): St, Path(token): Path<String>, Query(q): Query<P
         Some("step_conflict") => Some("This CAD file already has a different STEP export. We kept the first export and recorded the conflict for the team."),
         _ => None,
     };
-    if let Some(message) = message {
-        body = format!("<p role=\"status\">{message}</p>{body}");
-    }
-    for p in rows(&*st.conn()?)?
-        .iter()
-        .filter(|p| p["volunteer_id"] == v.id)
-    {
-        body.push_str(&format!("<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",p["id"],text(p,"program"),text(p,"version"),if p["drawing"] == true { format!("drawing, {} DXF", p["sheets"]) } else { esc(p["step_schema"].as_str().unwrap_or("none")) },text(p,"consent"),text(p,"status"),text(p,"reason"),date(p["created"].as_i64().unwrap_or(0))));
-    }
-    body.push_str("</table>");
-    body.push_str(bundles::FORM);
-    body.push_str(&bundles::html(&st, &*st.conn()?, Some(v.id))?);
+    let received = send_page::received(&*st.conn()?, Some(v.id), None)?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Html(page(
-            "Your own files",
-            "<a href=\"/me\">My progress</a>",
-            &body,
+        Html(send_page::render(
+            "/me/files",
+            "/me/files/bundle",
+            true,
+            &received,
+            message,
+            "",
         )),
     )
         .into_response())
 }
+
 pub fn admin_html(st: &AppState, c: &Connection) -> Result<String, String> {
     let vols = db::volunteers(c)?;
     let mut s="<h2>Pairs</h2><div class=\"tbl\"><table><tr><th>ID</th><th>Source</th><th>Submitter</th><th>Program</th><th>Version</th><th>Consent</th><th>Status</th><th>Reason</th><th>STEP</th><th>Sizes (bytes)</th><th>Note</th><th>Native name</th><th>STEP name</th><th>STEP conflict</th><th>Files</th></tr>".to_string();
@@ -1455,6 +1529,75 @@ mod bundle_tests {
     use super::*;
     use bundles::{classify, copy_entry, groups, stem, unpack};
     use std::io::Write;
+
+    #[test]
+    fn write_send_page_samples() {
+        use send_page::Received;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/page-samples");
+        std::fs::create_dir_all(&dir).unwrap();
+        let items = [
+            Received {
+                name: "Workshop designs.zip".into(),
+                size: 153_301_811,
+                created: db::now() - 60,
+                consent: "private".into(),
+                status: "unpacking".into(),
+            },
+            Received {
+                name: "Housing.sldprt".into(),
+                size: 26_004_685,
+                created: db::now() - 3600,
+                consent: "cc0".into(),
+                status: "checked".into(),
+            },
+            Received {
+                name: "<Bracket & base>.FCStd".into(),
+                size: 8_808_038,
+                created: db::now() - 86400,
+                consent: "private".into(),
+                status: "new".into(),
+            },
+        ];
+        for (name, volunteer, received) in [
+            ("upload-empty.html", false, &[][..]),
+            ("upload-received.html", false, &items[..]),
+            ("volunteer.html", true, &items[..]),
+        ] {
+            let (files, bundle) = if volunteer {
+                ("/me/files", "/me/files/bundle")
+            } else {
+                ("/u/sample/files", "/u/sample/bundle")
+            };
+            let offer = send_page::offer_html("/u/sample/volunteer", send_page::OfferState::Invite);
+            let html = send_page::render(files, bundle, volunteer, received, None, &offer);
+            assert!(html.contains("<title>Dutchman CAD · Send us files</title>"));
+            assert!(html.contains("id=\"drop-zone\""));
+            assert!(html.contains("<noscript>"));
+            if !received.is_empty() {
+                assert!(html.contains("&lt;Bracket &amp; base&gt;.FCStd"));
+                assert!(!html.contains("<Bracket & base>"));
+                assert!(html.contains(">checking</span>"));
+                assert!(html.contains(">✓ checked</span>"));
+                assert!(html.contains(">received</span>"));
+            }
+            std::fs::write(dir.join(name), html).unwrap();
+        }
+        for (name, state) in [
+            ("upload-requested.html", send_page::OfferState::Requested),
+            ("upload-member.html", send_page::OfferState::Member),
+        ] {
+            let offer = send_page::offer_html("/u/sample/volunteer", state);
+            let html = send_page::render(
+                "/u/sample/files",
+                "/u/sample/bundle",
+                false,
+                &items,
+                None,
+                &offer,
+            );
+            std::fs::write(dir.join(name), html).unwrap();
+        }
+    }
 
     fn zip_at(dir: &std::path::Path, files: &[(&str, &[u8])]) -> PathBuf {
         let path = dir.join("test.zip");
