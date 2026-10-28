@@ -93,7 +93,7 @@ sudo docker compose exec tailscale tailscale funnel status
 
 Needs, from the tailnet owner: an auth key for the node, and the Funnel attribute for it in the
 tailnet policy. Funnel covers all of :443, which is why Caddy does the gating; :8443 is not in
-`AllowFunnel`, so admin stays private. Caddy limits request bodies to 211 MB to allow two 100 MiB pair files plus multipart overhead, except a bundle upload (`/me/files/bundle`, `/v/<link>/files/bundle`), which may be up to 1650 MB for its 1.5 GiB zip (the portal caps recipe uploads
+`AllowFunnel`, so admin stays private. Caddy limits request bodies to 211 MB, except a single-set upload on Your own files (`/me/files`, `/v/<link>/files`: up to 640 MB, two 300 MiB files plus overhead) and a bundle upload (`/me/files/bundle`, `/v/<link>/files/bundle`), which may be up to 1650 MB for its 1.5 GiB zip (the portal caps recipe uploads
 at 50 MB). Tested against the running portal: volunteer pages and the PDF answer 200; `/`,
 `/admin/<token>` and unknown links answer 404; a 70 MB upload is refused.
 
@@ -224,11 +224,11 @@ Caddy allowlist and are available through the tailnet address on :8443.
 Pair inspection reuses `FH_CADMPEG_INVENTOR=/opt/fixture-portal/bin/cadmpeg` (0.6.6 at `66550bbc598e`, including STEP, IGES, ACIS, and Creo View support),
 bubblewrap, and a 60-second timeout. Ensure `timeout`, `nice`, and `bwrap` are installed.
 The SQLite migration runs at startup. Files live under `FH_DATA/pairs/`, outside served
-paths, and the backup command includes them. Each file has a 100 MiB application cap;
+paths, and the backup command includes them. Each file has a 300 MiB application cap;
 the per-submitter rate is 10 new pairs per rolling 24 hours, and pair files count toward
-portal volunteers' 2 GiB total storage cap. Changing the file cap requires changing
+portal volunteers' 5 GiB total storage cap. Changing the file cap requires changing
 `pairs::MAX_PAIR_BYTES`, rebuilding, and adjusting Caddy's body limit if necessary.
-Reload `deploy/stack/Caddyfile` with its 211 MB request limit when deploying this change.
+Reload `deploy/stack/Caddyfile` (640 MB for single sets) when deploying this change.
 Publishing stays manual, including for rows whose submitters chose CC0.
 
 Full builds now produce `fixture-portal` and `fixture-check`. Both live in each release under
@@ -298,7 +298,7 @@ Each download goes into a fresh mode 0700 directory under `/run/fixture-check`, 
 completion or any handled error. A locked `ExecStopPost` cleanup also removes abandoned scratch
 after forced service termination. Native size and SHA-256 and STEP SHA-256 are verified; optional
 `step_size` is verified if present (the contract does not provide it). Downloads are capped at
-100 MiB and HTTP responses at 4 MiB. The client disables proxies and redirects. Every cadmpeg
+300 MiB and HTTP responses at 4 MiB. The client disables proxies and redirects. Every cadmpeg
 child has no stdin, its cwd/HOME/TMPDIR in scratch, nice 10, a 300-second deadline, a 1200 MiB address
 space limit, disabled core dumps, and separate 4 MiB stdout/stderr caps. All child process groups are killed/reaped
 on deadlines or output overflow. Decoder output is captured, never logged. The service runs as

@@ -21,7 +21,7 @@ const OUTPUT_CAP: usize = 4 * 1024 * 1024;
 const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
 const NOT_CHECKABLE_REASON: &str = "not checkable yet: no geometry reader for this format";
 const PNG_CAP: usize = 2 * 1024 * 1024;
-const DOWNLOAD_CAP: u64 = 100 * 1024 * 1024;
+const DOWNLOAD_CAP: u64 = 300 * 1024 * 1024;
 type Result<T> = std::result::Result<T, Error>;
 #[derive(Debug)]
 enum Error {

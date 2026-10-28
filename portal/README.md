@@ -358,7 +358,7 @@ AP214, AP242, or the raw schema name (at most 60 characters). Missing declaratio
 Native extensions, without case sensitivity: `ipt`, `iam`, `f3d`, `f3z`, `sldprt`,
 `sldasm`, `prt`, `asm`, `catpart`, `catproduct`, `fcstd`, `3dm`, `pvz`, `sat`, `sab`,
 `smt`, `smb`, `igs`, and `iges`. Creo's numbered saves (`p01a.prt.3`, `a01a.asm.2`) count
-as `prt` and `asm`. STEP accepts `step` and `stp`. Each file is limited to 100 MiB (`pairs::MAX_PAIR_BYTES`); each submitter
+as `prt` and `asm`. STEP accepts `step` and `stp`. Each file is limited to 300 MiB (`pairs::MAX_PAIR_BYTES`); each submitter
 may create 10 pairs per rolling 24 hours. Pair files count toward the existing 5 GiB
 per-volunteer cap alongside recipe uploads and intercom attachments. Notes have control
 characters stripped and must then fit on one line of at most 200 characters.
@@ -501,7 +501,7 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   described under Drawings above.
 - `POST /api/bot/pairs/<id>/step`: multipart with exactly `step` (one `.step` or `.stp`
   file) and `discord_user_id` (required string of 17 to 20 digits). Uses the same
-  100 MB file limit, format verification, hashing, and STEP schema reading as intake.
+  300 MB file limit, format verification, hashing, and STEP schema reading as intake.
   Returns 404 for an unknown row or a different submitter, or 409 with
   `{"error":"This pair already has a STEP export."}` if a STEP is already stored (or
   `{"error":"A drawing comes with DXF sheets, not a STEP export."}` for a drawing).
