@@ -382,7 +382,7 @@ def measure(d):
 
 
 def checks(d, actual, wanted, ident):
-    misses = []
+    misses = n_count_checks(actual, wanted) if ident.startswith('N') else []
     if actual['solids'] != 1 or not d.getObject('Body').Shape.isValid():
         misses.append('expected one valid solid')
     for o in d.Objects:
@@ -714,10 +714,53 @@ def measure_part(d):
                     result['features'].append({'kind': s.TypeId, 'name': s.Name, 'label': s.Label})
         d.recompute()
     if d.Label.startswith('N'):
+        result = measure_n_results(d, result)
         measurer = getattr(n_module(d.Label[:3]), 'measure', None)
         if measurer:
             result = measurer(d, result)
     return result
+
+
+def global_placement(obj):
+    if hasattr(obj, 'getGlobalPlacement'):
+        return obj.getGlobalPlacement()
+    # App::Link has Placement but no getGlobalPlacement on these releases.
+    parent = next((p for p in obj.Document.Objects
+                   if p.TypeId == 'App::Part' and obj in p.Group), None)
+    return global_placement(parent).multiply(obj.Placement) if parent else obj.Placement
+
+
+def effective_visibility(obj, ancestors=()):
+    """Use persisted object visibility, including enclosing groups and Parts."""
+    if obj in ancestors:
+        return True
+    parents = [p for p in obj.Document.Objects
+               if p.TypeId in ('App::Part', 'App::DocumentObjectGroup')
+               and obj in p.Group]
+    return bool(obj.Visibility) and all(effective_visibility(p, ancestors+(obj,)) for p in parents)
+
+
+def measure_n_results(d, actual):
+    objects = [o for o in d.Objects if o.TypeId in ('PartDesign::Body', 'App::Link')]
+    shapes, bodies = [], []
+    for obj in objects:
+        shape = obj.Shape.copy()
+        # Shape includes the object's own placement; replace it with the
+        # accumulated placement to include enclosing App::Part transforms.
+        shape.Placement = global_placement(obj)
+        shapes.append(shape)
+        bodies.append({'name': obj.Name, 'label': obj.Label, 'type': obj.TypeId,
+                       'visible': effective_visibility(obj),
+                       'volume_mm3': rounded(sum(s.Volume for s in shape.Solids))})
+    actual.update(shape_measure(Part.makeCompound(shapes), topology=True))
+    actual.update(area_mm2=rounded(sum(s.Area for shape in shapes for s in shape.Solids)),
+                  bodies=bodies, visible_bodies=sum(b['visible'] for b in bodies))
+    return actual
+
+
+def n_count_checks(actual, wanted):
+    return ['%s: measured %s, expected %s' % (field, actual[field], wanted[field])
+            for field in ('solids', 'visible_bodies') if actual[field] != wanted[field]]
 
 
 def shape_measure(shape, topology=False):
@@ -1347,7 +1390,10 @@ def close_documents():
 
 def expected_part(ident):
     wanted = KEY.get(ident, {})
-    return {'volume_mm3': wanted.get('volume'), 'bbox_mm': wanted.get('bbox'), 'flat_mm': wanted.get('flat')}
+    result = {'volume_mm3': wanted.get('volume'), 'bbox_mm': wanted.get('bbox'), 'flat_mm': wanted.get('flat')}
+    if ident.startswith('N'):
+        result.update({field: wanted[field] for field in ('solids', 'visible_bodies')})
+    return result
 
 
 def variant_parent(recipe, variant, text):

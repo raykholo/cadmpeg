@@ -11,15 +11,6 @@ def placement(value):
                                   [gen.rounded(v) for v in value.Rotation.Axis]]}
 
 
-def global_placement(obj):
-    if hasattr(obj, 'getGlobalPlacement'):
-        return obj.getGlobalPlacement()
-    # App::Link exposes Placement but not getGlobalPlacement in these releases.
-    parent = next((p for p in obj.Document.Objects
-                   if p.TypeId == 'App::Part' and obj in p.Group), None)
-    return global_placement(parent).multiply(obj.Placement) if parent else obj.Placement
-
-
 def build(recipe):
     d, b = gen.new_doc(recipe)
     if recipe in ('N10', 'N11'):
@@ -129,19 +120,8 @@ def change(d, recipe, variant):
     d.recompute(None, True)
 
 
-def measure(d):
-    actual = gen.measure_part(d)
-    bodies = [o for o in d.Objects if o.TypeId == 'PartDesign::Body']
-    objects = bodies[:]
-    objects += [o for o in d.Objects if o.TypeId == 'App::Link']
-    shapes = []
-    for obj in objects:
-        shape = obj.Shape.copy()
-        # Shape already includes the object's own placement. Replace it with
-        # the accumulated placement to include enclosing App::Part transforms.
-        shape.Placement = global_placement(obj)
-        shapes.append(shape)
-    actual.update(gen.shape_measure(Part.makeCompound(shapes), topology=True))
+def measure(d, actual):
+    objects = [o for o in d.Objects if o.TypeId in ('PartDesign::Body', 'App::Link')]
     actual['result_objects'] = [o.Name for o in objects]
     actual['measurement_scope'] = 'All Bodies, including hidden Bodies, plus each App::Link instance once.'
     if d.Label.startswith('N18'):
@@ -157,7 +137,7 @@ def measure(d):
                  'visible': bool(obj.Visibility)}
         if 'Placement' in obj.PropertiesList:
             entry['placement'] = placement(obj.Placement)
-            entry['global_placement'] = placement(global_placement(obj))
+            entry['global_placement'] = placement(gen.global_placement(obj))
         if obj.TypeId == 'App::Link':
             entry['linked_object'] = obj.LinkedObject.Name
         if obj.TypeId in ('PartDesign::Mirrored', 'PartDesign::SubShapeBinder'):
@@ -175,13 +155,10 @@ def measure(d):
 
 
 def checks(d, actual, wanted, ident):
-    misses = gen.metric_checks(actual, wanted)
+    misses = gen.metric_checks(actual, wanted) + gen.n_count_checks(actual, wanted)
     expected_bodies = 2 if ident[:3] in ('N13', 'N15', 'N18') else 1
     if sum(o.TypeId == 'PartDesign::Body' for o in d.Objects) != expected_bodies:
         misses.append('native Body count differs')
-    expected_solids = 2 if ident[:3] in ('N13', 'N14', 'N15', 'N18') else 1
-    if actual['solids'] != expected_solids:
-        misses.append('result solid count differs')
     for obj in d.Objects:
         if any(s in obj.State for s in ('Invalid', 'Touched')):
             misses.append(obj.Name + ': ' + obj.getStatusString())
@@ -203,7 +180,7 @@ def record(d, recipe, variant, text, errors):
     gen.close_documents()
     d = App.openDocument(str(gen.OUT / (ident + '.FCStd')), hidden=True)
     d.recompute(None, True)
-    actual = measure(d)
+    actual = gen.measure_part(d)
     misses = checks(d, actual, gen.KEY[ident], ident)
     errors.extend(ident + ': ' + m for m in misses)
     result = gen.fixture_header(recipe, variant, text, 'part')

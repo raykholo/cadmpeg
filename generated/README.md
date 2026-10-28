@@ -128,6 +128,7 @@ assembly measurement and limit additions:
   `expected`, `measured`, and `check`. Base fixtures have null parent and change;
   twin changes preserve the booklet's plain text.
 - Part `expected` has `volume_mm3`, `bbox_mm`, and `flat_mm`, including nulls.
+  N-series `expected` also has recipe-derived `solids` and `visible_bodies`.
   Assembly `expected` has `bbox_mm`, plus `volume_mm3` if provided in the key.
   Bounds are `[minimum, maximum]` XYZ coordinates. Individual null coordinates
   are unchecked. Answer-key `size` checks use measured extents directly.
@@ -135,6 +136,13 @@ assembly measurement and limit additions:
   `vertices`, `features`, `sketches`, and `parameters`. F16b/c aggregate two
   Bodies; F24 contains three native patterned solids. Measurements are rounded
   to eight decimal places.
+- N-series `measured` also has `area_mm2` (total surface area of counted
+  solids), `visible_bodies`, and `bodies` in document order. Each body or link
+  instance lists `name`, `label`, `type`, `visible`, and `volume_mm3`; global
+  placement is applied. Hidden Bodies still count in geometry; visibility uses
+  the object and its enclosing groups and Parts. Binders and helpers are excluded.
+  Solid and visible-body counts are checked against `expected` after reopening;
+  area is measured only, with no expected value.
 - `features` lists native `kind`, `name`, and `label` in Body group order,
   including nested transformations. `sketches` lists `name`, attached `support`,
   `geometry` count, `constraints` count, solver `dof`, and counts `by_type`.

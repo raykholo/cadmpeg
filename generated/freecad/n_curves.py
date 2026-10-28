@@ -119,6 +119,10 @@ def measure(d, result):
         curve = d.getObject('Sketch').Geometry[0]
         knots = curve.getKnots()
         edges = [curve.toShape(a, b) for a, b in zip(knots, knots[1:])]
-        area = Part.Face(Part.Wire(edges)).Area
-        result['volume_mm3'] = gen.rounded(area*d.getObject('Pad').Length.Value)
+        wire = Part.Wire(edges)
+        area = Part.Face(wire).Area
+        length = d.getObject('Pad').Length.Value
+        result['volume_mm3'] = gen.rounded(area*length)
+        result['bodies'][0]['volume_mm3'] = result['volume_mm3']
+        result['area_mm2'] = gen.rounded(2*area + wire.Length*length)
     return result
