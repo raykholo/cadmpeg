@@ -2641,6 +2641,93 @@
      "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
     }
    ]
+  },
+  "E03a": {
+   "volume": 60000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 18000,
+     "text": "Only the x 0…30 side is left. For a, the method is Split Solid, so both bodies stay."
+    },
+    {
+     "volume": 42000,
+     "text": "Only the x 30…100 side is left. For a, the method is Split Solid, so both bodies stay."
+    }
+   ]
+  },
+  "E03b": {
+   "volume": 18000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     30,
+     60,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 42000,
+     "text": "The wrong side was removed: b keeps x 0…30 and removes the +X side."
+    }
+   ]
+  },
+  "E03c": {
+   "volume": 42000,
+   "bbox": [
+    [
+     30,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 18000,
+     "text": "The wrong side was removed: c keeps x 30…100 and removes the −X side."
+    }
+   ]
+  },
+  "E03d": {
+   "volume": 60000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     60,
+     10
+    ]
+   ],
+   "differs_from": "a"
+  },
+  "E03e": {
+   "volume": 60000,
+   "differs_from": "a"
   }
  },
  "revisions": {
