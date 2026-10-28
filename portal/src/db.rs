@@ -107,6 +107,78 @@ pub fn open(path: &Path) -> Res<Connection> {
         c.execute_batch("ALTER TABLE bundles ADD COLUMN claimed_at INTEGER")
             .map_err(e)?;
     }
+    // Personal upload links never create a volunteer identity or session.
+    c.execute_batch("CREATE TABLE IF NOT EXISTS upload_links(
+        id INTEGER PRIMARY KEY, token_hash BLOB UNIQUE NOT NULL,
+        discord_user_id TEXT NOT NULL, username TEXT NOT NULL,
+        created INTEGER NOT NULL, expires INTEGER NOT NULL,
+        bytes_used INTEGER NOT NULL DEFAULT 0, uploads_used INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS upload_links_user_created ON upload_links(discord_user_id,created);
+        CREATE TABLE IF NOT EXISTS upload_receipts(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, link_id INTEGER NOT NULL REFERENCES upload_links(id),
+        discord_user_id TEXT NOT NULL, file_name TEXT NOT NULL, size INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('file','bundle')),
+        consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), created INTEGER NOT NULL);").map_err(e)?;
+    for (col, def) in [("token", "TEXT"), ("revoked", "INTEGER")] {
+        let exists = c
+            .prepare(&format!(
+                "SELECT 1 FROM pragma_table_info('upload_links') WHERE name='{col}'"
+            ))
+            .and_then(|mut s| s.exists([]))
+            .map_err(e)?;
+        if !exists {
+            c.execute_batch(&format!("ALTER TABLE upload_links ADD COLUMN {col} {def}"))
+                .map_err(e)?;
+        }
+    }
+    // Keep expiry and lifetime counters for compatibility. Quotas use all links' bytes
+    // and timestamped upload reservations (including those currently streaming).
+    c.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS upload_links_current ON upload_links(discord_user_id) WHERE revoked IS NULL AND token IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS upload_link_replacements(
+        id INTEGER PRIMARY KEY, discord_user_id TEXT NOT NULL, created INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS upload_link_replacements_user ON upload_link_replacements(discord_user_id,created);
+        CREATE TABLE IF NOT EXISTS upload_link_uploads(
+        id INTEGER PRIMARY KEY, link_id INTEGER NOT NULL REFERENCES upload_links(id),
+        discord_user_id TEXT NOT NULL, created INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS upload_link_uploads_user ON upload_link_uploads(discord_user_id,created);").map_err(e)?;
+    if setting(&c, "upload_link_uploads_migrated")?.is_none() {
+        c.execute_batch(
+            "BEGIN IMMEDIATE;
+            INSERT INTO upload_link_uploads(link_id,discord_user_id,created)
+              SELECT link_id,discord_user_id,created FROM upload_receipts
+              WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key='upload_link_uploads_migrated');
+            INSERT OR IGNORE INTO settings(key,value) VALUES('upload_link_uploads_migrated','1');
+            COMMIT;",
+        )
+        .map_err(e)?;
+    }
+    let has_link = c
+        .prepare("SELECT 1 FROM pragma_table_info('bundles') WHERE name='link_id'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_link {
+        // Rebuild to allow a Discord-owned bundle without relaxing volunteer ownership.
+        // Keep the table name stable for pairs.bundle_id on existing databases.
+        c.execute_batch("PRAGMA foreign_keys=OFF;
+          BEGIN IMMEDIATE;
+          CREATE TABLE bundles_link_migration(
+            id INTEGER PRIMARY KEY, volunteer_id INTEGER REFERENCES volunteers(id),
+            original_name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+            created INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('unpacking','done','failed')),
+            note TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}',
+            extracted_size INTEGER NOT NULL DEFAULT 0, claimed_at INTEGER,
+            link_id INTEGER REFERENCES upload_links(id), discord_user_id TEXT,
+            consent TEXT NOT NULL DEFAULT 'private' CHECK(consent IN ('private','cc0')),
+            CHECK((volunteer_id IS NOT NULL AND link_id IS NULL AND discord_user_id IS NULL AND consent='private')
+              OR (volunteer_id IS NULL AND link_id IS NOT NULL AND discord_user_id IS NOT NULL)));
+          INSERT INTO bundles_link_migration(id,volunteer_id,original_name,size,sha256,created,status,note,summary,extracted_size,claimed_at)
+            SELECT id,volunteer_id,original_name,size,sha256,created,status,note,summary,extracted_size,claimed_at FROM bundles;
+          DROP TABLE bundles;
+          ALTER TABLE bundles_link_migration RENAME TO bundles;
+          CREATE INDEX bundles_volunteer ON bundles(volunteer_id,id);
+          COMMIT;
+          PRAGMA foreign_keys=ON;").map_err(e)?;
+    }
     // Added later: the schema declared in a pair's STEP header.
     let has_step_schema: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('pairs') WHERE name='step_schema'")
@@ -118,6 +190,7 @@ pub fn open(path: &Path) -> Res<Connection> {
     }
     for (col, def) in [
         ("bundle_id", "INTEGER REFERENCES bundles(id)"),
+        ("link_id", "INTEGER REFERENCES upload_links(id)"),
         ("native_name", "TEXT"),
         ("step_name", "TEXT"),
         ("step_conflict", "TEXT"),

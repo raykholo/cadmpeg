@@ -28,10 +28,18 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
 }
 // Multer drains every immediately-ready body frame into its internal buffer. Yield between
 // frames so even a fast sender cannot make it accumulate the whole ZIP before Field::chunk.
-async fn pace_upload(mut req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+pub(super) async fn pace_upload(
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
     use futures_util::StreamExt;
     let body = std::mem::replace(req.body_mut(), axum::body::Body::empty());
     let stream = body.into_data_stream().then(|chunk| async move {
+        // Multer polls the stream twice in one poll_next_field when the initial
+        // boundary is not buffered yet. One yield lets that second poll consume
+        // a complete body and EOF, which it incorrectly reports as incomplete.
+        // Keep both polls pending; the next poll sees the buffered boundary.
+        tokio::task::yield_now().await;
         tokio::task::yield_now().await;
         chunk
     });
@@ -45,9 +53,25 @@ fn root(st: &AppState, id: i64) -> PathBuf {
 // This reader deliberately never uses Field::bytes/text or web::read_multipart.
 pub(super) async fn receive(
     st: &AppState,
+    mp: Multipart,
+    volunteer: Option<i64>,
+    cap: usize,
+) -> Result<i64, Error> {
+    receive_budget(st, mp, volunteer, cap, None).await
+}
+pub(super) async fn receive_link(
+    st: &AppState,
+    mp: Multipart,
+    budget: &mut links::Budget<'_>,
+) -> Result<i64, Error> {
+    receive_budget(st, mp, None, MAX_BUNDLE_BYTES, Some(budget)).await
+}
+async fn receive_budget(
+    st: &AppState,
     mut mp: Multipart,
     volunteer: Option<i64>,
     cap: usize,
+    mut budget: Option<&mut links::Budget<'_>>,
 ) -> Result<i64, Error> {
     if let Some(vid) = volunteer {
         if db::bytes_for(&*st.conn()?, vid)? >= MAX_BYTES_PER_VOLUNTEER {
@@ -98,6 +122,9 @@ pub(super) async fn receive(
                         return Err(bad(LIMIT));
                     }
                 }
+                if let Some(budget) = budget.as_deref_mut() {
+                    budget.charge(chunk.len() as i64)?;
+                }
                 head.extend_from_slice(&chunk[..chunk.len().min(4 - head.len())]);
                 if head.len() == 4 && !zip_signature(&head) {
                     return Err(bad("The bundle is not a ZIP file (PK signature missing)."));
@@ -111,7 +138,9 @@ pub(super) async fn receive(
             }
             upload = Some((name, size as i64, format!("{:x}", hash.finalize())));
         } else {
-            if !matches!(key.as_str(), "note" | "discord_user_id")
+            if !(key == "note"
+                || (key == "consent" && budget.is_some())
+                || (key == "discord_user_id" && budget.is_none()))
                 || fields.contains_key(&key)
                 || (volunteer.is_some() && key == "discord_user_id")
             {
@@ -147,19 +176,23 @@ pub(super) async fn receive(
             fields.insert(key, text);
         }
     }
-    let vid = match owner {
-        Some(id) => id,
-        None => {
-            let discord = fields.get("discord_user_id").map(String::as_str);
-            discord_id(discord)?;
-            st.conn()?
-                .query_row(
-                    "SELECT id FROM volunteers WHERE discord_user_id=?1",
-                    [discord],
-                    |r| r.get(0),
-                )
-                .map_err(|_| bad("Match this Discord user to a portal volunteer first."))?
-        }
+    let vid = if budget.is_some() {
+        None
+    } else {
+        Some(match owner {
+            Some(id) => id,
+            None => {
+                let discord = fields.get("discord_user_id").map(String::as_str);
+                discord_id(discord)?;
+                st.conn()?
+                    .query_row(
+                        "SELECT id FROM volunteers WHERE discord_user_id=?1",
+                        [discord],
+                        |r| r.get(0),
+                    )
+                    .map_err(|_| bad("Match this Discord user to a portal volunteer first."))?
+            }
+        })
     };
     let note = line(fields.get("note").map(String::as_str).unwrap_or(""));
     if note.chars().count() > 200 {
@@ -170,11 +203,24 @@ pub(super) async fn receive(
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
-    if db::bytes_for(&tx, vid)? + size > MAX_BYTES_PER_VOLUNTEER {
-        return Err(bad(LIMIT));
+    if let Some(vid) = vid {
+        if db::bytes_for(&tx, vid)? + size > MAX_BYTES_PER_VOLUNTEER {
+            return Err(bad(LIMIT));
+        }
     }
-    tx.execute("INSERT INTO bundles(volunteer_id,original_name,size,sha256,created,status,note) VALUES(?1,?2,?3,?4,?5,'unpacking',?6)", params![vid,name,size,hash,db::now(),note]).map_err(sql)?;
+    let consent = fields
+        .get("consent")
+        .map(String::as_str)
+        .unwrap_or("private");
+    if !matches!(consent, "private" | "cc0") {
+        return Err(bad("Choose private or CC0 consent."));
+    }
+    let link = budget.as_ref().map(|b| &b.link);
+    tx.execute("INSERT INTO bundles(volunteer_id,original_name,size,sha256,created,status,note,link_id,discord_user_id,consent) VALUES(?1,?2,?3,?4,?5,'unpacking',?6,?7,?8,?9)", params![vid,name,size,hash,db::now(),note,link.map(|l|l.id),link.map(|l|&l.discord),consent]).map_err(sql)?;
     let id = tx.last_insert_rowid();
+    if let Some(link) = link {
+        links::receipt(&tx, link, &name, size, "bundle", consent)?;
+    }
     let mut dest = Temporary(root(st, id));
     std::fs::create_dir(&dest.0)?;
     std::fs::rename(temp.0.join("bundle.zip"), dest.0.join("bundle.zip"))?;
@@ -213,7 +259,7 @@ async fn bot_post(State(st): St, mp: Upload) -> R {
     )
         .into_response())
 }
-fn start(st: Arc<AppState>, id: i64) {
+pub(super) fn start(st: Arc<AppState>, id: i64) {
     tokio::spawn(async move {
         let Ok(_permit) = st.checks.acquire().await else {
             return;
@@ -502,7 +548,13 @@ pub(super) fn process(st: &AppState, id: i64) -> Result<(), Error> {
         if let Err(e) = &result {
             // Do this while holding the file lock: a late task failure must never overwrite
             // a successor's status or release its storage reservation.
-            st.conn()?.execute("UPDATE bundles SET status='failed',claimed_at=NULL,extracted_size=CASE WHEN json_type(summary,'$.files')='array' THEN extracted_size ELSE 0 END,summary=json_set(summary,'$.error',?1) WHERE id=?2",params![e.1,id]).map_err(sql)?;
+            let mut c = st.conn()?;
+            let tx = c
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                .map_err(sql)?;
+            tx.execute("UPDATE upload_links SET bytes_used=bytes_used-(SELECT extracted_size FROM bundles WHERE id=?1) WHERE id=(SELECT link_id FROM bundles WHERE id=?1 AND COALESCE(json_type(summary,'$.files'),'')!='array')",[id]).map_err(sql)?;
+            tx.execute("UPDATE bundles SET status='failed',claimed_at=NULL,extracted_size=CASE WHEN json_type(summary,'$.files')='array' THEN extracted_size ELSE 0 END,summary=json_set(summary,'$.error',?1) WHERE id=?2",params![e.1,id]).map_err(sql)?;
+            tx.commit().map_err(sql)?;
         }
         drop(stop);
         result
@@ -531,10 +583,12 @@ fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
-    let vid: i64 = tx
-        .query_row("SELECT volunteer_id FROM bundles WHERE id=?1", [id], |r| {
-            r.get(0)
-        })
+    let (vid, link, previous): (Option<i64>, Option<i64>, i64) = tx
+        .query_row(
+            "SELECT volunteer_id,link_id,extracted_size FROM bundles WHERE id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
         .map_err(sql)?;
     // Remove files before deleting their rows, so another crash leaves enough information
     // to repeat cleanup. Markers also cover a crash before a pair transaction committed.
@@ -573,7 +627,29 @@ fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
         [id],
     )
     .map_err(sql)?;
-    let budget = (MAX_BYTES_PER_VOLUNTEER - db::bytes_for(&tx, vid)?).clamp(0, MAX_UNPACKED as i64);
+    let used = if let Some(link) = link {
+        tx.execute(
+            "UPDATE upload_links SET bytes_used=bytes_used-?1 WHERE id=?2",
+            params![previous, link],
+        )
+        .map_err(sql)?;
+        tx.query_row(
+            "SELECT COALESCE(SUM(bytes_used),0) FROM upload_links WHERE discord_user_id=(SELECT discord_user_id FROM upload_links WHERE id=?1)",
+            [link],
+            |r| r.get(0),
+        )
+        .map_err(sql)?
+    } else {
+        db::bytes_for(&tx, vid.ok_or_else(missing)?)?
+    };
+    let budget = (MAX_BYTES_PER_VOLUNTEER - used).clamp(0, MAX_UNPACKED as i64);
+    if let Some(link) = link {
+        tx.execute(
+            "UPDATE upload_links SET bytes_used=bytes_used+?1 WHERE id=?2",
+            params![budget, link],
+        )
+        .map_err(sql)?;
+    }
     tx.execute(
         "UPDATE bundles SET extracted_size=?1 WHERE id=?2",
         params![budget, id],
@@ -586,21 +662,44 @@ fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
     let entries = match unpack(&dir.join("bundle.zip"), &staging.0, budget as u64) {
         Ok(e) => e,
         Err(e) => {
-            st.conn()?
-                .execute("UPDATE bundles SET extracted_size=0 WHERE id=?1", [id])
+            let mut c = st.conn()?;
+            let tx = c
+                .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(sql)?;
+            if let Some(link) = link {
+                tx.execute(
+                    "UPDATE upload_links SET bytes_used=bytes_used-?1 WHERE id=?2",
+                    params![budget, link],
+                )
+                .map_err(sql)?;
+            }
+            tx.execute("UPDATE bundles SET extracted_size=0 WHERE id=?1", [id])
+                .map_err(sql)?;
+            tx.commit().map_err(sql)?;
             return Err(e);
         }
     };
     let size: i64 = entries.iter().map(|e| e.file.size).sum();
     // Inventory is durable before pairing; any subsequent failure still leaves downloads.
     let mut summary = json!({"paired":[],"files":entries.iter().enumerate().map(|(i,e)|json!({"id":i,"name":e.original,"reason":"kept, not paired: processing pending"})).collect::<Vec<_>>()});
-    st.conn()?
-        .execute(
-            "UPDATE bundles SET extracted_size=?1,summary=?2 WHERE id=?3",
-            params![size, summary.to_string(), id],
+    let mut c = st.conn()?;
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    if let Some(link) = link {
+        tx.execute(
+            "UPDATE upload_links SET bytes_used=bytes_used-?1 WHERE id=?2",
+            params![budget - size, link],
         )
         .map_err(sql)?;
+    }
+    tx.execute(
+        "UPDATE bundles SET extracted_size=?1,summary=?2 WHERE id=?3",
+        params![size, summary.to_string(), id],
+    )
+    .map_err(sql)?;
+    tx.commit().map_err(sql)?;
+    drop(c);
     staging.0.clear();
     pair_entries(st, id, vid, &entries, &mut summary)?;
     st.conn()?
@@ -750,7 +849,7 @@ fn verified(st: &AppState, f: &File) -> Result<(String, Option<String>), Error> 
 fn save_set(
     st: &AppState,
     bundle: i64,
-    vid: i64,
+    vid: Option<i64>,
     entries: &[Entry],
     set: &Set,
 ) -> Result<i64, Error> {
@@ -800,10 +899,17 @@ fn save_set(
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
+    let (link, discord, consent, note): (Option<i64>, Option<String>, String, String) = tx
+        .query_row(
+            "SELECT link_id,discord_user_id,consent,note FROM bundles WHERE id=?1",
+            [bundle],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .map_err(sql)?;
     if tx
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM pairs WHERE volunteer_id=?1 AND native_sha256=?2)",
-            params![vid, native.hash],
+            "SELECT EXISTS(SELECT 1 FROM pairs WHERE ((?1 IS NOT NULL AND volunteer_id=?1) OR (?3 IS NOT NULL AND discord_user_id=?3)) AND native_sha256=?2)",
+            params![vid, native.hash,discord],
             |r| r.get::<_, bool>(0),
         )
         .map_err(sql)?
@@ -812,7 +918,7 @@ fn save_set(
             "This native file was already submitted; bundle copy kept.",
         ));
     }
-    tx.execute("INSERT INTO pairs(volunteer_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,step_schema,native_name,step_name,created,updated,bundle_id,reason) VALUES(?1,'portal',?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14)",params![vid,program,version,native.ext,native.hash,native.size,step.map(|f|&f.hash),step.map(|f|f.size),step.and_then(|f|f.step_schema.as_deref()),native.name,step.map(|f|&f.name),db::now(),bundle,(!set.sheets.is_empty()).then_some("drawing, checked by hand")]).map_err(sql)?;
+    tx.execute("INSERT INTO pairs(volunteer_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,step_schema,native_name,step_name,created,updated,bundle_id,reason,discord_user_id,link_id,consent,note) VALUES(?1,CASE WHEN ?15 IS NULL THEN 'portal' ELSE 'discord' END,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14,?15,?16,?17,?18)",params![vid,program,version,native.ext,native.hash,native.size,step.map(|f|&f.hash),step.map(|f|f.size),step.and_then(|f|f.step_schema.as_deref()),native.name,step.map(|f|&f.name),db::now(),bundle,(!set.sheets.is_empty()).then_some("drawing, checked by hand"),discord,link,consent,note]).map_err(sql)?;
     let id = tx.last_insert_rowid();
     let markers = root(st, bundle).join("pair-ids");
     std::fs::create_dir_all(&markers)?;
@@ -850,7 +956,7 @@ fn save_set(
 fn pair_entries(
     st: &AppState,
     bundle: i64,
-    vid: i64,
+    vid: Option<i64>,
     entries: &[Entry],
     summary: &mut Value,
 ) -> Result<(), Error> {
@@ -883,12 +989,12 @@ fn pair_entries(
 }
 
 pub(super) fn html(st: &AppState, c: &Connection, volunteer: Option<i64>) -> Result<String, Error> {
-    let mut q=c.prepare("SELECT b.id,b.volunteer_id,b.original_name,b.status,b.note,b.summary,v.handle,b.created FROM bundles b JOIN volunteers v ON v.id=b.volunteer_id ORDER BY b.id DESC").map_err(sql)?;
+    let mut q=c.prepare("SELECT b.id,b.volunteer_id,b.original_name,b.status,b.note,b.summary,COALESCE(v.handle,'link: ' || b.discord_user_id),b.created FROM bundles b LEFT JOIN volunteers v ON v.id=b.volunteer_id ORDER BY b.id DESC").map_err(sql)?;
     let mut rows = q.query([]).map_err(sql)?;
     let mut html = "<h2>Bundles</h2>".to_string();
     while let Some(r) = rows.next().map_err(sql)? {
-        let vid: i64 = r.get(1).map_err(sql)?;
-        if volunteer.is_some_and(|v| v != vid) {
+        let vid: Option<i64> = r.get(1).map_err(sql)?;
+        if volunteer.is_some_and(|v| Some(v) != vid) {
             continue;
         }
         let id: i64 = r.get(0).map_err(sql)?;
@@ -941,7 +1047,7 @@ async fn admin_file(State(st): St, Path((token, id, file)): Path<(String, i64, S
     download(&st, id, &file, None).await
 }
 async fn download(st: &AppState, id: i64, file: &str, volunteer: Option<i64>) -> R {
-    let (vid, summary, original): (i64, String, String) = st
+    let (vid, summary, original): (Option<i64>, String, String) = st
         .conn()?
         .query_row(
             "SELECT volunteer_id,summary,original_name FROM bundles WHERE id=?1",
@@ -949,7 +1055,7 @@ async fn download(st: &AppState, id: i64, file: &str, volunteer: Option<i64>) ->
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
         .map_err(|_| missing())?;
-    if volunteer.is_some_and(|v| v != vid) {
+    if volunteer.is_some_and(|v| Some(v) != vid) {
         return Err(missing());
     }
     let (path, name) = if file == "zip" {

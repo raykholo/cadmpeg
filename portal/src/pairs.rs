@@ -1,5 +1,6 @@
 //! Private, single-design submissions shared by the portal and the bot.
 mod bundles;
+mod links;
 
 use crate::{
     check, db,
@@ -112,8 +113,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/check/pairs/{id}/{file}", get(check_file))
         .route("/api/check/pairs/{id}/status", post(check_status))
         .route("/admin/{token}/pairs/{id}/{file}", get(admin_file))
+        .route_layer(axum::middleware::from_fn(bundles::pace_upload))
         .layer(DefaultBodyLimit::max(2 * MAX_PAIR_BYTES + 16384))
         .merge(bundles::routes())
+        .merge(links::routes())
 }
 
 // A drop guard also cleans up on malformed multipart, cancellation, and decoder failure.
@@ -319,10 +322,20 @@ struct UploadParts {
 }
 async fn read_parts(
     st: &AppState,
+    mp: Multipart,
+    bot: bool,
+    step_only: bool,
+    cap: usize,
+) -> Result<UploadParts, Error> {
+    read_parts_budget(st, mp, bot, step_only, cap, None).await
+}
+async fn read_parts_budget(
+    st: &AppState,
     mut mp: Multipart,
     bot: bool,
     step_only: bool,
     cap: usize,
+    mut budget: Option<&mut links::Budget<'_>>,
 ) -> Result<UploadParts, Error> {
     let root = st.data_dir.join("pairs");
     tokio::fs::create_dir_all(&root).await?;
@@ -339,6 +352,9 @@ async fn read_parts(
     {
         let name = f.name().unwrap_or("").to_string();
         if let Some(filename) = f.file_name() {
+            if budget.is_some() && !matches!(name.as_str(), "native" | "step") {
+                return Err(bad(RULE));
+            }
             let repeat = matches!(name.as_str(), "model" | "dxf");
             if (step_only && name != "step")
                 || !matches!(name.as_str(), "native" | "step" | "model" | "dxf" | "pdf")
@@ -390,6 +406,9 @@ async fn read_parts(
                         StatusCode::PAYLOAD_TOO_LARGE,
                         "Each file must be at most 300 MB.".into(),
                     ));
+                }
+                if let Some(budget) = budget.as_deref_mut() {
+                    budget.charge(chunk.len() as i64)?;
                 }
                 prefix.extend_from_slice(&chunk[..chunk.len().min(65536 - prefix.len())]);
                 hash.update(&chunk);
@@ -452,12 +471,21 @@ fn discord_id(discord: Option<&str>) -> Result<(), Error> {
     Ok(())
 }
 async fn read(st: &AppState, mp: Multipart, bot: bool, cap: usize) -> Result<Intake, Error> {
+    read_budget(st, mp, bot, cap, None).await
+}
+async fn read_budget(
+    st: &AppState,
+    mp: Multipart,
+    bot: bool,
+    cap: usize,
+    budget: Option<&mut links::Budget<'_>>,
+) -> Result<Intake, Error> {
     let UploadParts {
         temp,
         mut files,
         many,
         mut fields,
-    } = read_parts(st, mp, bot, false, cap).await?;
+    } = read_parts_budget(st, mp, bot, false, cap, budget).await?;
     let native = files.remove("native").ok_or_else(|| bad(RULE))?;
     let step = files.remove("step");
     let pdf = files.remove("pdf");
@@ -684,7 +712,7 @@ async fn inspect_file(st: &AppState, file: &File) -> Result<(String, Option<Stri
 }
 
 fn rows(c: &Connection) -> Result<Vec<Value>, String> {
-    let mut q = c.prepare("SELECT id,volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,status,reason,created,step_schema,native_name,step_name,cadmpeg_rev,metrics,
+    let mut q = c.prepare("SELECT id,volunteer_id,COALESCE(discord_user_id,(SELECT discord_user_id FROM volunteers WHERE id=pairs.volunteer_id)),CASE WHEN link_id IS NOT NULL THEN 'link' ELSE source END,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,status,reason,created,step_schema,native_name,step_name,cadmpeg_rev,metrics,
         strftime('%Y-%m-%dT%H:%M:%SZ',created,'unixepoch') AS created_at,
         strftime('%Y-%m-%dT%H:%M:%SZ',checked_at,'unixepoch') AS checked_at,
         (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id) AS portal_login,
@@ -692,7 +720,9 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (pairs.source='discord' AND discord_user_id=pairs.discord_user_id) ORDER BY id LIMIT 1) AS github_username,step_conflict,
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='model'),
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='sheet'),
-        (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='pdf')
+        (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='pdf'),
+        COALESCE((SELECT username FROM upload_links WHERE id=pairs.link_id),
+            (SELECT discord_username FROM volunteers WHERE id=pairs.volunteer_id))
         FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
@@ -700,7 +730,8 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         "metrics":r.get::<_,Option<String>>(20)?.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
         "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
-        "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+        "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
+        "discord_username":r.get::<_,Option<String>>(29)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -730,6 +761,7 @@ fn public(st: &AppState, p: &Value) -> Value {
             "status",
             "reason",
             "discord_user_id",
+            "discord_username",
             "portal_login",
             "github_username",
             "created_at",
@@ -761,12 +793,13 @@ fn duplicate(
     tx: rusqlite::Transaction<'_>,
     p: &Value,
     step: Option<&File>,
+    prepaid: bool,
 ) -> Result<Value, Error> {
     let mut result = p.clone();
     let kind = match step {
         None => "plain",
         Some(step) if p["step_sha256"].is_null() => {
-            result = attach_step(st, tx, p, step)?;
+            result = attach_step(st, tx, p, step, prepaid)?;
             result["duplicate"] = json!("step_added");
             return Ok(result);
         }
@@ -793,6 +826,14 @@ async fn intake(
     volunteer: Option<i64>,
 ) -> Result<(Value, bool), Error> {
     let input = read(st, mp, volunteer.is_none(), MAX_PAIR_BYTES).await?;
+    save_input(st, input, volunteer, None).await
+}
+async fn save_input(
+    st: &Arc<AppState>,
+    input: Intake,
+    volunteer: Option<i64>,
+    link: Option<&links::Link>,
+) -> Result<(Value, bool), Error> {
     let existing = rows(&*st.conn()?)?.into_iter().find(|p| {
         owns(p, volunteer, input.discord.as_deref()) && p["native_sha256"] == input.native.hash
     });
@@ -824,15 +865,29 @@ async fn intake(
         .filter(own)
         .find(|p| p["native_sha256"] == native.hash)
     {
-        return Ok((duplicate(st, tx, p, input.step.as_ref())?, false));
+        if let Some(link) = link {
+            links::receipt(
+                &tx,
+                link,
+                &native.name,
+                native.size + input.step.as_ref().map_or(0, |f| f.size),
+                "file",
+                p["consent"].as_str().unwrap_or("private"),
+            )?;
+        }
+        return Ok((
+            duplicate(st, tx, p, input.step.as_ref(), link.is_some())?,
+            false,
+        ));
     }
     let (program, version) = identity.ok_or_else(|| bad("Try again later."))?;
-    if all
-        .iter()
-        .filter(own)
-        .filter(|p| p["created"].as_i64().unwrap_or(0) > db::now() - 86400)
-        .count()
-        >= 10
+    if link.is_none()
+        && all
+            .iter()
+            .filter(own)
+            .filter(|p| p["created"].as_i64().unwrap_or(0) > db::now() - 86400)
+            .count()
+            >= 10
     {
         return Err(Error(
             StatusCode::TOO_MANY_REQUESTS,
@@ -856,6 +911,14 @@ async fn intake(
     };
     tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name)]).map_err(sql)?;
     let id = tx.last_insert_rowid();
+    if let Some(link) = link {
+        tx.execute(
+            "UPDATE pairs SET link_id=?1 WHERE id=?2",
+            params![link.id, id],
+        )
+        .map_err(sql)?;
+        links::receipt(&tx, link, &native.name, size, "file", &input.consent)?;
+    }
     let dest = Temporary(st.data_dir.join("pairs").join(id.to_string()));
     std::fs::create_dir(&dest.0)?;
     std::fs::rename(&native.path, dest.0.join(format!("native.{}", native.ext)))?;
@@ -934,7 +997,7 @@ struct DiscordQuery {
 }
 async fn bot_get(State(st): St, Path(id): Path<i64>, Query(q): Query<DiscordQuery>) -> R {
     let p = row(&*st.conn()?, id)?;
-    if p["source"] == "discord"
+    if matches!(p["source"].as_str(), Some("discord" | "link"))
         && q.discord_user_id
             .as_deref()
             .is_some_and(|id| p["discord_user_id"].as_str() != Some(id))
@@ -1069,7 +1132,7 @@ async fn bot_step(State(st): St, Path(id): Path<i64>, mp: Upload) -> R {
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
     let p = step_target(&tx, id, discord)?;
-    let result = attach_step(&st, tx, &p, &step)?;
+    let result = attach_step(&st, tx, &p, &step, false)?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(public(&st, &result)),
@@ -1081,11 +1144,22 @@ fn attach_step(
     tx: rusqlite::Transaction<'_>,
     p: &Value,
     step: &File,
+    prepaid: bool,
 ) -> Result<Value, Error> {
     let id = p["id"].as_i64().ok_or_else(missing)?;
     if let Some(volunteer) = p["volunteer_id"].as_i64() {
         if db::bytes_for(&tx, volunteer)? + step.size > MAX_BYTES_PER_VOLUNTEER {
             return Err(bad("Your stored files would exceed the 5 GB limit."));
+        }
+    }
+    if !prepaid {
+        let link: Option<i64> = tx
+            .query_row("SELECT link_id FROM pairs WHERE id=?1", [id], |r| r.get(0))
+            .map_err(sql)?;
+        if let Some(link) = link {
+            if tx.execute("UPDATE upload_links SET bytes_used=bytes_used+?1 WHERE id=?2 AND bytes_used+?1<=?3",params![step.size,link,MAX_BYTES_PER_VOLUNTEER]).map_err(sql)? != 1 {
+                return Err(bad("Your stored files would exceed the 5 GB limit."));
+            }
         }
     }
     tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
