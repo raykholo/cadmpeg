@@ -1023,12 +1023,14 @@ mod tests {
     use tower::ServiceExt;
 
     #[test]
-    fn catia_attachments_match_extensions_without_case() {
+    fn catia_and_nx_attachments_match_extensions_without_case() {
         for name in [
             "P01a.CATPart",
             "P01a.catpart",
             "A02a.CATProduct",
             "A02a.cAtPrOdUcT",
+            "P01a.prt",
+            "A02a.PRT",
         ] {
             assert!(CAD_EXTS.contains(&web::ext_of(name).as_str()));
         }

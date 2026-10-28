@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.29 — 2026-10-28
+- New for Fusion, high priority: F28, two components without joints, the second holding two bodies. The twins hide the second component, and hide one body inside it while the component stays shown.
+- Drawings: the PDF is optional everywhere. Send each drawing with a DXF of each sheet (or one .zip of them); a PDF is still welcome.
+- NX: make the part, sheet-metal, and assembly recipes in NX, any release from NX 12 to NX 2506, with a table of the matching NX tools. Each release is its own set. Save parts and assemblies as `.prt`. A09 is omitted because it has no plain equivalent.
+
 ## v1.28 — 2026-10-28
 - New for Inventor, high priority: E03, Split on a 100 × 60 × 10 block at x = 30. a splits the solid into two bodies; the twins trim away the +X side, trim away the −X side, split only the top face, and split with a surface instead of the work plane.
 

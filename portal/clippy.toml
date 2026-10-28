@@ -1,0 +1,2 @@
+# The portal keeps clippy defaults. This file stops clippy from picking up a clippy.toml from a
+# parent folder (a build mirror can sit inside another project's tree).
