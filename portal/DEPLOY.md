@@ -93,7 +93,7 @@ sudo docker compose exec tailscale tailscale funnel status
 
 Needs, from the tailnet owner: an auth key for the node, and the Funnel attribute for it in the
 tailnet policy. Funnel covers all of :443, which is why Caddy does the gating; :8443 is not in
-`AllowFunnel`, so admin stays private. Caddy limits request bodies to 211 MB to allow two 100 MiB pair files plus multipart overhead (the portal caps recipe uploads
+`AllowFunnel`, so admin stays private. Caddy limits request bodies to 211 MB to allow two 100 MiB pair files plus multipart overhead, except a bundle upload (`/me/files/bundle`, `/v/<link>/files/bundle`), which may be up to 1650 MB for its 1.5 GiB zip (the portal caps recipe uploads
 at 50 MB). Tested against the running portal: volunteer pages and the PDF answer 200; `/`,
 `/admin/<token>` and unknown links answer 404; a 70 MB upload is refused.
 

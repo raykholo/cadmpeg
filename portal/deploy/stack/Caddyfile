@@ -24,7 +24,14 @@
 # Any host name on this port (requests arrive as fixtures.<tailnet>.ts.net); only loopback listens.
 http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	bind 127.0.0.1
-	request_body {
+	# A bundle on Your own files is one zip of up to 1.5 GiB (the portal streams it to disk);
+	# every other request keeps the 211 MB cap.
+	@bundle path_regexp ^/(me|v/[^/]+)/files/bundle$
+	@other not path_regexp ^/(me|v/[^/]+)/files/bundle$
+	request_body @bundle {
+		max_size 1650MB
+	}
+	request_body @other {
 		max_size 211MB
 	}
 	@public path / /v/* /me /me/* /booklet.pdf /og.png
