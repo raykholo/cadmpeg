@@ -68,6 +68,10 @@ The booklet has a Creo section with the matching tool for each step. If a step h
 
 The booklet has a CATIA section with the matching tool for each step. If a step has no exact match, use the closest tool and add a note when you drop the file. Each CATIA V5 release is its own set: from 3DEXPERIENCE, export each file as a CATIA V5 file (CATPart, or CATProduct for assemblies) to the release you picked, named as the portal shows (P01a.CATPart).
 
+## Notes: NX
+
+NX files are our top ask right now, NX 2412 above all: we have none yet. The booklet has an NX section with the matching tool for each step, and each NX release is its own set. If NX isn't in the portal's app list yet when you open it, it's being added today: your link stays the same, and you can start with Your own files meanwhile.
+
 ## Not in the portal yet
 
 Some of the programs you listed don't have a section in the portal yet, so pick from the apps it shows. We'll say in the server when more are added.

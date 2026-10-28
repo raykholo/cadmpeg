@@ -177,7 +177,7 @@ impl Step {
     }
 
     pub fn is_assembly(&self) -> bool {
-        self.recipe.starts_with('A') || matches!(self.recipe.as_str(), "F10" | "F12")
+        self.recipe.starts_with('A') || matches!(self.recipe.as_str(), "F10" | "F12" | "F28")
     }
 
     /// A 2D drawing (every D recipe but the parts the drawings show: D04 and D06): sent with
@@ -187,7 +187,12 @@ impl Step {
     }
 
     /// The exports a drawing comes with, as (form field, accepted extensions): its sheets as a
-    /// PDF and as DXF (a .zip when the app writes one DXF per sheet).
+    /// PDF and as DXF (a .zip when the app writes one DXF per sheet). Only the DXF is required.
+    /// Whether a drawing upload must come with this export: the PDF is welcome but optional.
+    pub fn companion_required(field: &str) -> bool {
+        field != "pdf"
+    }
+
     pub fn companions(&self) -> &'static [(&'static str, &'static [&'static str])] {
         if self.is_drawing() {
             &[("pdf", &["pdf"]), ("dxf", &["dxf", "zip"])]
@@ -374,7 +379,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('X' | 'E') => "Feature history",
         Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
-        Some('F') if matches!(recipe, "F10" | "F12") => "Assemblies",
+        Some('F') if matches!(recipe, "F10" | "F12" | "F28") => "Assemblies",
         Some('F') if fusion_history(recipe) => "Feature history",
         _ => "Parts",
     }

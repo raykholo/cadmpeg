@@ -2825,25 +2825,36 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         // own file) the part it names beside it.
         items.pop();
         if s.app.kind == Kind::Fusion {
-            items.push("Export its sheets from the drawing's Export panel as a PDF and a DXF, then the drawing itself from the web: in the Data Panel, Open on the Web, open the drawing, Export → Fusion Archive.".to_string());
+            items.push("Export its sheets from the drawing's Export panel as a DXF (and a PDF if you like), then the drawing itself from the web: in the Data Panel, Open on the Web, open the drawing, Export → Fusion Archive.".to_string());
         }
         let mut files = vec![name.clone()];
-        for (_, exts) in s.companions() {
-            files.push(format!(
+        let mut optional = Vec::new();
+        for (field, exts) in s.companions() {
+            let file = format!(
                 r#"<b class="mono">{}.{}</b>"#,
                 esc(&p.fid(s)),
                 exts.first().copied().unwrap_or("")
-            ));
+            );
+            if Step::companion_required(field) {
+                files.push(file);
+            } else {
+                optional.push(file);
+            }
         }
         let part = steps::deps(b, s)
             .into_iter()
             .find(|d| !d.is_drawing())
             .filter(|_| s.app.kind != Kind::Fusion);
         items.push(format!(
-            "Put {} in your {folder} folder{}.",
+            "Put {} in your {folder} folder{}{}.",
             and_list(&files),
             part.map(|d| format!(r#", beside <b class="mono">{}</b>"#, esc(&p.name(&d))))
-                .unwrap_or_default()
+                .unwrap_or_default(),
+            if optional.is_empty() {
+                String::new()
+            } else {
+                format!(" ({} too, if you have it)", and_list(&optional))
+            }
         ));
     }
     (goal, items)
@@ -3647,8 +3658,10 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
         name = {
             let mut names = vec![esc(&p.name(&s))];
-            for (_, exts) in s.companions() {
-                names.push(format!("{}.{}", esc(&p.fid(&s)), exts.first().copied().unwrap_or("")));
+            for (field, exts) in s.companions() {
+                if Step::companion_required(field) {
+                    names.push(format!("{}.{}", esc(&p.fid(&s)), exts.first().copied().unwrap_or("")));
+                }
             }
             and_list(&names)
         },
@@ -3687,7 +3700,7 @@ document.getElementById("note-open").onclick=function(){{note.hidden=false;this.
 function extOf(f){{return f.name.toLowerCase().replace(/\.(prt|asm)\.\d+$/,".$1").split(".").pop()||""}}
 function send(list){{if(!list||!list.length||busy)return;var files=Array.prototype.slice.call(list),f=files[0],got=[];
 if(extras.length){{f=files.filter(function(x){{return exts.indexOf(extOf(x))>=0}})[0];
-var miss=!f;extras.forEach(function(c){{var x=files.filter(function(y){{return c[1].indexOf(extOf(y))>=0}})[0];if(x)got.push([c[0],x]);else miss=true}});
+var miss=!f;extras.forEach(function(c){{var x=files.filter(function(y){{return c[1].indexOf(extOf(y))>=0}})[0];if(x)got.push([c[0],x]);else if(c[2])miss=true}});
 if(miss){{err.textContent="Drop the drawing and its exports together ("+[exts].concat(extras.map(function(c){{return c[1]}})).map(function(e){{return "."+e.join(" or .")}}).join(", ")+"): select them all, then drop or choose them.";return}}}}
 var ext=extOf(f);
 if(exts.indexOf(ext)<0){{err.textContent="This screen needs a ."+exts.join(" or .")+" file; that one is ."+ext+".";return}}
@@ -3702,7 +3715,13 @@ return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/
         up = serde_json::to_string(&vurl(&v, &format!("/step/{}/upload", s.key()))).unwrap_or_default(),
         here = serde_json::to_string(&vurl(&v, &format!("/step/{}", s.key()))).unwrap_or_default(),
         exts = serde_json::to_string(&s.extensions()).unwrap_or_default(),
-        extras = serde_json::to_string(&s.companions()).unwrap_or_default(),
+        extras = serde_json::to_string(
+            &s.companions()
+                .iter()
+                .map(|(field, exts)| (*field, *exts, Step::companion_required(field)))
+                .collect::<Vec<_>>()
+        )
+        .unwrap_or_default(),
     ));
 
     Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response())
@@ -3876,12 +3895,15 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
     }
     let mut extras: Vec<(String, Vec<u8>)> = Vec::new();
     for (field, exts) in s.companions() {
-        let (xname, xbytes) = parts.extras.remove(*field).ok_or_else(|| {
-            bad(&format!(
+        let Some((xname, xbytes)) = parts.extras.remove(*field) else {
+            if !Step::companion_required(field) {
+                continue;
+            }
+            return Err(bad(&format!(
                 "Send the drawing's .{} export with it: select all the files together.",
                 exts.join(" or .")
-            ))
-        })?;
+            )));
+        };
         let xext = ext_of(&xname);
         let looks_right = match xext.as_str() {
             "pdf" => xbytes.starts_with(b"%PDF-"),
@@ -4022,7 +4044,8 @@ pub async fn import_folder(
             .map_or(name.as_str(), |x| x.0)
             .to_string();
         let mut extras = Vec::new();
-        for (_, exts) in s.companions() {
+        let mut missing = false;
+        for (field, exts) in s.companions() {
             if let Some((e, pp)) = exts
                 .iter()
                 .find_map(|e| files.get(&format!("{stem}.{e}")).map(|pp| (*e, pp)))
@@ -4032,9 +4055,11 @@ pub async fn import_folder(
                     e.to_string(),
                     std::fs::read(pp).map_err(|e| format!("{}: {e}", pp.display()))?,
                 ));
+            } else if Step::companion_required(field) {
+                missing = true;
             }
         }
-        if extras.len() < s.companions().len() {
+        if missing {
             out.push(format!(
                 "{}: its exports aren't all beside it, skipped",
                 s.key()
@@ -7453,6 +7478,11 @@ mod tests {
             b"%PDF-1.7 sheet"
         );
         assert_eq!(exports_of(&st, &u.stored_path), ["pdf", "dxf"]);
+        // The PDF is optional: the drawing and its DXF are enough.
+        let no_pdf = send(&[("file", "D05a.idw", "drawing"), ("dxf", "D05a.dxf", "0\nSECTION")])
+            .await
+            .unwrap();
+        assert_eq!(no_pdf.status(), StatusCode::SEE_OTHER);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

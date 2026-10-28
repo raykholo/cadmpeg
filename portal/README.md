@@ -16,9 +16,9 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   another twin (made from the wrong file), it's upside down, it's turned 90°, or a twin is identical
   to its `a` (the change didn't save). Assemblies and SolidWorks files are received and checked by hand.
 - **Drawings (D recipes):** a drawing goes in one drop with its exports, kept beside it under the
-  same name: a PDF of its sheets from Inventor (`D05a.idw`) and SolidWorks (`D05a.slddrw`), and
-  a PDF and a DXF (or a `.zip` of one DXF per sheet) from Fusion, whose drawings arrive as a Fusion
-  Archive (`D01a.f3z`). Nothing reads drawings yet, so they are checked by hand; the admin page
+  same name: a DXF of its sheets (or a `.zip` of one DXF per sheet), and a PDF if the volunteer
+  has one (optional), from Inventor (`D05a.idw`), SolidWorks (`D05a.slddrw`), and Fusion, whose
+  drawings arrive as a Fusion Archive (`D01a.f3z`). Nothing reads drawings yet, so they are checked by hand; the admin page
   links each export beside the file, and `delete-upload` removes them with it. D04, the bracket
   the Inventor and SolidWorks drawing shows, is an ordinary part and is checked automatically.
 - **Questions widget** (bottom-right, on every page): a text box plus a screenshot drop zone that
