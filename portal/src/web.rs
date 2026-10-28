@@ -44,6 +44,7 @@ pub struct AppState {
     pub ai: Option<Ai>,
     pub bot: Option<Bot>,
     pub check_token: Option<String>,
+    pub owner_logins: Vec<String>,
     #[cfg(test)]
     pub pair_inspector: Option<crate::pairs::Inspector>,
     pub admin_token: String,
@@ -586,6 +587,9 @@ async fn signin(
     next: axum::middleware::Next,
 ) -> Response {
     let path = req.uri().path().to_string();
+    if path == "/owner" || path.starts_with("/owner/") {
+        return crate::pairs::owner_gate(State(st), req, next).await;
+    }
     if path.starts_with("/api/check/") {
         if !crate::pairs::authorized(st.check_token.as_deref(), req.headers()) {
             return StatusCode::NOT_FOUND.into_response();
@@ -7539,6 +7543,274 @@ mod tests {
         body
     }
 
+    async fn owner_call(st: &Arc<AppState>, path: &str, login: Option<&str>) -> Response {
+        use tower::ServiceExt;
+        let mut req = axum::http::Request::get(path);
+        if let Some(login) = login {
+            req = req.header("Tailscale-User-Login", login);
+        }
+        router(st.clone())
+            .oneshot(req.body(axum::body::Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn owner_text(r: Response) -> String {
+        String::from_utf8(
+            axum::body::to_bytes(r.into_body(), 2_000_000)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap()
+    }
+
+    fn owner_state() -> Arc<AppState> {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().owner_logins = vec!["raykholo@github".into()];
+        st
+    }
+
+    fn owner_seed(st: &AppState, id: i64, status: &str, program: &str, consent: &str) {
+        st.conn().unwrap().execute(
+            "INSERT INTO pairs(id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,consent,status,note,created,updated,native_name,metrics,reason) VALUES(?1,'12345678901234567','discord',?2,'v<1>','ipt',?3,6,?4,?5,'<script>note</script>',?1,?1,'part<&>.ipt','{\"faces\":12}','reason <&>')",
+            rusqlite::params![id,program,format!("hash-{id}"),consent,status],
+        ).unwrap();
+    }
+
+    #[tokio::test]
+    async fn owner_gate_requires_only_allowlisted_tailscale_identity() {
+        use tower::ServiceExt;
+        let mut st = owner_state();
+        for path in [
+            "/owner/pairs",
+            "/owner/pairs/1",
+            "/owner/pairs/1/native",
+            "/owner/pairs/1/preview",
+            "/owner/bundles/1/zip",
+        ] {
+            for login in [None, Some("other@github"), Some("")] {
+                assert_eq!(
+                    owner_call(&st, path, login).await.status(),
+                    StatusCode::NOT_FOUND
+                );
+            }
+        }
+        assert_eq!(
+            owner_call(&st, "/owner/pairs", Some("raykholo@github"))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let req = axum::http::Request::get("/owner/pairs")
+            .header("Tailscale-User-Name", "raykholo@github")
+            .header("X-Forwarded-User", "raykholo@github")
+            .header(header::AUTHORIZATION, "Bearer bot-secret")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert_eq!(
+            router(st.clone()).oneshot(req).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        let req = axum::http::Request::get("/owner/pairs")
+            .header("Tailscale-User-Login", "raykholo@github")
+            .header("Tailscale-User-Login", "other@github")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert_eq!(
+            router(st.clone()).oneshot(req).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        Arc::get_mut(&mut st).unwrap().owner_logins.clear();
+        assert_eq!(
+            owner_call(&st, "/owner/pairs", Some("raykholo@github"))
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn owner_page_downloads_preview_and_bot_view_url() {
+        let st = owner_state();
+        owner_seed(&st, 1, "pass", "Inventor", "private");
+        let v = bot_volunteer(
+            &st,
+            "owner-test",
+            Some("12345678901234567"),
+            "inventor-2025",
+        );
+        {
+            let c = st.conn().unwrap();
+            c.execute(
+                "UPDATE volunteers SET discord_username='<b>drafter</b>' WHERE id=?1",
+                [v.id],
+            )
+            .unwrap();
+            // The page uses the same identity fields as bot rows (a portal handle here).
+            c.execute("UPDATE pairs SET source='portal',volunteer_id=?1,discord_user_id=NULL,step_sha256='step',step_size=4 WHERE id=1", [v.id]).unwrap();
+            c.execute("INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status,summary) VALUES(1,?1,'bundle<&>.zip',3,'zip',1,'done','{\"files\":[{\"name\":\"part<&>.ipt\",\"reason\":\"kept\"}]}')", [v.id]).unwrap();
+            c.execute("UPDATE pairs SET bundle_id=1 WHERE id=1", [])
+                .unwrap();
+            for (role, name, ext) in [
+                ("model", "model.ipt", "ipt"),
+                ("sheet", "sheet.dxf", "dxf"),
+                ("pdf", "sheet.pdf", "pdf"),
+            ] {
+                c.execute("INSERT INTO pair_files(pair_id,role,seq,name,ext,sha256,size) VALUES(1,?1,0,?2,?3,'extra',5)", rusqlite::params![role,name,ext]).unwrap();
+            }
+        }
+        for (path, bytes) in [
+            ("pairs/1/native.ipt", "native"),
+            ("pairs/1/step.step", "step"),
+            ("pairs/1/models/model.ipt", "model"),
+            ("pairs/1/sheets/sheet.dxf", "sheet"),
+            ("pairs/1/sheet.pdf", "pdf"),
+            ("bundles/1/bundle.zip", "zip"),
+            ("bundles/1/files/0", "entry"),
+        ] {
+            let path = st.data_dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+        let page = owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await;
+        assert_eq!(page.status(), StatusCode::OK);
+        assert_eq!(page.headers()[header::CACHE_CONTROL], "no-store");
+        let html = owner_text(page).await;
+        for expected in [
+            "&lt;b&gt;drafter&lt;/b&gt;",
+            "&lt;script&gt;note&lt;/script&gt;",
+            "v&lt;1&gt;",
+            "part&lt;&amp;&gt;.ipt",
+            "reason &lt;&amp;&gt;",
+            "Checker metrics",
+            "faces",
+            "Bundle 1",
+            "1 files",
+            "/owner/pairs/1/sheet-1",
+            "/owner/bundles/1/zip",
+        ] {
+            assert!(html.contains(expected), "missing {expected}");
+        }
+        assert!(!html.contains("<script>note"));
+        assert!(!html.contains(&st.admin_token));
+        for (path, bytes) in [
+            ("pairs/1/native", "native"),
+            ("pairs/1/step", "step"),
+            ("pairs/1/model-1", "model"),
+            ("pairs/1/sheet-1", "sheet"),
+            ("pairs/1/pdf", "pdf"),
+            ("bundles/1/zip", "zip"),
+            ("bundles/1/0", "entry"),
+        ] {
+            let r = owner_call(&st, &format!("/owner/{path}"), Some("raykholo@github")).await;
+            assert_eq!(r.status(), StatusCode::OK, "{path}");
+            assert!(r.headers()[header::CONTENT_DISPOSITION]
+                .to_str()
+                .unwrap()
+                .starts_with("attachment; filename=\""));
+            assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+            assert_eq!(owner_text(r).await, bytes);
+        }
+        assert_eq!(
+            owner_call(&st, "/owner/pairs/1/preview", Some("raykholo@github"))
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::write(st.data_dir.join("pairs/1/preview.png"), b"existing PNG").unwrap();
+        let r = owner_call(&st, "/owner/pairs/1/preview", Some("raykholo@github")).await;
+        assert_eq!(r.headers()[header::CONTENT_TYPE], "image/png");
+        assert_eq!(owner_text(r).await, "existing PNG");
+        let html =
+            owner_text(owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await).await;
+        assert!(html.contains("src=\"/owner/pairs/1/preview\""));
+        let r = pair_call(
+            &st,
+            "GET",
+            "/api/bot/pairs",
+            Some("bot-secret"),
+            "",
+            axum::body::Body::empty(),
+        )
+        .await;
+        let rows = pair_json(r).await;
+        assert_eq!(
+            rows["pairs"][0]["view_url"],
+            format!("{}/owner/pairs/1", crate::admin_base_url())
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn owner_dashboard_filters_and_pages_newest_first() {
+        let st = owner_state();
+        for id in 1..=52 {
+            owner_seed(&st, id, "new", "Inventor", "private");
+        }
+        owner_seed(&st, 53, "pass", "Fusion", "cc0");
+        let html = owner_text(owner_call(&st, "/owner/pairs", Some("raykholo@github")).await).await;
+        assert!(
+            html.find("href=\"/owner/pairs/53\"").unwrap()
+                < html.find("href=\"/owner/pairs/52\"").unwrap()
+        );
+        assert!(!html.contains("href=\"/owner/pairs/3\""));
+        assert!(html.contains("Next"));
+        let html =
+            owner_text(owner_call(&st, "/owner/pairs?page=2", Some("raykholo@github")).await).await;
+        assert!(html.contains("href=\"/owner/pairs/1\""));
+        assert!(!html.contains("href=\"/owner/pairs/4\""));
+        assert!(html.contains("Previous"));
+        for query in [
+            "status=pass",
+            "program=Fusion",
+            "consent=cc0",
+            "status=pass&program=Fusion&consent=cc0&route=discord",
+        ] {
+            let html = owner_text(
+                owner_call(
+                    &st,
+                    &format!("/owner/pairs?{query}"),
+                    Some("raykholo@github"),
+                )
+                .await,
+            )
+            .await;
+            assert!(html.contains("href=\"/owner/pairs/53\""));
+            assert!(!html.contains("href=\"/owner/pairs/52\""));
+        }
+        for query in [
+            "route=portal",
+            "route=bundle",
+            "route=link",
+            "status=fail",
+            "program=Inventor&consent=cc0",
+        ] {
+            let html = owner_text(
+                owner_call(
+                    &st,
+                    &format!("/owner/pairs?{query}"),
+                    Some("raykholo@github"),
+                )
+                .await,
+            )
+            .await;
+            assert!(html.contains("0 submissions"));
+        }
+        let html = owner_text(
+            owner_call(
+                &st,
+                "/owner/pairs?program=Inventor&page=2",
+                Some("raykholo@github"),
+            )
+            .await,
+        )
+        .await;
+        assert!(html.contains("program=Inventor&amp;page=1"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     async fn pair_call(
         st: &Arc<AppState>,
         method: &str,
@@ -8451,6 +8723,7 @@ mod tests {
             "checked_at",
             "cadmpeg_rev",
             "preview_ready",
+            "view_url",
             "metrics",
             "drawing",
             "models",

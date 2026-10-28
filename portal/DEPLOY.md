@@ -81,7 +81,7 @@ and listen on loopback only, so nothing is open on the LAN.
 | Address | Goes to | Who |
 |---|---|---|
 | `https://fixtures.<tailnet>.ts.net` (443, Funnel) | Caddy 127.0.0.1:8080: the front page `/`, `/v/*`, `/u/*`, `/me/*` and `/booklet.pdf` only, 404 for the rest | everyone |
-| `https://fixtures.<tailnet>.ts.net:8443` | portal 127.0.0.1:8787, all of it (admin) | tailnet only |
+| `https://fixtures.<tailnet>.ts.net:8443` | Caddy 127.0.0.1:8081, then the portal, all paths | tailnet only |
 
 ```sh
 sudo mkdir -p /opt/stacks/fixtures /srv/fixtures
@@ -372,3 +372,29 @@ This mode copies both inputs into private scratch and prints the same sanitized 
 With `--out-dir DIR` it also writes `result.json` and attempts `preview.png` beside it. Without
 an output directory it logs that the preview is skipped. Preview failures remain nonfatal.
 Never use private submissions for local analysis outside the server.
+
+## Owner submission pages
+
+Set `FH_OWNER_LOGINS=raykholo@github` in `/etc/fixture-portal.env` (comma-separated
+Tailscale login names, whitespace around entries is ignored), and set
+`FH_ADMIN_BASE_URL=https://fixtures.<tailnet>.ts.net:8443`. Restart both portal copies
+with `portal/deploy/deploy.sh --restart` after changing these settings.
+
+`/owner/pairs` is the private submission dashboard; `/owner/pairs/<id>` is the View
+link returned in bot pair rows as `view_url`. These links contain no token or secret.
+Every `/owner/...` request, including previews and pair/bundle downloads, requires
+exactly one `Tailscale-User-Login` header whose value matches an entry in
+`FH_OWNER_LOGINS`. Missing or other identities and an empty allowlist receive 404.
+No other identity header, admin token, cookie or Bearer token grants owner access.
+
+The trust boundary is the front: Funnel :443 reaches Caddy's public site on loopback
+:8080, which 404s `/owner/...`; Funnel requests carry no Tailscale identity header.
+Tailnet-only `tailscale serve` :8443 adds the identity header and proxies through
+Caddy :8081 to the portal. Keep both Caddy sites and the portal bound to loopback,
+keep :8443 out of `AllowFunnel`, and preserve Serve's identity header on the admin
+proxy. Direct access to the portal or an untrusted proxy that supplies that header
+would bypass this boundary. The public Caddy allowlist must never include `/owner/*`.
+
+Owner pages and downloads use `Cache-Control: no-store`. Downloads reuse the admin
+streaming handlers and send attachments. The preview slot only displays an existing
+`FH_DATA/pairs/<id>/preview.png`; these pages do not generate images.
