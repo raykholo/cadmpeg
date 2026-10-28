@@ -84,7 +84,13 @@ pub fn open(path: &Path) -> Res<Connection> {
           CHECK((step_sha256 IS NULL) = (step_size IS NULL)));
          CREATE UNIQUE INDEX IF NOT EXISTS pairs_vol_hash ON pairs(volunteer_id,native_sha256);
          CREATE UNIQUE INDEX IF NOT EXISTS pairs_discord_hash ON pairs(discord_user_id,native_sha256);
-         CREATE INDEX IF NOT EXISTS pairs_status ON pairs(status,id);"
+         CREATE INDEX IF NOT EXISTS pairs_status ON pairs(status,id);
+         CREATE TABLE IF NOT EXISTS pair_files(
+          pair_id INTEGER NOT NULL REFERENCES pairs(id),
+          role TEXT NOT NULL CHECK(role IN ('model','sheet','pdf')),
+          seq INTEGER NOT NULL, name TEXT NOT NULL, ext TEXT NOT NULL,
+          sha256 TEXT NOT NULL, size INTEGER NOT NULL,
+          PRIMARY KEY(pair_id, role, seq));"
     ).map_err(e)?;
     // Added later: the schema declared in a pair's STEP header.
     let has_step_schema: bool = c
@@ -600,7 +606,8 @@ pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
     c.query_row(
         "SELECT (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE volunteer_id=?1)
               + (SELECT COALESCE(SUM(file_size), 0) FROM intercom WHERE volunteer_id=?1)
-              + (SELECT COALESCE(SUM(native_size + COALESCE(step_size,0)),0) FROM pairs WHERE volunteer_id=?1)",
+              + (SELECT COALESCE(SUM(native_size + COALESCE(step_size,0)),0) FROM pairs WHERE volunteer_id=?1)
+              + (SELECT COALESCE(SUM(f.size),0) FROM pair_files f JOIN pairs p ON p.id=f.pair_id WHERE p.volunteer_id=?1)",
         [vid],
         |r| r.get(0),
     )

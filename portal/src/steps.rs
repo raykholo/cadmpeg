@@ -187,12 +187,12 @@ impl Step {
     }
 
     /// The exports a drawing comes with, as (form field, accepted extensions): its sheets as a
-    /// PDF, and from Fusion also as DXF (a .zip when Fusion writes one file per sheet).
+    /// PDF and as DXF (a .zip when the app writes one DXF per sheet).
     pub fn companions(&self) -> &'static [(&'static str, &'static [&'static str])] {
-        match self.app.kind {
-            _ if !self.is_drawing() => &[],
-            Kind::Fusion => &[("pdf", &["pdf"]), ("dxf", &["dxf", "zip"])],
-            _ => &[("pdf", &["pdf"])],
+        if self.is_drawing() {
+            &[("pdf", &["pdf"]), ("dxf", &["dxf", "zip"])]
+        } else {
+            &[]
         }
     }
 
@@ -592,7 +592,7 @@ mod tests {
         let inv = Step::parse("inventor-2025:D05a").unwrap();
         assert_eq!(
             (inv.file_name(2), inv.companions().len()),
-            ("D05a-v2.idw".into(), 1)
+            ("D05a-v2.idw".into(), 2)
         );
         assert_eq!(
             Step::parse("solidworks-2024:D05a").unwrap().file_name(1),

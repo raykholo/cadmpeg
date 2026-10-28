@@ -23,6 +23,12 @@ pub type Inspector = fn(PathBuf, PathBuf, String) -> Result<(String, Option<Stri
 
 pub const MAX_PAIR_BYTES: usize = 100 * 1024 * 1024;
 const RULE: &str = "Send one CAD file and, if you have it, one STEP export of the same design.";
+const DRAWING_RULE: &str = "Send a drawing with the part or assembly it shows and a DXF export of each sheet (or one .zip of them); a PDF is optional.";
+/// How to export a drawing's sheets, everywhere we ask for them.
+pub const DXF_SETTINGS: &str =
+    "scale 1:1, millimetres, text kept as text (not exploded), AutoCAD 2000 or 2018 DXF";
+const MAX_MODELS: usize = 20;
+const MAX_SHEETS: usize = 50;
 type St = State<Arc<AppState>>;
 type Upload = Result<Multipart, axum::extract::multipart::MultipartRejection>;
 type R = Result<Response, Error>;
@@ -107,11 +113,17 @@ struct File {
     hash: String,
     size: i64,
     step_schema: Option<String>,
+    /// The first bytes, for the signature checks.
+    head: Vec<u8>,
 }
 struct Intake {
     temp: Temporary,
     native: File,
     step: Option<File>,
+    /// A drawing's part or assembly files, its sheets (DXF, or one zip), and its optional PDF.
+    models: Vec<File>,
+    sheets: Vec<File>,
+    pdf: Option<File>,
     consent: String,
     note: String,
     discord: Option<String>,
@@ -232,13 +244,47 @@ fn native_ext(ext: &str) -> bool {
             | "iges"
     )
 }
+/// A 2D drawing: Inventor (.idw, or .dwg), SolidWorks, Creo, and CATIA. A Fusion drawing comes as
+/// a Fusion Archive (.f3z) and counts as one when DXF sheets come with it.
+fn drawing_ext(ext: &str) -> bool {
+    matches!(ext, "idw" | "dwg" | "slddrw" | "drw" | "catdrawing")
+}
+/// What a drawing may show: a native part or assembly.
+fn model_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "ipt"
+            | "iam"
+            | "f3d"
+            | "f3z"
+            | "sldprt"
+            | "sldasm"
+            | "prt"
+            | "asm"
+            | "catpart"
+            | "catproduct"
+    )
+}
+/// A DXF sheet: text DXF has a SECTION near the top; binary DXF has its own sentinel.
+fn looks_like_dxf(head: &[u8]) -> bool {
+    head.starts_with(b"AutoCAD Binary DXF")
+        || String::from_utf8_lossy(&head[..head.len().min(1024)]).contains("SECTION")
+}
+/// A file name safe to store as given (a drawing finds its part by name), else `fallback`.
+fn stored_name(name: &str, fallback: String) -> String {
+    if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\', ':']) {
+        fallback
+    } else {
+        name.to_string()
+    }
+}
 /// The lower-case extension, with Creo's numbered saves (`p01a.prt.3`) read as `prt`.
 pub(crate) fn extension(filename: &str) -> String {
     let lower = filename.to_ascii_lowercase();
     let mut parts = lower.rsplit('.');
     let last = parts.next().unwrap_or_default();
     match parts.next() {
-        Some(base @ ("prt" | "asm"))
+        Some(base @ ("prt" | "asm" | "drw"))
             if !last.is_empty() && last.bytes().all(|c| c.is_ascii_digit()) =>
         {
             base.into()
@@ -250,6 +296,8 @@ pub(crate) fn extension(filename: &str) -> String {
 struct UploadParts {
     temp: Temporary,
     files: std::collections::HashMap<String, File>,
+    /// Repeatable file fields ("model", "dxf"), in the order sent.
+    many: Vec<(String, File)>,
     fields: std::collections::HashMap<String, String>,
 }
 async fn read_parts(
@@ -264,6 +312,7 @@ async fn read_parts(
     let temp = Temporary(root.join(format!(".incoming-{:032x}", rand::random::<u128>())));
     tokio::fs::create_dir(&temp.0).await?;
     let mut files = std::collections::HashMap::new();
+    let mut many: Vec<(String, File)> = Vec::new();
     let mut seen_files = std::collections::HashSet::new();
     let mut fields = std::collections::HashMap::new();
     while let Some(mut f) = mp
@@ -273,25 +322,37 @@ async fn read_parts(
     {
         let name = f.name().unwrap_or("").to_string();
         if let Some(filename) = f.file_name() {
+            let repeat = matches!(name.as_str(), "model" | "dxf");
             if (step_only && name != "step")
-                || !matches!(name.as_str(), "native" | "step")
-                || !seen_files.insert(name.clone())
+                || !matches!(name.as_str(), "native" | "step" | "model" | "dxf" | "pdf")
+                || (!repeat && !seen_files.insert(name.clone()))
             {
                 return Err(bad(RULE));
             }
             // Browsers send an empty optional file input.
-            if !step_only && filename.is_empty() && name == "step" {
+            if !step_only && filename.is_empty() && name != "native" {
                 continue;
+            }
+            let count = many.iter().filter(|(n, _)| *n == name).count();
+            if (name == "model" && count >= MAX_MODELS) || (name == "dxf" && count >= MAX_SHEETS) {
+                return Err(bad(DRAWING_RULE));
             }
             let saved_name = clean_name(filename);
             let filename = line(filename.rsplit(['/', '\\']).next().unwrap_or(""));
             let ext = extension(&filename);
-            if (name == "native" && !native_ext(&ext))
+            if (name == "native" && !native_ext(&ext) && !drawing_ext(&ext))
                 || (name == "step" && !matches!(ext.as_str(), "step" | "stp"))
+                || (name == "model" && !model_ext(&ext))
+                || (name == "dxf" && !matches!(ext.as_str(), "dxf" | "zip"))
+                || (name == "pdf" && ext != "pdf")
             {
-                return Err(bad(RULE));
+                return Err(bad(if repeat || name == "pdf" {
+                    DRAWING_RULE
+                } else {
+                    RULE
+                }));
             }
-            let path = temp.0.join(format!("{name}.{ext}"));
+            let path = temp.0.join(format!("{name}-{count}.{ext}"));
             let mut out = tokio::fs::OpenOptions::new()
                 .create_new(true)
                 .write(true)
@@ -313,9 +374,7 @@ async fn read_parts(
                         "Each file must be at most 100 MB.".into(),
                     ));
                 }
-                if name == "step" {
-                    prefix.extend_from_slice(&chunk[..chunk.len().min(65536 - prefix.len())]);
-                }
+                prefix.extend_from_slice(&chunk[..chunk.len().min(65536 - prefix.len())]);
                 hash.update(&chunk);
                 out.write_all(&chunk).await?;
             }
@@ -323,17 +382,24 @@ async fn read_parts(
             if size == 0 {
                 return Err(bad("The CAD file is empty."));
             }
-            files.insert(
-                name,
-                File {
-                    name: saved_name,
-                    path,
-                    ext,
-                    hash: format!("{:x}", hash.finalize()),
-                    size: size as i64,
-                    step_schema: step_schema(&prefix),
+            let file = File {
+                name: saved_name,
+                path,
+                ext,
+                hash: format!("{:x}", hash.finalize()),
+                size: size as i64,
+                step_schema: if name == "step" {
+                    step_schema(&prefix)
+                } else {
+                    None
                 },
-            );
+                head: prefix[..prefix.len().min(1024)].to_vec(),
+            };
+            if repeat {
+                many.push((name, file));
+            } else {
+                files.insert(name, file);
+            }
         } else {
             if (step_only && name != "discord_user_id")
                 || !matches!(name.as_str(), "consent" | "note" | "discord_user_id")
@@ -356,6 +422,7 @@ async fn read_parts(
     Ok(UploadParts {
         temp,
         files,
+        many,
         fields,
     })
 }
@@ -371,9 +438,50 @@ async fn read(st: &AppState, mp: Multipart, bot: bool, cap: usize) -> Result<Int
     let UploadParts {
         temp,
         mut files,
+        many,
         mut fields,
     } = read_parts(st, mp, bot, false, cap).await?;
     let native = files.remove("native").ok_or_else(|| bad(RULE))?;
+    let step = files.remove("step");
+    let pdf = files.remove("pdf");
+    let (models, sheets): (Vec<_>, Vec<_>) = many.into_iter().partition(|(n, _)| n == "model");
+    let models: Vec<File> = models.into_iter().map(|(_, f)| f).collect();
+    let sheets: Vec<File> = sheets.into_iter().map(|(_, f)| f).collect();
+    let drawing = drawing_ext(&native.ext) || (native.ext == "f3z" && !sheets.is_empty());
+    if !drawing && (!models.is_empty() || !sheets.is_empty() || pdf.is_some()) {
+        return Err(bad("A part or assembly comes with its STEP export; the DXF, PDF, and part files go with a drawing."));
+    }
+    if drawing {
+        // A Fusion Archive carries the design the drawing shows; other drawings need it beside them.
+        if step.is_some() || sheets.is_empty() || (models.is_empty() && native.ext != "f3z") {
+            return Err(bad(DRAWING_RULE));
+        }
+        if sheets.iter().any(|f| f.ext == "zip") && sheets.len() > 1 {
+            return Err(bad(
+                "Send the sheets as DXF files or as one .zip, not both.",
+            ));
+        }
+        if sheets.iter().any(|f| {
+            if f.ext == "zip" {
+                !f.head.starts_with(b"PK\x03\x04")
+            } else {
+                !looks_like_dxf(&f.head)
+            }
+        }) {
+            return Err(bad("A sheet file is not a DXF export (or a .zip of them)."));
+        }
+        if pdf.as_ref().is_some_and(|f| !f.head.starts_with(b"%PDF-")) {
+            return Err(bad("The PDF is not a PDF file."));
+        }
+        let mut names = std::collections::HashSet::new();
+        if !models
+            .iter()
+            .chain(sheets.iter())
+            .all(|f| names.insert(f.name.to_lowercase()))
+        {
+            return Err(bad("Two of the files have the same name."));
+        }
+    }
     let consent = fields.remove("consent").unwrap_or_else(|| "private".into());
     if !matches!(consent.as_str(), "private" | "cc0") {
         return Err(bad("Choose private or CC0 consent."));
@@ -389,7 +497,10 @@ async fn read(st: &AppState, mp: Multipart, bot: bool, cap: usize) -> Result<Int
     Ok(Intake {
         temp,
         native,
-        step: files.remove("step"),
+        step,
+        models,
+        sheets,
+        pdf,
         consent,
         note,
         discord,
@@ -474,6 +585,9 @@ pub(crate) fn inspect(
     path: PathBuf,
     ext: String,
 ) -> Result<(String, Option<String>), Error> {
+    if drawing_ext(&ext) {
+        return drawing_identity(&path, &ext);
+    }
     if matches!(ext.as_str(), "sldasm" | "asm" | "catproduct") {
         use std::io::Read;
         let mut prefix = [0; 1024];
@@ -511,7 +625,35 @@ pub(crate) fn inspect(
     )
 }
 
+/// A drawing's program, from its container signature (nothing reads drawings yet). SolidWorks
+/// drawings have more than one container across releases, so they are taken as sent.
+fn drawing_identity(path: &std::path::Path, ext: &str) -> Result<(String, Option<String>), Error> {
+    use std::io::Read;
+    let mut prefix = [0; 64];
+    let n = std::fs::File::open(path)?.read(&mut prefix)?;
+    let prefix = &prefix[..n];
+    let (valid, program) = match ext {
+        "idw" => (prefix.starts_with(&[0xd0, 0xcf, 0x11, 0xe0]), "Inventor"),
+        "dwg" => (prefix.starts_with(b"AC10"), "DWG"),
+        "drw" => (
+            prefix.windows(6).any(|w| w == b"#UGC:1" || w == b"#UGC:2"),
+            "Creo",
+        ),
+        "catdrawing" => (prefix.starts_with(b"V5_CFV2\0"), "CATIA"),
+        _ => (true, "SolidWorks"),
+    };
+    if valid {
+        Ok((program.into(), None))
+    } else {
+        Err(bad(
+            "The drawing does not have the expected CAD container signature.",
+        ))
+    }
+}
 async fn inspect_file(st: &AppState, file: &File) -> Result<(String, Option<String>), Error> {
+    if drawing_ext(&file.ext) {
+        return drawing_identity(&file.path, &file.ext);
+    }
     #[cfg(test)]
     let inspector = st.pair_inspector.unwrap_or(inspect);
     #[cfg(not(test))]
@@ -530,14 +672,18 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         strftime('%Y-%m-%dT%H:%M:%SZ',checked_at,'unixepoch') AS checked_at,
         (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id) AS portal_login,
         (SELECT github_username FROM volunteers WHERE id=pairs.volunteer_id OR
-            (pairs.source='discord' AND discord_user_id=pairs.discord_user_id) ORDER BY id LIMIT 1) AS github_username,step_conflict
+            (pairs.source='discord' AND discord_user_id=pairs.discord_user_id) ORDER BY id LIMIT 1) AS github_username,step_conflict,
+        (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='model'),
+        (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='sheet'),
+        (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='pdf')
         FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
         "metrics":r.get::<_,Option<String>>(20)?.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
         "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
-        "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+        "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
+        "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -573,6 +719,10 @@ fn public(st: &AppState, p: &Value) -> Value {
             "checked_at",
             "cadmpeg_rev",
             "metrics",
+            "drawing",
+            "models",
+            "sheets",
+            "has_pdf",
         ],
     );
     if let Some(kind) = p.get("duplicate") {
@@ -672,14 +822,21 @@ async fn intake(
             "You can send at most 10 pairs in 24 hours.".into(),
         ));
     }
-    let size = native.size + input.step.as_ref().map(|s| s.size).unwrap_or(0);
+    let extras = || input.models.iter().chain(&input.sheets).chain(&input.pdf);
+    let size = native.size
+        + input.step.as_ref().map(|s| s.size).unwrap_or(0)
+        + extras().map(|f| f.size).sum::<i64>();
     if let Some(id) = volunteer {
         if db::bytes_for(&tx, id)? + size > MAX_BYTES_PER_VOLUNTEER {
             return Err(bad("Your stored files would exceed the 2 GB limit."));
         }
     }
-    let reason = matches!(native.ext.as_str(), "sldasm" | "asm" | "catproduct")
-        .then_some("assembly, format not verified");
+    let reason = if !input.sheets.is_empty() {
+        Some("drawing, checked by hand")
+    } else {
+        matches!(native.ext.as_str(), "sldasm" | "asm" | "catproduct")
+            .then_some("assembly, format not verified")
+    };
     tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name)]).map_err(sql)?;
     let id = tx.last_insert_rowid();
     let dest = Temporary(st.data_dir.join("pairs").join(id.to_string()));
@@ -687,6 +844,22 @@ async fn intake(
     std::fs::rename(&native.path, dest.0.join(format!("native.{}", native.ext)))?;
     if let Some(step) = &input.step {
         std::fs::rename(&step.path, dest.0.join("step.step"))?;
+    }
+    // A drawing's files keep their own names: the drawing finds its part by name.
+    for (role, dir, files) in [
+        ("model", "models", &input.models),
+        ("sheet", "sheets", &input.sheets),
+    ] {
+        for (seq, f) in files.iter().enumerate() {
+            let name = stored_name(&f.name, format!("{role}-{}.{}", seq + 1, f.ext));
+            std::fs::create_dir_all(dest.0.join(dir))?;
+            std::fs::rename(&f.path, dest.0.join(dir).join(&name))?;
+            add_file(&tx, id, role, seq, &name, f)?;
+        }
+    }
+    if let Some(f) = &input.pdf {
+        std::fs::rename(&f.path, dest.0.join("sheet.pdf"))?;
+        add_file(&tx, id, "pdf", 0, &f.name, f)?;
     }
     let result = row(&tx, id)?;
     tx.commit().map_err(sql)?;
@@ -696,6 +869,33 @@ async fn intake(
     dest.0.clear();
     drop(input.temp);
     Ok((result, true))
+}
+fn add_file(
+    c: &Connection,
+    id: i64,
+    role: &str,
+    seq: usize,
+    name: &str,
+    f: &File,
+) -> Result<(), Error> {
+    c.execute(
+        "INSERT INTO pair_files(pair_id,role,seq,name,ext,sha256,size) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        params![id, role, seq as i64, name, f.ext, f.hash, f.size],
+    )
+    .map_err(sql)?;
+    Ok(())
+}
+/// A drawing's extra files: (role, seq, stored name, size), in order.
+fn pair_files(c: &Connection, id: i64) -> Result<Vec<(String, i64, String, i64)>, Error> {
+    let mut q = c
+        .prepare("SELECT role,seq,name,size FROM pair_files WHERE pair_id=?1 ORDER BY role,seq")
+        .map_err(sql)?;
+    let out = q
+        .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .map_err(sql)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sql)?;
+    Ok(out)
 }
 async fn bot_post(State(st): St, mp: Upload) -> R {
     let mp = mp.map_err(|_| bad(RULE))?;
@@ -813,6 +1013,12 @@ fn step_target(c: &Connection, id: i64, discord: &str) -> Result<Value, Error> {
     if p["discord_user_id"].as_str() != Some(discord) {
         return Err(missing());
     }
+    if p["drawing"] == true {
+        return Err(Error(
+            StatusCode::CONFLICT,
+            "A drawing comes with DXF sheets, not a STEP export.".into(),
+        ));
+    }
     if !p["step_sha256"].is_null() {
         return Err(Error(
             StatusCode::CONFLICT,
@@ -895,7 +1101,8 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>) -> R {
     }
     let pairs: Vec<_> = rows(&*st.conn()?)?
         .iter()
-        .filter(|p| p["status"] == status)
+        // Drawings are checked by hand; the checker compares parts with their STEP.
+        .filter(|p| p["status"] == status && p["drawing"] != true)
         .map(|p| {
             let mut v = select(
                 p,
@@ -923,12 +1130,41 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>) -> R {
 }
 async fn download(st: &AppState, id: i64, file: &str) -> R {
     let p = row(&*st.conn()?, id)?;
-    let name = match file {
-        "native" => format!("native.{}", p["native_ext"].as_str().ok_or_else(missing)?),
-        "step" if !p["step_sha256"].is_null() => "step.step".into(),
-        _ => return Err(missing()),
+    let (path, name) = match file {
+        "native" => {
+            let n = format!("native.{}", p["native_ext"].as_str().ok_or_else(missing)?);
+            (n.clone(), n)
+        }
+        "step" if !p["step_sha256"].is_null() => ("step.step".into(), "step.step".into()),
+        "pdf" if p["has_pdf"] == true => ("sheet.pdf".into(), "sheet.pdf".into()),
+        _ => {
+            // "model-1", "sheet-2": a drawing's files, numbered from 1 in the order sent.
+            let (role, n) = file.split_once('-').ok_or_else(missing)?;
+            let n: i64 = n.parse().map_err(|_| missing())?;
+            let dir = match role {
+                "model" => "models",
+                "sheet" => "sheets",
+                _ => return Err(missing()),
+            };
+            let (_, _, stored, _) = pair_files(&*st.conn()?, id)?
+                .into_iter()
+                .find(|(r, seq, _, _)| r == role && *seq + 1 == n)
+                .ok_or_else(missing)?;
+            (format!("{dir}/{stored}"), format!("{file}-{stored}"))
+        }
     };
-    let f = tokio::fs::File::open(st.data_dir.join("pairs").join(id.to_string()).join(&name))
+    // The download name goes in a header: plain ASCII only.
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let f = tokio::fs::File::open(st.data_dir.join("pairs").join(id.to_string()).join(&path))
         .await
         .map_err(|_| missing())?;
     let stream = futures_util::stream::try_unfold(f, |mut f| async move {
@@ -1030,7 +1266,7 @@ struct PageQuery {
 async fn portal_page(State(st): St, Path(token): Path<String>, Query(q): Query<PageQuery>) -> R {
     let v = st.volunteer(&token)?;
     let mut body = format!(
-        r#"<h1>Your own files</h1><p>{RULE} Formats: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), CATIA V5 (.CATPart, .CATProduct), Creo and NX (.prt, .asm, including numbered saves such as .prt.3), Creo View (.pvz), Rhino (.3dm), ACIS (.sat, .sab, .smt, .smb), FreeCAD (.FCStd), and IGES (.igs, .iges). No archives, folders, or multiple native files. Each file may be at most 100 MB. You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><p>STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.</p><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>STEP</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
+        r#"<h1>Your own files</h1><p>{RULE} Formats: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), CATIA V5 (.CATPart, .CATProduct), Creo and NX (.prt, .asm, including numbered saves such as .prt.3), Creo View (.pvz), Rhino (.3dm), ACIS (.sat, .sab, .smt, .smb), FreeCAD (.FCStd), and IGES (.igs, .iges). No archives, folders, or multiple native files, except with a drawing (below). Each file may be at most 100 MB. You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><p>STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.</p><h2>A drawing</h2><p>A drawing is welcome too: Inventor (.idw, .dwg), SolidWorks (.slddrw), Creo (.drw), CATIA (.CATDrawing), or Fusion (the drawing exported as a Fusion Archive, .f3z). Put the drawing in the CAD file box above, the part or assembly it shows below, and a DXF export of each sheet (or one .zip of them). DXF export: {DXF_SETTINGS}. A PDF of the sheets is welcome but optional. A drawing takes no STEP export.</p><label>Part or assembly the drawing shows <input type="file" name="model" multiple></label><label>DXF of each sheet, or one .zip <input type="file" name="dxf" accept=".dxf,.zip" multiple></label><label>PDF of the sheets (optional) <input type="file" name="pdf" accept=".pdf"></label><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>STEP or sheets</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
     );
     let message = match q.duplicate.as_deref() {
         Some("plain") => Some("This CAD file was already sent. Your existing submission is unchanged."),
@@ -1046,7 +1282,7 @@ async fn portal_page(State(st): St, Path(token): Path<String>, Query(q): Query<P
         .iter()
         .filter(|p| p["volunteer_id"] == v.id)
     {
-        body.push_str(&format!("<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",p["id"],text(p,"program"),text(p,"version"),esc(p["step_schema"].as_str().unwrap_or("none")),text(p,"consent"),text(p,"status"),text(p,"reason"),date(p["created"].as_i64().unwrap_or(0))));
+        body.push_str(&format!("<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",p["id"],text(p,"program"),text(p,"version"),if p["drawing"] == true { format!("drawing, {} DXF", p["sheets"]) } else { esc(p["step_schema"].as_str().unwrap_or("none")) },text(p,"consent"),text(p,"status"),text(p,"reason"),date(p["created"].as_i64().unwrap_or(0))));
     }
     body.push_str("</table>");
     Ok((
@@ -1075,7 +1311,16 @@ pub fn admin_html(st: &AppState, c: &Connection) -> Result<String, String> {
         } else {
             String::new()
         };
-        s.push_str(&format!("<tr><td>{id}</td><td>{}</td><td>{who}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td><a href=\"{base}/native\">Native</a>{}{preview}</td></tr>",text(&p,"source"),text(&p,"program"),text(&p,"version"),text(&p,"consent"),text(&p,"status"),text(&p,"reason"),esc(p["step_schema"].as_str().unwrap_or("none")),p["native_size"],p["step_size"],text(&p,"note"),text(&p,"native_name"),text(&p,"step_name"),text(&p,"step_conflict"),if p["step_sha256"].is_null(){String::new()}else{format!(" · <a href=\"{base}/step\">STEP</a>")}));
+        let mut drawing = String::new();
+        for (role, seq, name, _) in pair_files(c, id).map_err(|e| e.1)? {
+            let file = if role == "pdf" {
+                "pdf".to_string()
+            } else {
+                format!("{role}-{}", seq + 1)
+            };
+            drawing.push_str(&format!(" · <a href=\"{base}/{file}\">{}</a>", esc(&name)));
+        }
+        s.push_str(&format!("<tr><td>{id}</td><td>{}</td><td>{who}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td><a href=\"{base}/native\">Native</a>{}{drawing}{preview}</td></tr>",text(&p,"source"),text(&p,"program"),text(&p,"version"),text(&p,"consent"),text(&p,"status"),text(&p,"reason"),esc(p["step_schema"].as_str().unwrap_or("none")),p["native_size"],p["step_size"],text(&p,"note"),text(&p,"native_name"),text(&p,"step_name"),text(&p,"step_conflict"),if p["step_sha256"].is_null(){String::new()}else{format!(" · <a href=\"{base}/step\">STEP</a>")}));
     }
     s.push_str("</table></div>");
     Ok(s)

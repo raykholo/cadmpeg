@@ -6839,6 +6839,10 @@ mod tests {
             "cadmpeg_rev",
             "preview_ready",
             "metrics",
+            "drawing",
+            "models",
+            "sheets",
+            "has_pdf",
         ];
         assert_eq!(p.as_object().unwrap().len(), expected_keys.len());
         for key in expected_keys {
@@ -7033,6 +7037,106 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pairs_take_a_drawing_with_its_part_and_sheets() {
+        let st = pair_state();
+        let user = [("discord_user_id", "12345678901234567")];
+        let part = r#"{"format":"inventor"}"#;
+        let dwg = ("native", "Bracket.dwg", "AC1032 drawing");
+        let model = ("model", "Bracket.ipt", part);
+        let sheet = ("dxf", "Sheet 1.dxf", "  0\nSECTION\n");
+        let pdf = ("pdf", "Bracket.pdf", "%PDF-1.7 sheet");
+        for files in [
+            vec![dwg, model],
+            vec![dwg, sheet],
+            vec![dwg, model, sheet, ("step", "Bracket.stp", "{}")],
+            vec![dwg, model, sheet, ("dxf", "sheets.zip", "PK\u{3}\u{4}zip")],
+            vec![dwg, model, ("dxf", "Sheet 1.dxf", "not a drawing")],
+            vec![dwg, model, sheet, ("pdf", "Bracket.pdf", "text")],
+            vec![("native", "Bracket.ipt", part), sheet],
+            vec![("native", "Bracket.dwg", "not a dwg"), model, sheet],
+        ] {
+            let r = pair_upload(&st, &files, &user).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{files:?}");
+        }
+        let r = pair_upload(&st, &[dwg, model, sheet, pdf], &user).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let p = pair_json(r).await;
+        assert_eq!(
+            (
+                &p["program"],
+                &p["drawing"],
+                &p["models"],
+                &p["sheets"],
+                &p["has_pdf"]
+            ),
+            (
+                &serde_json::json!("DWG"),
+                &serde_json::json!(true),
+                &serde_json::json!(1),
+                &serde_json::json!(1),
+                &serde_json::json!(true)
+            )
+        );
+        let id = p["id"].as_i64().unwrap();
+        let dir = st.data_dir.join("pairs").join(id.to_string());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("models/Bracket.ipt")).unwrap(),
+            part
+        );
+        assert!(dir.join("sheets/Sheet 1.dxf").is_file() && dir.join("sheet.pdf").is_file());
+        // Drawings are checked by hand: the checker's list leaves them out, but it can fetch them.
+        let list = pair_json(
+            pair_call(
+                &st,
+                "GET",
+                "/api/check/pairs",
+                Some("check-secret"),
+                "text/plain",
+                axum::body::Body::empty(),
+            )
+            .await,
+        )
+        .await;
+        assert!(list["pairs"].as_array().unwrap().is_empty());
+        for (file, body) in [
+            ("sheet-1", "  0\nSECTION\n"),
+            ("model-1", part),
+            ("pdf", "%PDF-1.7 sheet"),
+        ] {
+            let r = bot_call(
+                &st,
+                &format!("/api/check/pairs/{id}/{file}"),
+                Some("check-secret"),
+                None,
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(r.into_body(), 1024).await.unwrap();
+            assert_eq!(bytes, body.as_bytes());
+        }
+        assert_eq!(
+            bot_call(
+                &st,
+                &format!("/api/check/pairs/{id}/sheet-2"),
+                Some("check-secret"),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let r = pair_attach(
+            &st,
+            id,
+            &[("step", "Bracket.stp", r#"{"format":"step"}"#)],
+            &user,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CONFLICT);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn pairs_rate_limit_and_volunteer_storage() {
         let st = pair_state();
         let user = [("discord_user_id", "12345678901234567")];
@@ -7093,7 +7197,9 @@ mod tests {
         .unwrap();
         assert!(html.contains("Your own files"));
         assert!(html.contains("STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly."));
-        assert!(html.contains("<th>STEP</th>"));
+        assert!(
+            html.contains("<th>STEP or sheets</th>") && html.contains(crate::pairs::DXF_SETTINGS)
+        );
         assert!(html.contains("<td>none</td>"));
         assert!(html.contains("FreeCAD"));
         assert!(!html.contains("Creo</td>"));
@@ -7318,9 +7424,17 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(not_pdf.status(), StatusCode::BAD_REQUEST);
+        let no_dxf = send(&[
+            ("file", "D05a.idw", "drawing"),
+            ("pdf", "D05a.pdf", "%PDF-1.7 sheet"),
+        ])
+        .await
+        .unwrap();
+        assert_eq!(no_dxf.status(), StatusCode::BAD_REQUEST);
         let ok = send(&[
             ("file", "D05a.idw", "drawing"),
             ("pdf", "D05a.pdf", "%PDF-1.7 sheet"),
+            ("dxf", "D05a.dxf", "0\nSECTION"),
         ])
         .await
         .unwrap();
@@ -7338,7 +7452,7 @@ mod tests {
             std::fs::read(stored.with_extension("pdf")).unwrap(),
             b"%PDF-1.7 sheet"
         );
-        assert_eq!(exports_of(&st, &u.stored_path), ["pdf"]);
+        assert_eq!(exports_of(&st, &u.stored_path), ["pdf", "dxf"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

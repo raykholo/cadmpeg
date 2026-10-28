@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.25 — 2026-10-27
+- D05, the Inventor and SolidWorks drawing: send its sheet as a DXF too, beside the PDF. Every drawing's DXF: scale 1:1, millimetres, text kept as text (not exploded), AutoCAD 2000 or 2018 DXF.
+- Your own files: send a drawing with the part or assembly it shows and a DXF of each sheet (or one .zip); a PDF is optional.
+
 ## v1.24 — 2026-10-27
 - New: Drawings. Fusion, high priority: D01, a drawing of F01a with one Front view and twins for projected views, an isometric view, an A3 sheet, a detail view, dimensions, a note, and a filled title block; D02, a second sheet; D03, a section view through F04a's hole, with a twin that dimensions it. Send each as a Fusion Archive (`.f3z`) with its sheets as a PDF and a DXF.
 - Inventor and SolidWorks: D04, a small L-shaped bracket, and D05, its drawing with two projected views and four dimensions, saved beside the bracket (`.idw` or `.slddrw`) with a PDF of the sheet.
