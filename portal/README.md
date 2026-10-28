@@ -380,6 +380,29 @@ bytes of cadmpeg's `crates/cadmpeg-codec-catia/tests/golden/fixtures/standard_pa
 Assemblies retain a null version and reason `assembly, format not verified`.
 Intake verifies formats; the checker determines whether a STEP represents the same design.
 
+### Drawings
+
+A submission can also be a drawing: Inventor (`idw`, `dwg`), SolidWorks (`slddrw`), Creo
+(`drw`, numbered saves included), CATIA (`catdrawing`), or Fusion (a Fusion Archive `f3z`
+sent with DXF sheets). The drawing goes in `native`; repeatable `model` fields carry the
+part or assembly files it shows (up to 20; `ipt`, `iam`, `f3d`, `f3z`, `sldprt`, `sldasm`,
+`prt`, `asm`, `catpart`, `catproduct`; optional only for a Fusion Archive, which carries its
+design); repeatable `dxf` fields carry one DXF per sheet (up to 50) or one `.zip` of them;
+`pdf` is optional. A drawing takes no STEP. DXF export: scale 1:1, millimetres, text kept as
+text (not exploded), AutoCAD 2000 or 2018 DXF (`pairs::DXF_SETTINGS`, shown on the form).
+Text DXF must show `SECTION` in its first kilobyte (binary DXF its sentinel), a zip must start
+`PK\3\4`, and the PDF `%PDF-`. Two files with the same name are refused, and part, DXF, or PDF
+files sent without a drawing are refused.
+
+Drawings are identified by signature only (OLE for `idw`, `AC10` for `dwg`, `#UGC:` for `drw`,
+`V5_CFV2` for `catdrawing`; SolidWorks drawings are taken as sent), with reason `drawing,
+checked by hand`. Parts and sheets keep their own names (a drawing finds its part by name)
+under `pairs/<id>/models/` and `pairs/<id>/sheets/`, the PDF as `pairs/<id>/sheet.pdf`, and
+each is listed in the `pair_files` table. Their bytes count toward the volunteer's 2 GiB cap.
+The checker's list leaves drawings out; the checker and admin download their files as
+`model-N`, `sheet-N`, and `pdf` (numbered from 1 in the order sent), and the admin page links
+each one.
+
 ## Bot pairs API
 
 These routes use `FIXTURE_BOT_TOKEN` and the same Bearer authentication, empty 404 guard,
@@ -414,11 +437,14 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   and `Cache-Control: no-store`, or 404 when absent. Native and STEP downloads remain
   available only to the checker and admin.
 
+- `POST /api/bot/pairs` also takes a drawing with its `model`, `dxf`, and `pdf` files, as
+  described under Drawings above.
 - `POST /api/bot/pairs/<id>/step`: multipart with exactly `step` (one `.step` or `.stp`
   file) and `discord_user_id` (required string of 17 to 20 digits). Uses the same
   100 MB file limit, format verification, hashing, and STEP schema reading as intake.
   Returns 404 for an unknown row or a different submitter, or 409 with
-  `{"error":"This pair already has a STEP export."}` if a STEP is already stored.
+  `{"error":"This pair already has a STEP export."}` if a STEP is already stored (or
+  `{"error":"A drawing comes with DXF sheets, not a STEP export."}` for a drawing).
   Rows older than 24 hours return 409 with
   `{"error":"A STEP export can be added within 24 hours of sending the CAD file. Send the pair again with both files."}`.
   Success returns 200 with the same body as GET, resets status to `new`, clears the
@@ -431,7 +457,8 @@ The full card row, shared by POST intake, GET, list, and attach-STEP, contains a
 `id`, `program`, `version`, `has_step`, `native_name`, `native_size`, `step_name`,
 `step_size`, `step_schema`, `note`, `consent`, `source`, `status`, `reason`,
 `discord_user_id`, `portal_login`, `github_username`, `created_at`, `checked_at`,
-`cadmpeg_rev`, `preview_ready`, and `metrics`. Sizes are bytes. Names are multipart
+`cadmpeg_rev`, `preview_ready`, `metrics`, `drawing` (true when the row has DXF sheets),
+`models`, `sheets` (counts), and `has_pdf`. Sizes are bytes. Names are multipart
 filenames reduced to their basename, stripped of control characters, and limited to
 200 characters; existing rows keep null names. Optional fields are present as null.
 `source` is `portal` or `discord`. `portal_login` is the volunteer's handle for a
