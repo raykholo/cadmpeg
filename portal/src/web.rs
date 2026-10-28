@@ -8325,6 +8325,125 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn embedded_previews_after_direct_and_bundle_storage_use_existing_routes() {
+        use crate::pairs::thumbnails::{fixture_png, fixture_zip};
+        let mut st = owner_state();
+        Arc::get_mut(&mut st).unwrap().pair_inspector =
+            Some(|_, _, ext| Ok((if ext == "fcstd" { "FreeCAD" } else { "STEP" }.into(), None)));
+        let png = fixture_png(12, 8);
+        let native = fixture_zip(&[("thumbnails/Thumbnail.png", &png)]);
+        let mut body = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"part.FCStd\"\r\n\r\n".to_vec();
+        body.extend(&native);
+        body.extend(b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"discord_user_id\"\r\n\r\n12345678901234567\r\n--pairs-boundary--\r\n");
+        let response = pair_call(
+            &st,
+            "POST",
+            "/api/bot/pairs",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            body.into(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let v = bot_volunteer(&st, "embedded-preview", None, "");
+        // Different native hash from the direct upload, same embedded thumbnail.
+        let bundle_native = fixture_zip(&[
+            ("thumbnails/Thumbnail.png", &png),
+            ("Document.xml", b"bundle"),
+        ]);
+        let bundle = bundle_zip(&[
+            ("part.fcstd", &bundle_native),
+            ("part.step", b"ISO-10303-21;"),
+        ]);
+        assert_eq!(
+            bundle_upload(&st, &format!("/v/{}/files/bundle", v.token), bundle)
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        let (status, summary) = bundle_finished(&st, 1).await;
+        assert_eq!(status, "done", "{summary}");
+        assert_eq!(summary["paired"].as_array().unwrap().len(), 1);
+        for id in [1, 2] {
+            tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                loop {
+                    if st
+                        .data_dir
+                        .join(format!("pairs/{id}/embedded-preview.txt"))
+                        .is_file()
+                    {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .unwrap();
+            let card = pair_json(
+                bot_call(
+                    &st,
+                    &format!("/api/bot/pairs/{id}"),
+                    Some("bot-secret"),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(card["preview_ready"], true);
+            for response in [
+                bot_call(
+                    &st,
+                    &format!("/api/bot/pairs/{id}/preview"),
+                    Some("bot-secret"),
+                    None,
+                )
+                .await,
+                owner_call(
+                    &st,
+                    &format!("/owner/pairs/{id}/preview"),
+                    Some("raykholo@github"),
+                )
+                .await,
+            ] {
+                assert_eq!(response.status(), StatusCode::OK);
+                assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+                assert_eq!(
+                    axum::body::to_bytes(response.into_body(), 4096)
+                        .await
+                        .unwrap()
+                        .as_ref(),
+                    png
+                );
+            }
+        }
+        // The checker can still replace an automatically extracted image.
+        let mut checker = b"\x89PNG\r\n\x1a\n".to_vec();
+        checker.extend(13u32.to_be_bytes());
+        checker.extend(b"IHDR");
+        checker.extend(1200u32.to_be_bytes());
+        checker.extend(800u32.to_be_bytes());
+        checker.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                "/api/check/pairs/1/preview",
+                Some("check-secret"),
+                "image/png",
+                checker.clone().into()
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            std::fs::read(st.data_dir.join("pairs/1/preview.png")).unwrap(),
+            checker
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn pairs_attach_step_success_and_conflicts() {
         use sha2::{Digest, Sha256};
         use std::os::unix::fs::PermissionsExt;
