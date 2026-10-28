@@ -632,6 +632,24 @@ a requeue preserves it. `metrics` is the stored flat map of numbers, or null.
 `preview_ready` reports whether a preview file exists. The bot never receives an admin
 link, an admin token, or a volunteer sign-in token.
 
+After a new pair commits (including a bundle pair), a single background blocking
+worker tries its embedded thumbnail once. FreeCAD uses `thumbnails/Thumbnail.png`;
+Fusion uses the largest thumbnail/preview PNG and also checks the first nested
+`.f3d` in an `.f3z`. SolidWorks uses `PreviewPNG`; Inventor uses the SummaryInformation
+clipboard thumbnail, converting uncompressed indexed or BGR DIB pixels to PNG.
+Existing previews win; checker uploads can subsequently replace extracted previews.
+The worker records its outcome in `pairs/<id>/embedded-preview.txt`, including
+`no embedded thumbnail` for unsupported formats and malformed or over-budget inputs.
+No extraction failure changes the upload or checker status.
+
+Extraction scans at most 2,000 ZIP entries across both archive levels. Entries
+(including the nested archive) are capped at 4 MiB compressed and 16 MiB expanded;
+ZIP32 directories are capped at 2 MiB, and ZIP64/self-extracting archives are skipped.
+OLE inputs are capped at 32 MiB to bound CFB metadata allocation. Parser reads are
+budgeted at 64 MiB per container. PNG headers must decode with dimensions at most
+4096 by 4096, and saved previews must fit the portal's existing 2 MiB cap. DIBs
+with compression or bitfields are skipped. Images are never downscaled.
+
 ## Checker pairs API
 
 `fixture-check` is the separate one-shot worker for this API. It checks 20 new rows per run;

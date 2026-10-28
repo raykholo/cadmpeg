@@ -3,6 +3,7 @@ mod bundles;
 mod links;
 mod owner;
 mod send_page;
+pub(crate) mod thumbnails;
 pub(crate) use owner::gate as owner_gate;
 
 use crate::{
@@ -1027,6 +1028,8 @@ async fn save_input(
     let mut dest = dest;
     dest.0.clear();
     drop(input.temp);
+    drop(c);
+    thumbnails::schedule(st.data_dir.clone(), id, native.ext.clone());
     Ok((result, true))
 }
 fn add_file(
@@ -1617,6 +1620,182 @@ mod bundle_tests {
         std::fs::create_dir(&t.0).unwrap();
         t
     }
+    fn embedded_case(ext: &str, bytes: &[u8]) -> Option<Vec<u8>> {
+        let dir = temp();
+        std::fs::write(dir.0.join(format!("native.{ext}")), bytes).unwrap();
+        thumbnails::run(&dir.0, ext);
+        let preview = std::fs::read(dir.0.join("preview.png")).ok();
+        let status = std::fs::read_to_string(dir.0.join("embedded-preview.txt")).unwrap();
+        assert_eq!(status.contains("no embedded thumbnail"), preview.is_none());
+        preview
+    }
+
+    fn embedded_ole(name: &str, bytes: &[u8]) -> Vec<u8> {
+        let mut ole = cfb::CompoundFile::create(std::io::Cursor::new(Vec::new())).unwrap();
+        ole.create_stream(name).unwrap().write_all(bytes).unwrap();
+        ole.into_inner().into_inner()
+    }
+
+    fn embedded_summary(payload: &[u8], format: u32) -> Vec<u8> {
+        let mut bytes = vec![0; 48];
+        bytes[..2].copy_from_slice(&0xfffeu16.to_le_bytes());
+        bytes[24..28].copy_from_slice(&1u32.to_le_bytes());
+        bytes[28..44].copy_from_slice(&[
+            0xe0, 0x85, 0x9f, 0xf2, 0xf9, 0x4f, 0x68, 0x10, 0xab, 0x91, 0x08, 0x00, 0x2b, 0x27,
+            0xb3, 0xd9,
+        ]);
+        bytes[44..48].copy_from_slice(&48u32.to_le_bytes());
+        for n in [
+            32 + payload.len() as u32,
+            1,
+            17,
+            16,
+            71,
+            8 + payload.len() as u32,
+            u32::MAX,
+            format,
+        ] {
+            bytes.extend(n.to_le_bytes());
+        }
+        bytes.extend(payload);
+        bytes
+    }
+
+    #[test]
+    fn embedded_zip_thumbnails_and_nested_fusion() {
+        use thumbnails::{fixture_png, fixture_zip};
+        let png = fixture_png(2, 3);
+        let larger = fixture_png(16, 16);
+        assert_eq!(
+            embedded_case(
+                "fcstd",
+                &fixture_zip(&[
+                    ("Document.xml", b"design"),
+                    ("thumbnails/Thumbnail.png", &png),
+                ])
+            ),
+            Some(png.clone())
+        );
+        let f3d = fixture_zip(&[("Thumbnail.png", &png), ("Previews/preview.png", &larger)]);
+        assert_eq!(embedded_case("f3d", &f3d), Some(larger.clone()));
+        assert_eq!(
+            embedded_case("f3z", &fixture_zip(&[("design.f3d", &f3d)])),
+            Some(larger)
+        );
+        // Only the first nested design is inspected.
+        assert!(embedded_case(
+            "f3z",
+            &fixture_zip(&[
+                ("first.f3d", &fixture_zip(&[("design.dat", b"design")])),
+                ("second.f3d", &f3d),
+            ])
+        )
+        .is_none());
+        let dir = temp();
+        std::fs::write(
+            dir.0.join("native.fcstd"),
+            fixture_zip(&[("thumbnails/Thumbnail.png", &png)]),
+        )
+        .unwrap();
+        std::fs::write(dir.0.join("preview.png"), b"checker preview").unwrap();
+        thumbnails::run(&dir.0, "fcstd");
+        assert_eq!(
+            std::fs::read(dir.0.join("preview.png")).unwrap(),
+            b"checker preview"
+        );
+    }
+
+    #[test]
+    fn embedded_ole_png_and_inventor_dib() {
+        let png = thumbnails::fixture_png(2, 3);
+        let ole = embedded_ole("/PreviewPNG", &png);
+        for ext in ["sldprt", "sldasm", "slddrw"] {
+            assert_eq!(embedded_case(ext, &ole), Some(png.clone()));
+        }
+        let summary = embedded_summary(&png, 0xc001);
+        assert_eq!(
+            embedded_case("ipt", &embedded_ole("/\u{5}SummaryInformation", &summary)),
+            Some(png)
+        );
+        // A 2x2 bottom-up, padded 24-bit DIB: blue/white then red/green on disk.
+        let mut dib = vec![0; 40];
+        dib[..4].copy_from_slice(&40u32.to_le_bytes());
+        dib[4..8].copy_from_slice(&2i32.to_le_bytes());
+        dib[8..12].copy_from_slice(&2i32.to_le_bytes());
+        dib[12..14].copy_from_slice(&1u16.to_le_bytes());
+        dib[14..16].copy_from_slice(&24u16.to_le_bytes());
+        dib.extend([255, 0, 0, 255, 255, 255, 0, 0, 0, 0, 255, 0, 255, 0, 0, 0]);
+        let ole = embedded_ole("/\u{5}SummaryInformation", &embedded_summary(&dib, 8));
+        for ext in ["ipt", "iam", "idw"] {
+            let bytes = embedded_case(ext, &ole).unwrap();
+            let mut reader = png::Decoder::new(bytes.as_slice()).read_info().unwrap();
+            let mut pixels = vec![0; reader.output_buffer_size()];
+            let info = reader.next_frame(&mut pixels).unwrap();
+            assert_eq!((info.width, info.height), (2, 2));
+            assert_eq!(pixels, [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
+        }
+        for end in [0, 1, 16, 128, 511] {
+            assert!(embedded_case("ipt", &ole[..end]).is_none());
+        }
+    }
+
+    #[test]
+    fn embedded_hostile_inputs_are_skipped() {
+        use thumbnails::{fixture_png, fixture_zip};
+        let png = fixture_png(2, 2);
+        for bytes in [b"bad PNG".as_slice(), &png[..24]] {
+            assert!(embedded_case(
+                "fcstd",
+                &fixture_zip(&[("thumbnails/Thumbnail.png", bytes)])
+            )
+            .is_none());
+        }
+        let mut bad_crc = png.clone();
+        bad_crc[20] ^= 1;
+        assert!(embedded_case("f3d", &fixture_zip(&[("preview.png", &bad_crc)])).is_none());
+        let large = fixture_png(4097, 1);
+        assert!(embedded_case("f3d", &fixture_zip(&[("preview.png", &large)])).is_none());
+        let names: Vec<_> = (0..2001).map(|i| format!("empty-{i}")).collect();
+        let mut files: Vec<_> = names.iter().map(|s| (s.as_str(), b"".as_slice())).collect();
+        files[0] = ("preview.png", &png);
+        assert!(embedded_case("f3d", &fixture_zip(&files)).is_none());
+        let nested = fixture_zip(&files[..1000]);
+        let mut outer = files[..1001].to_vec();
+        outer[0] = ("first.f3d", &nested);
+        assert!(embedded_case("f3z", &fixture_zip(&outer)).is_none());
+        // Highly compressible thumbnail claims/decompresses to more than 16 MiB.
+        let bomb = vec![0; 16 * 1024 * 1024 + 1];
+        assert!(embedded_case("f3d", &fixture_zip(&[("preview.png", &bomb)])).is_none());
+        // An uncompressed entry also exercises the 4 MiB compressed-size limit.
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file(
+            "preview.png",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+        zip.write_all(&vec![0; 4 * 1024 * 1024 + 1]).unwrap();
+        assert!(embedded_case("f3d", &zip.finish().unwrap().into_inner()).is_none());
+        let outer = fixture_zip(&[("preview.png", &png), ("broken.f3d", b"broken ZIP")]);
+        assert!(embedded_case("f3z", &outer).is_none());
+        // Forged directory counts are rejected before zip allocates its index.
+        let mut forged = fixture_zip(&[("preview.png", &png)]);
+        let end = forged.len() - 22;
+        forged[end + 8..end + 12].fill(255);
+        assert!(embedded_case("f3d", &forged).is_none());
+        let mut ole = embedded_ole("/PreviewPNG", &png);
+        ole[44..48].fill(255);
+        assert!(embedded_case("sldprt", &ole).is_none());
+        let mut over_cap = png;
+        over_cap.resize(2 * 1024 * 1024 + 1, 0);
+        assert!(embedded_case(
+            "fcstd",
+            &fixture_zip(&[("thumbnails/Thumbnail.png", &over_cap)])
+        )
+        .is_none());
+        assert!(embedded_case("step", b"ISO-10303-21;").is_none());
+    }
+
     #[test]
     fn bundle_names_drawing_sets_and_unambiguous_cross_folder_pairs() {
         let dir = temp();

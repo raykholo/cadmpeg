@@ -580,9 +580,17 @@ fn renew(st: &AppState, id: i64) -> Result<(), Error> {
     Ok(())
 }
 fn remove_directory(path: &FsPath) -> std::io::Result<()> {
-    match std::fs::remove_dir_all(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        result => result,
+    // A preview job may be adding its staging folder while we delete; try again briefly.
+    let mut tries = 0;
+    loop {
+        match std::fs::remove_dir_all(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::DirectoryNotEmpty && tries < 5 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            result => return result,
+        }
     }
 }
 fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
@@ -983,6 +991,8 @@ fn save_set(
     }
     tx.commit().map_err(sql)?;
     dest.0.clear();
+    drop(c);
+    thumbnails::schedule(st.data_dir.clone(), id, native.ext.clone());
     Ok(id)
 }
 fn pair_entries(
