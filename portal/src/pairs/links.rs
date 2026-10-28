@@ -2,7 +2,7 @@
 use super::*;
 use rusqlite::OptionalExtension;
 
-const EXPIRED: &str = "This link has expired. Type /upload in the Dutchman CAD Discord (or DM Dutchy) to get a new one.";
+const INACTIVE: &str = "This link no longer works. Type /upload in the Dutchman CAD Discord (or DM Dutchy) to get yours.";
 const MAX_UPLOADS: i64 = 50;
 
 pub(super) fn routes() -> Router<Arc<AppState>> {
@@ -25,7 +25,7 @@ async fn private_response(req: axum::extract::Request, next: axum::middleware::N
     if response.status() == StatusCode::GONE {
         response = (
             StatusCode::GONE,
-            Html(page("Upload files", "", &format!("<p>{EXPIRED}</p>"))),
+            Html(page("Upload files", "", &format!("<p>{INACTIVE}</p>"))),
         )
             .into_response();
     }
@@ -35,8 +35,8 @@ async fn private_response(req: axum::extract::Request, next: axum::middleware::N
     headers.insert("x-robots-tag", "noindex".parse().unwrap());
     response
 }
-fn expired() -> Error {
-    Error(StatusCode::GONE, EXPIRED.into())
+fn inactive() -> Error {
+    Error(StatusCode::GONE, INACTIVE.into())
 }
 
 pub(super) struct Link {
@@ -44,27 +44,44 @@ pub(super) struct Link {
     pub(super) discord: String,
 }
 /// Indexed lookup by SHA-256, followed by a fixed-size constant-time comparison, also
-/// performed on misses. Raw tokens are never persisted or compared with SQLite strings.
+/// performed on misses. Retained tokens are used only to return the URL to the bot.
 fn lookup(c: &Connection, token: &str) -> Result<Link, Error> {
     use subtle::ConstantTimeEq;
     let hash = Sha256::digest(token.as_bytes());
-    let found = c.query_row("SELECT id,discord_user_id,token_hash,expires,bytes_used,uploads_used FROM upload_links WHERE token_hash=?1", params![hash.as_slice()], |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?,r.get::<_,Vec<u8>>(2)?,r.get::<_,i64>(3)?,r.get::<_,i64>(4)?,r.get::<_,i64>(5)?))).optional().map_err(sql)?;
+    let found = c
+        .query_row(
+            "SELECT id,discord_user_id,token_hash,revoked FROM upload_links WHERE token_hash=?1",
+            params![hash.as_slice()],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Vec<u8>>(2)?,
+                    r.get::<_, Option<i64>>(3)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(sql)?;
     let stored: [u8; 32] = found
         .as_ref()
         .and_then(|r| r.2.as_slice().try_into().ok())
         .unwrap_or([0; 32]);
     let equal: bool = hash.as_slice().ct_eq(&stored).into();
     match found {
-        Some((id, discord, _, expires, bytes, uploads))
-            if equal
-                && expires > db::now()
-                && bytes < MAX_BYTES_PER_VOLUNTEER
-                && uploads < MAX_UPLOADS =>
-        {
+        Some((id, discord, _, None)) if equal => {
+            // Old rows have only a digest. Retain their token once its owner uses it.
+            c.execute("UPDATE upload_links SET token=?1 WHERE id=?2 AND token IS NULL AND revoked IS NULL AND NOT EXISTS (SELECT 1 FROM upload_links WHERE discord_user_id=?3 AND revoked IS NULL AND token IS NOT NULL)", params![token,id,discord]).map_err(sql)?;
             Ok(Link { id, discord })
         }
-        _ => Err(expired()),
+        _ => Err(inactive()),
     }
+}
+fn quota() -> Error {
+    Error(
+        StatusCode::TOO_MANY_REQUESTS,
+        "Your upload allowance is 5 GB total and 50 uploads per rolling 24 hours.".into(),
+    )
 }
 
 /// Reserve each chunk atomically across server copies, before writing it. Cancellation
@@ -74,27 +91,50 @@ pub(super) struct Budget<'a> {
     st: &'a AppState,
     pub(super) link: Link,
     bytes: i64,
+    upload_id: i64,
     accepted: bool,
 }
 impl<'a> Budget<'a> {
     fn begin(st: &'a AppState, token: &str) -> Result<Self, Error> {
-        let c = st.conn()?;
-        let link = lookup(&c, token)?;
-        let changed = c.execute("UPDATE upload_links SET uploads_used=uploads_used+1 WHERE id=?1 AND expires>?2 AND bytes_used<?3 AND uploads_used<?4",params![link.id,db::now(),MAX_BYTES_PER_VOLUNTEER,MAX_UPLOADS]).map_err(sql)?;
+        let mut c = st.conn()?;
+        let tx = c
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(sql)?;
+        let link = lookup(&tx, token)?;
+        let now = db::now();
+        let changed = tx.execute("INSERT INTO upload_link_uploads(link_id,discord_user_id,created) SELECT ?1,?2,?3 WHERE (SELECT COALESCE(SUM(bytes_used),0) FROM upload_links WHERE discord_user_id=?2)<?4 AND (SELECT COUNT(*) FROM upload_link_uploads WHERE discord_user_id=?2 AND created>?5)<?6",params![link.id,link.discord,now,MAX_BYTES_PER_VOLUNTEER,now-86400,MAX_UPLOADS]).map_err(sql)?;
         if changed != 1 {
-            return Err(expired());
+            return Err(quota());
         }
+        let upload_id = tx.last_insert_rowid();
+        tx.execute(
+            "UPDATE upload_links SET uploads_used=uploads_used+1 WHERE id=?1",
+            [link.id],
+        )
+        .map_err(sql)?;
+        tx.commit().map_err(sql)?;
         Ok(Self {
             st,
             link,
             bytes: 0,
+            upload_id,
             accepted: false,
         })
     }
     pub(super) fn charge(&mut self, bytes: i64) -> Result<(), Error> {
-        let changed = self.st.conn()?.execute("UPDATE upload_links SET bytes_used=bytes_used+?1 WHERE id=?2 AND expires>?3 AND bytes_used+?1<=?4",params![bytes,self.link.id,db::now(),MAX_BYTES_PER_VOLUNTEER]).map_err(sql)?;
+        let c = self.st.conn()?;
+        let changed = c.execute("UPDATE upload_links SET bytes_used=bytes_used+?1 WHERE id=?2 AND revoked IS NULL AND (SELECT COALESCE(SUM(bytes_used),0) FROM upload_links WHERE discord_user_id=?3)+?1<=?4",params![bytes,self.link.id,self.link.discord,MAX_BYTES_PER_VOLUNTEER]).map_err(sql)?;
         if changed != 1 {
-            return Err(expired());
+            let revoked = c
+                .query_row(
+                    "SELECT revoked IS NOT NULL FROM upload_links WHERE id=?1",
+                    [self.link.id],
+                    |r| r.get::<_, bool>(0),
+                )
+                .optional()
+                .map_err(sql)?
+                .unwrap_or(true);
+            return Err(if revoked { inactive() } else { quota() });
         }
         self.bytes += bytes;
         Ok(())
@@ -103,8 +143,16 @@ impl<'a> Budget<'a> {
 impl Drop for Budget<'_> {
     fn drop(&mut self) {
         if !self.accepted {
-            if let Ok(c) = self.st.conn() {
-                let _ = c.execute("UPDATE upload_links SET bytes_used=bytes_used-?1,uploads_used=uploads_used-1 WHERE id=?2",params![self.bytes,self.link.id]);
+            if let Ok(mut c) = self.st.conn() {
+                let Ok(tx) = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+                else {
+                    return;
+                };
+                if tx.execute("UPDATE upload_links SET bytes_used=bytes_used-?1,uploads_used=uploads_used-1 WHERE id=?2",params![self.bytes,self.link.id]).is_ok()
+                    && tx.execute("DELETE FROM upload_link_uploads WHERE id=?1", [self.upload_id]).is_ok()
+                {
+                    let _ = tx.commit();
+                }
             }
         }
     }
@@ -117,8 +165,8 @@ pub(super) fn receipt(
     kind: &str,
     consent: &str,
 ) -> Result<(), Error> {
-    if c.execute("INSERT INTO upload_receipts(link_id,discord_user_id,file_name,size,kind,consent,created) SELECT ?1,?2,?3,?4,?5,?6,?7 FROM upload_links WHERE id=?1 AND expires>?7",params![link.id,link.discord,name,size,kind,consent,db::now()]).map_err(sql)? != 1 {
-        return Err(expired());
+    if c.execute("INSERT INTO upload_receipts(link_id,discord_user_id,file_name,size,kind,consent,created) SELECT ?1,?2,?3,?4,?5,?6,?7 FROM upload_links WHERE id=?1 AND revoked IS NULL",params![link.id,link.discord,name,size,kind,consent,db::now()]).map_err(sql)? != 1 {
+        return Err(inactive());
     }
     Ok(())
 }
@@ -127,6 +175,8 @@ pub(super) fn receipt(
 struct Create {
     discord_user_id: String,
     username: String,
+    #[serde(default)]
+    new: bool,
 }
 async fn create(State(st): St, req: axum::extract::Request) -> R {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -148,33 +198,64 @@ async fn create(State(st): St, req: axum::extract::Request) -> R {
     let token = URL_SAFE_NO_PAD.encode(random);
     let hash = Sha256::digest(token.as_bytes());
     let now = db::now();
-    let expires = now + 7 * 86400;
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
-    let count: i64 = tx
-        .query_row(
-            "SELECT COUNT(*) FROM upload_links WHERE discord_user_id=?1 AND created>?2",
-            params![input.discord_user_id, now - 86400],
-            |r| r.get(0),
+    if !input.new {
+        let current: Option<String> = tx
+            .query_row(
+                "SELECT token FROM upload_links WHERE discord_user_id=?1 AND revoked IS NULL AND token IS NOT NULL ORDER BY id DESC LIMIT 1",
+                [&input.discord_user_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(sql)?;
+        if let Some(token) = current {
+            tx.commit().map_err(sql)?;
+            return Ok((
+                StatusCode::OK,
+                [(header::CACHE_CONTROL, "no-store")],
+                Json(json!({"url":format!("{}/u/{token}",crate::base_url()),"created":false})),
+            )
+                .into_response());
+        }
+    } else {
+        let count: i64 = tx
+            .query_row(
+                "SELECT COUNT(*) FROM upload_link_replacements WHERE discord_user_id=?1 AND created>?2",
+                params![input.discord_user_id, now - 86400],
+                |r| r.get(0),
+            )
+            .map_err(sql)?;
+        if count >= 3 {
+            return Err(Error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "You can replace your upload link at most 3 times in 24 hours.".into(),
+            ));
+        }
+        tx.execute(
+            "INSERT INTO upload_link_replacements(discord_user_id,created) VALUES(?1,?2)",
+            params![input.discord_user_id, now],
         )
         .map_err(sql)?;
-    if count >= 3 {
-        return Err(Error(
-            StatusCode::TOO_MANY_REQUESTS,
-            "You can create at most 3 upload links in 24 hours.".into(),
-        ));
+        tx.execute(
+            "UPDATE upload_links SET revoked=?1 WHERE discord_user_id=?2 AND revoked IS NULL",
+            params![now, input.discord_user_id],
+        )
+        .map_err(sql)?;
     }
-    tx.execute("INSERT INTO upload_links(token_hash,discord_user_id,username,created,expires) VALUES(?1,?2,?3,?4,?5)",params![hash.as_slice(),input.discord_user_id,username,now,expires]).map_err(sql)?;
+    // expires remains only for compatibility with the old NOT NULL schema; never read it.
+    tx.execute("INSERT INTO upload_links(token_hash,token,discord_user_id,username,created,expires) VALUES(?1,?2,?3,?4,?5,0)",params![hash.as_slice(),token,input.discord_user_id,username,now]).map_err(sql)?;
     tx.commit().map_err(sql)?;
     Ok((
         StatusCode::CREATED,
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"url":format!("{}/u/{token}",crate::base_url()),"expires_at":expires})),
+        Json(json!({"url":format!("{}/u/{token}",crate::base_url()),"created":true})),
     )
         .into_response())
 }
+
 async fn receipts(
     State(st): St,
     query: Result<Query<ListQuery>, axum::extract::rejection::QueryRejection>,
@@ -202,7 +283,7 @@ fn render(st: &AppState, token: &str, link: &Link) -> R {
     let action = format!("/u/{}", esc(token));
     let consent = r#"<label><input type="radio" name="consent" value="private" checked> Send privately (only the Dutchman CAD team sees it)</label><label><input type="radio" name="consent" value="cc0"> Public (CC0)</label><label>Note <input name="note" maxlength="200"></label>"#;
     let mut body = format!(
-        r#"<h1>Your own files</h1><p>{RULE} Each file may be up to 300 MB. You can send several designs: up to 50 uploads and 5 GB per link, including unpacked bundle files. The link lasts 7 days.</p><form method="post" enctype="multipart/form-data" action="{action}/files"><label>CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label>{consent}<button>Send files</button></form><h2>A bundle</h2><p>One .zip, up to 1.5 GB. Put each design in its own folder. Bundles are unpacked and checked in the background.</p><form method="post" enctype="multipart/form-data" action="{action}/bundle"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label>{consent}<button>Send bundle</button></form><h2>Received</h2><table><tr><th>Name</th><th>Size (bytes)</th><th>Consent</th></tr>"#
+        r#"<h1>Your own files</h1><p>{RULE} Each file may be up to 300 MB. You can send several designs: up to 50 uploads per rolling 24 hours and 5 GB total per person, including unpacked bundle files. This link is yours to keep. Keep it private. If it leaks, type /upload new to replace it.</p><form method="post" enctype="multipart/form-data" action="{action}/files"><label>CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label>{consent}<button>Send files</button></form><h2>A bundle</h2><p>One .zip, up to 1.5 GB. Put each design in its own folder. Bundles are unpacked and checked in the background.</p><form method="post" enctype="multipart/form-data" action="{action}/bundle"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label>{consent}<button>Send bundle</button></form><h2>Received</h2><table><tr><th>Name</th><th>Size (bytes)</th><th>Consent</th></tr>"#
     );
     let c = st.conn()?;
     let mut q = c
