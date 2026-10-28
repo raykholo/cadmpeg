@@ -2728,6 +2728,300 @@
   "E03e": {
    "volume": 60000,
    "differs_from": "a"
+  },
+  "N10a": {
+   "volume": 16000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     40,
+     20,
+     20
+    ]
+   ]
+  },
+  "N10b": {
+   "volume": 25000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     50,
+     20,
+     25
+    ]
+   ]
+  },
+  "N11a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     30,
+     20,
+     10
+    ]
+   ]
+  },
+  "N11b": {
+   "volume": 9000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     45,
+     20,
+     10
+    ]
+   ]
+  },
+  "N12a": {
+   "volume": 1000,
+   "bbox": [
+    [
+     77,
+     22,
+     5
+    ],
+    [
+     97,
+     32,
+     10
+    ]
+   ]
+  },
+  "N12b": {
+   "volume": 1000,
+   "bbox": [
+    [
+     97,
+     22,
+     5
+    ],
+    [
+     117,
+     32,
+     10
+    ]
+   ]
+  },
+  "N13a": {
+   "volume": 2000,
+   "bbox": [
+    [
+     2,
+     3,
+     0
+    ],
+    [
+     42,
+     23,
+     5
+    ]
+   ]
+  },
+  "N13b": {
+   "volume": 2000,
+   "bbox": [
+    [
+     2,
+     3,
+     0
+    ],
+    [
+     42,
+     23,
+     5
+    ]
+   ]
+  },
+  "N14a": {
+   "volume": 2000,
+   "bbox": [
+    [
+     2,
+     3,
+     0
+    ],
+    [
+     42,
+     23,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 1000,
+     "text": "Only the source or the link instance was counted; count both once."
+    }
+   ]
+  },
+  "N14b": {
+   "volume": 2000,
+   "bbox": [
+    [
+     2,
+     3,
+     0
+    ],
+    [
+     62,
+     23,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 1000,
+     "text": "Only the source or the link instance was counted; count both once."
+    }
+   ]
+  },
+  "N15a": {
+   "volume": 2000,
+   "bbox": [
+    [
+     102,
+     3,
+     0
+    ],
+    [
+     242,
+     23,
+     5
+    ]
+   ]
+  },
+  "N15b": {
+   "volume": 2000,
+   "bbox": [
+    [
+     102,
+     3,
+     0
+    ],
+    [
+     292,
+     23,
+     5
+    ]
+   ]
+  },
+  "N16a": {
+   "volume": 5100,
+   "bbox": [
+    [
+     -20,
+     -15,
+     0
+    ],
+    [
+     20,
+     15,
+     10
+    ]
+   ]
+  },
+  "N16b": {
+   "volume": 5100,
+   "bbox": [
+    [
+     -20,
+     -15,
+     0
+    ],
+    [
+     20,
+     15,
+     10
+    ]
+   ]
+  },
+  "N17a": {
+   "volume": 10200,
+   "bbox": [
+    [
+     -20,
+     -30,
+     0
+    ],
+    [
+     20,
+     30,
+     10
+    ]
+   ]
+  },
+  "N17b": {
+   "volume": 10500,
+   "bbox": [
+    [
+     -20,
+     -30,
+     0
+    ],
+    [
+     20,
+     30,
+     10
+    ]
+   ]
+  },
+  "N18a": {
+   "volume": 1100,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     20,
+     10,
+     9
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 300,
+     "text": "Only the result Body was counted; include the source Body too. Exclude only the SubShapeBinder reference."
+    }
+   ]
+  },
+  "N18b": {
+   "volume": 1900,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     20,
+     10,
+     13
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 300,
+     "text": "Only the result Body was counted; include the source Body too. Exclude only the SubShapeBinder reference."
+    }
+   ]
   }
  },
  "revisions": {

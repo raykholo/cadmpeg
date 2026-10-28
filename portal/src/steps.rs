@@ -362,6 +362,15 @@ pub fn title(recipe: &str) -> &'static str {
         "D05" => "Bracket drawing",
         "D06" => "Plate with a sloped corner",
         "D07" => "Two sheets, scales, and dimensions",
+        "N10" => "Expression length",
+        "N11" => "Spreadsheet width",
+        "N12" => "Placed Part container",
+        "N13" => "Group of Bodies",
+        "N14" => "Body link instance",
+        "N15" => "Two Part containers",
+        "N16" => "Mirrored feature",
+        "N17" => "Multiple transforms",
+        "N18" => "Hidden shape reference",
         _ => "",
     }
 }

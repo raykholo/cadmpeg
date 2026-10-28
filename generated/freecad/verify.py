@@ -18,7 +18,7 @@ import zipfile
 import gen
 from gen import App, Gui, V
 
-def verify_in_process(selected_family=None, selected_variant=None):
+def verify_in_process(selected_family=None, selected_variant=None, manifest_path=None):
     if selected_family is None or selected_family in ('P15', 'F11') or selected_family.startswith('A'):
         App.ParamGet('User parameter:BaseApp/Preferences/General').SetString('AutoloadModule', 'PartDesignWorkbench')
         Gui.showMainWindow()
@@ -27,7 +27,7 @@ def verify_in_process(selected_family=None, selected_variant=None):
     addon_path, addon_version = gen.sheetmetal_installation()
     if tuple(map(int, App.Version()[:2])) >= (1, 0):
         import Assembly
-    manifest = json.loads((gen.OUT/'manifest.json').read_text())
+    manifest = json.loads((Path(manifest_path) if manifest_path else gen.OUT/'manifest.json').read_text())
     assert manifest['schema'] == 1
     assert manifest['freecad']['build'] == ' '.join(App.Version())
     assert manifest['freecad']['addons']['SheetMetal'] == addon_version
@@ -37,8 +37,13 @@ def verify_in_process(selected_family=None, selected_variant=None):
     omitted = {ident for ident in all_ids if any(ident == o['recipe'] or ident.startswith(o['recipe'])
                                                for o in manifest['not_made'])}
     assert set(by_id).isdisjoint(omitted), 'a fixture is both made and omitted'
-    assert set(by_id) | omitted == all_ids, 'unaccounted booklet variants'
-    assert {p.stem for p in gen.OUT.glob('*.FCStd')} == set(by_id), 'extra or missing native files'
+    if manifest_path and selected_family:
+        family_ids = {ident for ident in all_ids if ident[:3] == selected_family
+                      and (not selected_variant or ident[-1] == selected_variant)}
+        assert family_ids <= set(by_id) | omitted, 'unaccounted family variants'
+    else:
+        assert set(by_id) | omitted == all_ids, 'unaccounted booklet variants'
+        assert {p.stem for p in gen.OUT.glob('*.FCStd')} == set(by_id), 'extra or missing native files'
 
     # Compare the existing P files with the merged baseline, without writing .git.
     p_digests = {}
@@ -124,14 +129,27 @@ def verify_in_process(selected_family=None, selected_variant=None):
             print(ident, 'assembly verified', flush=True)
             continue
         d.recompute(None, True)
-        measured = gen.measure(d) if ident.startswith('P') else gen.measure_part(d)
+        module = gen.n_module(fixture['recipe']) if ident.startswith('N') else None
+        measurer = gen.measure if ident.startswith('P') else gen.measure_part
+        if module:
+            measurer = getattr(module, 'measure', measurer)
+        measured = measurer(d)
         assert measured == fixture['measured'], ident+': saved measurement differs from manifest'
         checker = gen.sheet_checks if ident.startswith('S') else gen.extended_checks
+        if module:
+            checker = getattr(module, 'checks', checker)
         misses = checker(d, measured, gen.KEY.get(ident, {}), ident)
         assert not misses, (ident, misses)
         bodies = [o for o in d.Objects if o.TypeId == 'PartDesign::Body']
-        assert len(bodies) == (2 if ident in ('F16b', 'F16c') else 1), ident
+        if not module or not hasattr(module, 'checks'):
+            assert len(bodies) == (2 if ident in ('F16b', 'F16c') else 1), ident
         assert all(s['dof'] == 0 for s in measured['sketches']), ident
+        if fixture['recipe'] == 'N18':
+            assert {b.Name for b in bodies} == {'Body', 'ResultBody'}, ident
+            assert all(b.Visibility for b in bodies), ident+': both Bodies must remain visible'
+            assert d.Reference.TypeId == 'PartDesign::SubShapeBinder' and not d.Reference.Visibility, ident
+            assert set(measured['result_objects']) == {'Body', 'ResultBody'}, ident
+            assert measured['solids'] == 2, ident+': source and result must each count once'
         for body in bodies:
             for o in body.Group:
                 assert o.TypeId != 'PartDesign::Feature', ident+': static solid replacement'
@@ -255,9 +273,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only-family')
     parser.add_argument('--only-variant')
+    parser.add_argument('--manifest', help='Partial manifest for an isolated --only-family run')
     options = parser.parse_args()
+    if options.manifest and not options.only_family:
+        parser.error('--manifest requires --only-family')
     if options.only_family:
-        verify_in_process(options.only_family, options.only_variant)
+        verify_in_process(options.only_family, options.only_variant, options.manifest)
         return
     manifest = json.loads((gen.OUT/'manifest.json').read_text())
     jobs = sorted({(f['recipe'], f['variant'] if f['recipe'] == 'A01' else '') for f in manifest['fixtures']})
