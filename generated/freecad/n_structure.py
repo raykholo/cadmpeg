@@ -129,8 +129,9 @@ def change(d, recipe, variant):
     d.recompute(None, True)
 
 
-def measure(d, result=None):
-    actual = gen.measure_part(d)
+def measure(d, result):
+    """gen.measure_part's N hook: extend its base measurement with global placements."""
+    actual = result
     bodies = [o for o in d.Objects if o.TypeId == 'PartDesign::Body']
     objects = bodies[:]
     objects += [o for o in d.Objects if o.TypeId == 'App::Link']
@@ -203,7 +204,7 @@ def record(d, recipe, variant, text, errors):
     gen.close_documents()
     d = App.openDocument(str(gen.OUT / (ident + '.FCStd')), hidden=True)
     d.recompute(None, True)
-    actual = measure(d)
+    actual = gen.measure_part(d)
     misses = checks(d, actual, gen.KEY[ident], ident)
     errors.extend(ident + ': ' + m for m in misses)
     result = gen.fixture_header(recipe, variant, text, 'part')
