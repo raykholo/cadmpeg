@@ -55,60 +55,50 @@ fn route_label(p: &Value) -> &'static str {
     }
 }
 fn who(p: &Value) -> String {
-    ["discord_username", "portal_login", "discord_user_id"]
-        .iter()
-        .find_map(|key| p[*key].as_str().filter(|s| !s.is_empty()))
-        .map(esc)
-        .unwrap_or_else(|| "Discord".into())
+    let display = p["discord_display_name"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| p["portal_login"].as_str().filter(|s| !s.is_empty()))
+        .unwrap_or("Discord");
+    let username = p["discord_username"].as_str().filter(|s| !s.is_empty());
+    match username {
+        Some(username) => format!(
+            "{} <small>@{}</small>",
+            esc(display),
+            esc(username.trim_start_matches('@'))
+        ),
+        None => esc(display),
+    }
 }
-fn response(title: &str, body: &str) -> Response {
-    Html(page(
-        title,
-        "<a href=\"/owner/pairs\">Submissions</a>",
-        &format!("<style>.owner-detail{{overflow-wrap:anywhere}}.owner-detail img{{max-width:100%;height:auto}}.owner-detail pre{{white-space:pre-wrap;overflow-wrap:anywhere}}.owner-detail dd{{margin:0 0 12px}}.owner-detail dt{{font-weight:600}}</style><div class=\"owner-detail\">{body}</div>"),
+fn response(body: &str) -> Response {
+    Html(send_page::design_page(
+        "Submissions",
+        "<nav><a href=\"/owner/pairs\">All submissions</a></nav>",
+        body,
+        "",
+        true,
     ))
     .into_response()
 }
 fn download_button(base: &str, file: &str, name: &str, size: i64) -> String {
     format!(
-        "<p><a class=\"btn\" href=\"{base}/{file}\">Download {}</a> <small>{size} bytes</small></p>",
-        esc(name)
+        "<a class=\"button download\" href=\"{base}/{file}\">Download {}<small>{}</small></a>",
+        esc(name),
+        send_page::mb(size),
     )
 }
-async fn show(State(st): St, Path(id): Path<i64>) -> R {
-    let c = st.conn()?;
-    let p = row(&c, id)?;
-    let mut body = format!(
-        "<h1>Submission {id}</h1><dl><dt>Who</dt><dd>{}</dd><dt>Route</dt><dd>{}</dd>",
-        who(&p),
-        route_label(&p)
-    );
-    for (label, key) in [
-        ("Program", "program"),
-        ("Version", "version"),
-        ("Consent", "consent"),
-        ("Note", "note"),
-        ("Status", "status"),
-        ("Reason", "reason"),
-        ("Received", "created_at"),
-        ("Checked", "checked_at"),
-        ("Checker revision", "cadmpeg_rev"),
-        ("STEP schema", "step_schema"),
-        ("STEP conflict", "step_conflict"),
-    ] {
-        body.push_str(&format!("<dt>{label}</dt><dd>{}</dd>", text(&p, key)));
+fn detail_html(
+    p: &Value,
+    extras: &[(String, i64, String, i64)],
+    has_preview: bool,
+    bundle: &str,
+) -> String {
+    let id = p["id"].as_i64().unwrap_or(0);
+    let mut body = format!("<div class=\"owner-detail\"><h2 class=\"page-title\">Submission {id}</h2><p class=\"page-meta\">{} · {}</p>", who(p), route_label(p));
+    if has_preview {
+        body.push_str(&format!("<div class=\"preview-slot\"><img src=\"/owner/pairs/{id}/preview\" alt=\"Submission preview\"></div>"));
     }
-    body.push_str("</dl><h2>Checker metrics</h2>");
-    body.push_str(&format!(
-        "<pre>{}</pre><h2>Preview</h2><div class=\"preview\">",
-        esc(&serde_json::to_string_pretty(&p["metrics"]).unwrap_or_default())
-    ));
-    if preview_path(&st, id).is_file() {
-        body.push_str(&format!(
-            "<img src=\"/owner/pairs/{id}/preview\" alt=\"Submission preview\">"
-        ));
-    }
-    body.push_str("</div><h2>Files</h2>");
+    body.push_str("<div class=\"downloads\">");
     let base = format!("/owner/pairs/{id}");
     body.push_str(&download_button(
         &base,
@@ -124,18 +114,73 @@ async fn show(State(st): St, Path(id): Path<i64>) -> R {
             p["step_size"].as_i64().unwrap_or(0),
         ));
     }
-    for (role, seq, name, size) in pair_files(&c, id)? {
+    for (role, seq, name, size) in extras {
         let file = if role == "pdf" {
-            role
+            role.clone()
         } else {
             format!("{role}-{}", seq + 1)
         };
-        body.push_str(&download_button(&base, &file, &name, size));
+        body.push_str(&download_button(&base, &file, name, *size));
     }
-    if let Some(bundle) = p["bundle_id"].as_i64() {
-        body.push_str(&bundle_html(&c, bundle)?);
+    body.push_str("</div><dl class=\"facts\">");
+    let program = format!("{} {}", text(p, "program"), text(p, "version"));
+    for (label, value) in [
+        ("Program", program),
+        ("Who", who(p)),
+        ("Route", route_label(p).into()),
+        (
+            "Consent",
+            if p["consent"] == "cc0" {
+                "Public (CC0)".into()
+            } else {
+                "Private".into()
+            },
+        ),
+        (
+            "Status",
+            send_page::status_pill(p["status"].as_str().unwrap_or("new")),
+        ),
+        (
+            "Received",
+            send_page::time_html(p["created_at"].as_str().unwrap_or(""), false),
+        ),
+        (
+            "Checked",
+            send_page::time_html(p["checked_at"].as_str().unwrap_or(""), false),
+        ),
+        ("Note", text(p, "note")),
+        ("Reason", text(p, "reason")),
+        ("Checker revision", text(p, "cadmpeg_rev")),
+        ("STEP schema", text(p, "step_schema")),
+        ("STEP conflict", text(p, "step_conflict")),
+    ] {
+        // Facts with nothing to say are left out rather than shown as empty labels.
+        if value.trim().is_empty() || value.trim() == "—" {
+            continue;
+        }
+        body.push_str(&format!("<div><dt>{label}</dt><dd>{value}</dd></div>"));
     }
-    Ok(response(&format!("Submission {id}"), &body))
+    body.push_str("</dl><details class=\"card\"><summary>Checker metrics</summary>");
+    body.push_str(&format!(
+        "<pre>{}</pre></details>{bundle}</div>",
+        esc(&serde_json::to_string_pretty(&p["metrics"]).unwrap_or_default())
+    ));
+    body
+}
+async fn show(State(st): St, Path(id): Path<i64>) -> R {
+    let c = st.conn()?;
+    let p = row(&c, id)?;
+    let bundle = p["bundle_id"]
+        .as_i64()
+        .map(|id| bundle_html(&c, id))
+        .transpose()?
+        .unwrap_or_default();
+    Ok(response(&detail_html(
+        &p,
+        &pair_files(&c, id)?,
+        preview_path(&st, id).is_file(),
+        &bundle,
+    )))
 }
 async fn file(State(st): St, Path((id, file)): Path<(i64, String)>) -> R {
     download(&st, id, &file).await
@@ -159,15 +204,17 @@ fn bundle_html(c: &Connection, id: i64) -> Result<String, Error> {
     let files = summary["files"].as_array();
     let count = files.map_or(0, Vec::len);
     let base = format!("/owner/bundles/{id}");
-    let mut body = format!("<article id=\"bundle-{id}\"><h2>Bundle {id}: {}</h2><p>Status: {} · {count} files · {extracted} extracted bytes</p>", esc(&name), esc(&status));
+    let plural = if count == 1 { "file" } else { "files" };
+    let mut body = format!("<article class=\"card bundle-card\" id=\"bundle-{id}\"><h2>Bundle {id}: {}</h2><p>{} · {count} {plural} · {} extracted</p><div class=\"downloads\">", esc(&name), send_page::status_pill(&status), send_page::mb(extracted));
     body.push_str(&download_button(&base, "zip", "Original zip", size));
+    body.push_str("</div>");
     if let Some(error) = summary["error"].as_str() {
         body.push_str(&format!("<p>{}</p>", esc(error)));
     }
     if let Some(files) = files {
         for (i, file) in files.iter().enumerate() {
             body.push_str(&format!(
-                "<p><a class=\"btn\" href=\"{base}/{i}\">Download {}</a> {}</p>",
+                "<p><a class=\"button\" href=\"{base}/{i}\">Download {}</a> {}</p>",
                 text(file, "name"),
                 text(file, "reason")
             ));
@@ -184,25 +231,28 @@ struct Filters {
     consent: Option<String>,
     route: Option<String>,
     page: Option<usize>,
+    tests: Option<u8>,
 }
 impl Filters {
     fn matches(&self, p: &Value) -> bool {
-        [
-            ("status", &self.status),
-            ("program", &self.program),
-            ("consent", &self.consent),
-        ]
-        .iter()
-        .all(|(key, value)| {
-            value
+        (self.tests == Some(1) || p["is_test"] != true)
+            && [
+                ("status", &self.status),
+                ("program", &self.program),
+                ("consent", &self.consent),
+            ]
+            .iter()
+            .all(|(key, value)| {
+                value
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .is_none_or(|s| p[*key].as_str() == Some(s))
+            })
+            && self
+                .route
                 .as_deref()
                 .filter(|s| !s.is_empty())
-                .is_none_or(|s| p[*key].as_str() == Some(s))
-        }) && self
-            .route
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .is_none_or(|s| route(p) == s)
+                .is_none_or(|s| route(p) == s)
     }
     fn url(&self, page: usize) -> String {
         let mut url = reqwest::Url::parse("http://localhost/owner/pairs").unwrap();
@@ -217,39 +267,87 @@ impl Filters {
                 serializer.append_pair(key, value);
             }
         }
+        if self.tests == Some(1) {
+            serializer.append_pair("tests", "1");
+        }
         serializer.append_pair("page", &page.to_string());
         drop(serializer);
         format!("/owner/pairs?{}", url.query().unwrap_or(""))
     }
 }
-async fn dashboard(State(st): St, Query(q): Query<Filters>) -> R {
-    let c = st.conn()?;
+fn select(label: &str, key: &str, selected: Option<&str>, options: &[String]) -> String {
+    let mut html = format!("<label>{label}<select name=\"{key}\"><option value=\"\">All</option>");
+    for value in options {
+        let checked = if selected == Some(value.as_str()) {
+            " selected"
+        } else {
+            ""
+        };
+        html.push_str(&format!(
+            "<option value=\"{}\"{checked}>{}</option>",
+            esc(value),
+            esc(value)
+        ));
+    }
+    html.push_str("</select></label>");
+    html
+}
+fn dashboard_html(q: &Filters, all: &[Value], previews: &[i64]) -> String {
     let page_number = q.page.unwrap_or(1).max(1);
     let offset = page_number.saturating_sub(1).saturating_mul(50);
-    let all = rows(&c)?;
     let filtered: Vec<_> = all.iter().filter(|p| q.matches(p)).collect();
-    let mut body = "<h1>Submissions</h1><form method=\"get\">".to_string();
+    let mut body = "<h2 class=\"page-title\">Submissions</h2><p class=\"lead\">Designs shared with Dutchman CAD.</p><form id=\"owner-filters\" class=\"filter-bar\" method=\"get\">".to_string();
     for (label, key, value) in [
         ("Status", "status", &q.status),
         ("Program", "program", &q.program),
         ("Consent", "consent", &q.consent),
         ("Route", "route", &q.route),
     ] {
-        body.push_str(&format!(
-            "<label>{label}<input name=\"{key}\" value=\"{}\"></label>",
-            esc(value.as_deref().unwrap_or(""))
+        let mut options: std::collections::BTreeSet<String> = match key {
+            "status" => ["new", "checked", "pass", "partial", "fail"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+            "consent" => ["private", "cc0"].into_iter().map(String::from).collect(),
+            "route" => ["discord", "link", "portal", "bundle"]
+                .into_iter()
+                .map(String::from)
+                .collect(),
+            _ => all
+                .iter()
+                .filter_map(|p| p["program"].as_str())
+                .map(String::from)
+                .collect(),
+        };
+        if let Some(value) = value.as_ref().filter(|s| !s.is_empty()) {
+            options.insert(value.clone());
+        }
+        body.push_str(&select(
+            label,
+            key,
+            value.as_deref(),
+            &options.into_iter().collect::<Vec<_>>(),
         ));
     }
-    body.push_str("<p>Routes: discord (DM drop / /sendfile), link (/upload), portal, bundle.</p><button>Filter</button></form>");
-    body.push_str(&format!("<p>{} submissions · Page {page_number}</p><div class=\"tbl\"><table><tr><th>Submission</th><th>Who</th><th>Route</th><th>Program</th><th>Consent</th><th>Status</th></tr>", filtered.len()));
+    let checked = if q.tests == Some(1) { " checked" } else { "" };
+    body.push_str(&format!("<label class=\"test-toggle\"><input type=\"checkbox\" name=\"tests\" value=\"1\"{checked}>Show tests</label><noscript><button>Apply filters</button></noscript></form>"));
+    body.push_str(&format!("<p class=\"page-meta\">{} submissions · Page {page_number}</p><div class=\"table-wrap\"><table><thead><tr><th aria-label=\"Preview\"></th><th>Submission</th><th>Who</th><th>Route</th><th>Program</th><th>Size</th><th>Consent</th><th>Status</th></tr></thead><tbody>", filtered.len()));
     for p in filtered.iter().skip(offset).take(50) {
         let id = p["id"].as_i64().unwrap_or(0);
-        body.push_str(&format!("<tr><td><a href=\"/owner/pairs/{id}\">{id}</a><br>{}</td><td>{}</td><td>{}</td><td>{} {}</td><td>{}</td><td>{}</td></tr>", text(p, "created_at"), who(p), route_label(p), text(p, "program"), text(p, "version"), text(p, "consent"), text(p, "status")));
+        let thumb = if previews.contains(&id) {
+            format!("<img class=\"thumbnail\" src=\"/owner/pairs/{id}/preview\" alt=\"\" loading=\"lazy\">")
+        } else {
+            "<span class=\"thumbnail\" aria-hidden=\"true\"></span>".into()
+        };
+        let size = p["native_size"].as_i64().unwrap_or(0)
+            + p["step_size"].as_i64().unwrap_or(0)
+            + p["extra_size"].as_i64().unwrap_or(0);
+        body.push_str(&format!("<tr><td>{thumb}</td><td><a class=\"file-name\" href=\"/owner/pairs/{id}\">#{id} · {}</a><small>{}</small></td><td>{}</td><td>{}</td><td>{} {}</td><td>{}</td><td>{}</td><td>{}</td></tr>", text(p, "native_name"), send_page::time_html(p["created_at"].as_str().unwrap_or(""), false), who(p), route_label(p), text(p, "program"), text(p, "version"), send_page::mb(size), if p["consent"] == "cc0" { "Public (CC0)" } else { "Private" }, send_page::status_pill(p["status"].as_str().unwrap_or("new"))));
     }
-    body.push_str("</table></div><nav>");
+    body.push_str("</tbody></table></div><nav aria-label=\"Pages\">");
     if page_number > 1 {
         body.push_str(&format!(
-            "<a href=\"{}\">Previous</a> ",
+            "<a href=\"{}\">Previous</a>",
             esc(&q.url(page_number - 1))
         ));
     }
@@ -259,14 +357,34 @@ async fn dashboard(State(st): St, Query(q): Query<Filters>) -> R {
             esc(&q.url(page_number + 1))
         ));
     }
-    body.push_str("</nav><h2>Bundles</h2><p>Newest first; 50 bundles per page, independent of submission filters.</p>");
+    body.push_str("</nav>");
+    body
+}
+async fn dashboard(State(st): St, Query(q): Query<Filters>) -> R {
+    let c = st.conn()?;
+    let page_number = q.page.unwrap_or(1).max(1);
+    let offset = page_number.saturating_sub(1).saturating_mul(50);
+    let all = rows(&c)?;
+    let previews: Vec<_> = all
+        .iter()
+        .filter_map(|p| p["id"].as_i64())
+        .filter(|id| preview_path(&st, *id).is_file())
+        .collect();
+    let mut body = dashboard_html(&q, &all, &previews);
+    body.push_str("<h2>Bundles</h2><p class=\"quiet\">Newest first; 50 bundles per page, independent of submission filters.</p>");
     let mut stmt = c
-        .prepare("SELECT id FROM bundles ORDER BY id DESC LIMIT 51 OFFSET ?1")
+        .prepare(
+            "SELECT id FROM bundles WHERE is_test=0 OR ?2=1 ORDER BY id DESC LIMIT 51 OFFSET ?1",
+        )
         .map_err(sql)?;
     let ids = stmt
-        .query_map([i64::try_from(offset).unwrap_or(i64::MAX)], |r| {
-            r.get::<_, i64>(0)
-        })
+        .query_map(
+            params![
+                i64::try_from(offset).unwrap_or(i64::MAX),
+                q.tests.unwrap_or(0)
+            ],
+            |r| r.get::<_, i64>(0),
+        )
         .map_err(sql)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(sql)?;
@@ -279,12 +397,60 @@ async fn dashboard(State(st): St, Query(q): Query<Filters>) -> R {
             esc(&q.url(page_number + 1))
         ));
     }
-    Ok(response("Submissions", &body))
+    Ok(response(&body))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn owner_design_samples_and_test_filter() {
+        let rows = [
+            json!({"id":103,"native_name":"Bracket.FCStd","program":"FreeCAD","version":"1.1","native_size":8808038,"step_size":2202010,"step_sha256":"step","step_name":"Bracket.step","source":"link","consent":"private","status":"new","created_at":"2026-10-26T10:22:00Z","discord_display_name":"Maya Chen","discord_username":"maya.cad","is_test":false}),
+            json!({"id":102,"native_name":"Housing.f3d","program":"Fusion","version":"3-2-0-0","native_size":26004685,"source":"discord","consent":"cc0","status":"pass","created_at":"2026-10-26T09:15:00Z","discord_display_name":"Alex <Designer>","discord_username":"alex.design","note":"Assembly conversion test","metrics":{"faces":128},"is_test":false}),
+            json!({"id":101,"native_name":"Pin.ipt","program":"Inventor","version":"2025","native_size":1048576,"source":"portal","consent":"private","status":"fail","created_at":"2026-10-25T16:00:00Z","portal_login":"Robin","is_test":false}),
+            json!({"id":100,"native_name":"internal-test.prt","program":"Creo","source":"discord","status":"new","is_test":true}),
+        ];
+        let body = dashboard_html(&Filters::default(), &rows, &[]);
+        assert!(!body.contains("href=\"/owner/pairs/100\""));
+        assert!(body.contains("<select name=\"status\""));
+        assert!(body.contains("<select name=\"program\""));
+        assert!(body.contains("Show tests"));
+        assert!(body.contains("class=\"thumbnail\""));
+        assert!(body.contains("Maya Chen <small>@maya.cad</small>"));
+        assert!(body.contains("Alex &lt;Designer&gt;"));
+        assert!(body.contains("10.5 MB"));
+        let with_tests = Filters {
+            tests: Some(1),
+            ..Filters::default()
+        };
+        assert!(dashboard_html(&with_tests, &rows, &[]).contains("href=\"/owner/pairs/100\""));
+        assert!(with_tests.url(2).contains("tests=1&page=2"));
+        let detail = detail_html(&rows[1], &[], false, "");
+        assert!(detail.contains("Fusion 3-2-0-0"));
+        assert!(!detail.contains("preview-slot"));
+        assert!(detail.contains("button download"));
+        assert!(detail.contains("data-local-time=\"2026-10-26T09:15:00Z\""));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target/page-samples");
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, body) in [
+            ("owner-dashboard.html", body),
+            ("owner-detail.html", detail),
+        ] {
+            std::fs::write(
+                dir.join(name),
+                send_page::design_page(
+                    "Submissions",
+                    "<nav><a href=\"/owner/pairs\">All submissions</a></nav>",
+                    &body,
+                    "",
+                    true,
+                ),
+            )
+            .unwrap();
+        }
+    }
 
     #[test]
     fn route_filters_keep_intake_and_bundle_routes_distinct() {
@@ -317,6 +483,6 @@ mod tests {
             "/owner/pairs?program=CAD+%26+%3Cscript%3E&page=2"
         );
         assert_eq!(who(&json!({"portal_login":"<owner>"})), "&lt;owner&gt;");
-        assert_eq!(who(&json!({"discord_user_id":"123"})), "123");
+        assert_eq!(who(&json!({"discord_user_id":"123"})), "Discord");
     }
 }

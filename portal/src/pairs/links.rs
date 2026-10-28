@@ -9,25 +9,24 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/bot/upload-links", post(create))
         .route("/api/bot/upload-receipts", get(receipts))
+        .route("/api/bot/volunteer-requests", get(volunteer_requests))
         .layer(DefaultBodyLimit::max(2048))
         .merge(
             Router::new()
                 .route("/u/{token}", get(show))
                 .route("/u/{token}/files", post(files))
                 .route("/u/{token}/bundle", post(bundle))
+                .route("/u/{token}/volunteer", post(volunteer))
                 .route_layer(axum::middleware::from_fn(private_response))
                 .route_layer(axum::middleware::from_fn(bundles::pace_upload))
                 .layer(DefaultBodyLimit::max(bundles::MAX_BUNDLE_BYTES + 16384)),
         )
 }
 async fn private_response(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let json = send_page::wants_json(req.headers());
     let mut response = next.run(req).await;
-    if response.status() == StatusCode::GONE {
-        response = (
-            StatusCode::GONE,
-            Html(page("Upload files", "", &format!("<p>{INACTIVE}</p>"))),
-        )
-            .into_response();
+    if response.status() == StatusCode::GONE && !json {
+        response = (StatusCode::GONE, Html(send_page::inactive(INACTIVE))).into_response();
     }
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
@@ -280,42 +279,26 @@ async fn receipts(
         .into_response())
 }
 fn render(st: &AppState, token: &str, link: &Link) -> R {
-    let action = format!("/u/{}", esc(token));
-    let consent = r#"<label><input type="radio" name="consent" value="private" checked> Send privately (only the Dutchman CAD team sees it)</label><label><input type="radio" name="consent" value="cc0"> Public (CC0)</label><label>Note <input name="note" maxlength="200"></label>"#;
-    let mut body = format!(
-        r#"<h1>Your own files</h1><p>{RULE} Each file may be up to 300 MB. You can send several designs: up to 50 uploads per rolling 24 hours and 5 GB total per person, including unpacked bundle files. This link is yours to keep. Keep it private. If it leaks, type /upload new to replace it.</p><form method="post" enctype="multipart/form-data" action="{action}/files"><label>CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label>{consent}<button>Send files</button></form><h2>A bundle</h2><p>One .zip, up to 1.5 GB. Put each design in its own folder. Bundles are unpacked and checked in the background.</p><form method="post" enctype="multipart/form-data" action="{action}/bundle"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label>{consent}<button>Send bundle</button></form><h2>Received</h2><table><tr><th>Name</th><th>Size (bytes)</th><th>Consent</th></tr>"#
-    );
+    let action = format!("/u/{token}");
     let c = st.conn()?;
-    let mut q = c
-        .prepare(
-            "SELECT file_name,size,consent FROM upload_receipts WHERE link_id=?1 ORDER BY id DESC",
-        )
-        .map_err(sql)?;
-    let rows = q
-        .query_map([link.id], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, String>(2)?,
-            ))
-        })
-        .map_err(sql)?;
-    for row in rows {
-        let (name, size, consent) = row.map_err(sql)?;
-        body.push_str(&format!(
-            "<tr><td>{}</td><td>{size}</td><td>{}</td></tr>",
-            esc(&name),
-            esc(&consent)
-        ));
-    }
-    body.push_str("</table>");
-    Ok(Html(page("Your own files", "", &body)).into_response())
+    let received = send_page::received(&c, None, Some(link.id))?;
+    let offer = send_page::offer_html(&format!("{action}/volunteer"), offer_state(&c, link)?);
+    Ok(Html(send_page::render(
+        &format!("{action}/files"),
+        &format!("{action}/bundle"),
+        false,
+        &received,
+        None,
+        &offer,
+    ))
+    .into_response())
 }
+
 async fn show(State(st): St, Path(token): Path<String>) -> R {
     let link = lookup(&*st.conn()?, &token)?;
     render(&st, &token, &link)
 }
-async fn files(State(st): St, Path(token): Path<String>, mp: Upload) -> R {
+async fn files(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp: Upload) -> R {
     let mut budget = Budget::begin(&st, &token)?;
     let mut input = read_budget(
         &st,
@@ -326,11 +309,15 @@ async fn files(State(st): St, Path(token): Path<String>, mp: Upload) -> R {
     )
     .await?;
     input.discord = Some(budget.link.discord.clone());
+    let (name, size) = send_page::summary(&input);
     save_input(&st, input, None, Some(&budget.link)).await?;
     budget.accepted = true;
+    if send_page::wants_json(&headers) {
+        return Ok(send_page::success(&name, size));
+    }
     render(&st, &token, &budget.link)
 }
-async fn bundle(State(st): St, Path(token): Path<String>, mp: Upload) -> R {
+async fn bundle(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp: Upload) -> R {
     let mut budget = Budget::begin(&st, &token)?;
     let id = bundles::receive_link(
         &st,
@@ -339,6 +326,77 @@ async fn bundle(State(st): St, Path(token): Path<String>, mp: Upload) -> R {
     )
     .await?;
     budget.accepted = true;
+    let response = send_page::bundle_success(&*st.conn()?, id)?;
     bundles::start(st.clone(), id);
+    if send_page::wants_json(&headers) {
+        return Ok(response);
+    }
     render(&st, &token, &budget.link)
+}
+
+fn offer_state(c: &Connection, link: &Link) -> Result<send_page::OfferState, Error> {
+    let member: bool = c
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM volunteers WHERE discord_user_id=?1)",
+            [&link.discord],
+            |r| r.get(0),
+        )
+        .map_err(sql)?;
+    if member {
+        return Ok(send_page::OfferState::Member);
+    }
+    let requested: bool = c
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM volunteer_requests WHERE discord_user_id=?1)",
+            [&link.discord],
+            |r| r.get(0),
+        )
+        .map_err(sql)?;
+    Ok(if requested {
+        send_page::OfferState::Requested
+    } else {
+        send_page::OfferState::Invite
+    })
+}
+async fn volunteer(State(st): St, Path(token): Path<String>, headers: HeaderMap) -> R {
+    let c = st.conn()?;
+    let link = lookup(&c, &token)?;
+    let mut state = offer_state(&c, &link)?;
+    if !matches!(state, send_page::OfferState::Member) {
+        c.execute(
+            "INSERT INTO volunteer_requests(discord_user_id,username,link_id,created) SELECT discord_user_id,username,id,?1 FROM upload_links WHERE id=?2 AND revoked IS NULL ON CONFLICT(discord_user_id) DO NOTHING",
+            params![db::now(), link.id],
+        ).map_err(sql)?;
+        // Revalidate if a replacement raced with the insert.
+        lookup(&c, &token)?;
+        state = send_page::OfferState::Requested;
+    }
+    if send_page::wants_json(&headers) {
+        return Ok(Json(json!({"ok":true,"message":state.message(),"already_volunteer":matches!(state, send_page::OfferState::Member)})).into_response());
+    }
+    drop(c);
+    render(&st, &token, &link)
+}
+async fn volunteer_requests(
+    State(st): St,
+    query: Result<Query<ListQuery>, axum::extract::rejection::QueryRejection>,
+) -> R {
+    let Query(q) = query.map_err(|_| bad("Invalid request cursor or limit."))?;
+    let after = q.after.unwrap_or(0);
+    let limit = q.limit.unwrap_or(50);
+    if after < 0 || !(1..=100).contains(&limit) {
+        return Err(bad("Use after >= 0 and limit 1 to 100."));
+    }
+    let c = st.conn()?;
+    let mut stmt = c.prepare("SELECT id,discord_user_id,username,created FROM volunteer_requests WHERE id>?1 ORDER BY id LIMIT ?2").map_err(sql)?;
+    let requests = stmt.query_map(params![after,limit as i64], |r| Ok(json!({"id":r.get::<_,i64>(0)?,"discord_user_id":r.get::<_,String>(1)?,"username":r.get::<_,String>(2)?,"created":r.get::<_,i64>(3)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql)?;
+    let next = requests
+        .last()
+        .and_then(|r| r["id"].as_i64())
+        .unwrap_or(after);
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"requests":requests,"next":next})),
+    )
+        .into_response())
 }

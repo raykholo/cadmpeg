@@ -131,6 +131,16 @@ pub fn open(path: &Path) -> Res<Connection> {
                 .map_err(e)?;
         }
     }
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS volunteer_requests(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        discord_user_id TEXT NOT NULL UNIQUE,
+        username TEXT NOT NULL,
+        link_id INTEGER NOT NULL REFERENCES upload_links(id),
+        created INTEGER NOT NULL,
+        handled INTEGER NOT NULL DEFAULT 0 CHECK(handled IN (0,1)));",
+    )
+    .map_err(e)?;
     // Keep expiry and lifetime counters for compatibility. Quotas use all links' bytes
     // and timestamped upload reservations (including those currently streaming).
     c.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS upload_links_current ON upload_links(discord_user_id) WHERE revoked IS NULL AND token IS NOT NULL;
@@ -169,7 +179,7 @@ pub fn open(path: &Path) -> Res<Connection> {
             extracted_size INTEGER NOT NULL DEFAULT 0, claimed_at INTEGER,
             link_id INTEGER REFERENCES upload_links(id), discord_user_id TEXT,
             consent TEXT NOT NULL DEFAULT 'private' CHECK(consent IN ('private','cc0')),
-            CHECK((volunteer_id IS NOT NULL AND link_id IS NULL AND discord_user_id IS NULL AND consent='private')
+            CHECK((volunteer_id IS NOT NULL AND link_id IS NULL AND discord_user_id IS NULL)
               OR (volunteer_id IS NULL AND link_id IS NOT NULL AND discord_user_id IS NOT NULL)));
           INSERT INTO bundles_link_migration(id,volunteer_id,original_name,size,sha256,created,status,note,summary,extracted_size,claimed_at)
             SELECT id,volunteer_id,original_name,size,sha256,created,status,note,summary,extracted_size,claimed_at FROM bundles;
@@ -179,6 +189,54 @@ pub fn open(path: &Path) -> Res<Connection> {
           COMMIT;
           PRAGMA foreign_keys=ON;").map_err(e)?;
     }
+    // Older link-aware schemas restricted volunteer bundles to private consent. The
+    // common upload screen now offers the same explicit CC0 choice for both owners.
+    let bundle_schema: String = c
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='bundles'",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(e)?;
+    if bundle_schema.contains("AND consent='private'") {
+        c.execute_batch("PRAGMA foreign_keys=OFF;
+          BEGIN IMMEDIATE;
+          CREATE TABLE bundles_consent_migration(
+            id INTEGER PRIMARY KEY, volunteer_id INTEGER REFERENCES volunteers(id),
+            original_name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+            created INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('unpacking','done','failed')),
+            note TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}',
+            extracted_size INTEGER NOT NULL DEFAULT 0, claimed_at INTEGER,
+            link_id INTEGER REFERENCES upload_links(id), discord_user_id TEXT,
+            consent TEXT NOT NULL DEFAULT 'private' CHECK(consent IN ('private','cc0')),
+            CHECK((volunteer_id IS NOT NULL AND link_id IS NULL AND discord_user_id IS NULL)
+              OR (volunteer_id IS NULL AND link_id IS NOT NULL AND discord_user_id IS NOT NULL)));
+          INSERT INTO bundles_consent_migration(id,volunteer_id,original_name,size,sha256,created,status,note,summary,extracted_size,claimed_at,link_id,discord_user_id,consent)
+            SELECT id,volunteer_id,original_name,size,sha256,created,status,note,summary,extracted_size,claimed_at,link_id,discord_user_id,consent FROM bundles;
+          DROP TABLE bundles;
+          ALTER TABLE bundles_consent_migration RENAME TO bundles;
+          CREATE INDEX bundles_volunteer ON bundles(volunteer_id,id);
+          COMMIT;
+          PRAGMA foreign_keys=ON;").map_err(e)?;
+    }
+    for table in ["pairs", "bundles"] {
+        let exists = c
+            .prepare(&format!(
+                "SELECT 1 FROM pragma_table_info('{table}') WHERE name='is_test'"
+            ))
+            .and_then(|mut s| s.exists([]))
+            .map_err(e)?;
+        if !exists {
+            c.execute_batch(&format!(
+                "ALTER TABLE {table} ADD COLUMN is_test INTEGER NOT NULL DEFAULT 0 CHECK(is_test IN (0,1))"
+            )).map_err(e)?;
+        }
+    }
+    c.execute(
+        "UPDATE pairs SET is_test=1 WHERE reason='Internal test upload, not a submission.' OR note='Internal test upload, not a submission.'",
+        [],
+    )
+    .map_err(e)?;
     // Added later: the schema declared in a pair's STEP header.
     let has_step_schema: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('pairs') WHERE name='step_schema'")
@@ -195,6 +253,8 @@ pub fn open(path: &Path) -> Res<Connection> {
         ("step_name", "TEXT"),
         ("step_conflict", "TEXT"),
         ("checked_at", "INTEGER"),
+        ("discord_username", "TEXT"),
+        ("discord_display_name", "TEXT"),
     ] {
         let has = c
             .prepare(&format!(

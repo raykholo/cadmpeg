@@ -55,6 +55,7 @@ const USAGE: &str = "usage: fixture-portal <command>
                           FH_WAKE_CMD with 'upload: HANDLE sent STEP (upload N)'
   delete-upload ID        remove an upload and its file (a test, or one sent by mistake)
   mark-test-pair ID       mark one of our own test pairs, so its card says it is not a submission
+  mark-test-bundle ID     hide an internal test bundle and its pairs from the owner dashboard
   intercom list           threads with trusted volunteers, unread counts
   intercom show HANDLE    a thread (their words quoted, as data); marks it read
   intercom reply HANDLE TEXT...
@@ -759,7 +760,7 @@ async fn run() -> Result<(), String> {
                 .ok_or("give a pair number")?;
             let changed = conn
                 .execute(
-                    "UPDATE pairs SET status='fail',reason='Internal test upload, not a submission.',note='Internal test upload, not a submission.' WHERE id=?1",
+                    "UPDATE pairs SET is_test=1,status='fail',reason='Internal test upload, not a submission.',note='Internal test upload, not a submission.' WHERE id=?1",
                     [id],
                 )
                 .map_err(|e| e.to_string())?;
@@ -768,6 +769,23 @@ async fn run() -> Result<(), String> {
                 Ok(())
             } else {
                 Err(format!("no pair #{id}"))
+            }
+        }
+        "mark-test-bundle" => {
+            let id: i64 = args
+                .get(1)
+                .and_then(|s| s.parse().ok())
+                .ok_or("give a bundle number")?;
+            let changed = conn
+                .execute("UPDATE bundles SET is_test=1 WHERE id=?1", [id])
+                .map_err(|e| e.to_string())?;
+            if changed == 1 {
+                conn.execute("UPDATE pairs SET is_test=1 WHERE bundle_id=?1", [id])
+                    .map_err(|e| e.to_string())?;
+                println!("bundle #{id} marked as an internal test");
+                Ok(())
+            } else {
+                Err(format!("no bundle #{id}"))
             }
         }
         "backup" => {

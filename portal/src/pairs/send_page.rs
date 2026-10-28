@@ -1,0 +1,268 @@
+//! One upload screen for bearer links and signed-in volunteers. All dynamic text is escaped.
+use super::*;
+
+pub(super) fn wants_json(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .any(|v| v.split(';').next().unwrap_or("").trim() == "application/json")
+        })
+}
+
+pub(super) fn success(name: &str, size: i64) -> Response {
+    Json(json!({"ok":true,"name":name,"size":size})).into_response()
+}
+
+pub(super) fn summary(input: &Intake) -> (String, i64) {
+    let size = input.native.size
+        + input.step.as_ref().map_or(0, |f| f.size)
+        + input.models.iter().map(|f| f.size).sum::<i64>()
+        + input.sheets.iter().map(|f| f.size).sum::<i64>()
+        + input.pdf.as_ref().map_or(0, |f| f.size);
+    (input.native.name.clone(), size)
+}
+
+pub(super) fn bundle_success(c: &Connection, id: i64) -> Result<Response, Error> {
+    let (name, size): (String, i64) = c
+        .query_row(
+            "SELECT original_name,size FROM bundles WHERE id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(sql)?;
+    Ok(success(&name, size))
+}
+
+pub(super) struct Received {
+    pub(super) name: String,
+    pub(super) size: i64,
+    pub(super) created: i64,
+    pub(super) consent: String,
+    pub(super) status: String,
+}
+
+pub(super) fn received(
+    c: &Connection,
+    volunteer: Option<i64>,
+    link: Option<i64>,
+) -> Result<Vec<Received>, Error> {
+    // Receipts retain duplicate link submissions too. Look up their current checking state.
+    let query = if link.is_some() {
+        "SELECT file_name,size,created,consent,CASE WHEN kind='bundle' THEN
+            COALESCE((SELECT status FROM bundles b WHERE b.link_id=r.link_id AND b.original_name=r.file_name ORDER BY id DESC LIMIT 1),'received') ELSE
+            COALESCE((SELECT status FROM pairs p WHERE p.link_id=r.link_id AND p.native_name=r.file_name ORDER BY id DESC LIMIT 1),'received') END
+            FROM upload_receipts r WHERE link_id=?1 ORDER BY created DESC,id DESC"
+    } else {
+        "SELECT name,size,created,consent,status FROM (
+            SELECT COALESCE(native_name,'CAD file') AS name,native_size+COALESCE(step_size,0)+
+                COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0) AS size,
+                created,consent,status,id,0 AS is_bundle FROM pairs WHERE volunteer_id=?1 AND bundle_id IS NULL
+            UNION ALL SELECT original_name,size,created,consent,status,id,1 FROM bundles WHERE volunteer_id=?1
+        ) ORDER BY created DESC,id DESC,is_bundle DESC"
+    };
+    let mut q = c.prepare(query).map_err(sql)?;
+    let result = q
+        .query_map([link.or(volunteer)], |r| {
+            Ok(Received {
+                name: r.get(0)?,
+                size: r.get(1)?,
+                created: r.get(2)?,
+                consent: r.get(3)?,
+                status: r.get(4)?,
+            })
+        })
+        .map_err(sql)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(sql)?;
+    Ok(result)
+}
+
+pub(super) fn status_pill(status: &str) -> String {
+    let tone = match status {
+        "pass" | "checked" | "done" | "Done" => "success",
+        "fail" | "failed" | "Failed" => "danger",
+        "checking" | "unpacking" | "Sending" => "accent",
+        "partial" => "warning",
+        _ => "neutral",
+    };
+    let check = if tone == "success" { "✓ " } else { "" };
+    format!("<span class=\"pill {tone}\">{check}{}</span>", esc(status))
+}
+
+pub(super) fn mb(size: i64) -> String {
+    // KB under a tenth of a megabyte, so small parts never read "0.0 MB".
+    if size < 1024 * 1024 / 10 {
+        return format!("{} KB", ((size.max(0) + 512) / 1024).max(1));
+    }
+    format!("{:.1} MB", size as f64 / (1024.0 * 1024.0))
+}
+
+pub(super) fn time_html(iso: &str, relative: bool) -> String {
+    if iso.is_empty() {
+        return "—".into();
+    }
+    let date = iso.split('T').next().unwrap_or(iso);
+    format!(
+        "<time datetime=\"{}\" data-local-time=\"{}\" data-relative=\"{relative}\">{}</time>",
+        esc(iso),
+        esc(iso),
+        esc(date),
+    )
+}
+
+fn received_html(items: &[Received]) -> String {
+    if items.is_empty() {
+        return "<p class=\"empty\">Nothing sent yet</p>".into();
+    }
+    let mut html = String::from("<ul class=\"received\">");
+    for item in items {
+        let status = match item.status.as_str() {
+            "new" | "received" => "received",
+            "unpacking" | "queued" | "checking" | "processing" => "checking",
+            "failed" | "fail" => "failed",
+            _ => "checked",
+        };
+        let consent = if item.consent == "cc0" {
+            "Public (CC0)"
+        } else {
+            "Private"
+        };
+        let seconds = item.created.rem_euclid(86400);
+        let iso = format!(
+            "{}T{:02}:{:02}:{:02}Z",
+            date(item.created),
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        );
+        html.push_str(&format!(
+            "<li><strong>{}</strong><span class=\"received-meta\">{} · {} · <span data-consent=\"{}\">{consent}</span></span><div class=\"received-status\">{}</div></li>",
+            esc(&item.name), mb(item.size), time_html(&iso, true), esc(&item.consent), status_pill(status),
+        ));
+    }
+    html.push_str("</ul>");
+    html
+}
+
+const CHOICE: &str = r#"<fieldset class="choice"><legend>Sharing for new files</legend><label><input type="radio" name="consent" value="private" checked> Private</label><label><input type="radio" name="consent" value="cc0"> Public (CC0)</label></fieldset><p class="quiet">Private: only the Dutchman CAD team sees it. Public (CC0): may go in the public test collection. You can change it for each design or .zip in the list above before sending.</p><label class="note">Anything we should know?<textarea name="note" maxlength="200" rows="3" placeholder="Tell us about the design or what went wrong (optional)"></textarea></label>"#;
+
+pub(super) fn design_page(
+    subtitle: &str,
+    nav: &str,
+    body: &str,
+    script: &str,
+    wide: bool,
+) -> String {
+    let class = if wide { "owner-page" } else { "send-page" };
+    let title = esc(subtitle);
+    format!(
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Dutchman CAD · {title}</title><style>{}</style></head><body><main class="{class}"><header><div class="brand">{}<h1><span class="brand-name">Dutchman CAD</span><span class="brand-separator"> · </span><span class="brand-subtitle">{title}</span></h1></div>{nav}</header>{body}</main><script>{}{script}</script></body></html>"#,
+        include_str!("send_page.css"),
+        include_str!("dutchman-mark.svg"),
+        include_str!("page.js"),
+    )
+}
+
+fn shell(body: &str, volunteer: bool) -> String {
+    let nav = if volunteer {
+        r#"<nav aria-label="Portal"><a href="/booklet.pdf" download>Booklet (PDF)</a><a href="/me">My progress</a><a href="/me/files">Your own files</a><a href="/me/signout">Sign out</a></nav>"#
+    } else {
+        ""
+    };
+    design_page(
+        "Send us files",
+        nav,
+        body,
+        include_str!("send_page.js"),
+        false,
+    )
+}
+
+pub(super) fn inactive(message: &str) -> String {
+    shell(&format!("<p>{}</p>", esc(message)), false)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum OfferState {
+    Invite,
+    Requested,
+    Member,
+}
+impl OfferState {
+    pub(super) fn message(self) -> &'static str {
+        match self {
+            Self::Invite => "Become a fixture volunteer: make small test parts from short recipes in your CAD program.",
+            Self::Requested => "Thanks! Check your Discord DMs for your welcome and your volunteer link.",
+            Self::Member => "You're already a fixture volunteer: your portal link is in your Discord DMs.",
+        }
+    }
+}
+pub(super) fn offer_html(action: &str, state: OfferState) -> String {
+    let action = esc(action);
+    let button = if matches!(state, OfferState::Invite) {
+        format!(
+            r#"<form id="volunteer-request" action="{action}" method="post"><button type="submit">Become a fixture volunteer</button></form>"#
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        r#"<section id="volunteer-offer" class="card offer"><h2>Want to help more?</h2><p id="volunteer-message" role="status">{}</p><div class="offer-actions"><a href="https://dutchman-cad.github.io/fixtures/">See what it involves</a>{button}</div></section>"#,
+        esc(state.message())
+    )
+}
+
+pub(super) fn render(
+    files: &str,
+    bundle: &str,
+    volunteer: bool,
+    received: &[Received],
+    message: Option<&str>,
+    offer: &str,
+) -> String {
+    let files = esc(files);
+    let bundle = esc(bundle);
+    let heading = if volunteer {
+        "Your own files"
+    } else {
+        "Send a design our way"
+    };
+    let drawing = if volunteer {
+        format!(
+            r#"<p>Drawings: include the drawing, its part or assembly, and DXF sheets with the same name. Sheet suffixes such as “-Sheet1” are welcome; PDF is optional. A Fusion drawing is a .f3z with DXF sheets. DXF export: {DXF_SETTINGS}.</p>"#
+        )
+    } else {
+        String::new()
+    };
+    let drawing_inputs = if volunteer {
+        r#"<label>Part or assembly <input type="file" name="model" multiple></label><label>DXF sheets or one sheet .zip <input type="file" name="dxf" accept=".dxf,.zip" multiple></label><label>PDF (optional) <input type="file" name="pdf" accept=".pdf"></label>"#
+    } else {
+        ""
+    };
+    let footer = if volunteer {
+        String::new()
+    } else {
+        format!(
+            r#"<footer>This link is yours; keep it private. If it leaks, type /upload new in Discord to replace it.</footer>{offer}"#
+        )
+    };
+    let message = message
+        .map(|m| format!("<p role=\"status\">{}</p>", esc(m)))
+        .unwrap_or_default();
+    shell(
+        &format!(
+            r#"{message}<h2 class="intro">{heading}</h2><p class="lead">A CAD file that won’t convert, a design to test, or a whole collection. Send it privately, or share it with everyone.</p>
+<section id="uploader" data-files="{files}" data-bundle="{bundle}" data-drawings="{volunteer}" hidden>
+<button type="button" id="drop-zone"><span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M24 31V9m-8 8 8-8 8 8M10 29v9a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3v-9"/></svg></span><strong>Drop CAD files, STEP exports, or a .zip here, or click to choose</strong><span class="quiet">We’ll match each CAD file with its STEP export.</span></button><input id="file-picker" type="file" multiple hidden>
+<p class="limits">Up to 300 MB per file, 1.5 GB per .zip, 5 GB in total.</p>
+<ul id="pending" aria-label="Files to send"></ul><form id="send-form">{CHOICE}<button id="send" type="submit">Send</button><span id="queue-status" role="status"></span></form></section>
+<noscript><section class="fallback"><h2>Choose files to send</h2><p>{RULE}</p><form method="post" enctype="multipart/form-data" action="{files}"><label>CAD file or drawing <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label>{drawing_inputs}{CHOICE}<button>Send files</button></form><h2>Send a .zip</h2><form method="post" enctype="multipart/form-data" action="{bundle}"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label>{CHOICE}<button>Send bundle</button></form><p class="limits">Up to 300 MB per file, 1.5 GB per .zip, 5 GB in total.</p></section></noscript>
+<details><summary>File formats and export tips</summary><p>Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), CATIA (.CATPart, .CATProduct), Creo and NX (.prt, .asm, including numbered saves), Creo View (.pvz), Rhino (.3dm), ACIS (.sat, .sab, .smt, .smb), FreeCAD (.FCStd), and IGES (.igs, .iges).</p><p>STEP: AP242 if available, otherwise AP214; solid (B-rep), same units as the design. A STEP needs its CAD file. For a .zip, put each design in its own folder; we unpack and check it in the background. Total storage includes the zip and unpacked files.</p>{drawing}<p>You must have permission to share these files. Upload allowances still apply.</p></details>
+<section id="received"><h2>Received</h2>{}</section>{footer}"#,
+            received_html(received),
+        ),
+        volunteer,
+    )
+}
