@@ -720,7 +720,8 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (pairs.source='discord' AND discord_user_id=pairs.discord_user_id) ORDER BY id LIMIT 1) AS github_username,step_conflict,
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='model'),
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='sheet'),
-        (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='pdf')
+        (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='pdf'),
+        (SELECT username FROM upload_links WHERE id=pairs.link_id)
         FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
@@ -728,7 +729,8 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         "metrics":r.get::<_,Option<String>>(20)?.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
         "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
-        "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+        "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
+        "discord_username":r.get::<_,Option<String>>(29)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -758,6 +760,7 @@ fn public(st: &AppState, p: &Value) -> Value {
             "status",
             "reason",
             "discord_user_id",
+            "discord_username",
             "portal_login",
             "github_username",
             "created_at",
