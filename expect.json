@@ -2550,6 +2550,65 @@
      30
     ]
    ]
+  },
+  "D06a": {
+   "volume": 21214.6,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     60,
+     40,
+     10
+    ]
+   ]
+  },
+  "S02h": {
+   "volume": 15428.32,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ],
+   "differs_from": "a"
+  },
+  "S04c": {
+   "manual": "A double hem has values the recipe leaves as they come; we check it by hand.",
+   "differs_from": "a"
+  },
+  "S04d": {
+   "manual": "A teardrop hem has values the recipe leaves as they come; we check it by hand.",
+   "differs_from": "a"
+  },
+  "S04e": {
+   "manual": "A rolled hem has values the recipe leaves as they come; we check it by hand.",
+   "differs_from": "a"
+  },
+  "S04g": {
+   "manual": "A longer hem has values the recipe leaves as they come; we check it by hand.",
+   "differs_from": "a"
+  },
+  "S04f": {
+   "volume": 16970.8,
+   "differs_from": "a"
+  },
+  "S06c": {
+   "volume": 15428.32,
+   "differs_from": "a"
+  },
+  "S06d": {
+   "volume": 15428.32,
+   "differs_from": "a"
   }
  },
  "revisions": {
@@ -2670,6 +2729,12 @@
     "booklet": "1.16",
     "kind": "added",
     "what": "f and g: flanges that cover only part of the edge (Width Extents Width and Offset)."
+   },
+   {
+    "rev": 5,
+    "booklet": "1.26",
+    "kind": "added",
+    "what": "h: the bend relief depth alone."
    }
   ],
   "S03": [
@@ -2886,6 +2951,22 @@
     "booklet": "1.19",
     "kind": "wording",
     "what": "Center Point Rectangle already adds both diagonals as construction lines: keep them, and b turns the one from (−10, −15) to (10, 15) back into a normal line."
+   }
+  ],
+  "S04": [
+   {
+    "rev": 2,
+    "booklet": "1.26",
+    "kind": "added",
+    "what": "c to g: the hem types (double, teardrop, rolled), the hem folded the other way, and a longer hem."
+   }
+  ],
+  "S06": [
+   {
+    "rev": 2,
+    "booklet": "1.26",
+    "kind": "added",
+    "what": "c and d: the relief width alone and the round shape alone."
    }
   ]
  }
