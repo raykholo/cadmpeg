@@ -19,18 +19,19 @@
 
 # Public front, reached through Funnel on fixtures.<tailnet>.ts.net:443 (TLS ends in the
 # tailscale container). The public get the front page (exactly "/"), volunteers their own pages
-# (their link /v/<link>/..., which signs the browser in, then /me/...), the booklet PDF and the
+# (their link /v/<link>/..., which signs the browser in, then /me/...), upload-only /u/* links,
+# the booklet PDF and the
 # preview card; everything else, /admin/ included, is a 404 here. Admin is on :8443, tailnet only.
 # Any host name on this port (requests arrive as fixtures.<tailnet>.ts.net); only loopback listens.
 http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	bind 127.0.0.1
-	# A bundle on Your own files is one zip of up to 1.5 GiB, and a single set takes files of
+	# A bundle on Your own files or an upload link is one zip of up to 1.5 GiB; a single set takes files of
 	# up to 300 MiB each (the portal streams both to disk); every other request keeps 211 MB.
-	@bundle path_regexp ^/(me|v/[^/]+)/files/bundle$
-	@pairs path_regexp ^/(me|v/[^/]+)/files$
+	@bundle path_regexp ^/((me|v/[^/]+)/files/bundle|u/[^/]+/bundle)$
+	@pairs path_regexp ^/(me|v/[^/]+|u/[^/]+)/files$
 	@other {
-		not path_regexp ^/(me|v/[^/]+)/files/bundle$
-		not path_regexp ^/(me|v/[^/]+)/files$
+		not path_regexp ^/((me|v/[^/]+)/files/bundle|u/[^/]+/bundle)$
+		not path_regexp ^/(me|v/[^/]+|u/[^/]+)/files$
 	}
 	request_body @bundle {
 		max_size 1650MB
@@ -41,7 +42,7 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	request_body @other {
 		max_size 211MB
 	}
-	@public path / /v/* /me /me/* /booklet.pdf /og.png
+	@public path / /v/* /u/* /me /me/* /booklet.pdf /og.png
 	handle @public {
 		import portal
 	}
