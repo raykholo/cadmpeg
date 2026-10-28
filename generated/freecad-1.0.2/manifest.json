@@ -30404,68 +30404,6 @@
       "check": "pass"
     },
     {
-      "id": "S06d",
-      "recipe": "S06",
-      "variant": "d",
-      "file": "S06d.FCStd",
-      "kind": "part",
-      "twin_of": "S06a",
-      "change": "relief width back to the default (as S02a has it), shape round kept",
-      "expected": {
-        "volume_mm3": 15428.32,
-        "bbox_mm": null,
-        "flat_mm": null
-      },
-      "measured": {
-        "solids": 1,
-        "volume_mm3": 15428.31853072,
-        "bbox_mm": [
-          [
-            0.0,
-            0.0,
-            0.0
-          ],
-          [
-            100.0,
-            60.0,
-            20.0
-          ]
-        ],
-        "faces": 14,
-        "edges": 28,
-        "vertices": 16,
-        "features": [
-          {
-            "kind": "PartDesign::Pad",
-            "name": "Pad",
-            "label": "Pad"
-          },
-          {
-            "kind": "PartDesign::FeaturePython",
-            "name": "Bend",
-            "label": "Bend"
-          }
-        ],
-        "sketches": [
-          {
-            "name": "Sketch",
-            "support": "XY_Plane",
-            "geometry": 4,
-            "constraints": 11,
-            "dof": 0,
-            "by_type": {
-              "Coincident": 5,
-              "Distance": 2,
-              "Horizontal": 2,
-              "Vertical": 2
-            }
-          }
-        ],
-        "parameters": []
-      },
-      "check": "pass"
-    },
-    {
       "id": "S07a",
       "recipe": "S07",
       "variant": "a",
@@ -31723,6 +31661,10 @@
     {
       "recipe": "S06c",
       "reason": "The add-on has one rectangular relief shape, so S06c would be the same document as S06b."
+    },
+    {
+      "recipe": "S06d",
+      "reason": "The add-on cuts a bend relief only where a flange is narrower than its edge; S02a's flange spans its edge, so the relief width alone gives the same solid as S06a."
     },
     {
       "recipe": "S10",

@@ -1,14 +1,14 @@
-These CC0-1.0 fixtures were made in FreeCAD from the P, A, S, and portable F
-recipes in [the booklet](../recipes.html), version 1.23. Each version directory
-contains native `.FCStd` documents and a schema-1 `manifest.json`. The generator,
-runner, verifier, and generated files are dedicated to CC0. The manifests list
+These CC0-1.0 fixtures were made in FreeCAD from the P, A, S, portable F, and
+FreeCAD-only N recipes in [the booklet](../recipes.html), version 1.30. Each version
+directory contains native `.FCStd` documents and a schema-1 `manifest.json`. The
+generator, runner, verifier, and generated files are dedicated to CC0. The manifests list
 every supported fixture and give reasons for every omitted recipe or twin.
 
-| FreeCAD | P parts | F parts | S parts | A assemblies | Total |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 0.21.2 | 30 | 45 | 30 | 0 | 105 |
-| 1.0.2 | 30 | 45 | 30 | 16 | 121 |
-| 1.1.4 | 30 | 47 | 30 | 16 | 123 |
+| FreeCAD | P parts | F parts | S parts | A assemblies | N parts | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.21.2 | 30 | 45 | 30 | 0 | 61 | 166 |
+| 1.0.2 | 30 | 45 | 30 | 16 | 61 | 182 |
+| 1.1.4 | 30 | 47 | 30 | 16 | 61 | 184 |
 
 Run from the repository root:
 
