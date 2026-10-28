@@ -1414,6 +1414,46 @@ def record_assembly(d, recipe, variant, text, errors):
     return record
 
 
+# N recipes are FreeCAD-only. Each range lives in its own module beside this one:
+# n_curves (N01-N09), n_structure (N10-N29), and n_constraints (N30-N49). A module
+# defines build(recipe) and change(d, recipe, variant), and may define
+# omissions() -> {id: reason} and record(d, recipe, variant, text, errors).
+N_MODULES = ((1, 9, 'n_curves'), (10, 29, 'n_structure'), (30, 49, 'n_constraints'))
+
+
+def n_module(recipe):
+    import importlib
+    number = int(recipe[1:3])
+    for low, high, name in N_MODULES:
+        if low <= number <= high:
+            sys.path.insert(0, str(Path(__file__).parent))
+            return importlib.import_module(name)
+    raise RuntimeError('no N module for '+recipe)
+
+
+def build_n(recipe):
+    return n_module(recipe).build(recipe)
+
+
+def change_n(d, recipe, variant):
+    return n_module(recipe).change(d, recipe, variant)
+
+
+def record_n(d, recipe, variant, text, errors):
+    module = n_module(recipe)
+    recorder = getattr(module, 'record', record_part)
+    return recorder(d, recipe, variant, text, errors)
+
+
+def n_omissions():
+    result = {}
+    for recipe in twins('N'):
+        omissions = getattr(n_module(recipe), 'omissions', None)
+        if omissions:
+            result.update(omissions())
+    return result
+
+
 def make_family(recipe, variants, builder, changer, recorder, omissions, manifest, errors):
     for variant, text in variants.items():
         ident = recipe+variant
@@ -1510,6 +1550,17 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
             else:
                 make_family(recipe, variants, build_s, change_s, record_part, s_omit, manifest, errors)
 
+    n_omit = n_omissions()
+    for recipe, variants in sorted(twins('N').items()):
+        if selected and recipe != selected:
+            continue
+        if selected_variant:
+            variants = {v: t for v, t in variants.items() if v == selected_variant}
+        if recipe in n_omit:
+            manifest['not_made'].append({'recipe': recipe, 'reason': n_omit[recipe]})
+        else:
+            make_family(recipe, variants, build_n, change_n, record_n, n_omit, manifest, errors)
+
     if tuple(map(int, App.Version()[:2])) < (1, 0):
         manifest['not_made'].append({'recipe': 'A', 'reason': 'FreeCAD 0.21.2 has no built-in Assembly workbench'})
     else:
@@ -1530,7 +1581,7 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
     if not errors and not selected:
         wanted_files = {f['file'] for f in manifest['fixtures']}
         for path in OUT.glob('*.FCStd'):
-            if path.stem.startswith(('A', 'F', 'S')) and path.name not in wanted_files:
+            if path.stem.startswith(('A', 'F', 'N', 'S')) and path.name not in wanted_files:
                 path.unlink()
     manifest['fixtures'].sort(key=lambda f: f['id'])
     manifest['not_made'].sort(key=lambda f: f['recipe'])
@@ -1549,14 +1600,14 @@ def recipe_jobs(manifest):
     _, sheet_version = sheetmetal_installation()
     manifest['freecad']['addons']['SheetMetal'] = sheet_version
     jobs = []
-    for series in ['P', 'F', 'S', 'A']:
+    for series in ['P', 'F', 'S', 'A', 'N']:
         if series == 'A' and tuple(map(int, App.Version()[:2])) < (1, 0):
             manifest['not_made'].append({'recipe': 'A', 'reason': 'FreeCAD 0.21.2 has no built-in Assembly workbench'})
             continue
         if series == 'S' and sheet_version is None:
             manifest['not_made'].append({'recipe': 'S', 'reason': 'SheetMetal add-on not installed'})
             continue
-        omissions = f_omissions() if series == 'F' else s_omissions() if series == 'S' else a_omissions() if series == 'A' else {
+        omissions = f_omissions() if series == 'F' else s_omissions() if series == 'S' else a_omissions() if series == 'A' else n_omissions() if series == 'N' else {
             'P14': 'P14a and P14b require a 3D polyline sketch. Sketcher is planar; splitting the path across sketches or using a static wire would change the requested editable feature history.'}
         for recipe, variants in sorted(twins(series).items()):
             if recipe in omissions:
@@ -1630,7 +1681,7 @@ def main():
     if not errors:
         wanted = {f['file'] for f in manifest['fixtures']}
         for path in OUT.glob('*.FCStd'):
-            if path.stem.startswith(('A', 'F', 'S')) and path.name not in wanted:
+            if path.stem.startswith(('A', 'F', 'N', 'S')) and path.name not in wanted:
                 path.unlink()
     (OUT/'manifest.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n')
     if errors:

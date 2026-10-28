@@ -412,6 +412,11 @@ figcaption b{color:var(--fg)}
 <tr><td>Pattern Component (A07)</td><td>Assembly Design → Define Multi Instantiation of P02a, direction +X, 3 instances, spacing 70 (b: 4); keep P01a in place</td></tr>
 </tbody></table></div>
 
+<h2 id="freecad">FreeCAD</h2>
+<p>These recipes use what only FreeCAD documents hold: sketch curves, expressions and spreadsheets, Part containers, groups, and links, PartDesign transforms, ShapeBinders, and every Sketcher constraint. We make them ourselves in FreeCAD 0.21.2, 1.0.2, and 1.1.4 from the scripting API, so there is nothing to send. Work in millimetres; each recipe starts a new document with one Body unless it says otherwise.</p>
+<div class="tbl"><table><thead><tr><th></th><th>ID</th><th>Make</th><th>Twins</th></tr></thead><tbody>
+</tbody></table></div>
+
 <h2 id="drawings">Drawings</h2>
 <p>A drawing names the part it shows, so keep the two in the same folder. Send each drawing with its sheets exported as a PDF and as a DXF: they show us what it should look like. Export the DXF at scale 1:1, in millimetres, with text kept as text (not exploded), as AutoCAD 2000 or 2018 DXF. If the app writes one DXF per sheet, zip them into one file (<span class="mono">D02a.zip</span>). Fusion makes D01 to D03, Inventor and SolidWorks make D04 and D05, and Inventor also makes D06 and D07.</p>
 <p>Fusion keeps drawings online, so send three files for each: the drawing itself as a Fusion Archive (<span class="mono">D01a.f3z</span>, which carries its design), and its sheets exported as a PDF and as a DXF (<span class="mono">D01a.pdf</span>, <span class="mono">D01a.dxf</span>). Get the archive from the web: in the Data Panel, Open on the Web, open the drawing, Export → Fusion Archive, and save the download. Get the PDF and DXF from the drawing's Export panel, all sheets. Inventor and SolidWorks: D04 is a small bracket, and D05 its drawing, sent with a PDF and a DXF of the sheet.</p>

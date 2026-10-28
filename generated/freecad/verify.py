@@ -33,7 +33,7 @@ def verify_in_process(selected_family=None, selected_variant=None):
     assert manifest['freecad']['addons']['SheetMetal'] == addon_version
     by_id = {f['id']: f for f in manifest['fixtures']}
     assert len(by_id) == len(manifest['fixtures'])
-    all_ids = {r+v for r, variants in gen.twins('PASF').items() for v in variants}
+    all_ids = {r+v for r, variants in gen.twins('PASFN').items() for v in variants}
     omitted = {ident for ident in all_ids if any(ident == o['recipe'] or ident.startswith(o['recipe'])
                                                for o in manifest['not_made'])}
     assert set(by_id).isdisjoint(omitted), 'a fixture is both made and omitted'
