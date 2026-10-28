@@ -180,10 +180,10 @@ impl Step {
         self.recipe.starts_with('A') || matches!(self.recipe.as_str(), "F10" | "F12")
     }
 
-    /// A 2D drawing (every D recipe but D04, the bracket the Inventor and SolidWorks drawing
-    /// shows): sent with exports of its sheets, and checked by hand.
+    /// A 2D drawing (every D recipe but the parts the drawings show: D04 and D06): sent with
+    /// exports of its sheets, and checked by hand.
     pub fn is_drawing(&self) -> bool {
-        self.recipe.starts_with('D') && self.recipe != "D04"
+        self.recipe.starts_with('D') && !matches!(self.recipe.as_str(), "D04" | "D06")
     }
 
     /// The exports a drawing comes with, as (form field, accepted extensions): its sheets as a
@@ -359,6 +359,8 @@ pub fn title(recipe: &str) -> &'static str {
         "D03" => "Section view",
         "D04" => "Bracket",
         "D05" => "Bracket drawing",
+        "D06" => "Plate with a sloped corner",
+        "D07" => "Two sheets, scales, and dimensions",
         _ => "",
     }
 }
@@ -610,6 +612,14 @@ mod tests {
         assert!(has("inventor-2025", "D05") && !has("inventor-2025", "D01"));
         assert!(has("solidworks-2024", "D04") && !has("solidworks-2024", "D02"));
         assert!(!has("creo-13", "D04") && !has("catia-r2024", "D05"));
+        // D06 and D07, Inventor only: a part and its two-sheet drawing.
+        assert!(has("inventor-2025", "D07") && !has("solidworks-2024", "D06"));
+        assert!(!Step::parse("inventor-2025:D06a").unwrap().is_drawing());
+        assert_eq!(keys("inventor-2025:D07a"), ["inventor-2025:D06a"]);
+        assert_eq!(
+            Step::parse("inventor-2025:D07a").unwrap().file_name(1),
+            "D07a.idw"
+        );
         assert_eq!(section("D03"), "Drawings");
     }
 

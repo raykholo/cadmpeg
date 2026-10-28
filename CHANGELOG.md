@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.26 — 2026-10-28
+- New for Inventor, high priority: D06, a plate with a sloped corner and a hole, and D07, its drawing on two sheets (A4 portrait and Letter landscape), each with a base view and two projected views at 1:1, 1:2, and 2:1, labels on, plus linear, aligned, radial, and angular dimensions. Send the drawing with a PDF and a DXF of each sheet (or one .zip), and note the dimension values.
+- Inventor sheet metal, new twins: S02h (bend relief depth 1), S04c to S04g (double, teardrop, and rolled hems; the hem folded toward +Y; a hem 12 long), and S06c and S06d (the relief width alone, the round shape alone).
+
 ## v1.25 — 2026-10-27
 - D05, the Inventor and SolidWorks drawing: send its sheet as a DXF too, beside the PDF. Every drawing's DXF: scale 1:1, millimetres, text kept as text (not exploded), AutoCAD 2000 or 2018 DXF.
 - Your own files: send a drawing with the part or assembly it shows and a DXF of each sheet (or one .zip); a PDF is optional.
