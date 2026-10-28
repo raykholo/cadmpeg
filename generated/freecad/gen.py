@@ -27,6 +27,7 @@ VERSION = '.'.join(App.Version()[:3])
 OUT = ROOT / 'generated' / ('freecad-' + VERSION)
 TOL = {'length_mm': 0.01, 'volume_rel': 1e-4, 'angle_deg': 0.01}
 KEY = json.loads((ROOT / 'expect.json').read_text())['files']
+BOOKLET = re.search(r'<title>CAD Fixture Recipes v([0-9.]+)</title>', (ROOT / 'recipes.html').read_text())[1]
 V = App.Vector
 C = Sketcher.Constraint
 
@@ -1548,7 +1549,7 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
     old_p = {f['id']: f for f in old['fixtures'] if f['id'].startswith('P')}
     manifest = {'schema': 1, 'set': 'freecad-'+VERSION,
                 'freecad': {'version': VERSION, 'build': ' '.join(App.Version()), 'addons': {'SheetMetal': None}},
-                'booklet': '1.23', 'license': 'CC0-1.0', 'tolerance': TOL,
+                'booklet': BOOKLET, 'license': 'CC0-1.0', 'tolerance': TOL,
                 'fixtures': [], 'not_made': []}
     errors = []
     for recipe, variants in sorted(twins().items()):
@@ -1714,7 +1715,7 @@ def main():
     before_p = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in OUT.glob('P[0-9][0-9][a-z].FCStd')}
     manifest = {'schema': 1, 'set': 'freecad-'+VERSION,
                 'freecad': {'version': VERSION, 'build': ' '.join(App.Version()), 'addons': {'SheetMetal': None}},
-                'booklet': '1.23', 'license': 'CC0-1.0', 'tolerance': TOL, 'fixtures': [], 'not_made': []}
+                'booklet': BOOKLET, 'license': 'CC0-1.0', 'tolerance': TOL, 'fixtures': [], 'not_made': []}
     jobs = recipe_jobs(manifest)
     scratch = Path(tempfile.mkdtemp(prefix='gen-'+VERSION+'-', dir=str(ROOT/'generated/.tmp')))
     errors = []
