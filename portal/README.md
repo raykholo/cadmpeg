@@ -256,7 +256,7 @@ intercom page) gets a "Team chat" drawer on every page of their portal: one thre
 kept in the database, with an unread badge, attachments (a screenshot or a CAD file, 50 MB), and a
 small markdown subset (`**bold**`, `` `code` ``, links, "- " lists); everything else is escaped.
 New messages arrive by server-sent events (polling every 15 s if those fail). Limits: 20 messages
-an hour, 4 KB each, attachments count toward the 2 GB per volunteer. Others never see it: every
+an hour, 4 KB each, attachments count toward the 5 GB per volunteer. Others never see it: every
 intercom route answers 404 for them.
 
 The team answers on `/admin/<token>/intercom` or from the command line:
@@ -324,7 +324,7 @@ landing pages show its version and date. Publishing a new booklet is just commit
 
 ## Limits
 
-Uploads up to 50 MB each and 2 GB per volunteer; two automatic checks run at once and the rest
+Uploads up to 50 MB each and 5 GB per volunteer; two automatic checks run at once and the rest
 wait. Every page except the landing page and the booklet PDF needs a volunteer's or the admin's
 64-character link.
 
@@ -345,7 +345,7 @@ runs.
 
 Signed-in volunteers can open **Your own files** at `/me/files` from their progress page.
 One submission is one row: exactly one native CAD file, plus at most one STEP export of
-that same design. No ZIP, 7z, RAR, folders, multiple native files, or other file fields.
+that same design. This single-set form takes no ZIP, 7z, RAR, folders, multiple native files, or other file fields.
 The form uses the same SameSite session cookie protection as the other portal forms.
 Private consent is preselected: only the team sees the files. Public (CC0) consent means
 files may enter the public test collection; publishing remains manual.
@@ -359,7 +359,7 @@ Native extensions, without case sensitivity: `ipt`, `iam`, `f3d`, `f3z`, `sldprt
 `sldasm`, `prt`, `asm`, `catpart`, `catproduct`, `fcstd`, `3dm`, `pvz`, `sat`, `sab`,
 `smt`, `smb`, `igs`, and `iges`. Creo's numbered saves (`p01a.prt.3`, `a01a.asm.2`) count
 as `prt` and `asm`. STEP accepts `step` and `stp`. Each file is limited to 100 MiB (`pairs::MAX_PAIR_BYTES`); each submitter
-may create 10 pairs per rolling 24 hours. Pair files count toward the existing 2 GiB
+may create 10 pairs per rolling 24 hours. Pair files count toward the existing 5 GiB
 per-volunteer cap alongside recipe uploads and intercom attachments. Notes have control
 characters stripped and must then fit on one line of at most 200 characters.
 
@@ -418,10 +418,50 @@ Drawings are identified by signature only (OLE for `idw`, `AC10` for `dwg`, `#UG
 `V5_CFV2` for `catdrawing`; SolidWorks drawings are taken as sent), with reason `drawing,
 checked by hand`. Parts and sheets keep their own names (a drawing finds its part by name)
 under `pairs/<id>/models/` and `pairs/<id>/sheets/`, the PDF as `pairs/<id>/sheet.pdf`, and
-each is listed in the `pair_files` table. Their bytes count toward the volunteer's 2 GiB cap.
+each is listed in the `pair_files` table. Their bytes count toward the volunteer's 5 GiB cap.
 The checker's list leaves drawings out; the checker and admin download their files as
 `model-N`, `sheet-N`, and `pdf` (numbered from 1 in the order sent), and the admin page links
 each one.
+
+### Bundles
+
+Use **A bundle** on Your own files for **one .zip, up to 1.5 GB** (1536 MiB).
+Put as many designs as needed in it, ideally one folder per design. Name the drawing,
+its native parts, STEP export and DXF sheets alike, for example `Bracket.f3z`,
+`Bracket.f3d`, `Bracket-Sheet1.dxf`, and optionally `Bracket.pdf`. PDFs are always optional.
+A nested zip of DXF sheets stays whole and can serve as the sheet set.
+
+The upload streams to disk; background unpacking and pairing show `unpacking`, then
+`done` or `failed` with a message. **Nothing is lost:** the original zip is always kept,
+even when unpacking fails. Every successfully unpacked file is downloadable; ambiguous,
+unknown, invalid, and lone files are listed as **kept, not paired** with a reason.
+Unsafe paths and symlinks fail unpacking. OS metadata is skipped. Limits are 5000 ZIP
+entries, 32 MiB of directory metadata, and 4 GiB uncompressed total (and per entry), also bounded by remaining storage.
+The 5 GiB volunteer allowance includes the zip plus all unpacked files.
+
+Pairing ignores case and extensions (including numbered Creo/NX saves). DXF/PDF names
+also drop sheet suffixes such as `-Sheet1`, `_Sheet 2`, ` sheet3`, `-1` and `_2`.
+Complete sets within a folder take precedence; remaining files are matched across folders
+only when unambiguous. Drawing sets require DXFs and native models (models optional for
+Fusion archives); native/STEP pairs require exactly one of each. Existing format and sheet
+validators still apply. Bundle sets bypass the single-upload 10-pair daily limit and
+remain private. The admin Pairs view lists bundles and all their downloads too.
+
+`POST /me/files/bundle` accepts multipart `bundle` and optional `note` (200 characters).
+The authenticated bot equivalent is `POST /api/bot/pairs/bundle`, with the same fields
+plus `discord_user_id`, which must already match a portal volunteer. It returns 202 with
+`bundle_id` and `status: "unpacking"`. Bundles and their resulting pairs belong to that
+volunteer. Downloads require that volunteer's session or admin authentication.
+
+Storage: `bundles/<id>/bundle.zip` and `bundles/<id>/files/<index>`; original entry paths
+are recorded in the summary. `bundles` stores original name, size, SHA-256, volunteer,
+created time, status, note, summary JSON and unpacked byte count. `pairs.bundle_id` links
+created sets; their ordinary download paths use hard links, so storage is counted once.
+Backups include the bundles directory. Bundles interrupted by a restart are
+retried at startup and every five minutes. Workers claim a ten-minute database lease,
+renew it every 30 seconds, and hold a shared-data-directory file lock to exclude the
+other server copy even if a live worker stalls. Retries remove partial extracted files
+and this bundle's previous pair rows/downloads, then rebuild them from the original zip.
 
 ## Bot pairs API
 

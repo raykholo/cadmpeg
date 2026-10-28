@@ -92,6 +92,21 @@ pub fn open(path: &Path) -> Res<Connection> {
           sha256 TEXT NOT NULL, size INTEGER NOT NULL,
           PRIMARY KEY(pair_id, role, seq));"
     ).map_err(e)?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS bundles(
+        id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+        original_name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+        created INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('unpacking','done','failed')),
+        note TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}',
+        extracted_size INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS bundles_volunteer ON bundles(volunteer_id,id);").map_err(e)?;
+    let has_bundle_lease = c
+        .prepare("SELECT 1 FROM pragma_table_info('bundles') WHERE name='claimed_at'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_bundle_lease {
+        c.execute_batch("ALTER TABLE bundles ADD COLUMN claimed_at INTEGER")
+            .map_err(e)?;
+    }
     // Added later: the schema declared in a pair's STEP header.
     let has_step_schema: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('pairs') WHERE name='step_schema'")
@@ -102,6 +117,7 @@ pub fn open(path: &Path) -> Res<Connection> {
             .map_err(e)?;
     }
     for (col, def) in [
+        ("bundle_id", "INTEGER REFERENCES bundles(id)"),
         ("native_name", "TEXT"),
         ("step_name", "TEXT"),
         ("step_conflict", "TEXT"),
@@ -606,8 +622,9 @@ pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
     c.query_row(
         "SELECT (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE volunteer_id=?1)
               + (SELECT COALESCE(SUM(file_size), 0) FROM intercom WHERE volunteer_id=?1)
-              + (SELECT COALESCE(SUM(native_size + COALESCE(step_size,0)),0) FROM pairs WHERE volunteer_id=?1)
-              + (SELECT COALESCE(SUM(f.size),0) FROM pair_files f JOIN pairs p ON p.id=f.pair_id WHERE p.volunteer_id=?1)",
+              + (SELECT COALESCE(SUM(native_size + COALESCE(step_size,0)),0) FROM pairs WHERE volunteer_id=?1 AND bundle_id IS NULL)
+              + (SELECT COALESCE(SUM(f.size),0) FROM pair_files f JOIN pairs p ON p.id=f.pair_id WHERE p.volunteer_id=?1 AND p.bundle_id IS NULL)
+              + (SELECT COALESCE(SUM(size + extracted_size),0) FROM bundles WHERE volunteer_id=?1)",
         [vid],
         |r| r.get(0),
     )
