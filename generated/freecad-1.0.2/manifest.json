@@ -5776,6 +5776,84 @@
       "check": "pass"
     },
     {
+      "id": "N04c",
+      "recipe": "N04",
+      "variant": "c",
+      "file": "N04c.FCStd",
+      "kind": "part",
+      "twin_of": "N04a",
+      "change": "the same shape made clamped (non-periodic): poles (−10, −10), (10, −10), (10, 10), (−10, 10), and (−10, −10) again, knots 0, 1, 2, and 3 with multiplicities 3, 1, 1, and 3, closed by its own ends",
+      "expected": {
+        "volume_mm3": 1583.33,
+        "bbox_mm": [
+          [
+            -10,
+            -10,
+            0
+          ],
+          [
+            10,
+            10,
+            5
+          ]
+        ],
+        "flat_mm": null,
+        "solids": 1,
+        "visible_bodies": 1
+      },
+      "measured": {
+        "solids": 1,
+        "volume_mm3": 1583.33333333,
+        "bbox_mm": [
+          [
+            -10.0000001,
+            -10.0000001,
+            -1e-07
+          ],
+          [
+            10.0000001,
+            10.0000001,
+            5.0000001
+          ]
+        ],
+        "faces": 3,
+        "edges": 3,
+        "vertices": 2,
+        "features": [
+          {
+            "kind": "PartDesign::Pad",
+            "name": "Pad",
+            "label": "Pad"
+          }
+        ],
+        "sketches": [
+          {
+            "name": "Sketch",
+            "support": "XY_Plane",
+            "geometry": 1,
+            "constraints": 1,
+            "dof": 0,
+            "by_type": {
+              "Block": 1
+            }
+          }
+        ],
+        "parameters": [],
+        "area_mm2": 963.36002661,
+        "bodies": [
+          {
+            "name": "Body",
+            "label": "Body",
+            "type": "PartDesign::Body",
+            "visible": true,
+            "volume_mm3": 1583.33333333
+          }
+        ],
+        "visible_bodies": 1
+      },
+      "check": "pass"
+    },
+    {
       "id": "N05a",
       "recipe": "N05",
       "variant": "a",
@@ -30116,84 +30194,6 @@
       "check": "pass"
     },
     {
-      "id": "S03f",
-      "recipe": "S03",
-      "variant": "f",
-      "file": "S03f.FCStd",
-      "kind": "part",
-      "twin_of": "S03a",
-      "change": "on the Bend tab (not the Corner tab), bend relief shape round, its width as it comes; corner settings untouched",
-      "expected": {
-        "volume_mm3": null,
-        "bbox_mm": [
-          [
-            0,
-            0,
-            0
-          ],
-          [
-            null,
-            null,
-            20
-          ]
-        ],
-        "flat_mm": null
-      },
-      "measured": {
-        "solids": 1,
-        "volume_mm3": 17241.16009888,
-        "bbox_mm": [
-          [
-            -1e-07,
-            -1e-07,
-            -1e-07
-          ],
-          [
-            100.0000001,
-            60.0000001,
-            20.0
-          ]
-        ],
-        "faces": 25,
-        "edges": 53,
-        "vertices": 30,
-        "features": [
-          {
-            "kind": "PartDesign::Pad",
-            "name": "Pad",
-            "label": "Pad"
-          },
-          {
-            "kind": "PartDesign::FeaturePython",
-            "name": "Bend",
-            "label": "Bend"
-          },
-          {
-            "kind": "PartDesign::FeaturePython",
-            "name": "CornerRelief",
-            "label": "CornerRelief"
-          }
-        ],
-        "sketches": [
-          {
-            "name": "Sketch",
-            "support": "XY_Plane",
-            "geometry": 4,
-            "constraints": 11,
-            "dof": 0,
-            "by_type": {
-              "Coincident": 5,
-              "Distance": 2,
-              "Horizontal": 2,
-              "Vertical": 2
-            }
-          }
-        ],
-        "parameters": []
-      },
-      "check": "pass"
-    },
-    {
       "id": "S05a",
       "recipe": "S05",
       "variant": "a",
@@ -30349,68 +30349,6 @@
       "kind": "part",
       "twin_of": "S06a",
       "change": "straight",
-      "expected": {
-        "volume_mm3": 15428.32,
-        "bbox_mm": null,
-        "flat_mm": null
-      },
-      "measured": {
-        "solids": 1,
-        "volume_mm3": 15428.31853072,
-        "bbox_mm": [
-          [
-            0.0,
-            0.0,
-            0.0
-          ],
-          [
-            100.0,
-            60.0,
-            20.0
-          ]
-        ],
-        "faces": 14,
-        "edges": 28,
-        "vertices": 16,
-        "features": [
-          {
-            "kind": "PartDesign::Pad",
-            "name": "Pad",
-            "label": "Pad"
-          },
-          {
-            "kind": "PartDesign::FeaturePython",
-            "name": "Bend",
-            "label": "Bend"
-          }
-        ],
-        "sketches": [
-          {
-            "name": "Sketch",
-            "support": "XY_Plane",
-            "geometry": 4,
-            "constraints": 11,
-            "dof": 0,
-            "by_type": {
-              "Coincident": 5,
-              "Distance": 2,
-              "Horizontal": 2,
-              "Vertical": 2
-            }
-          }
-        ],
-        "parameters": []
-      },
-      "check": "pass"
-    },
-    {
-      "id": "S06c",
-      "recipe": "S06",
-      "variant": "c",
-      "file": "S06c.FCStd",
-      "kind": "part",
-      "twin_of": "S06a",
-      "change": "relief shape back to the default (as S02a has it), width 3 kept",
       "expected": {
         "volume_mm3": 15428.32,
         "bbox_mm": null,
@@ -31775,8 +31713,16 @@
       "reason": "The native SheetMetal corner-relief proxy has Circle, Square, and Sketch modes, but no Tear mode."
     },
     {
+      "recipe": "S03f",
+      "reason": "The add-on cuts a bend relief only where a flange is narrower than its edge; these flanges span their edges, so a round bend relief gives the same solid as S03a."
+    },
+    {
       "recipe": "S04",
       "reason": "A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit."
+    },
+    {
+      "recipe": "S06c",
+      "reason": "The add-on has one rectangular relief shape, so S06c would be the same document as S06b."
     },
     {
       "recipe": "S10",
