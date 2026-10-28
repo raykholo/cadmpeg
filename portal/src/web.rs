@@ -6221,6 +6221,29 @@ mod tests {
             assert_eq!(schema.as_deref(), with_step.then_some("AP242"));
             assert_eq!(note, "<script>note</script>");
         }
+        // The bot's pair list names who sent a link upload, so its card never says "unknown".
+        let r = pair_call(
+            &st,
+            "GET",
+            "/api/bot/pairs",
+            Some("bot-secret"),
+            "application/json",
+            axum::body::Body::empty(),
+        )
+        .await;
+        let v = pair_json(r).await;
+        let row = v["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == 1)
+            .unwrap()
+            .clone();
+        assert_eq!(row["source"], "link");
+        assert_eq!(row["discord_user_id"], "12345678901234567");
+        assert!(row["discord_username"]
+            .as_str()
+            .is_some_and(|u| !u.is_empty()));
         let before: i64 = st
             .conn()
             .unwrap()
@@ -8188,6 +8211,7 @@ mod tests {
             "status",
             "reason",
             "discord_user_id",
+            "discord_username",
             "portal_login",
             "github_username",
             "created_at",
