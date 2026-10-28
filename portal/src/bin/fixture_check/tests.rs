@@ -456,3 +456,44 @@ fn sanitized_log_line_formats() {
         .contains(&format!("({}) in 0.0s", report.reason)));
     assert_eq!(report.reason.len(), 300);
 }
+
+#[tokio::test]
+async fn unknown_formats_never_download_or_invoke_a_reader() {
+    let root = Scratch::new(&env::temp_dir()).unwrap();
+    let config = Config {
+        cadmpeg: root.0.join("must-not-run"),
+        renderer: root.0.join("must-not-run-renderer"),
+        scratch: root.0.clone(),
+        state: root.0.clone(),
+        timeout: Duration::from_secs(1),
+        memory: 1200 * 1024 * 1024,
+        cap: 20,
+        recheck: false,
+    };
+    let portal = Portal {
+        client: Client::new(),
+        base: "http://127.0.0.1:0".into(),
+        token: "test".into(),
+    };
+    for ext in [
+        "newformat",
+        "",
+        "strange-extension",
+        "sldasm",
+        "par",
+        "ad_prt",
+    ] {
+        let pair: Pair = serde_json::from_value(json!({"id":1,"native_ext":ext,
+            "native_sha256":"abc","native_size":3,"has_step":true}))
+        .unwrap();
+        let (report, scratch, _, preview) = row(&portal, &config, &pair, "test").await.unwrap();
+        assert_eq!(report.status, "unknown");
+        let known = ["sldasm", "par", "ad_prt"].contains(&ext);
+        assert_eq!(
+            report.reason,
+            if known { NO_CHECK } else { "unknown format" }
+        );
+        assert!(!preview);
+        assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
+    }
+}

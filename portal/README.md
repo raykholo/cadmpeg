@@ -345,8 +345,10 @@ runs.
 ## Your own files
 
 Signed-in volunteers can open **Your own files** at `/me/files` from their progress page.
-One submission is one row: exactly one native CAD file, plus at most one STEP export of
-that same design. This single-set form takes no ZIP, 7z, RAR, folders, multiple native files, or other file fields.
+One submission is one row: one design file in any format, plus at most one STEP export of
+that same design. The browser sends ZIP files through the bundle route. The single-set API
+accepts one `native` file (including other archive formats); drawing sets and glTF buffers
+have the companion fields described below.
 The form uses the same SameSite session cookie protection as the other portal forms.
 Private consent is preselected: only the team sees the files. Public (CC0) consent means
 files may enter the public test collection; publishing remains manual.
@@ -356,10 +358,14 @@ STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), no
 The nullable `step_schema` records FILE_SCHEMA from the first 64 KiB of a STEP: AP203,
 AP214, AP242, or the raw schema name (at most 60 characters). Missing declarations stay null.
 
-Native extensions, without case sensitivity: `ipt`, `iam`, `f3d`, `f3z`, `sldprt`,
-`sldasm`, `prt`, `asm`, `catpart`, `catproduct`, `fcstd`, `3dm`, `pvz`, `sat`, `sab`,
-`smt`, `smb`, `igs`, and `iges`. Creo's numbered saves (`p01a.prt.3`, `a01a.asm.2`) count
-as `prt` and `asm`. STEP accepts `step` and `stp`. Each file is limited to 300 MiB (`pairs::MAX_PAIR_BYTES`); each submitter
+The `native` design field accepts any file format, including extensionless files and standalone
+STEP, DXF, or PDF files. Unknown extensions are stored and listed with program `unknown format`;
+optional `source_program` records “Which program made it, and which version?” (120 characters).
+It appears in owner lists/details and bot rows. It does not override detected program/version.
+`src/formats.rs` is the shared intake/reader catalogue and generates the quiet Known line on the
+send page. Creo's numbered saves (`p01a.prt.3`, `a01a.asm.2`) still count as `prt` and `asm`.
+A standalone STEP records program `STEP`. Each file must be nonempty and at most 300 MiB
+(`pairs::MAX_PAIR_BYTES`); errors name the file and reason. Each submitter
 may create 10 pairs per rolling 24 hours. Pair files count toward the existing 5 GiB
 per-volunteer cap alongside recipe uploads and intercom attachments. Notes have control
 characters stripped and must then fit on one line of at most 200 characters.
@@ -372,17 +378,28 @@ their own rows, and admins see the newest rows and private download links under 
 
 Native and STEP format detection uses the configured `FH_CADMPEG_INVENTOR` executable
 (the shared cadmpeg binary), `inspect --json`, the existing bubblewrap sandbox, and a
-60-second timeout with forced termination after a five-second grace period. Program and
-version come from cadmpeg, never user fields. cadmpeg 0.6.3 reports source version
+60-second timeout with forced termination after a five-second grace period. Detected program and
+version come from cadmpeg; user context is stored separately as `source_program`. cadmpeg 0.6.3 reports source version
 strings in the primary dialect's `declared` fields; those are kept verbatim rather than
 translated into marketing years. Missing version declarations stay null.
 
-For currently unsupported assemblies, only signatures are checked: OLE `D0 CF 11 E0`
-for SolidWorks, `#UGC:1` or `#UGC:2` in the first 1,024 bytes for Creo, and
-`V5_CFV2\0` at the start for CATIA. The CATIA signature was confirmed from the first
-bytes of cadmpeg's `crates/cadmpeg-codec-catia/tests/golden/fixtures/standard_part.catpart`.
-Assemblies retain a null version and reason `assembly, format not verified`.
-Intake verifies formats; the checker determines whether a STEP represents the same design.
+Mesh files (`.gltf .glb .stl .3mf .obj`) are a known format, recorded as program `Mesh`
+with no program question. Readerless formats bypass inspection, and the checker marks them
+`unknown` with "no automatic check for this format yet" (a known format) or "unknown format"; existing readers may supply program/version for known
+formats. Failure to identify a design does not reject it. STEP reference exports and complete
+drawing sets retain their existing validation. The checker determines whether a STEP represents
+the same design. Files are stored and checked, never executed as programs.
+
+Programs and scripts are refused by the shared `src/upload_policy.rs` policy, case insensitively:
+`.exe .dll .msi .com .scr .bat .cmd .ps1 .vbs .js .jse .wsf .hta .lnk .app .dmg .pkg .command .sh
+.run .appimage .deb .rpm .apk .jar .py .pyw .reg .msp .msix .appx .cpl .pif .scpt .so .dylib`. Renaming cannot bypass checks for MZ, ELF, Mach-O (including
+fat binaries), Java class headers, or shebang scripts. `.bin` is accepted only with a same-stem
+`.gltf` in the same upload or bundle folder; send a glTF buffer as `model` beside the `native`
+glTF design (or vice versa). The browser mirrors extension checks and checks the first bytes;
+the server is authoritative. Rejection is 400 with “Programs and scripts can't be sent
+(<file name>). Send the CAD file itself.” File downloads, including owner/admin and bundle
+files, use `Content-Disposition: attachment`, `Content-Type: application/octet-stream`, and
+`X-Content-Type-Options: nosniff`.
 
 ### NX recipe flow
 
@@ -421,8 +438,7 @@ Use these flow keys with `plan` and folder imports. `focus` works on eligible P,
 IDs, and progress and scoreboard counts stay separate for each year or release.
 Recipe uploads skip decoding and are reviewed as sent; no container signature is asserted.
 When Creo and Solid Edge flows coexist, folder imports require `--flow` because both use
-`.asm`; the chosen Kind determines the format. The own-files intake remains limited to
-its separately listed formats and checks; recipe support does not add decoder support.
+`.asm`; the chosen Kind determines the format. The own-files intake accepts unknown formats too; recipe support does not add decoder support.
 
 ### Drawings
 
@@ -436,7 +452,8 @@ design); repeatable `dxf` fields carry one DXF per sheet (up to 50) or one `.zip
 text (not exploded), AutoCAD 2000 or 2018 DXF (`pairs::DXF_SETTINGS`, shown on the form).
 Text DXF must show `SECTION` in its first kilobyte (binary DXF its sentinel), a zip must start
 `PK\3\4`, and the PDF `%PDF-`. Two files with the same name are refused, and part, DXF, or PDF
-files sent without a drawing are refused.
+fields sent without a drawing are refused (except glTF buffers). Standalone DXF and PDF
+files go in `native` and are accepted as unknown-format designs.
 
 Drawings are identified by signature only (OLE for `idw`, `AC10` for `dwg`, `#UGC:` for `drw`,
 `V5_CFV2` for `catdrawing`; SolidWorks drawings are taken as sent), with reason `drawing,
@@ -457,8 +474,11 @@ A nested zip of DXF sheets stays whole and can serve as the sheet set.
 
 The upload streams to disk; background unpacking and pairing show `unpacking`, then
 `done` or `failed` with a message. **Nothing is lost:** the original zip is always kept,
-even when unpacking fails. Every successfully unpacked file is downloadable; ambiguous,
-unknown, invalid, and lone files are listed as **kept, not paired** with a reason.
+even when unpacking fails. Allowed unpacked files are downloadable; ambiguous or incomplete
+sets are listed as **kept, not paired** with a reason. A lone file of any allowed format becomes
+a design, including an unknown extension. Every member is checked by the shared program/script
+policy before extraction. Blocked members are not extracted and are listed as
+**blocked: program or script**; the rest of the bundle is kept. The original zip remains private.
 Unsafe paths and symlinks fail unpacking. OS metadata is skipped. Limits are 5000 ZIP
 entries, 32 MiB of directory metadata, and 4 GiB uncompressed total (and per entry), also bounded by remaining storage.
 The 5 GiB volunteer allowance includes the zip plus all unpacked files.
@@ -573,7 +593,8 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
 
 - `POST /api/bot/pairs`: multipart fields `native` (required, one file), `step`
   (optional, one file), `consent` (`private` by default or `cc0`), `note` (optional),
-  and `discord_user_id` (required string of 17 to 20 digits). No program or version fields.
+  `source_program` (optional free text, at most 120 characters), and `discord_user_id`
+  (required string of 17 to 20 digits). No detected program or version override fields.
   Returns 201, or 200 for the same submitter's existing native SHA-256, with
   the full card row described below.
   Duplicate native files from the same submitter return 200 with the normal row body
@@ -590,6 +611,9 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   The own-files form uses the same handling and shows a sentence explaining the result.
   Rejection returns 400, 413 (file too large), or 429 (rate limit), with
   `{"error":"plain sentence"}`. No files are retained on rejection.
+- `GET /api/bot/formats`: returns `{"formats":[...]}` from the shared table, with each entry
+  containing `program`, `extensions`, `aliases`, and `readers`. Bot rows carry `source_program`,
+  not this catalogue. An empty `readers` list means no automatic reader.
 - `GET /api/bot/pairs/<id>`: returns the full card row. An optional
   `?discord_user_id=<id>` must match the submitter for Discord rows; a mismatch returns
   404. Omitting it allows staff card reads, including portal rows.
@@ -617,7 +641,7 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   limit; stored STEP bytes count toward a portal volunteer's storage limit.
 
 The full card row, shared by POST intake, GET, list, and attach-STEP, contains all of:
-`id`, `program`, `version`, `has_step`, `native_name`, `native_size`, `step_name`,
+`id`, `program`, `source_program`, `version`, `has_step`, `native_name`, `native_size`, `step_name`,
 `step_size`, `step_schema`, `note`, `consent`, `source`, `status`, `reason`,
 `discord_user_id`, `portal_login`, `github_username`, `created_at`, `checked_at`,
 `cadmpeg_rev`, `preview_ready`, `metrics`, `drawing` (true when the row has DXF sheets),
@@ -653,10 +677,13 @@ with compression or bitfields are skipped. Images are never downscaled.
 ## Checker pairs API
 
 `fixture-check` is the separate one-shot worker for this API. It checks 20 new rows per run;
-`--recheck` also lists partial and failed rows. Its private system user downloads files over
+`--recheck` also lists partial, failed, and unknown rows. Its private system user downloads files over
 loopback, verifies hashes, runs bounded cadmpeg checks and measurements, and posts sanitized
 numeric results without opening the portal store. See [Pair intake and checking](DEPLOY.md#pair-intake-and-checking)
 for one-time setup, the owner-created token, timers, and public synthetic analysis.
+
+An extension with no registered reader is reported as status `unknown`, reason `unknown format`,
+without downloading it or invoking a reader.
 
 A STEP with no exact solids (tessellated only) is reported by the checker with status
 `partial` and reason `tessellated STEP: no exact geometry to compare`.
@@ -676,7 +703,7 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
 - `GET /api/check/pairs?status=new`: returns `{"pairs":[...]}` with only `id`,
   `program`, `version`, `native_ext`, `native_sha256`, `native_size`, `has_step`,
   `step_sha256`, `step_schema`, and `created` per row. Status may be `new`, `checked`, `pass`, `partial`,
-  or `fail`; default `new`. No submitter or note is included.
+  `fail`, or `unknown`; default `new`. No submitter or note is included.
 - `GET /api/check/pairs/<id>/native` and `/step`: stream the stored file as
   `application/octet-stream`, with an attachment filename and `Cache-Control: no-store`.
   Unknown rows and absent STEP files return 404.
@@ -688,7 +715,7 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
   show both submitted filenames and an admin-only preview link when one is present.
 - `POST /api/check/pairs/<id>/status`: JSON such as
   `{"status":"pass","reason":"Opens correctly.","cadmpeg_rev":"0.6.3","metrics":{"volume":123.4},"losses":["color"]}`.
-  Status must be `new` (requeue), `checked`, `pass`, `partial`, or `fail`. Reason is one line, at most
+  Status must be `new` (requeue), `checked`, `pass`, `partial`, `fail`, or `unknown`. Reason is one line, at most
   300 characters. `cadmpeg_rev` is a nonempty one-line revision or version, at most 200
   characters. Metrics is an object of at most 50 numeric values, with key lengths at most
   100 characters; strings, nulls, and objects as values are rejected. Losses is at most

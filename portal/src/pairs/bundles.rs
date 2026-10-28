@@ -91,6 +91,9 @@ async fn receive_budget(
     {
         let key = field.name().unwrap_or("").to_string();
         if let Some(name) = field.file_name() {
+            if crate::upload_policy::blocked(name, &[], &[]) {
+                return Err(bad(&crate::upload_policy::message(&clean_name(name))));
+            }
             if key != "bundle" || upload.is_some() || extension(name) != "zip" {
                 return Err(bad("Send one .zip in the bundle field."));
             }
@@ -125,6 +128,9 @@ async fn receive_budget(
                     budget.charge(chunk.len() as i64)?;
                 }
                 head.extend_from_slice(&chunk[..chunk.len().min(4 - head.len())]);
+                if crate::upload_policy::blocked(&name, &head, &[]) {
+                    return Err(bad(&crate::upload_policy::message(&name)));
+                }
                 if head.len() == 4 && !zip_signature(&head) {
                     return Err(bad("The bundle is not a ZIP file (PK signature missing)."));
                 }
@@ -312,6 +318,7 @@ pub(super) fn recover(st: Arc<AppState>) -> Result<(), Error> {
 
 pub(super) struct Entry {
     pub(super) original: String,
+    pub(super) blocked: bool,
     pub(super) file: File,
 }
 fn zip_error(_: zip::result::ZipError) -> Error {
@@ -451,6 +458,31 @@ pub(super) fn unpack(path: &FsPath, dest: &FsPath, budget: u64) -> Result<Vec<En
     if archive.len() > MAX_ENTRIES {
         return Err(bad("A bundle may contain at most 5000 entries."));
     }
+    // Validate glTF companions first, regardless of ZIP order. A renamed program must not
+    // authorize extraction of a .bin buffer (or consume the budget for allowed members).
+    let mut companions = Vec::new();
+    for i in 0..archive.len() {
+        let mut item = archive.by_index(i).map_err(zip_error)?;
+        if extension(item.name()) != "gltf" || item.is_dir() {
+            continue;
+        }
+        let Some(enclosed) = item.enclosed_name() else {
+            continue;
+        };
+        if enclosed.components().any(|c| c.as_os_str() == "__MACOSX") {
+            continue;
+        }
+        let name = enclosed.to_string_lossy().to_string();
+        let mut head = Vec::new();
+        Read::by_ref(&mut item)
+            .take(1024)
+            .read_to_end(&mut head)
+            .map_err(|_| bad("Could not read the ZIP entry header."))?;
+        if !crate::upload_policy::blocked(&name, &head, &[]) {
+            companions.push(name);
+        }
+    }
+    let companion_names: Vec<&str> = companions.iter().map(String::as_str).collect();
     std::fs::create_dir(dest)?;
     let mut entries = Vec::new();
     let mut total = 0;
@@ -475,21 +507,6 @@ pub(super) fn unpack(path: &FsPath, dest: &FsPath, budget: u64) -> Result<Vec<En
         {
             continue;
         }
-        if item.size() > MAX_UNPACKED || item.size() > budget - total {
-            return Err(bad(
-                "Unpacked ZIP exceeds 4 GB or your remaining 5 GB storage limit.",
-            ));
-        }
-        let path = dest.join(entries.len().to_string());
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut out = std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .mode(0o600)
-            .open(&path)?;
-        let declared = item.size();
-        let (size, hash, head) = copy_entry(&mut item, &mut out, declared, budget - total)?;
-        total += size;
         let original = enclosed.to_string_lossy().to_string();
         let name = enclosed
             .file_name()
@@ -497,8 +514,36 @@ pub(super) fn unpack(path: &FsPath, dest: &FsPath, budget: u64) -> Result<Vec<En
             .to_string_lossy()
             .to_string();
         let ext = extension(&name);
+        let path = dest.join(entries.len().to_string());
+        let mut prefix = Vec::new();
+        Read::by_ref(&mut item)
+            .take(1024)
+            .read_to_end(&mut prefix)
+            .map_err(|_| bad("Could not read the ZIP entry header."))?;
+        let blocked = crate::upload_policy::blocked(&original, &prefix, &companion_names);
+        let (size, hash, head) = if blocked {
+            (0, String::new(), prefix)
+        } else {
+            if item.size() > MAX_UNPACKED || item.size() > budget - total {
+                return Err(bad(
+                    "Unpacked ZIP exceeds 4 GB or your remaining 5 GB storage limit.",
+                ));
+            }
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut out = std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(&path)?;
+            let declared = item.size();
+            let mut input = std::io::Cursor::new(prefix).chain(&mut item);
+            let copied = copy_entry(&mut input, &mut out, declared, budget - total)?;
+            total += copied.0;
+            copied
+        };
         entries.push(Entry {
             original,
+            blocked,
             file: File {
                 name,
                 path,
@@ -509,6 +554,21 @@ pub(super) fn unpack(path: &FsPath, dest: &FsPath, budget: u64) -> Result<Vec<En
                 head: head[..head.len().min(1024)].to_vec(),
             },
         });
+    }
+    let allowed_names: Vec<String> = entries
+        .iter()
+        .filter(|e| !e.blocked)
+        .map(|e| e.original.clone())
+        .collect();
+    let allowed_names: Vec<&str> = allowed_names.iter().map(String::as_str).collect();
+    for entry in &mut entries {
+        if !entry.blocked
+            && crate::upload_policy::blocked(&entry.original, &entry.file.head, &allowed_names)
+        {
+            std::fs::remove_file(&entry.file.path)?;
+            entry.blocked = true;
+            entry.file.size = 0;
+        }
     }
     Ok(entries)
 }
@@ -697,7 +757,7 @@ fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
     };
     let size: i64 = entries.iter().map(|e| e.file.size).sum();
     // Inventory is durable before pairing; any subsequent failure still leaves downloads.
-    let mut summary = json!({"paired":[],"files":entries.iter().enumerate().map(|(i,e)|json!({"id":i,"name":e.original,"reason":"kept, not paired: processing pending"})).collect::<Vec<_>>()});
+    let mut summary = json!({"paired":[],"files":entries.iter().enumerate().map(|(i,e)|json!({"id":i,"name":e.original,"reason":if e.blocked { "blocked: program or script" } else { "kept, not paired: processing pending" }})).collect::<Vec<_>>()});
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -756,6 +816,9 @@ pub(super) fn stem(entry: &Entry) -> String {
 pub(super) fn groups(entries: &[Entry]) -> Vec<Vec<usize>> {
     let mut local = BTreeMap::<(String, String), Vec<usize>>::new();
     for (i, e) in entries.iter().enumerate() {
+        if e.blocked {
+            continue;
+        }
         local
             .entry((
                 FsPath::new(&e.original)
@@ -794,10 +857,24 @@ pub(super) fn classify(entries: &[Entry], ids: &[usize]) -> Result<Set, &'static
             .filter(|i| pred(&entries[*i].file.ext))
             .collect::<Vec<_>>()
     };
+    if ids.len() == 2 {
+        let gltf = by(|e| e == "gltf");
+        let buffers = by(|e| e == "bin");
+        if gltf.len() == 1 && buffers.len() == 1 {
+            return Ok(Set {
+                native: gltf[0],
+                step: None,
+                models: buffers,
+                sheets: vec![],
+                pdf: None,
+            });
+        }
+    }
     let mut drawings = by(drawing_ext);
     let sheets = by(|e| matches!(e, "dxf" | "zip"));
     let pdfs = by(|e| e == "pdf");
-    let mut natives = by(native_ext);
+    let mut natives =
+        by(|e| !drawing_ext(e) && !matches!(e, "step" | "stp" | "dxf" | "pdf" | "zip"));
     if drawings.is_empty() && (!sheets.is_empty() || !pdfs.is_empty()) {
         let fusion: Vec<_> = natives
             .iter()
@@ -848,26 +925,32 @@ pub(super) fn classify(entries: &[Entry], ids: &[usize]) -> Result<Set, &'static
         "ambiguous or incomplete set; name drawing, models and exports alike"
     })
 }
-// After folder and cross-folder matching: a CAD file left on its own is a design by itself (the
-// STEP export is optional, as on the single-set form). Never used while grouping, so a CAD file and
-// its STEP in different folders still find each other first.
+// After folder and cross-folder matching, any lone allowed file becomes a design.
+// Never used while grouping, so a design and its STEP in different folders can match first.
 pub(super) fn classify_final(entries: &[Entry], ids: &[usize]) -> Result<Set, &'static str> {
     classify(entries, ids).or_else(|e| match ids {
-        [only]
-            if native_ext(&entries[*only].file.ext) && !drawing_ext(&entries[*only].file.ext) =>
-        {
-            Ok(Set {
-                native: *only,
-                step: None,
-                models: vec![],
-                sheets: vec![],
-                pdf: None,
-            })
-        }
+        [only] => Ok(Set {
+            native: *only,
+            step: None,
+            models: vec![],
+            sheets: vec![],
+            pdf: None,
+        }),
         _ => Err(e),
     })
 }
 fn verified(st: &AppState, f: &File) -> Result<(String, Option<String>), Error> {
+    if !native_ext(&f.ext) && !drawing_ext(&f.ext) {
+        return Ok(("unknown format".into(), None));
+    }
+    if !crate::formats::has_reader(&f.ext) && !drawing_ext(&f.ext) {
+        return Ok((
+            crate::formats::format(&f.ext)
+                .map_or("unknown format", |f| f.program)
+                .into(),
+            None,
+        ));
+    }
     if drawing_ext(&f.ext) {
         return drawing_identity(&f.path, &f.ext);
     }
@@ -900,7 +983,13 @@ fn save_set(
         ));
     }
     let native = &entries[set.native].file;
-    let (program, version) = verified(st, native)?;
+    let (program, version) = if drawing_ext(&native.ext) && set.sheets.is_empty() {
+        ("unknown format".into(), None)
+    } else if !set.sheets.is_empty() {
+        verified(st, native)?
+    } else {
+        verified(st, native).unwrap_or_else(|_| ("unknown format".into(), None))
+    };
     let step = set.step.map(|i| &entries[i].file);
     if let Some(f) = step {
         verified(st, f)?;
@@ -1105,7 +1194,9 @@ pub(super) async fn download(st: &AppState, id: i64, file: &str, volunteer: Opti
     } else {
         let n: usize = file.parse().map_err(|_| missing())?;
         let summary: Value = serde_json::from_str(&summary).map_err(|_| missing())?;
-        if summary["files"].get(n).is_none() {
+        if summary["files"].get(n).is_none()
+            || summary["files"][n]["reason"] == "blocked: program or script"
+        {
             return Err(missing());
         }
         (
@@ -1143,6 +1234,7 @@ pub(super) async fn download(st: &AppState, id: i64, file: &str, volunteer: Opti
                 format!("attachment; filename=\"bundle-{id}-{name}\""),
             ),
             (header::CACHE_CONTROL, "no-store".into()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
         ],
         axum::body::Body::from_stream(stream),
     )

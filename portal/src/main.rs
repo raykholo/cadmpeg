@@ -8,11 +8,13 @@ mod booklet;
 mod changes;
 mod check;
 mod db;
+mod formats;
 mod html;
 mod intercom;
 mod pairs;
 mod push;
 mod steps;
+mod upload_policy;
 mod web;
 
 use std::path::PathBuf;

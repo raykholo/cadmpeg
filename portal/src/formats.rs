@@ -1,0 +1,161 @@
+//! Shared intake catalogue and reader dispatch. Extensions are case insensitive.
+use serde::Serialize;
+
+#[derive(Serialize)]
+pub struct Format {
+    pub program: &'static str,
+    pub extensions: &'static [&'static str],
+    pub aliases: &'static [&'static str],
+    pub readers: &'static [&'static str],
+}
+
+pub const FORMATS: &[Format] = &[
+    Format {
+        program: "Fusion",
+        extensions: &["f3d", "f3z"],
+        aliases: &[],
+        readers: &["f3d", "f3z"],
+    },
+    Format {
+        program: "Inventor",
+        extensions: &["ipt", "iam"],
+        aliases: &[],
+        readers: &["ipt", "iam"],
+    },
+    Format {
+        program: "SolidWorks",
+        extensions: &["sldprt", "sldasm"],
+        aliases: &[],
+        readers: &["sldprt"],
+    },
+    Format {
+        program: "FreeCAD",
+        extensions: &["FCStd"],
+        aliases: &[],
+        readers: &["fcstd"],
+    },
+    Format {
+        program: "Creo",
+        extensions: &["prt", "asm"],
+        aliases: &[],
+        readers: &["prt"],
+    },
+    Format {
+        program: "CATIA",
+        extensions: &["CATPart", "CATProduct"],
+        aliases: &[],
+        readers: &["catpart"],
+    },
+    Format {
+        program: "NX",
+        extensions: &["prt"],
+        aliases: &[],
+        readers: &["prt"],
+    },
+    Format {
+        program: "Solid Edge",
+        extensions: &["par", "psm", "asm"],
+        aliases: &[],
+        readers: &[],
+    },
+    Format {
+        program: "Alibre",
+        extensions: &["AD_PRT", "AD_SMP", "AD_ASM"],
+        aliases: &[],
+        readers: &[],
+    },
+    Format {
+        program: "Rhino",
+        extensions: &["3dm"],
+        aliases: &[],
+        readers: &["3dm"],
+    },
+    Format {
+        program: "ACIS",
+        extensions: &["sat", "sab"],
+        aliases: &["smt", "smb"],
+        readers: &["sat", "sab", "smt", "smb"],
+    },
+    Format {
+        program: "STEP",
+        extensions: &["step", "stp"],
+        aliases: &[],
+        readers: &["step", "stp"],
+    },
+    Format {
+        program: "IGES",
+        extensions: &["igs", "iges"],
+        aliases: &[],
+        readers: &["igs", "iges"],
+    },
+    Format {
+        program: "Mesh",
+        extensions: &["gltf", "glb", "stl", "3mf", "obj"],
+        aliases: &[],
+        readers: &[],
+    },
+    Format {
+        program: "Creo View",
+        extensions: &[],
+        aliases: &["pvz"],
+        readers: &["pvz"],
+    },
+];
+
+pub fn format(ext: &str) -> Option<&'static Format> {
+    FORMATS.iter().find(|f| {
+        f.extensions
+            .iter()
+            .chain(f.aliases)
+            .any(|e| e.eq_ignore_ascii_case(ext))
+    })
+}
+
+pub fn has_reader(ext: &str) -> bool {
+    FORMATS
+        .iter()
+        .any(|f| f.readers.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+}
+
+pub fn known_line() -> String {
+    let names = FORMATS
+        .iter()
+        .filter(|f| !f.extensions.is_empty())
+        .map(|f| {
+            if matches!(f.program, "STEP" | "IGES") {
+                f.program.to_string()
+            } else {
+                let extensions = f
+                    .extensions
+                    .iter()
+                    .map(|e| format!(".{e}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("{} ({extensions})", f.program)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!("Known: {names}, or a .zip. Anything else is welcome too.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_line_and_reader_catalogue() {
+        assert_eq!(known_line(), "Known: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), FreeCAD (.FCStd), Creo (.prt, .asm), CATIA (.CATPart, .CATProduct), NX (.prt), Solid Edge (.par, .psm, .asm), Alibre (.AD_PRT, .AD_SMP, .AD_ASM), Rhino (.3dm), ACIS (.sat, .sab), STEP, IGES, Mesh (.gltf, .glb, .stl, .3mf, .obj), or a .zip. Anything else is welcome too.");
+        for f in FORMATS {
+            for ext in f.extensions.iter().chain(f.aliases) {
+                assert!(format(ext).is_some());
+            }
+            for ext in f.readers {
+                assert!(has_reader(ext));
+            }
+        }
+        assert!(!has_reader("newformat"));
+        assert!(has_reader("FCStd"));
+        assert!(has_reader("pvz"));
+    }
+}

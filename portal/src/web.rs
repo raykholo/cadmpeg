@@ -6716,12 +6716,9 @@ mod tests {
             .unwrap()
             .query_row("SELECT bytes_used FROM upload_links", [], |r| r.get(0))
             .unwrap();
-        // Bad native identity, fields, and repeated file fields all fail without receipts or quota leaks.
+        // Bad fields and repeated file fields fail without receipts or quota leaks. A file the
+        // reader can't identify is still taken, as an unknown format.
         for (files, fields) in [
-            (
-                vec![("native", "bad.prt", r#"{"format":"inventor"}"#)],
-                vec![],
-            ),
             (
                 vec![("native", "a.prt", r#"{"format":"creo"}"#)],
                 vec![("discord_user_id", "22345678901234567")],
@@ -7514,7 +7511,7 @@ mod tests {
         crate::pairs::test_process_bundle(&one, 1).unwrap();
         assert!(!one.data_dir.join("pairs/1/old-orphan").exists());
         let (_, before) = bundle_finished(&one, 1).await;
-        assert_eq!(before["paired"].as_array().unwrap().len(), 1);
+        assert_eq!(before["paired"].as_array().unwrap().len(), 2);
         let pair = before["paired"][0]["pair_id"].as_i64().unwrap();
         // Simulate a killed run after inserting a pair and reserving the whole budget.
         one.conn()
@@ -7543,12 +7540,12 @@ mod tests {
         crate::pairs::test_recover_bundles(one.clone()).unwrap();
         let (status, after) = bundle_finished(&two, 1).await;
         assert_eq!(status, "done", "{after}");
-        assert_eq!(after["paired"].as_array().unwrap().len(), 1);
+        assert_eq!(after["paired"].as_array().unwrap().len(), 2);
         assert_eq!(after["files"].as_array().unwrap().len(), 3);
         assert!(after["files"][2]["reason"]
             .as_str()
             .unwrap()
-            .contains("kept, not paired"));
+            .contains("paired"));
         assert!(!one.data_dir.join("bundles/1/files/partial").exists());
         assert!(!one
             .data_dir
@@ -7567,7 +7564,7 @@ mod tests {
                 c.query_row("SELECT COUNT(*) FROM pairs WHERE bundle_id=1", [], |r| r
                     .get::<_, i64>(0))
                     .unwrap(),
-                1
+                2
             );
             assert_eq!(
                 c.query_row("SELECT COUNT(*) FROM pair_files", [], |r| r
@@ -7697,14 +7694,14 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len(),
-            1
+            2
         );
         assert_eq!(
             two.conn()
                 .unwrap()
                 .query_row("SELECT COUNT(*) FROM pairs", [], |r| r.get::<_, i64>(0))
                 .unwrap(),
-            1
+            2
         );
         std::fs::remove_dir_all(&one.data_dir).unwrap();
     }
@@ -7737,12 +7734,12 @@ mod tests {
         );
         let (status, summary) = bundle_finished(&st, 1).await;
         assert_eq!(status, "done", "{summary}");
-        assert_eq!(summary["paired"].as_array().unwrap().len(), 3);
+        assert_eq!(summary["paired"].as_array().unwrap().len(), 4);
         assert_eq!(summary["files"].as_array().unwrap().len(), 10);
         assert!(summary["files"][9]["reason"]
             .as_str()
             .unwrap()
-            .contains("kept, not paired"));
+            .contains("paired"));
         assert_eq!(
             std::fs::read(st.data_dir.join("bundles/1/bundle.zip")).unwrap(),
             zip
@@ -7756,7 +7753,7 @@ mod tests {
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .unwrap();
-            assert_eq!((count, extras), (3, 5));
+            assert_eq!((count, extras), (4, 5));
             let size: i64 = c
                 .query_row("SELECT extracted_size FROM bundles", [], |r| r.get(0))
                 .unwrap();
@@ -8588,7 +8585,7 @@ mod tests {
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(
             pair_json(r).await["error"],
-            "Each file must be at most 300 MB."
+            "big.step exceeds the 300 MB file limit."
         );
         assert!(!st.data_dir.join("pairs/1/step.step").exists());
         assert_eq!(
@@ -9301,6 +9298,7 @@ mod tests {
             "models",
             "sheets",
             "has_pdf",
+            "source_program",
         ];
         assert_eq!(p.as_object().unwrap().len(), expected_keys.len());
         for key in expected_keys {
@@ -9419,16 +9417,301 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn any_format_and_program_policy_on_every_single_set_route() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let v = bot_volunteer(&st, "any-format-helper", None, "");
+        let link = upload_link_path(&st).await;
+        let signin = router(st.clone())
+            .oneshot(
+                axum::http::Request::get(format!("/v/{}/files", v.token))
+                    .header(header::ACCEPT, "text/html")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let cookie = signin.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let routes = [
+            "/api/bot/pairs".to_string(),
+            format!("/v/{}/files", v.token),
+            "/me/files".to_string(),
+            format!("{link}/files"),
+        ];
+        let call = |route: &str, body: Vec<u8>| {
+            router(st.clone()).oneshot(
+                axum::http::Request::post(route)
+                    .header(header::AUTHORIZATION, "Bearer bot-secret")
+                    .header(header::COOKIE, &cookie)
+                    .header(header::ACCEPT, "application/json")
+                    .header(
+                        header::CONTENT_TYPE,
+                        "multipart/form-data; boundary=pairs-boundary",
+                    )
+                    .body(axum::body::Body::from(body))
+                    .unwrap(),
+            )
+        };
+        for (i, route) in routes.iter().enumerate() {
+            let name = format!("future-{i}.newformat");
+            let data = format!("unique design {i}");
+            let mut fields = vec![("source_program", "Future CAD <2027>")];
+            if i == 0 {
+                fields.push(("discord_user_id", "12345678901234567"));
+            }
+            let r = call(
+                route,
+                pair_body(&[("native", &name, &data)], &fields).into_bytes(),
+            )
+            .await
+            .unwrap();
+            assert!(r.status().is_success(), "{route}: {}", r.status());
+            let (program, source): (String, String) = st
+                .conn()
+                .unwrap()
+                .query_row(
+                    "SELECT program,source_program FROM pairs WHERE native_name=?1",
+                    [&name],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!(program, "unknown format");
+            assert_eq!(source, "Future CAD <2027>");
+            let bundle_route = if i == 3 {
+                format!("{link}/bundle")
+            } else {
+                format!("{route}/bundle")
+            };
+            for ext in crate::upload_policy::BLOCKED_EXTENSIONS {
+                let name = format!("program.{}", ext.to_uppercase());
+                let r = call(
+                    route,
+                    pair_body(&[("native", &name, "program")], &fields).into_bytes(),
+                )
+                .await
+                .unwrap();
+                assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{route} {ext}");
+                assert_eq!(
+                    pair_json(r).await["error"],
+                    crate::upload_policy::message(&name)
+                );
+                let r = call(
+                    &bundle_route,
+                    pair_body(&[("bundle", &name, "program")], &[]).into_bytes(),
+                )
+                .await
+                .unwrap();
+                assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{bundle_route} {ext}");
+                assert_eq!(
+                    pair_json(r).await["error"],
+                    crate::upload_policy::message(&name)
+                );
+            }
+            for magic in [
+                b"MZ".as_slice(),
+                b"\x7fELF",
+                b"\xfe\xed\xfa\xce",
+                b"\xfe\xed\xfa\xcf",
+                b"\xce\xfa\xed\xfe",
+                b"\xcf\xfa\xed\xfe",
+                b"\xca\xfe\xba\xbe\0\0\0\x02",
+                b"\xca\xfe\xba\xbe\0\0\0\x3d",
+            ] {
+                let body = pair_body(&[("native", "renamed.cad", "MAGIC")], &fields);
+                let offset = body.find("MAGIC").unwrap();
+                let mut bytes = body.as_bytes()[..offset].to_vec();
+                bytes.extend(magic);
+                bytes.extend(&body.as_bytes()[offset + 5..]);
+                let r = call(route, bytes).await.unwrap();
+                assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{route} {magic:?}");
+            }
+            for (name, data, reason) in [
+                ("empty.cad", "", "empty"),
+                ("buffer.bin", "buffer", "Programs and scripts"),
+            ] {
+                let r = call(
+                    route,
+                    pair_body(&[("native", name, data)], &fields).into_bytes(),
+                )
+                .await
+                .unwrap();
+                assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+                assert!(pair_json(r).await["error"]
+                    .as_str()
+                    .unwrap()
+                    .contains(reason));
+            }
+        }
+        let formats =
+            pair_json(bot_call(&st, "/api/bot/formats", Some("bot-secret"), None).await).await;
+        assert_eq!(
+            formats["formats"],
+            serde_json::to_value(crate::formats::FORMATS).unwrap()
+        );
+        assert_eq!(
+            bot_call(&st, "/api/bot/formats", None, None).await.status(),
+            StatusCode::NOT_FOUND
+        );
+        let rows = pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
+        assert!(rows["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["source_program"] == "Future CAD <2027>"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn standalone_exports_and_gltf_buffers_are_designs() {
+        let st = owner_state();
+        let fields = [("discord_user_id", "12345678901234567")];
+        for (name, data, program) in [
+            ("solo.step", r#"{"format":"step"}"#, "STEP"),
+            ("solo.dxf", "SECTION", "unknown format"),
+            ("solo.pdf", "%PDF-1", "unknown format"),
+            ("no-extension", "design data", "unknown format"),
+        ] {
+            let r = pair_upload(&st, &[("native", name, data)], &fields).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            assert_eq!(pair_json(r).await["program"], program);
+        }
+        let r = pair_upload(
+            &st,
+            &[
+                ("native", "Mesh.bin", "buffer"),
+                ("model", "mesh.gltf", "{}"),
+            ],
+            &fields,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let source = "x".repeat(121);
+        let r = pair_upload(
+            &st,
+            &[("native", "future.cad", "future")],
+            &[
+                ("discord_user_id", "12345678901234567"),
+                ("source_program", &source),
+            ],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        for path in [
+            "/api/check/pairs/1/native".to_string(),
+            format!("/admin/{}/pairs/1/native", st.admin_token),
+        ] {
+            let r = bot_call(&st, &path, Some("check-secret"), None).await;
+            assert_eq!(r.status(), StatusCode::OK);
+            assert_eq!(
+                r.headers()[header::CONTENT_TYPE],
+                "application/octet-stream"
+            );
+            assert_eq!(r.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert!(r.headers()[header::CONTENT_DISPOSITION]
+                .to_str()
+                .unwrap()
+                .starts_with("attachment;"));
+        }
+        let report = r#"{"status":"unknown","reason":"unknown format","cadmpeg_rev":"test","metrics":{},"losses":[]}"#;
+        let r = pair_call(
+            &st,
+            "POST",
+            "/api/check/pairs/2/status",
+            Some("check-secret"),
+            "application/json",
+            axum::body::Body::from(report),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        let unknown = pair_json(
+            bot_call(
+                &st,
+                "/api/check/pairs?status=unknown",
+                Some("check-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(unknown["pairs"].as_array().unwrap().len(), 1);
+        let r = owner_call(&st, "/owner/pairs/2/native", Some("raykholo@github")).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(
+            r.headers()[header::CONTENT_TYPE],
+            "application/octet-stream"
+        );
+        assert_eq!(r.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert!(r.headers()[header::CONTENT_DISPOSITION]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment;"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn bundle_summary_keeps_allowed_files_and_lists_blocked_members() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "blocked-bundle-helper", None, "");
+        let path = format!("/v/{}/files/bundle", v.token);
+        let zip = bundle_zip(&[
+            ("future.xyz", b"design"),
+            ("program.EXE", b"data"),
+            ("renamed.cad", b"MZprogram"),
+            ("mesh.bin", b"buffer"),
+            ("mesh.gltf", b"{}"),
+        ]);
+        assert_eq!(
+            bundle_upload(&st, &path, zip).await.status(),
+            StatusCode::SEE_OTHER
+        );
+        let (status, summary) = bundle_finished(&st, 1).await;
+        assert_eq!(status, "done");
+        for i in [1, 2] {
+            assert_eq!(summary["files"][i]["reason"], "blocked: program or script");
+            assert!(!st.data_dir.join(format!("bundles/1/files/{i}")).exists());
+        }
+        assert_eq!(summary["paired"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row(
+                    "SELECT program FROM pairs WHERE native_name='future.xyz'",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )
+                .unwrap(),
+            "unknown format"
+        );
+        for file in ["zip", "0"] {
+            let path = format!("/admin/{}/bundles/1/{file}", st.admin_token);
+            let r = bot_call(&st, &path, None, None).await;
+            assert_eq!(r.status(), StatusCode::OK);
+            assert_eq!(
+                r.headers()[header::CONTENT_TYPE],
+                "application/octet-stream"
+            );
+            assert_eq!(r.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+            assert!(r.headers()[header::CONTENT_DISPOSITION]
+                .to_str()
+                .unwrap()
+                .starts_with("attachment;"));
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn pairs_reject_bad_intake_and_clean_files() {
         let st = pair_state();
         let native = r#"{"format":"creo"}"#;
         let cases = vec![
             vec![("native", "one.prt", native), ("native", "two.prt", native)],
-            vec![("native", "one.zip", native)],
-            vec![("native", "one.7z", native)],
-            vec![("native", "one.rar", native)],
             vec![("native", "one.exe", native)],
-            vec![("native", "one.ipt", native)],
             vec![("native", "one.prt", native), ("other", "two.prt", native)],
             vec![("native", "one.prt", native), ("step", "one.stp", native)],
             vec![("step", "one.stp", r#"{"format":"step"}"#)],

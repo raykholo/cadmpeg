@@ -41,6 +41,8 @@ pub(super) struct Received {
     pub(super) created: i64,
     pub(super) consent: String,
     pub(super) status: String,
+    /// Bundle members refused as programs or scripts.
+    pub(super) left_out: i64,
 }
 
 pub(super) fn received(
@@ -52,14 +54,15 @@ pub(super) fn received(
     let query = if link.is_some() {
         "SELECT file_name,size,created,consent,CASE WHEN kind='bundle' THEN
             COALESCE((SELECT status FROM bundles b WHERE b.link_id=r.link_id AND b.original_name=r.file_name ORDER BY id DESC LIMIT 1),'received') ELSE
-            COALESCE((SELECT status FROM pairs p WHERE p.link_id=r.link_id AND p.native_name=r.file_name ORDER BY id DESC LIMIT 1),'received') END
+            COALESCE((SELECT status FROM pairs p WHERE p.link_id=r.link_id AND p.native_name=r.file_name ORDER BY id DESC LIMIT 1),'received') END,
+            CASE WHEN kind='bundle' THEN COALESCE((SELECT (SELECT COUNT(*) FROM json_each(COALESCE(b.summary,'{}'),'$.files') WHERE json_extract(value,'$.reason')='blocked: program or script') FROM bundles b WHERE b.link_id=r.link_id AND b.original_name=r.file_name ORDER BY id DESC LIMIT 1),0) ELSE 0 END
             FROM upload_receipts r WHERE link_id=?1 ORDER BY created DESC,id DESC"
     } else {
-        "SELECT name,size,created,consent,status FROM (
+        "SELECT name,size,created,consent,status,left_out FROM (
             SELECT COALESCE(native_name,'CAD file') AS name,native_size+COALESCE(step_size,0)+
                 COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0) AS size,
-                created,consent,status,id,0 AS is_bundle FROM pairs WHERE volunteer_id=?1 AND bundle_id IS NULL
-            UNION ALL SELECT original_name,size,created,consent,status,id,1 FROM bundles WHERE volunteer_id=?1
+                created,consent,status,id,0 AS is_bundle,0 AS left_out FROM pairs WHERE volunteer_id=?1 AND bundle_id IS NULL
+            UNION ALL SELECT original_name,size,created,consent,status,id,1,(SELECT COUNT(*) FROM json_each(COALESCE(b.summary,'{}'),'$.files') WHERE json_extract(value,'$.reason')='blocked: program or script') FROM bundles b WHERE volunteer_id=?1
         ) ORDER BY created DESC,id DESC,is_bundle DESC"
     };
     let mut q = c.prepare(query).map_err(sql)?;
@@ -71,6 +74,7 @@ pub(super) fn received(
                 created: r.get(2)?,
                 consent: r.get(3)?,
                 status: r.get(4)?,
+                left_out: r.get(5)?,
             })
         })
         .map_err(sql)?
@@ -119,7 +123,8 @@ fn received_html(items: &[Received]) -> String {
     let mut html = String::from("<ul class=\"received\">");
     for item in items {
         let status = match item.status.as_str() {
-            "new" | "received" => "received",
+            // "unknown": kept for the team, with no automatic check for its format.
+            "new" | "received" | "unknown" => "received",
             "unpacking" | "queued" | "checking" | "processing" => "checking",
             "failed" | "fail" => "failed",
             _ => "checked",
@@ -137,8 +142,13 @@ fn received_html(items: &[Received]) -> String {
             seconds / 60 % 60,
             seconds % 60
         );
+        let left_out = match item.left_out {
+            0 => String::new(),
+            1 => "<span class=\"received-meta\">1 file left out: programs and scripts can't be sent.</span>".into(),
+            n => format!("<span class=\"received-meta\">{n} files left out: programs and scripts can't be sent.</span>"),
+        };
         html.push_str(&format!(
-            "<li><strong>{}</strong><span class=\"received-meta\">{} · {} · <span data-consent=\"{}\">{consent}</span></span><div class=\"received-status\">{}</div></li>",
+            "<li><strong>{}</strong><span class=\"received-meta\">{} · {} · <span data-consent=\"{}\">{consent}</span></span>{left_out}<div class=\"received-status\">{}</div></li>",
             esc(&item.name), mb(item.size), time_html(&iso, true), esc(&item.consent), status_pill(status),
         ));
     }
@@ -222,6 +232,8 @@ pub(super) fn render(
     message: Option<&str>,
     offer: &str,
 ) -> String {
+    let known = esc(&crate::formats::known_line());
+    let formats = esc(&serde_json::to_string(crate::formats::FORMATS).unwrap_or_default());
     let files = esc(files);
     let bundle = esc(bundle);
     let heading = if volunteer {
@@ -253,13 +265,14 @@ pub(super) fn render(
         .unwrap_or_default();
     shell(
         &format!(
-            r#"{message}<h2 class="intro">{heading}</h2><p class="lead">A CAD file that won’t convert, a design to test, or a whole collection. Send it privately, or share it with everyone.</p>
-<section id="uploader" data-files="{files}" data-bundle="{bundle}" data-drawings="{volunteer}" hidden>
-<button type="button" id="drop-zone"><span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M24 31V9m-8 8 8-8 8 8M10 29v9a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3v-9"/></svg></span><strong>Drop CAD files, STEP exports, or a .zip here, or click to choose</strong><span class="quiet">We’ll match each CAD file with its STEP export.</span></button><input id="file-picker" type="file" multiple hidden>
+            r#"{message}<h2 class="intro">{heading}</h2><p class="lead">A design file that won’t convert, a design to test, or a whole collection. Send it privately, or share it with everyone.</p>
+<section id="uploader" data-files="{files}" data-bundle="{bundle}" data-drawings="{volunteer}" data-formats="{formats}" hidden>
+<button type="button" id="drop-zone"><span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M24 31V9m-8 8 8-8 8 8M10 29v9a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3v-9"/></svg></span><strong>Drop any design file or a .zip here, or click to choose</strong><span class="quiet">We’ll match each design file with its STEP export.</span></button><input id="file-picker" type="file" multiple hidden>
+<p class="quiet known-formats">{known}</p>
 <p class="limits">Up to 300 MB per file, 1.5 GB per .zip, 5 GB in total.</p>
 <ul id="pending" aria-label="Files to send"></ul><form id="send-form">{CHOICE}<button id="send" type="submit">Send</button><span id="queue-status" role="status"></span></form></section>
-<noscript><section class="fallback"><h2>Choose files to send</h2><p>{RULE}</p><form method="post" enctype="multipart/form-data" action="{files}"><label>CAD file or drawing <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label>{drawing_inputs}{CHOICE}<button>Send files</button></form><h2>Send a .zip</h2><form method="post" enctype="multipart/form-data" action="{bundle}"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label>{CHOICE}<button>Send bundle</button></form><p class="limits">Up to 300 MB per file, 1.5 GB per .zip, 5 GB in total.</p></section></noscript>
-<details><summary>File formats and export tips</summary><p>Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), CATIA (.CATPart, .CATProduct), Creo and NX (.prt, .asm, including numbered saves), Creo View (.pvz), Rhino (.3dm), ACIS (.sat, .sab, .smt, .smb), FreeCAD (.FCStd), and IGES (.igs, .iges).</p><p>STEP: AP242 if available, otherwise AP214; solid (B-rep), same units as the design. A STEP needs its CAD file. For a .zip, put each design in its own folder; we unpack and check it in the background. Total storage includes the zip and unpacked files.</p>{drawing}<p>You must have permission to share these files. Upload allowances still apply.</p></details>
+<noscript><section class="fallback"><h2>Choose files to send</h2><p>{RULE}</p><form method="post" enctype="multipart/form-data" action="{files}"><label>Design file <input type="file" name="native" required></label><label>Which program made it, and which version? <input type="text" name="source_program" maxlength="120"></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label>{drawing_inputs}{CHOICE}<button>Send files</button></form><h2>Send a .zip</h2><form method="post" enctype="multipart/form-data" action="{bundle}"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label>{CHOICE}<button>Send bundle</button></form><p class="limits">Up to 300 MB per file, 1.5 GB per .zip, 5 GB in total.</p></section></noscript>
+<details><summary>File formats and export tips</summary><p>{known}</p><p>STEP: AP242 if available, otherwise AP214; solid (B-rep), same units as the design. A STEP can also be sent on its own as a design. For a .zip, put each design in its own folder; we unpack and check it in the background. Total storage includes the zip and unpacked files.</p>{drawing}<p>You must have permission to share these files. Upload allowances still apply.</p></details>
 <section id="received"><h2>Received</h2>{}</section>{footer}"#,
             received_html(received),
         ),
