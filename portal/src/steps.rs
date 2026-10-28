@@ -371,6 +371,15 @@ pub fn title(recipe: &str) -> &'static str {
         "N07" => "Ellipse and lines",
         "N08" => "Full circle",
         "N09" => "Circular segment",
+        "N10" => "Expression length",
+        "N11" => "Spreadsheet width",
+        "N12" => "Placed Part container",
+        "N13" => "Group of Bodies",
+        "N14" => "Body link instance",
+        "N15" => "Two Part containers",
+        "N16" => "Mirrored feature",
+        "N17" => "Multiple transforms",
+        "N18" => "Hidden shape reference",
         _ => "",
     }
 }
