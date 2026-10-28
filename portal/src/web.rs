@@ -6716,7 +6716,7 @@ mod tests {
         use futures_util::StreamExt;
         let head = "--pairs-boundary\r\nContent-Disposition: form-data; name=\"step\"; filename=\"big.step\"\r\n\r\n";
         let chunks = std::iter::once(Ok::<_, std::io::Error>(head.as_bytes().to_vec()))
-            .chain((0..101).map(|_| Ok(vec![b'x'; 1024 * 1024])))
+            .chain((0..301).map(|_| Ok(vec![b'x'; 1024 * 1024])))
             .chain(std::iter::once(Ok(b"\r\n--pairs-boundary--\r\n".to_vec())));
         let r = pair_call(
             &st,
@@ -6730,7 +6730,7 @@ mod tests {
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(
             pair_json(r).await["error"],
-            "Each file must be at most 100 MB."
+            "Each file must be at most 300 MB."
         );
         assert!(!st.data_dir.join("pairs/1/step.step").exists());
         assert_eq!(
@@ -7604,7 +7604,7 @@ mod tests {
         }
         let head="--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"big.prt\"\r\n\r\n";
         let chunks = std::iter::once(Ok::<_, std::io::Error>(head.as_bytes().to_vec()))
-            .chain((0..101).map(|_| Ok(vec![0; 1024 * 1024])))
+            .chain((0..301).map(|_| Ok(vec![0; 1024 * 1024])))
             .chain(std::iter::once(Ok(b"\r\n--pairs-boundary--\r\n".to_vec())));
         let r = pair_call(
             &st,
