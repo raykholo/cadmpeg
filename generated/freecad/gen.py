@@ -1421,7 +1421,8 @@ def record_assembly(d, recipe, variant, text, errors):
 # N recipes are FreeCAD-only. Each range lives in its own module beside this one:
 # n_curves (N01-N09), n_structure (N10-N29), and n_constraints (N30-N49). A module
 # defines build(recipe) and change(d, recipe, variant), and may define
-# omissions() -> {id: reason} and record(d, recipe, variant, text, errors).
+# omissions() -> {id: reason}, record(d, recipe, variant, text, errors), and
+# measure(d, actual) -> actual for additional persisted measurement fields.
 N_MODULES = ((1, 9, 'n_curves'), (10, 29, 'n_structure'), (30, 49, 'n_constraints'))
 
 

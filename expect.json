@@ -3333,6 +3333,789 @@
      "text": "Only the result Body was counted; include the source Body too. Exclude only the SubShapeBinder reference."
     }
    ]
+  },
+  "N30a": {
+   "volume": 192,
+   "bbox": [
+    [
+     4,
+     0,
+     0
+    ],
+    [
+     16,
+     8,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -4,
+       0,
+       0
+      ],
+      [
+       8,
+       8,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N30b instead."
+    }
+   ]
+  },
+  "N30b": {
+   "volume": 192,
+   "bbox": [
+    [
+     -4,
+     0,
+     0
+    ],
+    [
+     8,
+     8,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       16,
+       8,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N30a instead."
+    }
+   ]
+  },
+  "N31a": {
+   "volume": 36,
+   "bbox": [
+    [
+     -5,
+     -4,
+     0
+    ],
+    [
+     1,
+     -1,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       11,
+       -4,
+       0
+      ],
+      [
+       17,
+       -1,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N31b instead."
+    }
+   ]
+  },
+  "N31b": {
+   "volume": 36,
+   "bbox": [
+    [
+     11,
+     -4,
+     0
+    ],
+    [
+     17,
+     -1,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -5,
+       -4,
+       0
+      ],
+      [
+       1,
+       -1,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N31a instead."
+    }
+   ]
+  },
+  "N31c": {
+   "volume": 36,
+   "bbox": [
+    [
+     -5,
+     8,
+     0
+    ],
+    [
+     1,
+     11,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -5,
+       -4,
+       0
+      ],
+      [
+       1,
+       -1,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N31a instead."
+    }
+   ]
+  },
+  "N32a": {
+   "volume": 43.30127018922193,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     8.660254037844386,
+     5,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       -5,
+       0
+      ],
+      [
+       8.660254037844386,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N32b instead."
+    }
+   ]
+  },
+  "N32b": {
+   "volume": 43.30127018922193,
+   "bbox": [
+    [
+     0,
+     -5,
+     0
+    ],
+    [
+     8.660254037844386,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       8.660254037844386,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N32a instead."
+    }
+   ]
+  },
+  "N32c": {
+   "volume": 43.30127018922193,
+   "bbox": [
+    [
+     -5,
+     0,
+     0
+    ],
+    [
+     0,
+     8.660254037844386,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       8.660254037844386,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N32a instead."
+    }
+   ]
+  },
+  "N33a": {
+   "volume": 89.13274122871834,
+   "bbox": [
+    [
+     -2,
+     -2,
+     0
+    ],
+    [
+     10,
+     2,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -18,
+       -2,
+       0
+      ],
+      [
+       -6,
+       2,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N33b instead."
+    }
+   ]
+  },
+  "N33b": {
+   "volume": 89.13274122871834,
+   "bbox": [
+    [
+     -18,
+     -2,
+     0
+    ],
+    [
+     -6,
+     2,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -2,
+       -2,
+       0
+      ],
+      [
+       10,
+       2,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N33a instead."
+    }
+   ]
+  },
+  "N34a": {
+   "volume": 48,
+   "bbox": [
+    [
+     -2,
+     1,
+     0
+    ],
+    [
+     6,
+     7,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -6,
+       1,
+       0
+      ],
+      [
+       2,
+       7,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N34b instead."
+    }
+   ]
+  },
+  "N34b": {
+   "volume": 48,
+   "bbox": [
+    [
+     -6,
+     1,
+     0
+    ],
+    [
+     2,
+     7,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -2,
+       1,
+       0
+      ],
+      [
+       6,
+       7,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N34a instead."
+    }
+   ]
+  },
+  "N35a": {
+   "volume": 131.94689145077132,
+   "bbox": [
+    [
+     -12,
+     -5,
+     0
+    ],
+    [
+     -2,
+     5,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       2,
+       -5,
+       0
+      ],
+      [
+       12,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N35b instead."
+    }
+   ]
+  },
+  "N35b": {
+   "volume": 131.94689145077132,
+   "bbox": [
+    [
+     2,
+     -5,
+     0
+    ],
+    [
+     12,
+     5,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -12,
+       -5,
+       0
+      ],
+      [
+       -2,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N35a instead."
+    }
+   ]
+  },
+  "N36a": {
+   "volume": 56.548667764616276,
+   "bbox": [
+    [
+     -9,
+     -1,
+     0
+    ],
+    [
+     -3,
+     5,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -9,
+       -1,
+       -2
+      ],
+      [
+       -3,
+       5,
+       0
+      ]
+     ],
+     "text": "The signed constraint or direction matches N36b instead."
+    }
+   ]
+  },
+  "N36b": {
+   "volume": 56.548667764616276,
+   "bbox": [
+    [
+     -9,
+     -1,
+     -2
+    ],
+    [
+     -3,
+     5,
+     0
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -9,
+       -1,
+       0
+      ],
+      [
+       -3,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N36a instead."
+    }
+   ]
+  },
+  "N36c": {
+   "volume": 56.548667764616276,
+   "bbox": [
+    [
+     -9,
+     -1,
+     0
+    ],
+    [
+     -3,
+     5,
+     2
+    ]
+   ]
+  },
+  "N37a": {
+   "volume": 16.52472894381831,
+   "bbox": [
+    [
+     0,
+     -8,
+     0
+    ],
+    [
+     2.065591117977289,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -2.065591117977289,
+       -8,
+       0
+      ],
+      [
+       0,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N37b instead."
+    }
+   ]
+  },
+  "N37b": {
+   "volume": 16.52472894381831,
+   "bbox": [
+    [
+     -2.065591117977289,
+     -8,
+     0
+    ],
+    [
+     0,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       -8,
+       0
+      ],
+      [
+       2.065591117977289,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N37a instead."
+    }
+   ]
+  },
+  "N38a": {
+   "volume": 25.132741228718345,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     4,
+     4,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       -4,
+       0
+      ],
+      [
+       4,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N38b instead."
+    }
+   ]
+  },
+  "N38b": {
+   "volume": 25.132741228718345,
+   "bbox": [
+    [
+     0,
+     -4,
+     0
+    ],
+    [
+     4,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N38a instead."
+    }
+   ]
+  },
+  "N39a": {
+   "volume": 113.09733552923255,
+   "bbox": [
+    [
+     -0.21217449048935233,
+     -0.9686269665968861,
+     0
+    ],
+    [
+     10.604479335902617,
+     6.9686269665968865,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -0.21217449048935233,
+       -6.9686269665968865,
+       0
+      ],
+      [
+       10.604479335902617,
+       0.9686269665968861,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N39b instead."
+    }
+   ]
+  },
+  "N39b": {
+   "volume": 113.09733552923255,
+   "bbox": [
+    [
+     -0.21217449048935233,
+     -6.9686269665968865,
+     0
+    ],
+    [
+     10.604479335902617,
+     0.9686269665968861,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -0.21217449048935233,
+       -0.9686269665968861,
+       0
+      ],
+      [
+       10.604479335902617,
+       6.9686269665968865,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N39a instead."
+    }
+   ]
+  },
+  "N40a": {
+   "volume": 96,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     8,
+     6,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       -6,
+       0
+      ],
+      [
+       8,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N40b instead."
+    }
+   ]
+  },
+  "N40b": {
+   "volume": 96,
+   "bbox": [
+    [
+     0,
+     -6,
+     0
+    ],
+    [
+     8,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       8,
+       6,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N40a instead."
+    }
+   ]
   }
  },
  "revisions": {

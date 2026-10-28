@@ -380,6 +380,17 @@ pub fn title(recipe: &str) -> &'static str {
         "N16" => "Mirrored feature",
         "N17" => "Multiple transforms",
         "N18" => "Hidden shape reference",
+        "N30" => "Lines and positional constraints",
+        "N31" => "Signed coordinate distances",
+        "N32" => "Directed line angles",
+        "N33" => "Arc tangency and equality",
+        "N34" => "Symmetry about a line",
+        "N35" => "Radius, diameter, and driven dimensions",
+        "N36" => "Block and pad direction",
+        "N37" => "Signed SnellsLaw ratio",
+        "N38" => "B-spline weights",
+        "N39" => "Ellipse internal alignment",
+        "N40" => "Symmetry about a point",
         _ => "",
     }
 }
