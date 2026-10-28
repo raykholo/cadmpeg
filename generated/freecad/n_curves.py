@@ -13,6 +13,9 @@ Twins retain the saved sketch and Pad; only the named profile input changes.
 # N04: each knot interval is a rotated copy of x=20u-10u²,
 # y=-10+10u², u in [0,1]. Half the integral (x dy-y dx) is
 # 250/3 per quadrant, hence area 1000/3 and bounds [-10,10]².
+# N04c: the clamped spline splits at its knots into quadratic Beziers
+# (P0,P1,M12), (M12,P2,M23), (M23,P3,P4); exact Green integration gives
+# area 950/3, and its extremes stay [-10,10]².
 # N05: with endpoint parameter T, chord x=a*cosh(T), y=±b*sinh(T),
 # integral (a*cosh(T)-a*sqrt(1+(y/b)²)) dy
 # = a*b*(sinh(T)*cosh(T)-T). Bounds x=[a,a*cosh(T)].
@@ -46,8 +49,13 @@ def profile(recipe, variant='a'):
         arc = spline
     elif recipe == 'N04':
         spline = Part.BSplineCurve()
-        spline.buildFromPolesMultsKnots([V(-10, -10), V(10, -10), V(10, 10), V(-10, 10)],
-                                        [1]*5, [0, 1, 2, 3, 4], True, 2)
+        if variant == 'c':
+            # Clamped (non-periodic): the first pole repeated at the end closes it.
+            spline.buildFromPolesMultsKnots([V(-10, -10), V(10, -10), V(10, 10), V(-10, 10), V(-10, -10)],
+                                            [3, 1, 1, 3], [0, 1, 2, 3], False, 2)
+        else:
+            spline.buildFromPolesMultsKnots([V(-10, -10), V(10, -10), V(10, 10), V(-10, 10)],
+                                            [1]*5, [0, 1, 2, 3, 4], True, 2)
         return [spline]
     elif recipe == 'N05':
         end = math.log(3 if variant == 'b' else 2)
@@ -98,9 +106,9 @@ def build(recipe):
 
 
 def change(d, recipe, variant):
-    if variant != 'b':
+    if variant not in ('b', 'c') or (variant == 'c' and recipe != 'N04'):
         raise ValueError(recipe+variant)
-    if recipe == 'N04':
+    if recipe == 'N04' and variant == 'b':
         d.getObject('Pad').Length = 6
     else:
         set_profile(d.getObject('Sketch'), recipe, variant)

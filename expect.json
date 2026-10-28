@@ -4285,6 +4285,23 @@
     ]
    ],
    "differs_from": "a"
+  },
+  "N04c": {
+   "volume": 1583.33,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
   }
  },
  "revisions": {
