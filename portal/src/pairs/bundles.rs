@@ -1046,7 +1046,7 @@ async fn admin_file(State(st): St, Path((token, id, file)): Path<(String, i64, S
     st.admin(&token)?;
     download(&st, id, &file, None).await
 }
-async fn download(st: &AppState, id: i64, file: &str, volunteer: Option<i64>) -> R {
+pub(super) async fn download(st: &AppState, id: i64, file: &str, volunteer: Option<i64>) -> R {
     let (vid, summary, original): (Option<i64>, String, String) = st
         .conn()?
         .query_row(

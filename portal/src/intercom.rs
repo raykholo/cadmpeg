@@ -1067,6 +1067,7 @@ mod tests {
             ai: None,
             bot: None,
             check_token: None,
+            owner_logins: Vec::new(),
             pair_inspector: None,
             admin_token: "a".repeat(64),
             checks: tokio::sync::Semaphore::new(1),

@@ -217,6 +217,13 @@ fn app_state(
         check_token: std::env::var("FIXTURE_CHECK_TOKEN")
             .ok()
             .filter(|s| !s.is_empty()),
+        owner_logins: std::env::var("FH_OWNER_LOGINS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect(),
         admin_token: admin,
         checks: tokio::sync::Semaphore::new(web::MAX_CHECKS),
         wake_cmd: std::env::var_os("FH_WAKE_CMD")

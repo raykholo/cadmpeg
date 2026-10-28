@@ -676,3 +676,32 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
   100 characters; strings, nulls, and objects as values are rejected. Losses is at most
   50 one-line strings of at most 200 characters each. Returns 204, 400 for invalid input,
   or 404 for an unknown row. These updates never publish files.
+
+## Owner submissions
+
+Set `FH_OWNER_LOGINS=raykholo@github` in `/etc/fixture-portal.env` (comma-separated
+Tailscale login names) and restart both portal instances. Set `FH_ADMIN_BASE_URL`
+to the tailnet-only base, e.g. `https://fixtures.<tailnet>.ts.net:8443`.
+
+Open `/owner/pairs` for submissions newest first, 50 per page. Query filters are
+`status`, `program`, `consent`, and `route`, with `page=1` by default. Route values
+are `discord`, `link`, `portal`, and `bundle`. Discord rows are labeled
+“DM drop / /sendfile”: the stored intake source does not distinguish those two.
+Bundles appear separately with status and file counts, 50 per page, independent of
+submission filters. Each submission links to `/owner/pairs/<id>` with metadata,
+checker metrics, all pair files and its originating bundle's original zip and files.
+The preview slot serves an existing PNG at `/owner/pairs/<id>/preview`, or 404 when
+absent; it does not generate a preview.
+
+Bot pair response rows include `view_url` pointing to
+`<FH_ADMIN_BASE_URL>/owner/pairs/<id>`. View links contain no token or secret and
+are safe to include in Discord cards. Opening one still requires the owner gate:
+exactly one `Tailscale-User-Login` header supplied by tailnet `tailscale serve`, with
+its value in `FH_OWNER_LOGINS`. Missing/wrong identities or an empty list receive
+404; no other header or existing portal credential grants access.
+
+Funnel :443 reaches the public Caddy site, which 404s owner paths and receives no
+identity header from Funnel. Tailnet-only :8443 goes through Serve and Caddy to the
+whole portal, retaining Serve's identity header. Keep the portal and Caddy on
+loopback and :8443 excluded from Funnel; see [DEPLOY.md](DEPLOY.md#owner-submission-pages).
+Owner pages and attachment downloads send `Cache-Control: no-store`.
