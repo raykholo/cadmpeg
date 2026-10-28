@@ -68,6 +68,10 @@ The booklet has a Creo section with the matching tool for each step. If a step h
 
 The booklet has a CATIA section with the matching tool for each step. If a step has no exact match, use the closest tool and add a note when you drop the file. Each CATIA V5 release is its own set: from 3DEXPERIENCE, export each file as a CATIA V5 file (CATPart, or CATProduct for assemblies) to the release you picked, named as the portal shows (P01a.CATPart).
 
+## Notes: NX
+
+The booklet has an NX section with the matching tool for each step. If an option differs, add a note when you drop the file. Each NX release is its own set, checked by hand. Start from the Model template in millimetres; save parts and assemblies alike as .prt (P01a.prt, A01a.prt), with component files beside the assembly. Choose your release, for example NX 2412, and keep the recipe's coordinates as written.
+
 ## Not in the portal yet
 
 Some of the programs you listed don't have a section in the portal yet, so pick from the apps it shows. We'll say in the server when more are added.
