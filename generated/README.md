@@ -1,14 +1,14 @@
-These CC0-1.0 fixtures were made in FreeCAD from the P, A, S, and portable F
-recipes in [the booklet](../recipes.html), version 1.23. Each version directory
-contains native `.FCStd` documents and a schema-1 `manifest.json`. The generator,
-runner, verifier, and generated files are dedicated to CC0. The manifests list
+These CC0-1.0 fixtures were made in FreeCAD from the P, A, S, portable F, and
+FreeCAD-only N recipes in [the booklet](../recipes.html), version 1.30. Each version
+directory contains native `.FCStd` documents and a schema-1 `manifest.json`. The
+generator, runner, verifier, and generated files are dedicated to CC0. The manifests list
 every supported fixture and give reasons for every omitted recipe or twin.
 
-| FreeCAD | P parts | F parts | S parts | A assemblies | Total |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 0.21.2 | 30 | 45 | 30 | 0 | 105 |
-| 1.0.2 | 30 | 45 | 30 | 16 | 121 |
-| 1.1.4 | 30 | 47 | 30 | 16 | 123 |
+| FreeCAD | P parts | F parts | S parts | A assemblies | N parts | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.21.2 | 30 | 45 | 30 | 0 | 61 | 166 |
+| 1.0.2 | 30 | 45 | 30 | 16 | 61 | 182 |
+| 1.1.4 | 30 | 47 | 30 | 16 | 61 | 184 |
 
 Run from the repository root:
 
@@ -128,6 +128,7 @@ assembly measurement and limit additions:
   `expected`, `measured`, and `check`. Base fixtures have null parent and change;
   twin changes preserve the booklet's plain text.
 - Part `expected` has `volume_mm3`, `bbox_mm`, and `flat_mm`, including nulls.
+  N-series `expected` also has recipe-derived `solids` and `visible_bodies`.
   Assembly `expected` has `bbox_mm`, plus `volume_mm3` if provided in the key.
   Bounds are `[minimum, maximum]` XYZ coordinates. Individual null coordinates
   are unchecked. Answer-key `size` checks use measured extents directly.
@@ -135,6 +136,13 @@ assembly measurement and limit additions:
   `vertices`, `features`, `sketches`, and `parameters`. F16b/c aggregate two
   Bodies; F24 contains three native patterned solids. Measurements are rounded
   to eight decimal places.
+- N-series `measured` also has `area_mm2` (total surface area of counted
+  solids), `visible_bodies`, and `bodies` in document order. Each body or link
+  instance lists `name`, `label`, `type`, `visible`, and `volume_mm3`; global
+  placement is applied. Hidden Bodies still count in geometry; visibility uses
+  the object and its enclosing groups and Parts. Binders and helpers are excluded.
+  Solid and visible-body counts are checked against `expected` after reopening;
+  area is measured only, with no expected value.
 - `features` lists native `kind`, `name`, and `label` in Body group order,
   including nested transformations. `sketches` lists `name`, attached `support`,
   `geometry` count, `constraints` count, solver `dof`, and counts `by_type`.

@@ -2729,6 +2729,1516 @@
    "volume": 60000,
    "differs_from": "a"
   },
+  "N01a": {
+   "volume": 3141.592653589793,
+   "bbox": [
+    [
+     -20,
+     -10,
+     0
+    ],
+    [
+     20,
+     10,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N01b": {
+   "volume": 3141.592653589793,
+   "bbox": [
+    [
+     -18.027756377319946,
+     -13.228756555322953,
+     0
+    ],
+    [
+     18.027756377319946,
+     13.228756555322953,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -20,
+       -10,
+       0
+      ],
+      [
+       20,
+       10,
+       5
+      ]
+     ],
+     "text": "The major axis was left along X."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N02a": {
+   "volume": 285.3981633974483,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     20,
+     10,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 785.3981633974483,
+     "text": "The arc was closed through the centre instead of with its chord."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N02b": {
+   "volume": 2856.1944901923453,
+   "bbox": [
+    [
+     -20,
+     -10,
+     0
+    ],
+    [
+     20,
+     10,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 285.3981633974483,
+     "text": "The short arc was retained instead of its complement."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N09a": {
+   "volume": 142.69908169872414,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     10,
+     10,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 392.69908169872417,
+     "text": "The arc was closed through the centre instead of with its chord."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N09b": {
+   "volume": 1428.0972450961726,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 142.69908169872414,
+     "text": "The short arc was retained instead of its complement."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N03a": {
+   "volume": 666.6666666666666,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     20,
+     10,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N03b": {
+   "volume": 666.6666666666666,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     20,
+     10,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N04a": {
+   "volume": 1666.6666666666667,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N04b": {
+   "volume": 2000,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     6
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N05a": {
+   "volume": 61.088204860013676,
+   "bbox": [
+    [
+     10,
+     -3.75,
+     0
+    ],
+    [
+     12.5,
+     3.75,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N05b": {
+   "volume": 280.90248338852814,
+   "bbox": [
+    [
+     10,
+     -6.666666666666666,
+     0
+    ],
+    [
+     16.66666666666667,
+     6.666666666666666,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N06a": {
+   "volume": 426.6666666666667,
+   "bbox": [
+    [
+     0,
+     -8,
+     0
+    ],
+    [
+     8.0,
+     8,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N06b": {
+   "volume": 213.33333333333334,
+   "bbox": [
+    [
+     0,
+     -8,
+     0
+    ],
+    [
+     4.0,
+     8,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N07a": {
+   "volume": 3570.796326794897,
+   "bbox": [
+    [
+     -20,
+     -10,
+     0
+    ],
+    [
+     20,
+     10,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N07b": {
+   "volume": 3963.4954084936207,
+   "bbox": [
+    [
+     -20,
+     -10,
+     0
+    ],
+    [
+     25,
+     10,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N08a": {
+   "volume": 1570.7963267948967,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N08b": {
+   "volume": 2261.9467105846506,
+   "bbox": [
+    [
+     -12,
+     -12,
+     0
+    ],
+    [
+     12,
+     12,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N10a": {
+   "volume": 16000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     40,
+     20,
+     20
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N10b": {
+   "volume": 25000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     50,
+     20,
+     25
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N11a": {
+   "volume": 6000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     30,
+     20,
+     10
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N11b": {
+   "volume": 9000,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     45,
+     20,
+     10
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N12a": {
+   "volume": 1000,
+   "bbox": [
+    [
+     77,
+     22,
+     5
+    ],
+    [
+     97,
+     32,
+     10
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N12b": {
+   "volume": 1000,
+   "bbox": [
+    [
+     97,
+     22,
+     5
+    ],
+    [
+     117,
+     32,
+     10
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N13a": {
+   "volume": 2000,
+   "bbox": [
+    [
+     2,
+     3,
+     0
+    ],
+    [
+     42,
+     23,
+     5
+    ]
+   ],
+   "solids": 2,
+   "visible_bodies": 2
+  },
+  "N13b": {
+   "volume": 2000,
+   "bbox": [
+    [
+     2,
+     3,
+     0
+    ],
+    [
+     42,
+     23,
+     5
+    ]
+   ],
+   "solids": 2,
+   "visible_bodies": 1
+  },
+  "N14a": {
+   "volume": 2000,
+   "bbox": [
+    [
+     2,
+     3,
+     0
+    ],
+    [
+     42,
+     23,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 1000,
+     "text": "Only the source or the link instance was counted; count both once."
+    }
+   ],
+   "solids": 2,
+   "visible_bodies": 2
+  },
+  "N14b": {
+   "volume": 2000,
+   "bbox": [
+    [
+     2,
+     3,
+     0
+    ],
+    [
+     62,
+     23,
+     5
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 1000,
+     "text": "Only the source or the link instance was counted; count both once."
+    }
+   ],
+   "solids": 2,
+   "visible_bodies": 2
+  },
+  "N15a": {
+   "volume": 2000,
+   "bbox": [
+    [
+     102,
+     3,
+     0
+    ],
+    [
+     242,
+     23,
+     5
+    ]
+   ],
+   "solids": 2,
+   "visible_bodies": 2
+  },
+  "N15b": {
+   "volume": 2000,
+   "bbox": [
+    [
+     102,
+     3,
+     0
+    ],
+    [
+     292,
+     23,
+     5
+    ]
+   ],
+   "solids": 2,
+   "visible_bodies": 2
+  },
+  "N16a": {
+   "volume": 5100,
+   "bbox": [
+    [
+     -20,
+     -15,
+     0
+    ],
+    [
+     20,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N16b": {
+   "volume": 5100,
+   "bbox": [
+    [
+     -20,
+     -15,
+     0
+    ],
+    [
+     20,
+     15,
+     10
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N17a": {
+   "volume": 10200,
+   "bbox": [
+    [
+     -20,
+     -30,
+     0
+    ],
+    [
+     20,
+     30,
+     10
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N17b": {
+   "volume": 10500,
+   "bbox": [
+    [
+     -20,
+     -30,
+     0
+    ],
+    [
+     20,
+     30,
+     10
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N18a": {
+   "volume": 1100,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     20,
+     10,
+     9
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 300,
+     "text": "Only the result Body was counted; include the source Body too. Exclude only the SubShapeBinder reference."
+    }
+   ],
+   "solids": 2,
+   "visible_bodies": 2
+  },
+  "N18b": {
+   "volume": 1900,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     20,
+     10,
+     13
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 300,
+     "text": "Only the result Body was counted; include the source Body too. Exclude only the SubShapeBinder reference."
+    }
+   ],
+   "solids": 2,
+   "visible_bodies": 2
+  },
+  "N30a": {
+   "volume": 192,
+   "bbox": [
+    [
+     4,
+     0,
+     0
+    ],
+    [
+     16,
+     8,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -4,
+       0,
+       0
+      ],
+      [
+       8,
+       8,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N30b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N30b": {
+   "volume": 192,
+   "bbox": [
+    [
+     -4,
+     0,
+     0
+    ],
+    [
+     8,
+     8,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       4,
+       0,
+       0
+      ],
+      [
+       16,
+       8,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N30a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N31a": {
+   "volume": 36,
+   "bbox": [
+    [
+     -5,
+     -4,
+     0
+    ],
+    [
+     1,
+     -1,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       11,
+       -4,
+       0
+      ],
+      [
+       17,
+       -1,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N31b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N31b": {
+   "volume": 36,
+   "bbox": [
+    [
+     11,
+     -4,
+     0
+    ],
+    [
+     17,
+     -1,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -5,
+       -4,
+       0
+      ],
+      [
+       1,
+       -1,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N31a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N31c": {
+   "volume": 36,
+   "bbox": [
+    [
+     -5,
+     8,
+     0
+    ],
+    [
+     1,
+     11,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -5,
+       -4,
+       0
+      ],
+      [
+       1,
+       -1,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N31a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N32a": {
+   "volume": 43.30127018922193,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     8.660254037844386,
+     5,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       -5,
+       0
+      ],
+      [
+       8.660254037844386,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N32b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N32b": {
+   "volume": 43.30127018922193,
+   "bbox": [
+    [
+     0,
+     -5,
+     0
+    ],
+    [
+     8.660254037844386,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       8.660254037844386,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N32a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N32c": {
+   "volume": 43.30127018922193,
+   "bbox": [
+    [
+     -5,
+     0,
+     0
+    ],
+    [
+     0,
+     8.660254037844386,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       8.660254037844386,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N32a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N33a": {
+   "volume": 89.13274122871834,
+   "bbox": [
+    [
+     -2,
+     -2,
+     0
+    ],
+    [
+     10,
+     2,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -18,
+       -2,
+       0
+      ],
+      [
+       -6,
+       2,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N33b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N33b": {
+   "volume": 89.13274122871834,
+   "bbox": [
+    [
+     -18,
+     -2,
+     0
+    ],
+    [
+     -6,
+     2,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -2,
+       -2,
+       0
+      ],
+      [
+       10,
+       2,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N33a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N34a": {
+   "volume": 48,
+   "bbox": [
+    [
+     -2,
+     1,
+     0
+    ],
+    [
+     6,
+     7,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -6,
+       1,
+       0
+      ],
+      [
+       2,
+       7,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N34b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N34b": {
+   "volume": 48,
+   "bbox": [
+    [
+     -6,
+     1,
+     0
+    ],
+    [
+     2,
+     7,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -2,
+       1,
+       0
+      ],
+      [
+       6,
+       7,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N34a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N35a": {
+   "volume": 131.94689145077132,
+   "bbox": [
+    [
+     -12,
+     -5,
+     0
+    ],
+    [
+     -2,
+     5,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       2,
+       -5,
+       0
+      ],
+      [
+       12,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N35b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N35b": {
+   "volume": 131.94689145077132,
+   "bbox": [
+    [
+     2,
+     -5,
+     0
+    ],
+    [
+     12,
+     5,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -12,
+       -5,
+       0
+      ],
+      [
+       -2,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N35a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N36a": {
+   "volume": 56.548667764616276,
+   "bbox": [
+    [
+     -9,
+     -1,
+     0
+    ],
+    [
+     -3,
+     5,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -9,
+       -1,
+       -2
+      ],
+      [
+       -3,
+       5,
+       0
+      ]
+     ],
+     "text": "The signed constraint or direction matches N36b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N36b": {
+   "volume": 56.548667764616276,
+   "bbox": [
+    [
+     -9,
+     -1,
+     -2
+    ],
+    [
+     -3,
+     5,
+     0
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -9,
+       -1,
+       0
+      ],
+      [
+       -3,
+       5,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N36a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N36c": {
+   "volume": 56.548667764616276,
+   "bbox": [
+    [
+     -9,
+     -1,
+     0
+    ],
+    [
+     -3,
+     5,
+     2
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N37a": {
+   "volume": 16.52472894381831,
+   "bbox": [
+    [
+     0,
+     -8,
+     0
+    ],
+    [
+     2.065591117977289,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -2.065591117977289,
+       -8,
+       0
+      ],
+      [
+       0,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N37b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N37b": {
+   "volume": 16.52472894381831,
+   "bbox": [
+    [
+     -2.065591117977289,
+     -8,
+     0
+    ],
+    [
+     0,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       -8,
+       0
+      ],
+      [
+       2.065591117977289,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N37a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N38a": {
+   "volume": 25.132741228718345,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     4,
+     4,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       -4,
+       0
+      ],
+      [
+       4,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N38b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N38b": {
+   "volume": 25.132741228718345,
+   "bbox": [
+    [
+     0,
+     -4,
+     0
+    ],
+    [
+     4,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       4,
+       4,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N38a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N39a": {
+   "volume": 113.09733552923255,
+   "bbox": [
+    [
+     -0.21217449048935233,
+     -0.9686269665968861,
+     0
+    ],
+    [
+     10.604479335902617,
+     6.9686269665968865,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -0.21217449048935233,
+       -6.9686269665968865,
+       0
+      ],
+      [
+       10.604479335902617,
+       0.9686269665968861,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N39b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N39b": {
+   "volume": 113.09733552923255,
+   "bbox": [
+    [
+     -0.21217449048935233,
+     -6.9686269665968865,
+     0
+    ],
+    [
+     10.604479335902617,
+     0.9686269665968861,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       -0.21217449048935233,
+       -0.9686269665968861,
+       0
+      ],
+      [
+       10.604479335902617,
+       6.9686269665968865,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N39a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N40a": {
+   "volume": 96,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     8,
+     6,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       -6,
+       0
+      ],
+      [
+       8,
+       0,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N40b instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
+  "N40b": {
+   "volume": 96,
+   "bbox": [
+    [
+     0,
+     -6,
+     0
+    ],
+    [
+     8,
+     0,
+     2
+    ]
+   ],
+   "hints": [
+    {
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       8,
+       6,
+       2
+      ]
+     ],
+     "text": "The signed constraint or direction matches N40a instead."
+    }
+   ],
+   "solids": 1,
+   "visible_bodies": 1
+  },
   "F28a": {
    "volume": 9515.93,
    "bbox": [
@@ -2775,6 +4285,23 @@
     ]
    ],
    "differs_from": "a"
+  },
+  "N04c": {
+   "volume": 1583.33,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     5
+    ]
+   ],
+   "solids": 1,
+   "visible_bodies": 1
   }
  },
  "revisions": {

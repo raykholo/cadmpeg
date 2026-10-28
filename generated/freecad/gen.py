@@ -27,6 +27,7 @@ VERSION = '.'.join(App.Version()[:3])
 OUT = ROOT / 'generated' / ('freecad-' + VERSION)
 TOL = {'length_mm': 0.01, 'volume_rel': 1e-4, 'angle_deg': 0.01}
 KEY = json.loads((ROOT / 'expect.json').read_text())['files']
+BOOKLET = re.search(r'<title>CAD Fixture Recipes v([0-9.]+)</title>', (ROOT / 'recipes.html').read_text())[1]
 V = App.Vector
 C = Sketcher.Constraint
 
@@ -382,7 +383,7 @@ def measure(d):
 
 
 def checks(d, actual, wanted, ident):
-    misses = []
+    misses = n_count_checks(actual, wanted) if ident.startswith('N') else []
     if actual['solids'] != 1 or not d.getObject('Body').Shape.isValid():
         misses.append('expected one valid solid')
     for o in d.Objects:
@@ -713,7 +714,54 @@ def measure_part(d):
                 elif s.isDerivedFrom('PartDesign::Feature'):
                     result['features'].append({'kind': s.TypeId, 'name': s.Name, 'label': s.Label})
         d.recompute()
+    if d.Label.startswith('N'):
+        result = measure_n_results(d, result)
+        measurer = getattr(n_module(d.Label[:3]), 'measure', None)
+        if measurer:
+            result = measurer(d, result)
     return result
+
+
+def global_placement(obj):
+    if hasattr(obj, 'getGlobalPlacement'):
+        return obj.getGlobalPlacement()
+    # App::Link has Placement but no getGlobalPlacement on these releases.
+    parent = next((p for p in obj.Document.Objects
+                   if p.TypeId == 'App::Part' and obj in p.Group), None)
+    return global_placement(parent).multiply(obj.Placement) if parent else obj.Placement
+
+
+def effective_visibility(obj, ancestors=()):
+    """Use persisted object visibility, including enclosing groups and Parts."""
+    if obj in ancestors:
+        return True
+    parents = [p for p in obj.Document.Objects
+               if p.TypeId in ('App::Part', 'App::DocumentObjectGroup')
+               and obj in p.Group]
+    return bool(obj.Visibility) and all(effective_visibility(p, ancestors+(obj,)) for p in parents)
+
+
+def measure_n_results(d, actual):
+    objects = [o for o in d.Objects if o.TypeId in ('PartDesign::Body', 'App::Link')]
+    shapes, bodies = [], []
+    for obj in objects:
+        shape = obj.Shape.copy()
+        # Shape includes the object's own placement; replace it with the
+        # accumulated placement to include enclosing App::Part transforms.
+        shape.Placement = global_placement(obj)
+        shapes.append(shape)
+        bodies.append({'name': obj.Name, 'label': obj.Label, 'type': obj.TypeId,
+                       'visible': effective_visibility(obj),
+                       'volume_mm3': rounded(sum(s.Volume for s in shape.Solids))})
+    actual.update(shape_measure(Part.makeCompound(shapes), topology=True))
+    actual.update(area_mm2=rounded(sum(s.Area for shape in shapes for s in shape.Solids)),
+                  bodies=bodies, visible_bodies=sum(b['visible'] for b in bodies))
+    return actual
+
+
+def n_count_checks(actual, wanted):
+    return ['%s: measured %s, expected %s' % (field, actual[field], wanted[field])
+            for field in ('solids', 'visible_bodies') if actual[field] != wanted[field]]
 
 
 def shape_measure(shape, topology=False):
@@ -762,6 +810,7 @@ def f_omissions():
         'F22': 'Fusion Align and Move/Copy history has no direct PartDesign feature.',
         'F23': 'PartDesign patterns features, not selected boundary faces.',
         'F24': 'A pattern of disconnected bodies is not a direct single-body PartDesign feature.',
+        'F28': 'Fusion component and body visibility is assembly display state; FreeCAD Part and Body visibility is covered by N13.',
         'F04d': 'The native Hole DepthType supports Dimension and ThroughAll, but not a To-face extent.',
         'F15f': 'Native Revolution To-face computation returns an invalid null shape for the YZ limit in these runners.',
         'F20d': 'A native Pad has no Thin Extrude mode; changing the profile to a ring would change the requested history.',
@@ -1222,6 +1271,7 @@ def change_s(d, recipe, variant):
             # The selected top edge is oriented from x=100 toward x=0.
             sheet_property(f, 'gap1', 30)
             sheet_property(f, 'gap2', 20 if variant == 'f' else 10)
+            assert variant in ('f', 'g'), 'unhandled S02 twin ' + variant
     elif recipe == 'S03':
         relief = d.getObject('CornerRelief')
         if variant == 'b':
@@ -1230,8 +1280,15 @@ def change_s(d, recipe, variant):
             sheet_property(relief, 'Size', 5)
         elif variant == 'e':
             sheet_property(f, 'minGap', 0.8)
+        elif variant == 'f':
+            sheet_property(f, 'reliefType', 'Round')
     elif recipe == 'S06':
-        sheet_property(f, 'reliefType', 'Rectangle')
+        # The add-on's defaults (S02a) are a Rectangle relief 0.8 wide; it has no
+        # separate straight shape, so b and c both end on Rectangle.
+        if variant in ('b', 'c'):
+            sheet_property(f, 'reliefType', 'Rectangle')
+        else:
+            sheet_property(f, 'reliefw', 0.8)
     elif recipe == 'S07':
         f = d.getObject('CornerRound')
         if variant == 'b':
@@ -1285,7 +1342,11 @@ def finalize_part(d):
 
 def s_omissions():
     return {
+        'S02h': 'The SheetMetal bend relief depth already defaults to 1, so S02h would be the same document as S02a.',
         'S03c': 'The native SheetMetal corner-relief proxy has Circle, Square, and Sketch modes, but no Tear mode.',
+        'S03f': 'The add-on cuts a bend relief only where a flange is narrower than its edge; these flanges span their edges, so a round bend relief gives the same solid as S03a.',
+        'S06c': 'The add-on has one rectangular relief shape, so S06c would be the same document as S06b.',
+        'S06d': 'The add-on cuts a bend relief only where a flange is narrower than its edge; S02a\'s flange spans its edge, so the relief width alone gives the same solid as S06a.',
         'S04': 'A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit.',
         'S10': 'The add-on has no direct Bend joining the two separate Face features with these unspecified default bend options.',
     }
@@ -1343,7 +1404,10 @@ def close_documents():
 
 def expected_part(ident):
     wanted = KEY.get(ident, {})
-    return {'volume_mm3': wanted.get('volume'), 'bbox_mm': wanted.get('bbox'), 'flat_mm': wanted.get('flat')}
+    result = {'volume_mm3': wanted.get('volume'), 'bbox_mm': wanted.get('bbox'), 'flat_mm': wanted.get('flat')}
+    if ident.startswith('N'):
+        result.update({field: wanted[field] for field in ('solids', 'visible_bodies')})
+    return result
 
 
 def variant_parent(recipe, variant, text):
@@ -1414,6 +1478,47 @@ def record_assembly(d, recipe, variant, text, errors):
     return record
 
 
+# N recipes are FreeCAD-only. Each range lives in its own module beside this one:
+# n_curves (N01-N09), n_structure (N10-N29), and n_constraints (N30-N49). A module
+# defines build(recipe) and change(d, recipe, variant), and may define
+# omissions() -> {id: reason}, record(d, recipe, variant, text, errors), and
+# measure(d, actual) -> actual for additional persisted measurement fields.
+N_MODULES = ((1, 9, 'n_curves'), (10, 29, 'n_structure'), (30, 49, 'n_constraints'))
+
+
+def n_module(recipe):
+    import importlib
+    number = int(recipe[1:3])
+    for low, high, name in N_MODULES:
+        if low <= number <= high:
+            sys.path.insert(0, str(Path(__file__).parent))
+            return importlib.import_module(name)
+    raise RuntimeError('no N module for '+recipe)
+
+
+def build_n(recipe):
+    return n_module(recipe).build(recipe)
+
+
+def change_n(d, recipe, variant):
+    return n_module(recipe).change(d, recipe, variant)
+
+
+def record_n(d, recipe, variant, text, errors):
+    module = n_module(recipe)
+    recorder = getattr(module, 'record', record_part)
+    return recorder(d, recipe, variant, text, errors)
+
+
+def n_omissions():
+    result = {}
+    for recipe in twins('N'):
+        omissions = getattr(n_module(recipe), 'omissions', None)
+        if omissions:
+            result.update(omissions())
+    return result
+
+
 def make_family(recipe, variants, builder, changer, recorder, omissions, manifest, errors):
     for variant, text in variants.items():
         ident = recipe+variant
@@ -1448,7 +1553,7 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
     old_p = {f['id']: f for f in old['fixtures'] if f['id'].startswith('P')}
     manifest = {'schema': 1, 'set': 'freecad-'+VERSION,
                 'freecad': {'version': VERSION, 'build': ' '.join(App.Version()), 'addons': {'SheetMetal': None}},
-                'booklet': '1.23', 'license': 'CC0-1.0', 'tolerance': TOL,
+                'booklet': BOOKLET, 'license': 'CC0-1.0', 'tolerance': TOL,
                 'fixtures': [], 'not_made': []}
     errors = []
     for recipe, variants in sorted(twins().items()):
@@ -1510,6 +1615,17 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
             else:
                 make_family(recipe, variants, build_s, change_s, record_part, s_omit, manifest, errors)
 
+    n_omit = n_omissions()
+    for recipe, variants in sorted(twins('N').items()):
+        if selected and recipe != selected:
+            continue
+        if selected_variant:
+            variants = {v: t for v, t in variants.items() if v == selected_variant}
+        if recipe in n_omit:
+            manifest['not_made'].append({'recipe': recipe, 'reason': n_omit[recipe]})
+        else:
+            make_family(recipe, variants, build_n, change_n, record_n, n_omit, manifest, errors)
+
     if tuple(map(int, App.Version()[:2])) < (1, 0):
         manifest['not_made'].append({'recipe': 'A', 'reason': 'FreeCAD 0.21.2 has no built-in Assembly workbench'})
     else:
@@ -1530,7 +1646,7 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
     if not errors and not selected:
         wanted_files = {f['file'] for f in manifest['fixtures']}
         for path in OUT.glob('*.FCStd'):
-            if path.stem.startswith(('A', 'F', 'S')) and path.name not in wanted_files:
+            if path.stem.startswith(('A', 'F', 'N', 'S')) and path.name not in wanted_files:
                 path.unlink()
     manifest['fixtures'].sort(key=lambda f: f['id'])
     manifest['not_made'].sort(key=lambda f: f['recipe'])
@@ -1549,14 +1665,14 @@ def recipe_jobs(manifest):
     _, sheet_version = sheetmetal_installation()
     manifest['freecad']['addons']['SheetMetal'] = sheet_version
     jobs = []
-    for series in ['P', 'F', 'S', 'A']:
+    for series in ['P', 'F', 'S', 'A', 'N']:
         if series == 'A' and tuple(map(int, App.Version()[:2])) < (1, 0):
             manifest['not_made'].append({'recipe': 'A', 'reason': 'FreeCAD 0.21.2 has no built-in Assembly workbench'})
             continue
         if series == 'S' and sheet_version is None:
             manifest['not_made'].append({'recipe': 'S', 'reason': 'SheetMetal add-on not installed'})
             continue
-        omissions = f_omissions() if series == 'F' else s_omissions() if series == 'S' else a_omissions() if series == 'A' else {
+        omissions = f_omissions() if series == 'F' else s_omissions() if series == 'S' else a_omissions() if series == 'A' else n_omissions() if series == 'N' else {
             'P14': 'P14a and P14b require a 3D polyline sketch. Sketcher is planar; splitting the path across sketches or using a static wire would change the requested editable feature history.'}
         for recipe, variants in sorted(twins(series).items()):
             if recipe in omissions:
@@ -1603,7 +1719,7 @@ def main():
     before_p = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in OUT.glob('P[0-9][0-9][a-z].FCStd')}
     manifest = {'schema': 1, 'set': 'freecad-'+VERSION,
                 'freecad': {'version': VERSION, 'build': ' '.join(App.Version()), 'addons': {'SheetMetal': None}},
-                'booklet': '1.23', 'license': 'CC0-1.0', 'tolerance': TOL, 'fixtures': [], 'not_made': []}
+                'booklet': BOOKLET, 'license': 'CC0-1.0', 'tolerance': TOL, 'fixtures': [], 'not_made': []}
     jobs = recipe_jobs(manifest)
     scratch = Path(tempfile.mkdtemp(prefix='gen-'+VERSION+'-', dir=str(ROOT/'generated/.tmp')))
     errors = []
@@ -1630,7 +1746,7 @@ def main():
     if not errors:
         wanted = {f['file'] for f in manifest['fixtures']}
         for path in OUT.glob('*.FCStd'):
-            if path.stem.startswith(('A', 'F', 'S')) and path.name not in wanted:
+            if path.stem.startswith(('A', 'F', 'N', 'S')) and path.name not in wanted:
                 path.unlink()
     (OUT/'manifest.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n')
     if errors:

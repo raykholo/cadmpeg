@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.30 — 2026-10-28
+- New: a FreeCAD section (N series), made by us in FreeCAD 0.21.2, 1.0.2, and 1.1.4 from the scripting API, so there is nothing to send. N01 to N09: sketch curves (ellipse, arc of ellipse, open and periodic B-splines, hyperbola and parabola arcs, a curve mixed with lines, circle, circular segment). N10 to N18: an expression-driven pad, a spreadsheet alias, a Body in a Part container, a group of two Bodies, a link to a Body, two Parts in one document, Mirrored, MultiTransform, and a hidden SubShapeBinder. N30 to N40: every Sketcher constraint type, with twins that flip one sign or direction.
+
 ## v1.29 — 2026-10-28
 - New for Fusion, high priority: F28, two components without joints, the second holding two bodies. The twins hide the second component, and hide one body inside it while the component stays shown.
 - Drawings: the PDF is optional everywhere. Send each drawing with a DXF of each sheet (or one .zip of them); a PDF is still welcome.
