@@ -362,6 +362,17 @@ pub fn title(recipe: &str) -> &'static str {
         "D05" => "Bracket drawing",
         "D06" => "Plate with a sloped corner",
         "D07" => "Two sheets, scales, and dimensions",
+        "N30" => "Lines and positional constraints",
+        "N31" => "Signed coordinate distances",
+        "N32" => "Directed line angles",
+        "N33" => "Arc tangency and equality",
+        "N34" => "Symmetry about a line",
+        "N35" => "Radius, diameter, and driven dimensions",
+        "N36" => "Block and pad direction",
+        "N37" => "Signed SnellsLaw ratio",
+        "N38" => "B-spline weights",
+        "N39" => "Ellipse internal alignment",
+        "N40" => "Symmetry about a point",
         _ => "",
     }
 }
