@@ -22,7 +22,7 @@ use std::time::SystemTime;
 pub const MAX_CAD_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_SHOT_BYTES: usize = 8 * 1024 * 1024;
 /// Everything one volunteer may store with us (files they send again count too).
-pub const MAX_BYTES_PER_VOLUNTEER: i64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_BYTES_PER_VOLUNTEER: i64 = 5 * 1024 * 1024 * 1024;
 /// Automatic checks that may run at once.
 pub const MAX_CHECKS: usize = 2;
 const MAX_TEXT: usize = 4000;
@@ -751,7 +751,7 @@ fn preview_tags() -> String {
         .to_string();
     let (title, desc) = (
         "CAD Fixture Recipes",
-        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, or CATIA. Each one is checked in seconds and helps test open readers for native CAD files.",
+        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, or NX. Each one is checked in seconds and helps test open readers for native CAD files.",
     );
     format!(
         r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png?v=2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png?v=2"><meta name="theme-color" content="#1f6f5c">"##,
@@ -778,7 +778,7 @@ async fn root(State(st): St) -> Html<String> {
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, and CATIA, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, CATIA, and NX, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
 {booklet}
 <p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></div>"#,
             booklet = booklet_link(&st),
@@ -1440,7 +1440,7 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
             .collect(),
         None => match kind {
             Kind::Fusion => ["F01a", "F01b", "F03a", "F07a", "F10a"],
-            Kind::Inventor | Kind::SolidWorks | Kind::Creo | Kind::Catia => {
+            Kind::Inventor | Kind::SolidWorks | Kind::Creo | Kind::Catia | Kind::Nx => {
                 ["P01a", "P01b", "P03a", "S01a", "A01a"]
             }
         }
@@ -2161,7 +2161,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             ));
             continue;
         }
-        // Inventor, SolidWorks, Creo, and CATIA: each year or release is its own flow.
+        // Inventor, SolidWorks, Creo, CATIA, and NX: each year or release is its own flow.
         let mut years = String::new();
         let mut details = String::new();
         for y in kind.years() {
@@ -2174,7 +2174,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             years.push_str(&format!(
                 r#"<label class="check yearbox"><input type="checkbox" name="{fk}" value="yes" data-year="{fk}"{}> <span>{}{}</span></label>"#,
                 if on { " checked" } else { "" },
-                if kind == Kind::Catia { format!("V5-6R{y}") } else { y.to_string() },
+                if kind == Kind::Catia { format!("V5-6R{y}") } else if kind == Kind::Nx { format!("NX {y}") } else { y.to_string() },
                 kind.release_year(y).filter(|_| kind != Kind::Catia)
                     .map(|ry| format!(r#" <span class="muted">({ry})</span>"#))
                     .unwrap_or_default()
@@ -2187,6 +2187,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
                 ph = match kind {
                     Kind::Inventor => "e.g. 2025.5, build 498",
                     Kind::Creo => "e.g. 12.2.0.0",
+                    Kind::Nx => "e.g. NX 2412",
                     Kind::Catia => "e.g. 3DEXPERIENCE R2024x, saved as V5-6R2024",
                     _ => "e.g. 2024 SP3",
                 },
@@ -2288,7 +2289,7 @@ async fn vol_apps(
     }
     if keys.is_empty() {
         return Err(bad(
-            "Pick at least one app (and, for Inventor or SolidWorks, its year; for Creo or CATIA, its release).",
+            "Pick at least one app (and, for Inventor or SolidWorks, its year; for Creo, CATIA, or NX, its release).",
         ));
     }
     save_apps(&st, v.id, &keys.join(","), &card.to_string())?;
@@ -2502,6 +2503,7 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
                 Kind::Fusion => "Fusion 2705.1.30",
                 Kind::SolidWorks => "SolidWorks 2024 SP3",
                 Kind::Creo => "Creo Parametric 12.2.0.0",
+                Kind::Nx => "NX 2412",
                 Kind::Catia => "3DEXPERIENCE R2024x, saved as V5-6R2024",
             }
         );
@@ -2629,6 +2631,7 @@ fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
             Kind::Fusion => "right-click the body, Properties",
             Kind::SolidWorks => "Evaluate, Mass Properties",
             Kind::Creo => "Analysis, Mass Properties",
+            Kind::Nx => "Analysis, Measure Bodies",
             Kind::Catia => "Measure Inertia (Measure toolbar)",
         };
         parts.push(format!("volume {} mm³ ({where_})", num(v)));
@@ -2825,25 +2828,36 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         // own file) the part it names beside it.
         items.pop();
         if s.app.kind == Kind::Fusion {
-            items.push("Export its sheets from the drawing's Export panel as a PDF and a DXF, then the drawing itself from the web: in the Data Panel, Open on the Web, open the drawing, Export → Fusion Archive.".to_string());
+            items.push("Export its sheets from the drawing's Export panel as a DXF (and a PDF if you like), then the drawing itself from the web: in the Data Panel, Open on the Web, open the drawing, Export → Fusion Archive.".to_string());
         }
         let mut files = vec![name.clone()];
-        for (_, exts) in s.companions() {
-            files.push(format!(
+        let mut optional = Vec::new();
+        for (field, exts) in s.companions() {
+            let file = format!(
                 r#"<b class="mono">{}.{}</b>"#,
                 esc(&p.fid(s)),
                 exts.first().copied().unwrap_or("")
-            ));
+            );
+            if Step::companion_required(field) {
+                files.push(file);
+            } else {
+                optional.push(file);
+            }
         }
         let part = steps::deps(b, s)
             .into_iter()
             .find(|d| !d.is_drawing())
             .filter(|_| s.app.kind != Kind::Fusion);
         items.push(format!(
-            "Put {} in your {folder} folder{}.",
+            "Put {} in your {folder} folder{}{}.",
             and_list(&files),
             part.map(|d| format!(r#", beside <b class="mono">{}</b>"#, esc(&p.name(&d))))
-                .unwrap_or_default()
+                .unwrap_or_default(),
+            if optional.is_empty() {
+                String::new()
+            } else {
+                format!(" ({} too, if you have it)", and_list(&optional))
+            }
         ));
     }
     (goal, items)
@@ -2885,7 +2899,7 @@ fn row_ids(cell: &str) -> Vec<String> {
     out
 }
 
-/// For SolidWorks, Creo, or CATIA: the booklet's tool-mapping rows that this recipe needs.
+/// For SolidWorks, Creo, CATIA, or NX: the booklet's tool-mapping rows that this recipe needs.
 fn map_items(b: &Booklet, kind: Kind, r: &crate::booklet::Recipe) -> Vec<String> {
     const STOP: [&str; 12] = [
         "plane",
@@ -3647,8 +3661,10 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
         name = {
             let mut names = vec![esc(&p.name(&s))];
-            for (_, exts) in s.companions() {
-                names.push(format!("{}.{}", esc(&p.fid(&s)), exts.first().copied().unwrap_or("")));
+            for (field, exts) in s.companions() {
+                if Step::companion_required(field) {
+                    names.push(format!("{}.{}", esc(&p.fid(&s)), exts.first().copied().unwrap_or("")));
+                }
             }
             and_list(&names)
         },
@@ -3687,7 +3703,7 @@ document.getElementById("note-open").onclick=function(){{note.hidden=false;this.
 function extOf(f){{return f.name.toLowerCase().replace(/\.(prt|asm)\.\d+$/,".$1").split(".").pop()||""}}
 function send(list){{if(!list||!list.length||busy)return;var files=Array.prototype.slice.call(list),f=files[0],got=[];
 if(extras.length){{f=files.filter(function(x){{return exts.indexOf(extOf(x))>=0}})[0];
-var miss=!f;extras.forEach(function(c){{var x=files.filter(function(y){{return c[1].indexOf(extOf(y))>=0}})[0];if(x)got.push([c[0],x]);else miss=true}});
+var miss=!f;extras.forEach(function(c){{var x=files.filter(function(y){{return c[1].indexOf(extOf(y))>=0}})[0];if(x)got.push([c[0],x]);else if(c[2])miss=true}});
 if(miss){{err.textContent="Drop the drawing and its exports together ("+[exts].concat(extras.map(function(c){{return c[1]}})).map(function(e){{return "."+e.join(" or .")}}).join(", ")+"): select them all, then drop or choose them.";return}}}}
 var ext=extOf(f);
 if(exts.indexOf(ext)<0){{err.textContent="This screen needs a ."+exts.join(" or .")+" file; that one is ."+ext+".";return}}
@@ -3702,7 +3718,13 @@ return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/
         up = serde_json::to_string(&vurl(&v, &format!("/step/{}/upload", s.key()))).unwrap_or_default(),
         here = serde_json::to_string(&vurl(&v, &format!("/step/{}", s.key()))).unwrap_or_default(),
         exts = serde_json::to_string(&s.extensions()).unwrap_or_default(),
-        extras = serde_json::to_string(&s.companions()).unwrap_or_default(),
+        extras = serde_json::to_string(
+            &s.companions()
+                .iter()
+                .map(|(field, exts)| (*field, *exts, Step::companion_required(field)))
+                .collect::<Vec<_>>()
+        )
+        .unwrap_or_default(),
     ));
 
     Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response())
@@ -3876,12 +3898,15 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
     }
     let mut extras: Vec<(String, Vec<u8>)> = Vec::new();
     for (field, exts) in s.companions() {
-        let (xname, xbytes) = parts.extras.remove(*field).ok_or_else(|| {
-            bad(&format!(
+        let Some((xname, xbytes)) = parts.extras.remove(*field) else {
+            if !Step::companion_required(field) {
+                continue;
+            }
+            return Err(bad(&format!(
                 "Send the drawing's .{} export with it: select all the files together.",
                 exts.join(" or .")
-            ))
-        })?;
+            )));
+        };
         let xext = ext_of(&xname);
         let looks_right = match xext.as_str() {
             "pdf" => xbytes.starts_with(b"%PDF-"),
@@ -3997,6 +4022,14 @@ pub async fn import_folder(
             v.handle, v.apps
         ));
     }
+    if flow.is_none()
+        && apps.iter().any(|a| a.kind == Kind::Nx)
+        && apps.iter().any(|a| a.kind == Kind::Creo)
+    {
+        return Err(
+            "NX and Creo both use .prt; choose the files' app and release with --flow".into(),
+        );
+    }
     let mut files: HashMap<String, std::path::PathBuf> = HashMap::new();
     for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let path = e.map_err(|e| e.to_string())?.path();
@@ -4022,7 +4055,8 @@ pub async fn import_folder(
             .map_or(name.as_str(), |x| x.0)
             .to_string();
         let mut extras = Vec::new();
-        for (_, exts) in s.companions() {
+        let mut missing = false;
+        for (field, exts) in s.companions() {
             if let Some((e, pp)) = exts
                 .iter()
                 .find_map(|e| files.get(&format!("{stem}.{e}")).map(|pp| (*e, pp)))
@@ -4032,9 +4066,11 @@ pub async fn import_folder(
                     e.to_string(),
                     std::fs::read(pp).map_err(|e| format!("{}: {e}", pp.display()))?,
                 ));
+            } else if Step::companion_required(field) {
+                missing = true;
             }
         }
-        if extras.len() < s.companions().len() {
+        if missing {
             out.push(format!(
                 "{}: its exports aren't all beside it, skipped",
                 s.key()
@@ -4179,11 +4215,19 @@ pub async fn store_upload(
     for (e, x) in up.extras {
         std::fs::write(stored.with_extension(e), x).map_err(|e| format!("storage: {e}"))?;
     }
-    // Nothing reads drawings yet: a person looks at the drawing and its PDF.
-    if s.is_drawing() {
+    // Drawings and mapped apps are taken as sent and reviewed by hand. In particular,
+    // NX parts and assemblies share .prt with Creo parts; do not infer the app from it.
+    if s.is_drawing() || s.app.kind.mapped() {
         let outcome = Outcome {
             verdict: Verdict::Unchecked,
-            summary: "Got it. We check drawings by hand for now.".into(),
+            summary: if s.is_drawing() {
+                "Got it. We check drawings by hand for now.".into()
+            } else {
+                format!(
+                    "Got it. We check {} files by hand for now.",
+                    s.app.kind.label()
+                )
+            },
             notes: vec![],
             measured: None,
             internal: String::new(),
@@ -4216,42 +4260,39 @@ pub async fn store_upload(
     .await
     .map_err(|e| format!("check task: {e}"))?;
 
-    let outcome = if s.app.kind.mapped() {
-        Outcome {
+    let outcome = match decoded {
+        Ok((m, log)) => {
+            let (verdict, summary, notes) = if s.is_assembly() {
+                (
+                    Verdict::Unchecked,
+                    "Got it. We check assemblies by hand for now.".to_string(),
+                    vec![],
+                )
+            } else {
+                judge_upload(&*st.conn()?, content, v, s, &m, rev)?
+            };
+            Outcome {
+                verdict,
+                summary,
+                notes,
+                measured: Some(m),
+                internal: log,
+            }
+        }
+        Err(log) if s.is_assembly() => Outcome {
             verdict: Verdict::Unchecked,
-            summary: format!(
-                "Got it. We check {} files by hand for now.",
-                s.app.kind.label()
-            ),
+            summary: "Got it. We check assemblies by hand for now.".into(),
             notes: vec![],
             measured: None,
-            internal: String::new(),
-        }
-    } else {
-        match decoded {
-            Ok((m, log)) => {
-                let (verdict, summary, notes) = if s.is_assembly() {
-                    (Verdict::Unchecked, "Got it. We check assemblies by hand for now.".to_string(), vec![])
-                } else {
-                    judge_upload(&*st.conn()?, content, v, s, &m, rev)?
-                };
-                Outcome { verdict, summary, notes, measured: Some(m), internal: log }
-            }
-            Err(log) if s.is_assembly() => Outcome {
-                verdict: Verdict::Unchecked,
-                summary: "Got it. We check assemblies by hand for now.".into(),
-                notes: vec![],
-                measured: None,
-                internal: log,
-            },
-            Err(log) => Outcome {
-                verdict: Verdict::Unreadable,
-                summary: "Our reader couldn't open this one yet. That's on our side, not yours; we'll look at it. Carry on with the next file.".into(),
-                notes: vec![],
-                measured: None,
-                internal: log,
-            },
-        }
+            internal: log,
+        },
+        Err(log) => Outcome {
+            verdict: Verdict::Unreadable,
+            summary: "Our reader couldn't open this one yet. That's on our side, not yours; we'll look at it. Carry on with the next file.".into(),
+            notes: vec![],
+            measured: None,
+            internal: log,
+        },
     };
     record_upload(st, v, s, &up, &stored, &sha, rev, &outcome)
 }
@@ -5921,6 +5962,555 @@ mod tests {
         st
     }
 
+    fn bundle_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+    async fn bundle_upload(st: &Arc<AppState>, path: &str, zip: Vec<u8>) -> Response {
+        let mut bytes=b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"training.zip\"\r\n\r\n".to_vec();
+        bytes.extend(zip);
+        bytes.extend(b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n<script>alert(1)</script>\r\n--pairs-boundary--\r\n");
+        let chunks = bytes
+            .chunks(97)
+            .map(|c| Ok::<_, std::io::Error>(c.to_vec()))
+            .collect::<Vec<_>>();
+        pair_call(
+            st,
+            "POST",
+            path,
+            None,
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from_stream(futures_util::stream::iter(chunks)),
+        )
+        .await
+    }
+    async fn bundle_finished(st: &AppState, id: i64) -> (String, serde_json::Value) {
+        for _ in 0..500 {
+            let (status, summary): (String, String) = st
+                .conn()
+                .unwrap()
+                .query_row(
+                    "SELECT status,summary FROM bundles WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            if status != "unpacking" {
+                return (status, serde_json::from_str(&summary).unwrap());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("bundle background task did not finish");
+    }
+    fn bundle_copies() -> (Arc<AppState>, Arc<AppState>) {
+        let mut one = pair_state();
+        let state = Arc::get_mut(&mut one).unwrap();
+        let path = state.data_dir.join("portal.db");
+        state.db = Mutex::new(db::open(&path).unwrap());
+        let mut two = crate::app_state(
+            db::open(&path).unwrap(),
+            state.data_dir.clone(),
+            state.admin_token.clone(),
+        )
+        .unwrap();
+        two.pair_inspector = Some(crate::pairs::fixture_inspect);
+        (one, Arc::new(two))
+    }
+    fn pending_bundle(st: &AppState, vid: i64) -> Vec<u8> {
+        let zip = bundle_zip(&[
+            ("Part.prt", br#"{"format":"creo"}"#),
+            ("Part.step", br#"{"format":"step"}"#),
+            ("alone.txt", b"kept"),
+        ]);
+        st.conn().unwrap().execute("INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status) VALUES(1,?1,'training.zip',?2,?3,?4,'unpacking')",rusqlite::params![vid,zip.len() as i64,hex(&Sha256::digest(&zip)),db::now()]).unwrap();
+        std::fs::create_dir_all(st.data_dir.join("bundles/1")).unwrap();
+        std::fs::write(st.data_dir.join("bundles/1/bundle.zip"), &zip).unwrap();
+        zip
+    }
+    #[tokio::test]
+    async fn bundle_recovery_restarts_partial_files_pairs_and_reservation() {
+        let (one, two) = bundle_copies();
+        let v = bot_volunteer(&one, "restart-helper", None, "");
+        let zip = pending_bundle(&one, v.id);
+        std::fs::create_dir_all(one.data_dir.join("pairs/1")).unwrap();
+        std::fs::write(one.data_dir.join("pairs/1/old-orphan"), b"old worker").unwrap();
+        crate::pairs::test_process_bundle(&one, 1).unwrap();
+        assert!(!one.data_dir.join("pairs/1/old-orphan").exists());
+        let (_, before) = bundle_finished(&one, 1).await;
+        assert_eq!(before["paired"].as_array().unwrap().len(), 1);
+        let pair = before["paired"][0]["pair_id"].as_i64().unwrap();
+        // Simulate a killed run after inserting a pair and reserving the whole budget.
+        one.conn()
+            .unwrap()
+            .execute(
+                "UPDATE bundles SET status='unpacking',claimed_at=?1,extracted_size=?2 WHERE id=1",
+                rusqlite::params![db::now() - 3600, MAX_BYTES_PER_VOLUNTEER - zip.len() as i64],
+            )
+            .unwrap();
+        std::fs::write(one.data_dir.join("bundles/1/files/partial"), b"partial").unwrap();
+        std::fs::write(
+            one.data_dir
+                .join("pairs")
+                .join(pair.to_string())
+                .join("partial"),
+            b"partial",
+        )
+        .unwrap();
+        one.conn().unwrap().execute("INSERT INTO pair_files(pair_id,role,seq,name,ext,sha256,size) VALUES(?1,'model',0,'partial','prt','partial-hash',7)",[pair]).unwrap();
+        // A file created before its pair transaction committed is tracked too.
+        std::fs::create_dir_all(one.data_dir.join("pairs/999")).unwrap();
+        std::fs::write(one.data_dir.join("pairs/999/partial"), b"partial").unwrap();
+        std::fs::write(one.data_dir.join("bundles/1/pair-ids/999"), b"").unwrap();
+        crate::pairs::test_recover_bundles(two.clone()).unwrap();
+        // Both copies can scan the same expired row.
+        crate::pairs::test_recover_bundles(one.clone()).unwrap();
+        let (status, after) = bundle_finished(&two, 1).await;
+        assert_eq!(status, "done", "{after}");
+        assert_eq!(after["paired"].as_array().unwrap().len(), 1);
+        assert_eq!(after["files"].as_array().unwrap().len(), 3);
+        assert!(after["files"][2]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("kept, not paired"));
+        assert!(!one.data_dir.join("bundles/1/files/partial").exists());
+        assert!(!one
+            .data_dir
+            .join("pairs")
+            .join(pair.to_string())
+            .join("partial")
+            .exists());
+        assert!(!one.data_dir.join("pairs/999").exists());
+        assert_eq!(
+            std::fs::read(one.data_dir.join("bundles/1/bundle.zip")).unwrap(),
+            zip
+        );
+        {
+            let c = two.conn().unwrap();
+            assert_eq!(
+                c.query_row("SELECT COUNT(*) FROM pairs WHERE bundle_id=1", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+            assert_eq!(
+                c.query_row("SELECT COUNT(*) FROM pair_files", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            let (size, claim): (i64, Option<i64>) = c
+                .query_row("SELECT extracted_size,claimed_at FROM bundles", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+            assert_eq!(claim, None);
+            assert_eq!(db::bytes_for(&c, v.id).unwrap(), zip.len() as i64 + size);
+        }
+        std::fs::remove_dir_all(&one.data_dir).unwrap();
+    }
+    #[tokio::test]
+    async fn bundle_fresh_lease_is_not_recovered_or_processed() {
+        let (one, two) = bundle_copies();
+        let v = bot_volunteer(&one, "fresh-lease", None, "");
+        pending_bundle(&one, v.id);
+        let now = db::now();
+        one.conn()
+            .unwrap()
+            .execute("UPDATE bundles SET claimed_at=?1 WHERE id=1", [now])
+            .unwrap();
+        std::fs::create_dir_all(one.data_dir.join("bundles/1/files")).unwrap();
+        std::fs::write(one.data_dir.join("bundles/1/files/sentinel"), b"active").unwrap();
+        crate::pairs::test_recover_bundles(two.clone()).unwrap();
+        crate::pairs::test_process_bundle(&two, 1).unwrap();
+        assert_eq!(
+            std::fs::read(one.data_dir.join("bundles/1/files/sentinel")).unwrap(),
+            b"active"
+        );
+        let row: (String, i64) = one
+            .conn()
+            .unwrap()
+            .query_row("SELECT status,claimed_at FROM bundles", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(row, ("unpacking".into(), now));
+        assert!(!one.data_dir.join("pairs").exists());
+        std::fs::remove_dir_all(&one.data_dir).unwrap();
+    }
+    #[test]
+    fn bundle_concurrent_copies_process_once_even_if_lease_expires() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        };
+        static INSPECTIONS: AtomicUsize = AtomicUsize::new(0);
+        static BLOCK: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>> = Mutex::new(None);
+        fn inspector(
+            prog: PathBuf,
+            path: PathBuf,
+            ext: String,
+        ) -> Result<(String, Option<String>), crate::pairs::Error> {
+            if ext == "prt" {
+                INSPECTIONS.fetch_add(1, Ordering::SeqCst);
+                let (entered, release) = BLOCK.lock().unwrap().take().unwrap();
+                entered.send(()).unwrap();
+                release
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap();
+            }
+            crate::pairs::fixture_inspect(prog, path, ext)
+        }
+        let (mut one, mut two) = bundle_copies();
+        Arc::get_mut(&mut one).unwrap().pair_inspector = Some(inspector);
+        Arc::get_mut(&mut two).unwrap().pair_inspector = Some(inspector);
+        let v = bot_volunteer(&one, "concurrent-bundle", None, "");
+        pending_bundle(&one, v.id);
+        let (entered, started) = mpsc::channel();
+        let (release, finish) = mpsc::channel();
+        *BLOCK.lock().unwrap() = Some((entered, finish));
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| crate::pairs::test_process_bundle(&one, 1).unwrap());
+            started
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+            // A paused live worker must not be stolen even when its timestamp is stale.
+            two.conn()
+                .unwrap()
+                .execute(
+                    "UPDATE bundles SET claimed_at=?1 WHERE id=1",
+                    [db::now() - 3600],
+                )
+                .unwrap();
+            crate::pairs::test_process_bundle(&two, 1).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                let claimed: i64 = two
+                    .conn()
+                    .unwrap()
+                    .query_row("SELECT claimed_at FROM bundles WHERE id=1", [], |r| {
+                        r.get(0)
+                    })
+                    .unwrap();
+                if claimed >= db::now() - 1 {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "heartbeat did not renew the active worker's lease"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            release.send(()).unwrap();
+            worker.join().unwrap();
+        });
+        assert_eq!(INSPECTIONS.load(Ordering::SeqCst), 1);
+        // A later call for a completed bundle also does no work.
+        crate::pairs::test_process_bundle(&two, 1).unwrap();
+        assert_eq!(INSPECTIONS.load(Ordering::SeqCst), 1);
+        let (status, summary): (String, String) = two
+            .conn()
+            .unwrap()
+            .query_row("SELECT status,summary FROM bundles", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(status, "done");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&summary).unwrap()["paired"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            two.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM pairs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        std::fs::remove_dir_all(&one.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn bundles_stream_pair_keep_download_and_account_storage() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "bundle-helper", None, "");
+        let path = format!("/v/{}/files/bundle", v.token);
+        let zip = bundle_zip(&[
+            (
+                "one/Bracket.f3z",
+                br#"{"format":"f3d","version":"drawing"}"#,
+            ),
+            ("one/Bracket.f3d", b"model"),
+            ("one/Bracket-Sheet1.dxf", b"SECTION"),
+            ("one/Bracket.pdf", b"%PDF-1"),
+            ("two/Base.dwg", b"AC1024drawing"),
+            ("two/Base.ipt", b"model"),
+            ("two/Base_2.dxf", b"SECTION"),
+            ("Pin.prt.3", br#"{"format":"creo"}"#),
+            ("exports/PIN.step", br#"{"format":"step"}"#),
+            ("<lone>.txt", b"keep"),
+            ("__MACOSX/junk", b"skip"),
+        ]);
+        let zip_size = zip.len() as i64;
+        assert_eq!(
+            bundle_upload(&st, &path, zip.clone()).await.status(),
+            StatusCode::SEE_OTHER
+        );
+        let (status, summary) = bundle_finished(&st, 1).await;
+        assert_eq!(status, "done", "{summary}");
+        assert_eq!(summary["paired"].as_array().unwrap().len(), 3);
+        assert_eq!(summary["files"].as_array().unwrap().len(), 10);
+        assert!(summary["files"][9]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("kept, not paired"));
+        assert_eq!(
+            std::fs::read(st.data_dir.join("bundles/1/bundle.zip")).unwrap(),
+            zip
+        );
+        {
+            let c = st.conn().unwrap();
+            let (count, extras): (i64, i64) = c
+                .query_row(
+                    "SELECT COUNT(*),(SELECT COUNT(*) FROM pair_files) FROM pairs WHERE bundle_id=1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((count, extras), (3, 5));
+            let size: i64 = c
+                .query_row("SELECT extracted_size FROM bundles", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(db::bytes_for(&c, v.id).unwrap(), zip_size + size);
+            let html = crate::pairs::admin_html(&st, &c).unwrap();
+            assert!(html.contains("&lt;script&gt;") && html.contains("&lt;lone&gt;"));
+            assert!(!html.contains("<script>alert"));
+        }
+        for (path, expected) in [
+            (format!("/v/{}/bundles/1/9", v.token), StatusCode::OK),
+            (
+                format!("/admin/{}/bundles/1/zip", st.admin_token),
+                StatusCode::OK,
+            ),
+            ("/admin/wrong/bundles/1/zip".into(), StatusCode::NOT_FOUND),
+        ] {
+            assert_eq!(bot_call(&st, &path, None, None).await.status(), expected);
+        }
+        let other = bot_volunteer(&st, "other-helper", None, "");
+        assert_eq!(
+            bot_call(
+                &st,
+                &format!("/v/{}/bundles/1/zip", other.token),
+                None,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            bundle_upload(&st, &path, b"not zip".to_vec())
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let unsafe_zip = bundle_zip(&[("../evil", b"evil")]);
+        assert_eq!(
+            bundle_upload(&st, &path, unsafe_zip.clone()).await.status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(bundle_finished(&st, 2).await.0, "failed");
+        assert_eq!(
+            std::fs::read(st.data_dir.join("bundles/2/bundle.zip")).unwrap(),
+            unsafe_zip
+        );
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE bundles SET extracted_size=?1 WHERE id=1",
+                [MAX_BYTES_PER_VOLUNTEER],
+            )
+            .unwrap();
+        assert_eq!(
+            bundle_upload(&st, &path, zip).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+    #[tokio::test]
+    async fn bundle_upload_checks_file_cap_and_quota_after_streaming() {
+        use axum::extract::FromRequest;
+        let st = pair_state();
+        let v = bot_volunteer(&st, "bundle-limits", None, "");
+        let body=b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"a.zip\"\r\n\r\nPK\x03\x04larger-than-cap\r\n--pairs-boundary--\r\n".to_vec();
+        let req = axum::http::Request::builder()
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let mp = Multipart::from_request(req, &()).await.unwrap();
+        let error = crate::pairs::test_bundle_receive(&st, mp, v.id, 8)
+            .await
+            .err()
+            .unwrap()
+            .into_response();
+        assert_eq!(error.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            std::fs::read_dir(st.data_dir.join("bundles"))
+                .unwrap()
+                .count(),
+            0
+        );
+        // Change usage after the ZIP field, before the final boundary: the commit must recheck.
+        let mut bytes=b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"a.zip\"\r\n\r\n".to_vec();
+        bytes.extend(bundle_zip(&[("one.txt", b"kept")]));
+        bytes.extend(
+            b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n",
+        );
+        let next = st.clone();
+        let chunks = futures_util::stream::iter([Ok::<_, std::io::Error>(bytes)]);
+        let tail = futures_util::stream::once(async move {
+            next.conn().unwrap().execute("INSERT INTO bundles(volunteer_id,original_name,size,sha256,created,status) VALUES(?1,'other.zip',?2,'hash',0,'done')",rusqlite::params![v.id,MAX_BYTES_PER_VOLUNTEER]).unwrap();
+            Ok::<_, std::io::Error>(b"note\r\n--pairs-boundary--\r\n".to_vec())
+        });
+        use futures_util::StreamExt;
+        let req = axum::http::Request::builder()
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .body(axum::body::Body::from_stream(chunks.chain(tail)))
+            .unwrap();
+        let mp = Multipart::from_request(req, &()).await.unwrap();
+        assert_eq!(
+            crate::pairs::test_bundle_receive(&st, mp, v.id, 10000)
+                .await
+                .err()
+                .unwrap()
+                .into_response()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            std::fs::read_dir(st.data_dir.join("bundles"))
+                .unwrap()
+                .count(),
+            0
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn bundle_route_streams_past_single_pair_body_limit_and_bot_guard() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "bundle-bot", None, "");
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE volunteers SET discord_user_id='12345678901234567' WHERE id=?1",
+                [v.id],
+            )
+            .unwrap();
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                "/api/bot/pairs/bundle",
+                None,
+                "multipart/form-data; boundary=pairs-boundary",
+                axum::body::Body::empty()
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let head=b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"discord_user_id\"\r\n\r\n12345678901234567\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"large.zip\"\r\n\r\nPK\x03\x04".to_vec();
+        let data_dir = st.data_dir.clone();
+        let chunks = futures_util::stream::iter(
+            std::iter::once(Ok::<_, std::io::Error>(head))
+                .chain((0..101).map(|_| Ok(vec![0u8; 1024 * 1024]))),
+        );
+        let tail = futures_util::stream::once(async move {
+            // Before sending the closing boundary, bytes must already be on disk.
+            let incoming = std::fs::read_dir(data_dir.join("bundles"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .find(|e| e.file_name().to_string_lossy().starts_with(".incoming-"))
+                .unwrap();
+            assert!(
+                std::fs::metadata(incoming.path().join("bundle.zip"))
+                    .unwrap()
+                    .len()
+                    > 90 * 1024 * 1024
+            );
+            Ok::<_, std::io::Error>(b"\r\n--pairs-boundary--\r\n".to_vec())
+        });
+        use futures_util::StreamExt;
+        let r = pair_call(
+            &st,
+            "POST",
+            "/api/bot/pairs/bundle",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from_stream(chunks.chain(tail)),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::ACCEPTED);
+        assert_eq!(bundle_finished(&st, 1).await.0, "failed");
+        assert!(
+            std::fs::metadata(st.data_dir.join("bundles/1/bundle.zip"))
+                .unwrap()
+                .len()
+                > 100 * 1024 * 1024
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn bundle_schema_migrates_old_pairs_without_double_counting() {
+        let path =
+            std::env::temp_dir().join(format!("bundle-migrate-{:032x}.db", rand::random::<u128>()));
+        let c = db::open(&path).unwrap();
+        db::create_volunteer(&c, "bundle-migrate", "token").unwrap();
+        c.execute_batch("ALTER TABLE pairs DROP COLUMN bundle_id;
+            DROP TABLE bundles;
+            INSERT INTO pairs(volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated)
+            VALUES(1,'portal','Creo','prt','hash',100,0,0);").unwrap();
+        drop(c);
+        let c = db::open(&path).unwrap();
+        assert_eq!(db::bytes_for(&c, 1).unwrap(), 100);
+        let bundle: Option<i64> = c
+            .query_row("SELECT bundle_id FROM pairs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(bundle, None);
+        c.execute_batch("INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status,extracted_size) VALUES(1,1,'zip',200,'ziphash',0,'done',100);
+            UPDATE pairs SET bundle_id=1;").unwrap();
+        assert_eq!(db::bytes_for(&c, 1).unwrap(), 300);
+        c.execute_batch("ALTER TABLE bundles DROP COLUMN claimed_at")
+            .unwrap();
+        drop(c);
+        let c = db::open(&path).unwrap();
+        assert_eq!(db::bytes_for(&c, 1).unwrap(), 300);
+        assert_eq!(
+            c.query_row("SELECT claimed_at FROM bundles", [], |r| r
+                .get::<_, Option<i64>>(0))
+                .unwrap(),
+            None
+        );
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
+
     fn pair_body(files: &[(&str, &str, &str)], fields: &[(&str, &str)]) -> String {
         let mut body = String::new();
         for (name, filename, content) in files {
@@ -7355,6 +7945,7 @@ mod tests {
         }
         for (ext, format, key, version, program) in [
             ("prt", "creo", "version_line", "7.0", "Creo"),
+            ("prt", "nx", "ugii_version", "2412", "NX"),
             ("ipt", "inventor", "rse_db_schema", "31", "Inventor"),
             ("catpart", "catia", "last_save_version", "V5R20", "CATIA"),
             ("sldprt", "sldprt", "sw_version", "2025", "SolidWorks"),
@@ -7439,20 +8030,30 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(ok.status(), StatusCode::SEE_OTHER);
-        let c = st.conn().unwrap();
-        let u = db::uploads_for(&c, v.id)
-            .unwrap()
-            .into_iter()
-            .find(|u| u.step == "inventor-2025:D05a")
-            .unwrap();
-        assert_eq!(u.verdict, "unchecked");
-        let stored = dir.join(&u.stored_path);
-        assert_eq!(std::fs::read(&stored).unwrap(), b"drawing");
-        assert_eq!(
-            std::fs::read(stored.with_extension("pdf")).unwrap(),
-            b"%PDF-1.7 sheet"
-        );
-        assert_eq!(exports_of(&st, &u.stored_path), ["pdf", "dxf"]);
+        {
+            let c = st.conn().unwrap();
+            let u = db::uploads_for(&c, v.id)
+                .unwrap()
+                .into_iter()
+                .find(|u| u.step == "inventor-2025:D05a")
+                .unwrap();
+            assert_eq!(u.verdict, "unchecked");
+            let stored = dir.join(&u.stored_path);
+            assert_eq!(std::fs::read(&stored).unwrap(), b"drawing");
+            assert_eq!(
+                std::fs::read(stored.with_extension("pdf")).unwrap(),
+                b"%PDF-1.7 sheet"
+            );
+            assert_eq!(exports_of(&st, &u.stored_path), ["pdf", "dxf"]);
+        }
+        // The PDF is optional: the drawing and its DXF are enough.
+        let no_pdf = send(&[
+            ("file", "D05a.idw", "drawing"),
+            ("dxf", "D05a.dxf", "0\nSECTION"),
+        ])
+        .await
+        .unwrap();
+        assert_eq!(no_pdf.status(), StatusCode::SEE_OTHER);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7981,7 +8582,7 @@ mod tests {
     }
 
     #[test]
-    fn catia_extensions_and_imports_match_without_case() {
+    fn catia_and_nx_extensions_and_imports_match_without_case() {
         for (name, ext) in [
             ("P01a.CATPart", "catpart"),
             ("p01a.cAtPaRt", "catpart"),
@@ -7994,12 +8595,20 @@ mod tests {
             assert!(s.extensions().contains(&ext_of(name).as_str()));
             assert!(same_name(name, &s.file_name(1)));
         }
+        for id in ["P01a", "S01a", "A02a"] {
+            let step = Step::parse(&format!("nx-2412:{id}")).unwrap();
+            let name = step.file_name(1);
+            assert_eq!(ext_of(&name), "prt");
+            assert!(same_name(&name.to_ascii_lowercase(), &name));
+        }
         assert!(!same_name("P01a.CATPart", "P01a-v2.CATPart"));
         let names: Vec<String> = [
             "P01a.CATPart",
             "p01a-V2.catpart",
             "A02a.CATProduct",
             "A02a-v3.cAtPrOdUcT",
+            "A02a.prt",
+            "A02a-v2.PRT",
         ]
         .into_iter()
         .map(str::to_string)
@@ -8007,6 +8616,7 @@ mod tests {
         let m = import_names(names.iter());
         assert_eq!(m["p01a.catpart"], "p01a-V2.catpart");
         assert_eq!(m["a02a.catproduct"], "A02a-v3.cAtPrOdUcT");
+        assert_eq!(m["a02a.prt"], "A02a-v2.PRT");
     }
 
     #[test]
@@ -8044,6 +8654,98 @@ mod tests {
         assert!(expect_line(Some(&e), Kind::Catia)
             .unwrap()
             .contains("Measure Inertia (Measure toolbar)"));
+    }
+
+    #[test]
+    fn nx_steps_use_the_tool_table_and_release_fields() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "nx-helper", None, "nx-2412,nx-12");
+        let content = st.content();
+        let c = st.conn().unwrap();
+        db::set_setting(&c, &format!("focus_{}", v.id), "P14,A08,A09,S08").unwrap();
+        let p = progress(&c, &content, &v).unwrap();
+        let app = App::from_key("nx-2412").unwrap();
+        assert_eq!(p.next_after(app, None).unwrap().key(), "nx-2412:P14a");
+        assert!(priority_panel(&p, &v).contains("For you"));
+        for (id, tool) in [
+            ("P01a", "Extrude"),
+            ("P11a", "Through Curves"),
+            ("P14a", "Sweep Along Guide"),
+            ("S01a", "Tab"),
+            ("A02a", "Assembly Constraints"),
+            ("A08a", "Arrangements"),
+        ] {
+            let step = Step::parse(&format!("nx-2412:{id}")).unwrap();
+            let (_, items) = step_items(&p, &step, "fixtures");
+            let text = items.join(" ");
+            assert!(
+                text.contains(tool) && text.contains(&step.file_name(1)),
+                "{text}"
+            );
+        }
+        let html = apps_page(&v, "");
+        assert!(html.contains("nx-2412") && html.contains("NX 2412"));
+        assert!(html.contains("placeholder=\"e.g. NX 2412\""));
+        assert!(html.find("name=\"nx-2506\"").unwrap() < html.find("name=\"nx-2412\"").unwrap());
+        let e = Expect {
+            volume: Some(6000.0),
+            ..Default::default()
+        };
+        assert!(expect_line(Some(&e), Kind::Nx)
+            .unwrap()
+            .contains("Analysis, Measure Bodies"));
+        for key in ["nx-2412:P01a", "nx-12:A01a"] {
+            fake_upload(&c, v.id, key);
+        }
+        let data = coverage_data(&c, &content.booklet).unwrap();
+        let nx = data
+            .scoreboard
+            .programs
+            .iter()
+            .find(|p| p.program == "NX")
+            .unwrap();
+        assert_eq!(nx.versions.len(), 2);
+        assert!(nx
+            .versions
+            .iter()
+            .any(|v| v.label == "NX 2412" && v.counts.checked == 1));
+        assert!(nx
+            .versions
+            .iter()
+            .any(|v| v.label == "NX 12" && v.counts.checked == 1));
+    }
+
+    #[tokio::test]
+    async fn nx_import_requires_a_flow_when_creo_shares_prt_and_keeps_nx_identity() {
+        let mut st = bot_state(None);
+        let dir = std::env::temp_dir().join(format!("fx-nx-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&dir).unwrap();
+        Arc::get_mut(&mut st).unwrap().data_dir = dir.join("data");
+        let v = bot_volunteer(&st, "nx-import", None, "creo-13,nx-2412");
+        // No invented NX signature: recipe files are taken as sent for manual review.
+        std::fs::write(dir.join("P01a.prt"), b"NX part as sent").unwrap();
+        std::fs::write(dir.join("A01a.prt"), b"NX assembly as sent").unwrap();
+        let version = st.content().booklet.version.clone();
+        let err = import_folder(&st, &v, &dir, &version, None, None)
+            .await
+            .unwrap_err();
+        assert!(err.contains("--flow"));
+        assert!(db::uploads_for(&st.conn().unwrap(), v.id)
+            .unwrap()
+            .is_empty());
+        import_folder(&st, &v, &dir, &version, None, Some("nx-2412"))
+            .await
+            .unwrap();
+        let uploads = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+        assert_eq!(uploads.len(), 2);
+        for u in uploads {
+            assert!(u.step.starts_with("nx-2412:"));
+            assert_eq!(u.verdict, "unchecked");
+            assert!(u.outcome.contains("We check NX files by hand"));
+            assert!(!u.outcome.contains("Creo"));
+        }
+        assert!(!st.data_dir.join("work").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -8928,6 +9630,49 @@ mod tests {
         assert_eq!(next(&p).as_deref(), Some("P01a"));
         for f in ["P01a", "P03a", "S01a"] {
             fake_upload(&c, v.id, &format!("catia-r2020:{f}"));
+        }
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(next(&p), None);
+        assert_eq!(p.app_done(other_release), 3);
+        assert!(plan_panel(&p, &v).unwrap().contains("all in"));
+        assert_eq!(oxford(&["a".into(), "b".into(), "c".into()]), "a, b, and c");
+    }
+
+    #[test]
+    fn an_nx_plan_uses_one_release_in_full_and_core_files_elsewhere() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "cr", &"3".repeat(64)).unwrap();
+        let mut v = db::volunteer_by_handle(&c, "cr").unwrap().unwrap();
+        db::set_apps(&c, v.id, "nx-2412,nx-2007,nx-12").unwrap();
+        v.apps = "nx-2412,nx-2007,nx-12".into();
+        let plan = Plan {
+            main: "nx-2412".into(),
+            core: vec!["P01a".into(), "P03a".into(), "S01a".into()],
+        };
+        assert_eq!(Plan::parse(&plan.store()), Some(plan.clone()));
+        assert_eq!(Plan::parse("nx-2099|P01a"), None);
+        db::set_setting(&c, &format!("plan_{}", v.id), &plan.store()).unwrap();
+        let other_release = App::from_key("nx-2007").unwrap();
+        let main_release = App::from_key("nx-2412").unwrap();
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(p.app_wanted(other_release).len(), 3);
+        assert!(
+            p.app_wanted(main_release).len() > 50,
+            "every file of the main flow"
+        );
+        let h = plan_panel(&p, &v).unwrap();
+        assert!(h.contains("First, all of NX 2412") && h.contains("NX 2007 and NX 12"));
+        assert!(h.contains("only these 3 files"));
+        // The other flows walk only their core files, then are done.
+        let next = |p: &Progress| p.next_after(other_release, None).map(|s| s.file_id());
+        assert_eq!(next(&p).as_deref(), Some("P01a"));
+        for f in ["P01a", "P03a", "S01a"] {
+            fake_upload(&c, v.id, &format!("nx-2007:{f}"));
         }
         let p = progress(&c, &content, &v).unwrap();
         assert_eq!(next(&p), None);

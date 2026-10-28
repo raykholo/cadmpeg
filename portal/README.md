@@ -16,9 +16,9 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   another twin (made from the wrong file), it's upside down, it's turned 90°, or a twin is identical
   to its `a` (the change didn't save). Assemblies and SolidWorks files are received and checked by hand.
 - **Drawings (D recipes):** a drawing goes in one drop with its exports, kept beside it under the
-  same name: a PDF of its sheets from Inventor (`D05a.idw`) and SolidWorks (`D05a.slddrw`), and
-  a PDF and a DXF (or a `.zip` of one DXF per sheet) from Fusion, whose drawings arrive as a Fusion
-  Archive (`D01a.f3z`). Nothing reads drawings yet, so they are checked by hand; the admin page
+  same name: a DXF of its sheets (or a `.zip` of one DXF per sheet), and a PDF if the volunteer
+  has one (optional), from Inventor (`D05a.idw`), SolidWorks (`D05a.slddrw`), and Fusion, whose
+  drawings arrive as a Fusion Archive (`D01a.f3z`). Nothing reads drawings yet, so they are checked by hand; the admin page
   links each export beside the file, and `delete-upload` removes them with it. D04, the bracket
   the Inventor and SolidWorks drawing shows, is an ordinary part and is checked automatically.
 - **Questions widget** (bottom-right, on every page): a text box plus a screenshot drop zone that
@@ -51,7 +51,7 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   that volunteer's flow, in that order, ahead of the baseline and the high-priority sets; their
   Start here panel lists them marked "For you". `focus HANDLE --clear` ends it.
 - **A volunteer's plan across years or releases:** `fixture-portal plan HANDLE creo-13 P01a P02a …`
-  (or `catia-r2024` for CATIA V5-6R2024)
+  (or `catia-r2024` for CATIA V5-6R2024, or `nx-2412` for NX 2412)
   asks for every file in that one flow first, then only the listed files in each of their other
   flows, made fresh in each. Their page shows "Your plan" in place of Start here, with where to
   go next; the other flows count and walk only those files. `plan HANDLE --clear` ends it.
@@ -143,7 +143,7 @@ named in bold, Fusion's own wording, or the generic one). At `APP NOTES`, insert
 in file order, with blank lines between them. If any program they listed has no matching
 section, add the `## Not in the portal yet` body once after the app notes. Do not repeat
 the volunteer's submitted words. That source covers Inventor, Fusion, SolidWorks, Creo,
-and CATIA, including versions, releases, file names, and checks.
+CATIA, and NX, including versions, releases, file names, and checks.
 
 If the invite fails, the bot replaces `PORTAL LINK` with "Your own link to the portal follows
 in a direct message soon. It signs you in, so please keep it to yourself." The fixtures lead
@@ -256,7 +256,7 @@ intercom page) gets a "Team chat" drawer on every page of their portal: one thre
 kept in the database, with an unread badge, attachments (a screenshot or a CAD file, 50 MB), and a
 small markdown subset (`**bold**`, `` `code` ``, links, "- " lists); everything else is escaped.
 New messages arrive by server-sent events (polling every 15 s if those fail). Limits: 20 messages
-an hour, 4 KB each, attachments count toward the 2 GB per volunteer. Others never see it: every
+an hour, 4 KB each, attachments count toward the 5 GB per volunteer. Others never see it: every
 intercom route answers 404 for them.
 
 The team answers on `/admin/<token>/intercom` or from the command line:
@@ -306,7 +306,10 @@ PDF and take their folder back the same way. Checks every file named like a step
 `F10a.f3z`) in booklet order; a redo saved as `S03a-v2.ipt` counts as S03a, and the highest `-vN`
 wins over older copies in the same folder. Creo's numbered saves (`p01a.prt.3`) count too, the
 newest save winning. CATIA `.CATPart` and `.CATProduct` extensions match without case; use
-`--flow catia-r2024` for V5-6R2024. A drawing needs its exports beside it under the same name
+`--flow catia-r2024` for V5-6R2024. NX parts and assemblies both use `.prt`; use
+`--flow nx-2412` for NX 2412. When a volunteer has both Creo and NX flows, `--flow` is
+required so a `.prt` file goes to the chosen app only. A drawing needs its exports beside it
+under the same name
 (`D05a.pdf`; from Fusion also `D01a.dxf` or `D01a.zip`), or it is skipped. Records each with the booklet version it was made with, and
 with `--keep-note` keeps the ones that don't match, as
 the volunteer would. Files already recorded byte for byte are skipped, so it can run again.
@@ -321,7 +324,7 @@ landing pages show its version and date. Publishing a new booklet is just commit
 
 ## Limits
 
-Uploads up to 50 MB each and 2 GB per volunteer; two automatic checks run at once and the rest
+Uploads up to 50 MB each and 5 GB per volunteer; two automatic checks run at once and the rest
 wait. Every page except the landing page and the booklet PDF needs a volunteer's or the admin's
 64-character link.
 
@@ -342,7 +345,7 @@ runs.
 
 Signed-in volunteers can open **Your own files** at `/me/files` from their progress page.
 One submission is one row: exactly one native CAD file, plus at most one STEP export of
-that same design. No ZIP, 7z, RAR, folders, multiple native files, or other file fields.
+that same design. This single-set form takes no ZIP, 7z, RAR, folders, multiple native files, or other file fields.
 The form uses the same SameSite session cookie protection as the other portal forms.
 Private consent is preselected: only the team sees the files. Public (CC0) consent means
 files may enter the public test collection; publishing remains manual.
@@ -356,7 +359,7 @@ Native extensions, without case sensitivity: `ipt`, `iam`, `f3d`, `f3z`, `sldprt
 `sldasm`, `prt`, `asm`, `catpart`, `catproduct`, `fcstd`, `3dm`, `pvz`, `sat`, `sab`,
 `smt`, `smb`, `igs`, and `iges`. Creo's numbered saves (`p01a.prt.3`, `a01a.asm.2`) count
 as `prt` and `asm`. STEP accepts `step` and `stp`. Each file is limited to 100 MiB (`pairs::MAX_PAIR_BYTES`); each submitter
-may create 10 pairs per rolling 24 hours. Pair files count toward the existing 2 GiB
+may create 10 pairs per rolling 24 hours. Pair files count toward the existing 5 GiB
 per-volunteer cap alongside recipe uploads and intercom attachments. Notes have control
 characters stripped and must then fit on one line of at most 200 characters.
 
@@ -380,6 +383,23 @@ bytes of cadmpeg's `crates/cadmpeg-codec-catia/tests/golden/fixtures/standard_pa
 Assemblies retain a null version and reason `assembly, format not verified`.
 Intake verifies formats; the checker determines whether a STEP represents the same design.
 
+### NX recipe flow
+
+NX is a mapped app, checked by hand, with its own booklet introduction and tool table.
+Each release is a separate set: 2506, 2412, 2406, 2312, 2306, 2212, 2206, 2007, 1980,
+1953, 1926, 1899, 1872, 1847, and 12. Flow keys are `nx-2506`, `nx-2412`, and so on.
+Use these keys with `plan` and folder imports; `focus` works on the same P, S, and A IDs,
+excluding Inventor-only recipes and A09 (no plain named component-visibility representation).
+P14 uses a spatial curve and sweep; A08 uses Arrangements. Progress and the scoreboard
+count each release separately. Both parts and assemblies are `.prt`, including sheet metal.
+Start from the Model template in millimetres; NX is Z up, so keep the written coordinates.
+Read volume at Analysis, Measure Bodies.
+
+Recipe uploads are taken as sent: no NX container signature is asserted. Mapped uploads
+skip the decoder and receive manual review, so `.prt` never selects Creo for an NX recipe.
+The separate own-files intake uses cadmpeg's reported `nx` or `creo` dialect for `.prt`;
+`drawing_identity` handles drawing extensions only and does not classify `.prt`.
+
 ### Drawings
 
 A submission can also be a drawing: Inventor (`idw`, `dwg`), SolidWorks (`slddrw`), Creo
@@ -398,10 +418,50 @@ Drawings are identified by signature only (OLE for `idw`, `AC10` for `dwg`, `#UG
 `V5_CFV2` for `catdrawing`; SolidWorks drawings are taken as sent), with reason `drawing,
 checked by hand`. Parts and sheets keep their own names (a drawing finds its part by name)
 under `pairs/<id>/models/` and `pairs/<id>/sheets/`, the PDF as `pairs/<id>/sheet.pdf`, and
-each is listed in the `pair_files` table. Their bytes count toward the volunteer's 2 GiB cap.
+each is listed in the `pair_files` table. Their bytes count toward the volunteer's 5 GiB cap.
 The checker's list leaves drawings out; the checker and admin download their files as
 `model-N`, `sheet-N`, and `pdf` (numbered from 1 in the order sent), and the admin page links
 each one.
+
+### Bundles
+
+Use **A bundle** on Your own files for **one .zip, up to 1.5 GB** (1536 MiB).
+Put as many designs as needed in it, ideally one folder per design. Name the drawing,
+its native parts, STEP export and DXF sheets alike, for example `Bracket.f3z`,
+`Bracket.f3d`, `Bracket-Sheet1.dxf`, and optionally `Bracket.pdf`. PDFs are always optional.
+A nested zip of DXF sheets stays whole and can serve as the sheet set.
+
+The upload streams to disk; background unpacking and pairing show `unpacking`, then
+`done` or `failed` with a message. **Nothing is lost:** the original zip is always kept,
+even when unpacking fails. Every successfully unpacked file is downloadable; ambiguous,
+unknown, invalid, and lone files are listed as **kept, not paired** with a reason.
+Unsafe paths and symlinks fail unpacking. OS metadata is skipped. Limits are 5000 ZIP
+entries, 32 MiB of directory metadata, and 4 GiB uncompressed total (and per entry), also bounded by remaining storage.
+The 5 GiB volunteer allowance includes the zip plus all unpacked files.
+
+Pairing ignores case and extensions (including numbered Creo/NX saves). DXF/PDF names
+also drop sheet suffixes such as `-Sheet1`, `_Sheet 2`, ` sheet3`, `-1` and `_2`.
+Complete sets within a folder take precedence; remaining files are matched across folders
+only when unambiguous. Drawing sets require DXFs and native models (models optional for
+Fusion archives); native/STEP pairs require exactly one of each. Existing format and sheet
+validators still apply. Bundle sets bypass the single-upload 10-pair daily limit and
+remain private. The admin Pairs view lists bundles and all their downloads too.
+
+`POST /me/files/bundle` accepts multipart `bundle` and optional `note` (200 characters).
+The authenticated bot equivalent is `POST /api/bot/pairs/bundle`, with the same fields
+plus `discord_user_id`, which must already match a portal volunteer. It returns 202 with
+`bundle_id` and `status: "unpacking"`. Bundles and their resulting pairs belong to that
+volunteer. Downloads require that volunteer's session or admin authentication.
+
+Storage: `bundles/<id>/bundle.zip` and `bundles/<id>/files/<index>`; original entry paths
+are recorded in the summary. `bundles` stores original name, size, SHA-256, volunteer,
+created time, status, note, summary JSON and unpacked byte count. `pairs.bundle_id` links
+created sets; their ordinary download paths use hard links, so storage is counted once.
+Backups include the bundles directory. Bundles interrupted by a restart are
+retried at startup and every five minutes. Workers claim a ten-minute database lease,
+renew it every 30 seconds, and hold a shared-data-directory file lock to exclude the
+other server copy even if a live worker stalls. Retries remove partial extracted files
+and this bundle's previous pair rows/downloads, then rebuild them from the original zip.
 
 ## Bot pairs API
 

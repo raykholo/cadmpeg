@@ -248,6 +248,7 @@ async fn run() -> Result<(), String> {
             let listener = tokio::net::TcpListener::bind(&addr)
                 .await
                 .map_err(|e| format!("bind {addr}: {e}"))?;
+            pairs::resume_bundles(state.clone());
             println!("portal on http://{addr}");
             println!("admin: {}/admin/{admin}", admin_base_url());
             for m in state.tools.missing() {
@@ -754,7 +755,7 @@ async fn run() -> Result<(), String> {
             std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
             db::backup_to(&conn, &dest.join("portal.db"))?;
             let mut files = 0;
-            for sub in ["uploads", "shots", "intercom", "pairs"] {
+            for sub in ["uploads", "shots", "intercom", "pairs", "bundles"] {
                 files += copy_tree(&data.join(sub), &dest.join(sub))?;
             }
             println!(
