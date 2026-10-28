@@ -70,7 +70,7 @@ The booklet has a CATIA section with the matching tool for each step. If a step 
 
 ## Notes: NX
 
-NX files are our top ask right now, NX 2412 above all: we have none yet. The booklet has an NX section with the matching tool for each step, and each NX release is its own set. If NX isn't in the portal's app list yet when you open it, it's being added today: your link stays the same, and you can start with Your own files meanwhile.
+NX files are our top ask right now, NX 2412 above all: we have none yet. The booklet has an NX section with the matching tool for each step; if an option differs, add a note when you drop the file. Each NX release is its own set, checked by hand. Start from the Model template in millimetres, save parts and assemblies alike as .prt (P01a.prt, A01a.prt) with component files beside the assembly, and keep the recipe's coordinates as written.
 
 ## Not in the portal yet
 

@@ -51,7 +51,7 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   that volunteer's flow, in that order, ahead of the baseline and the high-priority sets; their
   Start here panel lists them marked "For you". `focus HANDLE --clear` ends it.
 - **A volunteer's plan across years or releases:** `fixture-portal plan HANDLE creo-13 P01a P02a …`
-  (or `catia-r2024` for CATIA V5-6R2024)
+  (or `catia-r2024` for CATIA V5-6R2024, or `nx-2412` for NX 2412)
   asks for every file in that one flow first, then only the listed files in each of their other
   flows, made fresh in each. Their page shows "Your plan" in place of Start here, with where to
   go next; the other flows count and walk only those files. `plan HANDLE --clear` ends it.
@@ -143,7 +143,7 @@ named in bold, Fusion's own wording, or the generic one). At `APP NOTES`, insert
 in file order, with blank lines between them. If any program they listed has no matching
 section, add the `## Not in the portal yet` body once after the app notes. Do not repeat
 the volunteer's submitted words. That source covers Inventor, Fusion, SolidWorks, Creo,
-and CATIA, including versions, releases, file names, and checks.
+CATIA, and NX, including versions, releases, file names, and checks.
 
 If the invite fails, the bot replaces `PORTAL LINK` with "Your own link to the portal follows
 in a direct message soon. It signs you in, so please keep it to yourself." The fixtures lead
@@ -306,7 +306,10 @@ PDF and take their folder back the same way. Checks every file named like a step
 `F10a.f3z`) in booklet order; a redo saved as `S03a-v2.ipt` counts as S03a, and the highest `-vN`
 wins over older copies in the same folder. Creo's numbered saves (`p01a.prt.3`) count too, the
 newest save winning. CATIA `.CATPart` and `.CATProduct` extensions match without case; use
-`--flow catia-r2024` for V5-6R2024. A drawing needs its exports beside it under the same name
+`--flow catia-r2024` for V5-6R2024. NX parts and assemblies both use `.prt`; use
+`--flow nx-2412` for NX 2412. When a volunteer has both Creo and NX flows, `--flow` is
+required so a `.prt` file goes to the chosen app only. A drawing needs its exports beside it
+under the same name
 (`D05a.pdf`; from Fusion also `D01a.dxf` or `D01a.zip`), or it is skipped. Records each with the booklet version it was made with, and
 with `--keep-note` keeps the ones that don't match, as
 the volunteer would. Files already recorded byte for byte are skipped, so it can run again.
@@ -379,6 +382,23 @@ for SolidWorks, `#UGC:1` or `#UGC:2` in the first 1,024 bytes for Creo, and
 bytes of cadmpeg's `crates/cadmpeg-codec-catia/tests/golden/fixtures/standard_part.catpart`.
 Assemblies retain a null version and reason `assembly, format not verified`.
 Intake verifies formats; the checker determines whether a STEP represents the same design.
+
+### NX recipe flow
+
+NX is a mapped app, checked by hand, with its own booklet introduction and tool table.
+Each release is a separate set: 2506, 2412, 2406, 2312, 2306, 2212, 2206, 2007, 1980,
+1953, 1926, 1899, 1872, 1847, and 12. Flow keys are `nx-2506`, `nx-2412`, and so on.
+Use these keys with `plan` and folder imports; `focus` works on the same P, S, and A IDs,
+excluding Inventor-only recipes and A09 (no plain named component-visibility representation).
+P14 uses a spatial curve and sweep; A08 uses Arrangements. Progress and the scoreboard
+count each release separately. Both parts and assemblies are `.prt`, including sheet metal.
+Start from the Model template in millimetres; NX is Z up, so keep the written coordinates.
+Read volume at Analysis, Measure Bodies.
+
+Recipe uploads are taken as sent: no NX container signature is asserted. Mapped uploads
+skip the decoder and receive manual review, so `.prt` never selects Creo for an NX recipe.
+The separate own-files intake uses cadmpeg's reported `nx` or `creo` dialect for `.prt`;
+`drawing_identity` handles drawing extensions only and does not classify `.prt`.
 
 ### Drawings
 
