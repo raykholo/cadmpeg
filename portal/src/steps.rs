@@ -58,7 +58,8 @@ impl Kind {
             Kind::Creo => (4..=13).rev().collect(),
             Kind::Catia => (2012..=2026).rev().collect(),
             Kind::Nx => vec![
-                2506, 2412, 2406, 2312, 2306, 2212, 2206, 2007, 1980, 1953, 1926, 1899, 1872, 1847, 12,
+                2506, 2412, 2406, 2312, 2306, 2212, 2206, 2007, 1980, 1953, 1926, 1899, 1872, 1847,
+                12,
             ],
             Kind::Fusion => vec![],
         }
@@ -87,10 +88,7 @@ impl Kind {
     /// Made from the booklet's Inventor recipes through a table of matching tools, and
     /// checked by hand (no reader for its files yet).
     pub fn mapped(self) -> bool {
-        matches!(
-            self,
-            Kind::SolidWorks | Kind::Creo | Kind::Catia | Kind::Nx
-        )
+        matches!(self, Kind::SolidWorks | Kind::Creo | Kind::Catia | Kind::Nx)
     }
 
     fn groups(self) -> &'static [char] {
@@ -674,10 +672,7 @@ mod tests {
                 assert_eq!(step.file_name(2), format!("{id}-v2.prt"));
             }
             for id in ["A09a", "S08a", "X01a", "F01a", "D01a"] {
-                assert!(!is_valid(
-                    &b,
-                    &Step::parse(&format!("{key}:{id}")).unwrap()
-                ));
+                assert!(!is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()));
             }
         }
         for key in ["nx-13", "nx-2024", "nx-2512", "nx-r2412"] {

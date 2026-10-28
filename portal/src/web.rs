@@ -7481,24 +7481,29 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(ok.status(), StatusCode::SEE_OTHER);
-        let c = st.conn().unwrap();
-        let u = db::uploads_for(&c, v.id)
-            .unwrap()
-            .into_iter()
-            .find(|u| u.step == "inventor-2025:D05a")
-            .unwrap();
-        assert_eq!(u.verdict, "unchecked");
-        let stored = dir.join(&u.stored_path);
-        assert_eq!(std::fs::read(&stored).unwrap(), b"drawing");
-        assert_eq!(
-            std::fs::read(stored.with_extension("pdf")).unwrap(),
-            b"%PDF-1.7 sheet"
-        );
-        assert_eq!(exports_of(&st, &u.stored_path), ["pdf", "dxf"]);
+        {
+            let c = st.conn().unwrap();
+            let u = db::uploads_for(&c, v.id)
+                .unwrap()
+                .into_iter()
+                .find(|u| u.step == "inventor-2025:D05a")
+                .unwrap();
+            assert_eq!(u.verdict, "unchecked");
+            let stored = dir.join(&u.stored_path);
+            assert_eq!(std::fs::read(&stored).unwrap(), b"drawing");
+            assert_eq!(
+                std::fs::read(stored.with_extension("pdf")).unwrap(),
+                b"%PDF-1.7 sheet"
+            );
+            assert_eq!(exports_of(&st, &u.stored_path), ["pdf", "dxf"]);
+        }
         // The PDF is optional: the drawing and its DXF are enough.
-        let no_pdf = send(&[("file", "D05a.idw", "drawing"), ("dxf", "D05a.dxf", "0\nSECTION")])
-            .await
-            .unwrap();
+        let no_pdf = send(&[
+            ("file", "D05a.idw", "drawing"),
+            ("dxf", "D05a.dxf", "0\nSECTION"),
+        ])
+        .await
+        .unwrap();
         assert_eq!(no_pdf.status(), StatusCode::SEE_OTHER);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -9112,10 +9117,7 @@ mod tests {
             "every file of the main flow"
         );
         let h = plan_panel(&p, &v).unwrap();
-        assert!(
-            h.contains("First, all of NX 2412")
-                && h.contains("NX 2007 and NX 12")
-        );
+        assert!(h.contains("First, all of NX 2412") && h.contains("NX 2007 and NX 12"));
         assert!(h.contains("only these 3 files"));
         // The other flows walk only their core files, then are done.
         let next = |p: &Progress| p.next_after(other_release, None).map(|s| s.file_id());
