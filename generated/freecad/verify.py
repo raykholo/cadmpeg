@@ -131,9 +131,9 @@ def verify_in_process(selected_family=None, selected_variant=None, manifest_path
         d.recompute(None, True)
         module = gen.n_module(fixture['recipe']) if ident.startswith('N') else None
         measurer = gen.measure if ident.startswith('P') else gen.measure_part
-        if module:
-            measurer = getattr(module, 'measure', measurer)
         measured = measurer(d)
+        if module:
+            assert not gen.n_count_checks(measured, fixture['expected']), ident+': expected counts differ'
         assert measured == fixture['measured'], ident+': saved measurement differs from manifest'
         checker = gen.sheet_checks if ident.startswith('S') else gen.extended_checks
         if module:
