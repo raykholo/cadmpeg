@@ -1226,6 +1226,7 @@ def change_s(d, recipe, variant):
             # The selected top edge is oriented from x=100 toward x=0.
             sheet_property(f, 'gap1', 30)
             sheet_property(f, 'gap2', 20 if variant == 'f' else 10)
+            assert variant in ('f', 'g'), 'unhandled S02 twin ' + variant
     elif recipe == 'S03':
         relief = d.getObject('CornerRelief')
         if variant == 'b':
@@ -1234,8 +1235,15 @@ def change_s(d, recipe, variant):
             sheet_property(relief, 'Size', 5)
         elif variant == 'e':
             sheet_property(f, 'minGap', 0.8)
+        elif variant == 'f':
+            sheet_property(f, 'reliefType', 'Round')
     elif recipe == 'S06':
-        sheet_property(f, 'reliefType', 'Rectangle')
+        # The add-on's defaults (S02a) are a Rectangle relief 0.8 wide; it has no
+        # separate straight shape, so b and c both end on Rectangle.
+        if variant in ('b', 'c'):
+            sheet_property(f, 'reliefType', 'Rectangle')
+        else:
+            sheet_property(f, 'reliefw', 0.8)
     elif recipe == 'S07':
         f = d.getObject('CornerRound')
         if variant == 'b':
@@ -1289,6 +1297,7 @@ def finalize_part(d):
 
 def s_omissions():
     return {
+        'S02h': 'The SheetMetal bend relief depth already defaults to 1, so S02h would be the same document as S02a.',
         'S03c': 'The native SheetMetal corner-relief proxy has Circle, Square, and Sketch modes, but no Tear mode.',
         'S04': 'A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit.',
         'S10': 'The add-on has no direct Bend joining the two separate Face features with these unspecified default bend options.',
