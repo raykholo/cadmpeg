@@ -713,6 +713,10 @@ def measure_part(d):
                 elif s.isDerivedFrom('PartDesign::Feature'):
                     result['features'].append({'kind': s.TypeId, 'name': s.Name, 'label': s.Label})
         d.recompute()
+    if d.Label.startswith('N'):
+        measurer = getattr(n_module(d.Label[:3]), 'measure', None)
+        if measurer:
+            result = measurer(d, result)
     return result
 
 

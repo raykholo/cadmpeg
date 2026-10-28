@@ -362,6 +362,15 @@ pub fn title(recipe: &str) -> &'static str {
         "D05" => "Bracket drawing",
         "D06" => "Plate with a sloped corner",
         "D07" => "Two sheets, scales, and dimensions",
+        "N01" => "Full ellipse",
+        "N02" => "Elliptical segment",
+        "N03" => "Open B-spline",
+        "N04" => "Periodic B-spline",
+        "N05" => "Hyperbolic segment",
+        "N06" => "Parabolic segment",
+        "N07" => "Ellipse and lines",
+        "N08" => "Full circle",
+        "N09" => "Circular segment",
         _ => "",
     }
 }
