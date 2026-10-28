@@ -1344,6 +1344,8 @@ def s_omissions():
     return {
         'S02h': 'The SheetMetal bend relief depth already defaults to 1, so S02h would be the same document as S02a.',
         'S03c': 'The native SheetMetal corner-relief proxy has Circle, Square, and Sketch modes, but no Tear mode.',
+        'S03f': 'The add-on cuts a bend relief only where a flange is narrower than its edge; these flanges span their edges, so a round bend relief gives the same solid as S03a.',
+        'S06c': 'The add-on has one rectangular relief shape, so S06c would be the same document as S06b.',
         'S04': 'A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit.',
         'S10': 'The add-on has no direct Bend joining the two separate Face features with these unspecified default bend options.',
     }
