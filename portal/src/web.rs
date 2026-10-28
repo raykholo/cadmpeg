@@ -751,7 +751,7 @@ fn preview_tags() -> String {
         .to_string();
     let (title, desc) = (
         "CAD Fixture Recipes",
-        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, or NX. Each one is checked in seconds and helps test open readers for native CAD files.",
+        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, or Alibre Design. Each one is checked in seconds and helps test open readers for native CAD files.",
     );
     format!(
         r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png?v=2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png?v=2"><meta name="theme-color" content="#1f6f5c">"##,
@@ -778,7 +778,7 @@ async fn root(State(st): St) -> Html<String> {
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, CATIA, and NX, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, and Alibre Design, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
 {booklet}
 <p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></div>"#,
             booklet = booklet_link(&st),
@@ -1440,9 +1440,13 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
             .collect(),
         None => match kind {
             Kind::Fusion => ["F01a", "F01b", "F03a", "F07a", "F10a"],
-            Kind::Inventor | Kind::SolidWorks | Kind::Creo | Kind::Catia | Kind::Nx => {
-                ["P01a", "P01b", "P03a", "S01a", "A01a"]
-            }
+            Kind::Inventor
+            | Kind::SolidWorks
+            | Kind::Creo
+            | Kind::Catia
+            | Kind::Nx
+            | Kind::SolidEdge
+            | Kind::Alibre => ["P01a", "P01b", "P03a", "S01a", "A01a"],
         }
         .iter()
         .map(|x| x.to_string())
@@ -2161,7 +2165,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             ));
             continue;
         }
-        // Inventor, SolidWorks, Creo, CATIA, and NX: each year or release is its own flow.
+        // Inventor, SolidWorks, Creo, CATIA, NX, Solid Edge, and Alibre Design: each year or release is its own flow.
         let mut years = String::new();
         let mut details = String::new();
         for y in kind.years() {
@@ -2174,7 +2178,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             years.push_str(&format!(
                 r#"<label class="check yearbox"><input type="checkbox" name="{fk}" value="yes" data-year="{fk}"{}> <span>{}{}</span></label>"#,
                 if on { " checked" } else { "" },
-                if kind == Kind::Catia { format!("V5-6R{y}") } else if kind == Kind::Nx { format!("NX {y}") } else { y.to_string() },
+                if kind == Kind::Catia { format!("V5-6R{y}") } else if matches!(kind, Kind::Nx | Kind::Alibre) { format!("{} {y}", kind.label()) } else { y.to_string() },
                 kind.release_year(y).filter(|_| kind != Kind::Catia)
                     .map(|ry| format!(r#" <span class="muted">({ry})</span>"#))
                     .unwrap_or_default()
@@ -2188,6 +2192,8 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
                     Kind::Inventor => "e.g. 2025.5, build 498",
                     Kind::Creo => "e.g. 12.2.0.0",
                     Kind::Nx => "e.g. NX 2412",
+                    Kind::SolidEdge => "e.g. Solid Edge 2026",
+                    Kind::Alibre => "e.g. Alibre Design 28",
                     Kind::Catia => "e.g. 3DEXPERIENCE R2024x, saved as V5-6R2024",
                     _ => "e.g. 2024 SP3",
                 },
@@ -2289,7 +2295,7 @@ async fn vol_apps(
     }
     if keys.is_empty() {
         return Err(bad(
-            "Pick at least one app (and, for Inventor or SolidWorks, its year; for Creo, CATIA, or NX, its release).",
+            "Pick at least one app (and, for Inventor, SolidWorks, or Solid Edge, its year; for Creo, CATIA, NX, or Alibre Design, its release).",
         ));
     }
     save_apps(&st, v.id, &keys.join(","), &card.to_string())?;
@@ -2504,6 +2510,8 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
                 Kind::SolidWorks => "SolidWorks 2024 SP3",
                 Kind::Creo => "Creo Parametric 12.2.0.0",
                 Kind::Nx => "NX 2412",
+                Kind::SolidEdge => "Solid Edge 2026",
+                Kind::Alibre => "Alibre Design 28",
                 Kind::Catia => "3DEXPERIENCE R2024x, saved as V5-6R2024",
             }
         );
@@ -2632,6 +2640,8 @@ fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
             Kind::SolidWorks => "Evaluate, Mass Properties",
             Kind::Creo => "Analysis, Mass Properties",
             Kind::Nx => "Analysis, Measure Bodies",
+            Kind::SolidEdge => "Inspect, Physical Properties",
+            Kind::Alibre => "Tools, Physical Properties",
             Kind::Catia => "Measure Inertia (Measure toolbar)",
         };
         parts.push(format!("volume {} mm³ ({where_})", num(v)));
@@ -2899,7 +2909,7 @@ fn row_ids(cell: &str) -> Vec<String> {
     out
 }
 
-/// For SolidWorks, Creo, CATIA, or NX: the booklet's tool-mapping rows that this recipe needs.
+/// For SolidWorks, Creo, CATIA, NX, Solid Edge, or Alibre Design: the booklet's tool-mapping rows that this recipe needs.
 fn map_items(b: &Booklet, kind: Kind, r: &crate::booklet::Recipe) -> Vec<String> {
     const STOP: [&str; 12] = [
         "plane",
@@ -3639,9 +3649,9 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         ));
         return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
     }
-    // Creo numbers its saves; CATIA uses mixed-case extensions. Let both through file
+    // Creo numbers its saves; CATIA and Alibre use mixed-case extensions. Let these through file
     // pickers with case-sensitive filters; the drop box and server check the extension.
-    let mut accept: Vec<String> = if matches!(s.app.kind, Kind::Creo | Kind::Catia) {
+    let mut accept: Vec<String> = if matches!(s.app.kind, Kind::Creo | Kind::Catia | Kind::Alibre) {
         vec![]
     } else {
         s.extensions().iter().map(|e| format!(".{e}")).collect()
@@ -4028,6 +4038,14 @@ pub async fn import_folder(
     {
         return Err(
             "NX and Creo both use .prt; choose the files' app and release with --flow".into(),
+        );
+    }
+    if flow.is_none()
+        && apps.iter().any(|a| a.kind == Kind::SolidEdge)
+        && apps.iter().any(|a| a.kind == Kind::Creo)
+    {
+        return Err(
+            "Solid Edge and Creo both use .asm; choose the files' app and year or release with --flow".into(),
         );
     }
     let mut files: HashMap<String, std::path::PathBuf> = HashMap::new();
@@ -8743,6 +8761,188 @@ mod tests {
             assert_eq!(u.verdict, "unchecked");
             assert!(u.outcome.contains("We check NX files by hand"));
             assert!(!u.outcome.contains("Creo"));
+        }
+        assert!(!st.data_dir.join("work").exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn solidedge_and_alibre_pages_focus_plans_and_scoreboard() {
+        let st = bot_state(None);
+        let content = st.content();
+        for (main, other, kind, variable, asm_tool, volume_tool) in [
+            (
+                "solidedge-2026",
+                "solidedge-2019",
+                Kind::SolidEdge,
+                "Variable Table",
+                "Assembly relationships",
+                "Inspect, Physical Properties",
+            ),
+            (
+                "alibre-28",
+                "alibre-23",
+                Kind::Alibre,
+                "Equation Editor",
+                "Assembly constraints",
+                "Tools, Physical Properties",
+            ),
+        ] {
+            let v = bot_volunteer(&st, kind.key(), None, &format!("{main},{other}"));
+            let c = st.conn().unwrap();
+            db::set_setting(&c, &format!("focus_{}", v.id), "P14,A08,A09,S08").unwrap();
+            let p = progress(&c, &content, &v).unwrap();
+            let app = App::from_key(main).unwrap();
+            assert_eq!(p.next_after(app, None).unwrap().file_id(), "P14a");
+            assert!(priority_panel(&p, &v).contains("For you"));
+            for (id, tool) in [
+                ("P12a", variable),
+                ("S01a", "Tab"),
+                ("A02a", asm_tool),
+                ("A08a", "Configurations"),
+            ] {
+                let step = Step::parse(&format!("{main}:{id}")).unwrap();
+                let (_, items) = step_items(&p, &step, "fixtures");
+                let text = items.join(" ");
+                let tool = if kind == Kind::SolidEdge && id == "A08a" {
+                    "Alternate Assemblies"
+                } else {
+                    tool
+                };
+                assert!(
+                    text.contains(tool) && text.contains(&step.file_name(1)),
+                    "{text}"
+                );
+            }
+            let html = apps_page(&v, "");
+            assert!(html.contains(&app.label()));
+            assert!(html.contains(&format!("placeholder=\"e.g. {}\"", app.label())));
+            assert!(
+                html.find(&format!("name=\"{main}\"")).unwrap()
+                    < html.find(&format!("name=\"{other}\"")).unwrap()
+            );
+            assert!(expect_line(
+                Some(&Expect {
+                    volume: Some(6000.0),
+                    ..Default::default()
+                }),
+                kind
+            )
+            .unwrap()
+            .contains(volume_tool));
+            let plan = Plan {
+                main: main.into(),
+                core: vec!["P01a".into(), "S01a".into(), "A01a".into()],
+            };
+            assert_eq!(Plan::parse(&plan.store()), Some(plan.clone()));
+            db::set_setting(&c, &format!("plan_{}", v.id), &plan.store()).unwrap();
+            let p = progress(&c, &content, &v).unwrap();
+            let other_app = App::from_key(other).unwrap();
+            assert!(p.app_wanted(app).len() > 50);
+            assert_eq!(p.app_wanted(other_app).len(), 3);
+            assert!(plan_panel(&p, &v)
+                .unwrap()
+                .contains(&format!("First, all of {}", app.label())));
+            fake_upload(&c, v.id, &format!("{main}:P01a"));
+            for id in ["P01a", "S01a", "A01a"] {
+                fake_upload(&c, v.id, &format!("{other}:{id}"));
+            }
+            let p = progress(&c, &content, &v).unwrap();
+            assert!(p.next_after(other_app, None).is_none());
+            let data = coverage_data(&c, &content.booklet).unwrap();
+            let program = data
+                .scoreboard
+                .programs
+                .iter()
+                .find(|p| p.program == kind.label())
+                .unwrap();
+            assert_eq!(program.versions.len(), 2);
+            assert!(program
+                .versions
+                .iter()
+                .any(|v| v.label == app.label() && v.counts.checked == 1));
+            assert!(program
+                .versions
+                .iter()
+                .any(|v| v.label == other_app.label() && v.counts.checked == 3));
+        }
+    }
+
+    #[tokio::test]
+    async fn solidedge_and_alibre_imports_keep_kind_and_ignore_extension_case() {
+        let mut st = bot_state(None);
+        let dir = std::env::temp_dir().join(format!("fx-se-al-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&dir).unwrap();
+        Arc::get_mut(&mut st).unwrap().data_dir = dir.join("data");
+        let v = bot_volunteer(
+            &st,
+            "se-al-import",
+            None,
+            "creo-13,solidedge-2026,alibre-28",
+        );
+        for name in [
+            "P01a.PAR",
+            "S01a.psm",
+            "A01a.AsM",
+            "P01a.ad_prt",
+            "S01a.Ad_SmP",
+            "A01a.AD_ASM",
+        ] {
+            std::fs::write(dir.join(name), name.as_bytes()).unwrap();
+        }
+        for (key, accept, name) in [
+            ("alibre-28:P01a", "", "P01a.AD_PRT"),
+            ("alibre-28:S01a", "", "S01a.AD_SMP"),
+            ("solidedge-2026:P01a", ".par", "P01a.par"),
+            ("solidedge-2026:S01a", ".psm", "S01a.psm"),
+        ] {
+            let response = vol_step(State(st.clone()), Path((v.token.clone(), key.into())))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let html = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let html = String::from_utf8(html.to_vec()).unwrap();
+            assert!(
+                html.contains(&format!("id=\"cad-file\" accept=\"{accept}\"")),
+                "{key}"
+            );
+            assert!(html.contains(name));
+        }
+        let version = st.content().booklet.version.clone();
+        let err = import_folder(&st, &v, &dir, &version, None, None)
+            .await
+            .unwrap_err();
+        assert!(err.contains(".asm") && err.contains("--flow"));
+        assert!(db::uploads_for(&st.conn().unwrap(), v.id)
+            .unwrap()
+            .is_empty());
+        for (flow, label) in [
+            ("solidedge-2026", "Solid Edge"),
+            ("alibre-28", "Alibre Design"),
+        ] {
+            import_folder(&st, &v, &dir, &version, None, Some(flow))
+                .await
+                .unwrap();
+            let uploads = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+            let ours: Vec<_> = uploads
+                .iter()
+                .filter(|u| u.step.starts_with(flow))
+                .collect();
+            assert_eq!(ours.len(), 3);
+            for u in ours {
+                assert_eq!(u.verdict, "unchecked");
+                assert!(u
+                    .outcome
+                    .contains(&format!("We check {label} files by hand")));
+                let step = Step::parse(&u.step).unwrap();
+                assert!(step
+                    .extensions()
+                    .contains(&ext_of(&u.original_name).as_str()));
+                assert!(same_name(&u.original_name, &step.file_name(1)));
+            }
+            assert!(uploads.iter().all(|u| !u.step.starts_with("creo")));
         }
         assert!(!st.data_dir.join("work").exists());
         std::fs::remove_dir_all(dir).unwrap();

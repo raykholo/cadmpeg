@@ -51,7 +51,8 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   that volunteer's flow, in that order, ahead of the baseline and the high-priority sets; their
   Start here panel lists them marked "For you". `focus HANDLE --clear` ends it.
 - **A volunteer's plan across years or releases:** `fixture-portal plan HANDLE creo-13 P01a P02a …`
-  (or `catia-r2024` for CATIA V5-6R2024, or `nx-2412` for NX 2412)
+  (or `catia-r2024` for CATIA V5-6R2024, or `nx-2412` for NX 2412,
+  `solidedge-2026` for Solid Edge 2026, or `alibre-28` for Alibre Design 28)
   asks for every file in that one flow first, then only the listed files in each of their other
   flows, made fresh in each. Their page shows "Your plan" in place of Start here, with where to
   go next; the other flows count and walk only those files. `plan HANDLE --clear` ends it.
@@ -143,7 +144,7 @@ named in bold, Fusion's own wording, or the generic one). At `APP NOTES`, insert
 in file order, with blank lines between them. If any program they listed has no matching
 section, add the `## Not in the portal yet` body once after the app notes. Do not repeat
 the volunteer's submitted words. That source covers Inventor, Fusion, SolidWorks, Creo,
-CATIA, and NX, including versions, releases, file names, and checks.
+CATIA, NX, Solid Edge, and Alibre Design, including versions, releases, file names, and checks.
 
 If the invite fails, the bot replaces `PORTAL LINK` with "Your own link to the portal follows
 in a direct message soon. It signs you in, so please keep it to yourself." The fixtures lead
@@ -399,6 +400,29 @@ Recipe uploads are taken as sent: no NX container signature is asserted. Mapped 
 skip the decoder and receive manual review, so `.prt` never selects Creo for an NX recipe.
 The separate own-files intake uses cadmpeg's reported `nx` or `creo` dialect for `.prt`;
 `drawing_identity` handles drawing extensions only and does not classify `.prt`.
+
+### Solid Edge and Alibre Design recipe flows
+
+Both are mapped apps, checked by hand, with booklet introductions and tool tables.
+Solid Edge offers years 2026 through 2019, newest first (`solidedge-2026`, and so on).
+Use millimetre templates and ordered (history) modeling, so features keep their order;
+S recipes use Solid Edge's own Sheet Metal environment. Parts use `.par`, sheet-metal
+parts `.psm`, and assemblies `.asm`. Alternate Assemblies cover A08, and Display
+Configurations cover A09, so no further recipes are omitted beyond Inventor-only ones.
+Read volume at Inspect, Physical Properties.
+
+Alibre Design offers releases 28 through 23, newest first (`alibre-28`, and so on).
+Use millimetre templates. Parts use `.AD_PRT`, sheet-metal parts `.AD_SMP`, and assemblies
+`.AD_ASM`; extension checks ignore case. Configurations cover A08; A09 is omitted because
+there is no plain named visibility representation. Sheet metal and configurations need
+an edition that includes them. Read volume at Tools, Physical Properties.
+
+Use these flow keys with `plan` and folder imports. `focus` works on eligible P, S, and A
+IDs, and progress and scoreboard counts stay separate for each year or release.
+Recipe uploads skip decoding and are reviewed as sent; no container signature is asserted.
+When Creo and Solid Edge flows coexist, folder imports require `--flow` because both use
+`.asm`; the chosen Kind determines the format. The own-files intake remains limited to
+its separately listed formats and checks; recipe support does not add decoder support.
 
 ### Drawings
 

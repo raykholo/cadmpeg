@@ -58,6 +58,10 @@ pub struct Booklet {
     pub catia_table: String,
     pub nx_intro: String,
     pub nx_table: String,
+    pub solidedge_intro: String,
+    pub solidedge_table: String,
+    pub alibre_intro: String,
+    pub alibre_table: String,
 }
 
 impl Booklet {
@@ -65,13 +69,15 @@ impl Booklet {
         self.recipes.iter().find(|r| r.id == id)
     }
 
-    /// For an app made through a tool table (SolidWorks, Creo, CATIA, and NX): its intro and table.
+    /// For an app made through a tool table (SolidWorks, Creo, CATIA, NX, Solid Edge, and Alibre): its intro and table.
     pub fn mapping(&self, kind: crate::steps::Kind) -> Option<(&str, &str)> {
         match kind {
             crate::steps::Kind::SolidWorks => Some((&self.sw_intro, &self.sw_table)),
             crate::steps::Kind::Creo => Some((&self.creo_intro, &self.creo_table)),
             crate::steps::Kind::Catia => Some((&self.catia_intro, &self.catia_table)),
             crate::steps::Kind::Nx => Some((&self.nx_intro, &self.nx_table)),
+            crate::steps::Kind::SolidEdge => Some((&self.solidedge_intro, &self.solidedge_table)),
+            crate::steps::Kind::Alibre => Some((&self.alibre_intro, &self.alibre_table)),
             _ => None,
         }
     }
@@ -241,6 +247,25 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_string())
         .unwrap_or_default();
+    b.solidedge_intro = first(
+        &re(r#"(?s)<h2 id="solidedge">Solid Edge</h2>\s*<p>(.*?)</p>"#)?,
+        src,
+    );
+    b.solidedge_table =
+        re(r#"(?s)<h2 id="solidedge">.*?(<div class="tbl"><table>.*?</table></div>)"#)?
+            .captures(src)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_default();
+    b.alibre_intro = first(
+        &re(r#"(?s)<h2 id="alibre">Alibre Design</h2>\s*<p>(.*?)</p>"#)?,
+        src,
+    );
+    b.alibre_table = re(r#"(?s)<h2 id="alibre">.*?(<div class="tbl"><table>.*?</table></div>)"#)?
+        .captures(src)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default();
     Ok(b)
 }
 
@@ -282,6 +307,35 @@ mod tests {
         assert!(intro.contains("A09") && intro.contains("Arrangements"));
         assert!(table.contains("Through Curves") && table.contains("Contour Flange"));
         assert!(table.contains("Assembly Constraints") && !table.contains("Hole Wizard"));
+        for (kind, extension, variable, modeling) in [
+            (
+                crate::steps::Kind::SolidEdge,
+                ".psm",
+                "Variable Table",
+                "ordered (history)",
+            ),
+            (
+                crate::steps::Kind::Alibre,
+                ".AD_SMP",
+                "Equation Editor",
+                "A09",
+            ),
+        ] {
+            let (intro, table) = b.mapping(kind).unwrap();
+            assert!(intro.contains(extension) && intro.contains(modeling));
+            for term in [
+                variable,
+                "Contour Flange",
+                "Hem",
+                "Flat Pattern",
+                "Tangent",
+                "Pattern",
+                "Sweep",
+                "Loft",
+            ] {
+                assert!(table.contains(term), "{term} in {}", kind.label());
+            }
+        }
         assert!(!b.sheet_intro.is_empty() && !b.asm_intro.is_empty());
         assert!(b.recipe("P16").map(|r| r.twins.is_empty()).unwrap_or(false));
         assert!(!b.history_intro.is_empty());

@@ -11,16 +11,20 @@ pub enum Kind {
     Creo,
     Catia,
     Nx,
+    SolidEdge,
+    Alibre,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 6] = [
+    pub const ALL: [Kind; 8] = [
         Kind::Inventor,
         Kind::Fusion,
         Kind::SolidWorks,
         Kind::Creo,
         Kind::Catia,
         Kind::Nx,
+        Kind::SolidEdge,
+        Kind::Alibre,
     ];
 
     pub fn key(self) -> &'static str {
@@ -31,6 +35,8 @@ impl Kind {
             Kind::Creo => "creo",
             Kind::Catia => "catia",
             Kind::Nx => "nx",
+            Kind::SolidEdge => "solidedge",
+            Kind::Alibre => "alibre",
         }
     }
 
@@ -42,6 +48,8 @@ impl Kind {
             Kind::Creo => "Creo",
             Kind::Catia => "CATIA",
             Kind::Nx => "NX",
+            Kind::SolidEdge => "Solid Edge",
+            Kind::Alibre => "Alibre Design",
         }
     }
 
@@ -61,14 +69,16 @@ impl Kind {
                 2506, 2412, 2406, 2312, 2306, 2212, 2206, 2007, 1980, 1953, 1926, 1899, 1872, 1847,
                 12,
             ],
+            Kind::SolidEdge => (2019..=2026).rev().collect(),
+            Kind::Alibre => (23..=28).rev().collect(),
             Kind::Fusion => vec![],
         }
     }
 
-    /// What one of `years()` is called: "year", or "release" for Creo, CATIA, and NX.
+    /// What one of `years()` is called: "year", or "release" for Creo, CATIA, NX, and Alibre.
     pub fn year_word(self) -> &'static str {
         match self {
-            Kind::Creo | Kind::Catia | Kind::Nx => "release",
+            Kind::Creo | Kind::Catia | Kind::Nx | Kind::Alibre => "release",
             _ => "year",
         }
     }
@@ -88,14 +98,19 @@ impl Kind {
     /// Made from the booklet's Inventor recipes through a table of matching tools, and
     /// checked by hand (no reader for its files yet).
     pub fn mapped(self) -> bool {
-        matches!(self, Kind::SolidWorks | Kind::Creo | Kind::Catia | Kind::Nx)
+        matches!(
+            self,
+            Kind::SolidWorks | Kind::Creo | Kind::Catia | Kind::Nx | Kind::SolidEdge | Kind::Alibre
+        )
     }
 
     fn groups(self) -> &'static [char] {
         match self {
             Kind::Inventor => &['P', 'X', 'E', 'S', 'A', 'D'],
             Kind::SolidWorks => &['P', 'S', 'A', 'D'],
-            Kind::Creo | Kind::Catia | Kind::Nx => &['P', 'S', 'A'],
+            Kind::Creo | Kind::Catia | Kind::Nx | Kind::SolidEdge | Kind::Alibre => {
+                &['P', 'S', 'A']
+            }
             Kind::Fusion => &['F', 'D'],
         }
     }
@@ -157,7 +172,7 @@ impl App {
             && r.only
                 .as_deref()
                 .is_none_or(|o| o.split(" and ").any(|x| x == self.kind.label()))
-            && !(self.kind == Kind::Nx && r.id == "A09")
+            && !(matches!(self.kind, Kind::Nx | Kind::Alibre) && r.id == "A09")
             && !(self.kind == Kind::Catia && matches!(r.id.as_str(), "P14" | "A08" | "A09"))
     }
 }
@@ -230,6 +245,12 @@ impl Step {
             Kind::Catia if self.is_assembly() => &["catproduct"],
             Kind::Catia => &["catpart"],
             Kind::Nx => &["prt"],
+            Kind::SolidEdge if self.is_assembly() => &["asm"],
+            Kind::SolidEdge if self.recipe.starts_with('S') => &["psm"],
+            Kind::SolidEdge => &["par"],
+            Kind::Alibre if self.is_assembly() => &["ad_asm"],
+            Kind::Alibre if self.recipe.starts_with('S') => &["ad_smp"],
+            Kind::Alibre => &["ad_prt"],
         }
     }
 
@@ -250,6 +271,9 @@ impl Step {
             match self.app.kind {
                 Kind::Catia if self.is_assembly() => "CATProduct",
                 Kind::Catia => "CATPart",
+                Kind::Alibre if self.is_assembly() => "AD_ASM",
+                Kind::Alibre if self.recipe.starts_with('S') => "AD_SMP",
+                Kind::Alibre => "AD_PRT",
                 _ => self.extensions().first().copied().unwrap_or("bin"),
             }
         )
@@ -716,6 +740,74 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["nx-2412:P03a", "nx-2412:P16a"]
         );
+    }
+
+    #[test]
+    fn solidedge_and_alibre_flows_use_their_own_formats_and_omissions() {
+        let b = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
+        for (kind, releases, word, label, exts, omitted) in [
+            (
+                Kind::SolidEdge,
+                (2019..=2026).rev().collect::<Vec<_>>(),
+                "year",
+                "Solid Edge",
+                ["par", "psm", "asm"],
+                false,
+            ),
+            (
+                Kind::Alibre,
+                (23..=28).rev().collect::<Vec<_>>(),
+                "release",
+                "Alibre Design",
+                ["AD_PRT", "AD_SMP", "AD_ASM"],
+                true,
+            ),
+        ] {
+            assert_eq!(kind.years(), releases);
+            assert_eq!(kind.year_word(), word);
+            assert!(kind.mapped());
+            for n in releases {
+                let key = format!("{}-{n}", kind.key());
+                let app = App::from_key(&key).unwrap();
+                assert_eq!(app.key(), key);
+                assert_eq!(app.label(), format!("{label} {n}"));
+                for (id, ext) in ["P01a", "S01a", "A02a"].into_iter().zip(exts) {
+                    let step = Step::parse(&format!("{key}:{id}")).unwrap();
+                    assert!(is_valid(&b, &step));
+                    assert_eq!(step.extensions(), [ext.to_ascii_lowercase()]);
+                    assert_eq!(step.file_name(1), format!("{id}.{ext}"));
+                    assert_eq!(step.file_name(2), format!("{id}-v2.{ext}"));
+                }
+                for id in ["P14a", "P14b", "S07a", "A08a", "A08b"] {
+                    assert!(is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()));
+                }
+                for id in ["A09a", "A09b"] {
+                    assert_eq!(
+                        is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()),
+                        !omitted
+                    );
+                }
+                for id in ["S08a", "X01a", "F01a", "D01a"] {
+                    assert!(!is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()));
+                }
+                assert_eq!(
+                    deps(&b, &Step::parse(&format!("{key}:A05a")).unwrap())
+                        .iter()
+                        .map(Step::key)
+                        .collect::<Vec<_>>(),
+                    [format!("{key}:P03a"), format!("{key}:P16a")]
+                );
+            }
+        }
+        for key in [
+            "solidedge-2018",
+            "solidedge-2027",
+            "alibre-22",
+            "alibre-29",
+            "alibre-r28",
+        ] {
+            assert!(App::from_key(key).is_none());
+        }
     }
 
     #[test]
