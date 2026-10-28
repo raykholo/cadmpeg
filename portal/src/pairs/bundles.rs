@@ -1,0 +1,861 @@
+//! Disk-backed, private bundle intake. Extracted bytes are accounted once; pair files use hard links.
+use super::*;
+use std::{
+    collections::BTreeMap,
+    io::{Read, Write},
+    path::Path as FsPath,
+};
+
+pub(super) const MAX_BUNDLE_BYTES: usize = 1536 * 1024 * 1024;
+const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
+const MAX_ENTRIES: usize = 5000;
+const LIMIT: &str = "Your stored files would exceed the 5 GB limit (zip plus unpacked files).";
+pub(super) const FORM: &str = r#"<h2>A bundle</h2><p>one .zip, up to 1.5 GB. Name each drawing, its parts and its exports alike; put different designs in separate folders. PDF is optional. We unpack and pair the files in the background; refresh this page to see the results. We keep the original zip and every file, including anything we cannot pair. Bundles are private. Your total storage limit is 5 GB, including the zip and unpacked files.</p><form method="post" enctype="multipart/form-data" action="/me/files/bundle"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label><label>Note <textarea name="note" maxlength="200"></textarea></label><button>Send bundle</button></form>"#;
+
+pub(super) fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/v/{token}/files/bundle", post(portal_post))
+        .route("/api/bot/pairs/bundle", post(bot_post))
+        .route_layer(axum::middleware::from_fn(pace_upload))
+        .layer(DefaultBodyLimit::max(MAX_BUNDLE_BYTES + 16384))
+        .route("/v/{token}/bundles/{id}/{file}", get(portal_file))
+        .route("/admin/{token}/bundles/{id}/{file}", get(admin_file))
+}
+// Multer drains every immediately-ready body frame into its internal buffer. Yield between
+// frames so even a fast sender cannot make it accumulate the whole ZIP before Field::chunk.
+async fn pace_upload(mut req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    use futures_util::StreamExt;
+    let body = std::mem::replace(req.body_mut(), axum::body::Body::empty());
+    let stream = body.into_data_stream().then(|chunk| async move {
+        tokio::task::yield_now().await;
+        chunk
+    });
+    *req.body_mut() = axum::body::Body::from_stream(stream);
+    next.run(req).await
+}
+fn root(st: &AppState, id: i64) -> PathBuf {
+    st.data_dir.join("bundles").join(id.to_string())
+}
+
+// This reader deliberately never uses Field::bytes/text or web::read_multipart.
+pub(super) async fn receive(
+    st: &AppState,
+    mut mp: Multipart,
+    volunteer: Option<i64>,
+    cap: usize,
+) -> Result<i64, Error> {
+    if let Some(vid) = volunteer {
+        if db::bytes_for(&*st.conn()?, vid)? >= MAX_BYTES_PER_VOLUNTEER {
+            return Err(bad(LIMIT));
+        }
+    }
+    let base = st.data_dir.join("bundles");
+    tokio::fs::create_dir_all(&base).await?;
+    let temp = Temporary(base.join(format!(".incoming-{:032x}", rand::random::<u128>())));
+    tokio::fs::create_dir(&temp.0).await?;
+    let mut owner = volunteer;
+    let mut upload = None;
+    let mut fields = BTreeMap::new();
+    while let Some(mut field) = mp
+        .next_field()
+        .await
+        .map_err(|e| Error(e.status(), "Could not read the bundle.".into()))?
+    {
+        let key = field.name().unwrap_or("").to_string();
+        if let Some(name) = field.file_name() {
+            if key != "bundle" || upload.is_some() || extension(name) != "zip" {
+                return Err(bad("Send one .zip in the bundle field."));
+            }
+            let name = clean_name(name);
+            let mut out = tokio::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(temp.0.join("bundle.zip"))
+                .await?;
+            let mut size = 0usize;
+            let mut hash = Sha256::new();
+            let mut head = Vec::new();
+            while let Some(chunk) = field
+                .chunk()
+                .await
+                .map_err(|e| Error(e.status(), "Could not read the bundle.".into()))?
+            {
+                size = size.saturating_add(chunk.len());
+                if size > cap {
+                    return Err(Error(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "Use one .zip, up to 1.5 GB.".into(),
+                    ));
+                }
+                if let Some(vid) = owner {
+                    if db::bytes_for(&*st.conn()?, vid)? + size as i64 > MAX_BYTES_PER_VOLUNTEER {
+                        return Err(bad(LIMIT));
+                    }
+                }
+                head.extend_from_slice(&chunk[..chunk.len().min(4 - head.len())]);
+                if head.len() == 4 && !zip_signature(&head) {
+                    return Err(bad("The bundle is not a ZIP file (PK signature missing)."));
+                }
+                hash.update(&chunk);
+                out.write_all(&chunk).await?;
+            }
+            out.flush().await?;
+            if !zip_signature(&head) {
+                return Err(bad("The bundle is not a ZIP file (PK signature missing)."));
+            }
+            upload = Some((name, size as i64, format!("{:x}", hash.finalize())));
+        } else {
+            if !matches!(key.as_str(), "note" | "discord_user_id")
+                || fields.contains_key(&key)
+                || (volunteer.is_some() && key == "discord_user_id")
+            {
+                return Err(bad("Unexpected bundle field."));
+            }
+            let mut bytes = Vec::new();
+            while let Some(chunk) = field
+                .chunk()
+                .await
+                .map_err(|_| bad("Could not read the note."))?
+            {
+                if bytes.len() + chunk.len() > 2048 {
+                    return Err(bad("The text field is too long."));
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            let text = String::from_utf8(bytes).map_err(|_| bad("Use plain text."))?;
+            if key == "discord_user_id" {
+                discord_id(Some(&text))?;
+                let vid = st
+                    .conn()?
+                    .query_row(
+                        "SELECT id FROM volunteers WHERE discord_user_id=?1",
+                        [&text],
+                        |r| r.get(0),
+                    )
+                    .map_err(|_| bad("Match this Discord user to a portal volunteer first."))?;
+                if db::bytes_for(&*st.conn()?, vid)? >= MAX_BYTES_PER_VOLUNTEER {
+                    return Err(bad(LIMIT));
+                }
+                owner = Some(vid);
+            }
+            fields.insert(key, text);
+        }
+    }
+    let vid = match owner {
+        Some(id) => id,
+        None => {
+            let discord = fields.get("discord_user_id").map(String::as_str);
+            discord_id(discord)?;
+            st.conn()?
+                .query_row(
+                    "SELECT id FROM volunteers WHERE discord_user_id=?1",
+                    [discord],
+                    |r| r.get(0),
+                )
+                .map_err(|_| bad("Match this Discord user to a portal volunteer first."))?
+        }
+    };
+    let note = line(fields.get("note").map(String::as_str).unwrap_or(""));
+    if note.chars().count() > 200 {
+        return Err(bad("The note must be at most 200 characters."));
+    }
+    let (name, size, hash) = upload.ok_or_else(|| bad("Send one .zip in the bundle field."))?;
+    let mut c = st.conn()?;
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    if db::bytes_for(&tx, vid)? + size > MAX_BYTES_PER_VOLUNTEER {
+        return Err(bad(LIMIT));
+    }
+    tx.execute("INSERT INTO bundles(volunteer_id,original_name,size,sha256,created,status,note) VALUES(?1,?2,?3,?4,?5,'unpacking',?6)", params![vid,name,size,hash,db::now(),note]).map_err(sql)?;
+    let id = tx.last_insert_rowid();
+    let mut dest = Temporary(root(st, id));
+    std::fs::create_dir(&dest.0)?;
+    std::fs::rename(temp.0.join("bundle.zip"), dest.0.join("bundle.zip"))?;
+    tx.commit().map_err(sql)?;
+    dest.0.clear();
+    Ok(id)
+}
+fn zip_signature(head: &[u8]) -> bool {
+    matches!(head, b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08")
+}
+async fn portal_post(State(st): St, Path(token): Path<String>, mp: Upload) -> R {
+    let v = st.volunteer(&token)?;
+    let id = receive(
+        &st,
+        mp.map_err(|_| bad("Send one .zip, up to 1.5 GB."))?,
+        Some(v.id),
+        MAX_BUNDLE_BYTES,
+    )
+    .await?;
+    start(st, id);
+    Ok(Redirect::to("/me/files").into_response())
+}
+async fn bot_post(State(st): St, mp: Upload) -> R {
+    let id = receive(
+        &st,
+        mp.map_err(|_| bad("Send one .zip, up to 1.5 GB."))?,
+        None,
+        MAX_BUNDLE_BYTES,
+    )
+    .await?;
+    start(st, id);
+    Ok((
+        StatusCode::ACCEPTED,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"bundle_id":id,"status":"unpacking"})),
+    )
+        .into_response())
+}
+fn start(st: Arc<AppState>, id: i64) {
+    tokio::spawn(async move {
+        let Ok(_permit) = st.checks.acquire().await else {
+            return;
+        };
+        let work = st.clone();
+        let result = tokio::task::spawn_blocking(move || process(&work, id)).await;
+        let error = match result {
+            Ok(Ok(())) => return,
+            Ok(Err(e)) => e.1,
+            Err(_) => "Bundle processing stopped unexpectedly; the original zip is kept.".into(),
+        };
+        if let Ok(c) = st.conn() {
+            let _ = c.execute("UPDATE bundles SET status='failed',extracted_size=CASE WHEN json_type(summary,'$.files')='array' THEN extracted_size ELSE 0 END,summary=json_set(summary,'$.error',?1) WHERE id=?2",params![error,id]);
+        }
+    });
+}
+pub(super) struct Entry {
+    pub(super) original: String,
+    pub(super) file: File,
+}
+fn zip_error(_: zip::result::ZipError) -> Error {
+    bad("The ZIP is damaged, encrypted, or uses unsupported compression. The original zip is kept.")
+}
+
+/// Copy with an actual-byte limit, even if the archive lies about an entry's size.
+pub(super) fn copy_entry(
+    input: &mut impl Read,
+    out: &mut impl Write,
+    declared: u64,
+    remaining: u64,
+) -> Result<(u64, String, Vec<u8>), Error> {
+    let mut size = 0u64;
+    let mut hash = Sha256::new();
+    let mut head = Vec::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = input.read(&mut buf).map_err(|_| {
+            bad("A ZIP entry is damaged or could not be decompressed; the original zip is kept.")
+        })?;
+        if n == 0 {
+            break;
+        }
+        size += n as u64;
+        if size > declared || size > remaining || size > MAX_UNPACKED {
+            return Err(bad("Unpacked ZIP size limit exceeded (4 GB total and per file, within your 5 GB storage)."));
+        }
+        head.extend_from_slice(&buf[..n.min(65536 - head.len())]);
+        hash.update(&buf[..n]);
+        out.write_all(&buf[..n])?;
+    }
+    if size != declared {
+        return Err(bad("ZIP entry size does not match its declaration."));
+    }
+    Ok((size, format!("{:x}", hash.finalize()), head))
+}
+// Bound central-directory allocation before handing the archive to zip, including ZIP64.
+fn check_directory(path: &FsPath) -> Result<(), Error> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let tail_len = len.min(65557) as usize;
+    f.seek(SeekFrom::End(-(tail_len as i64)))?;
+    let mut tail = vec![0; tail_len];
+    f.read_exact(&mut tail)?;
+    let offset = (0..tail.len().saturating_sub(21))
+        .rev()
+        .find(|i| {
+            tail.get(*i..*i + 4) == Some(b"PK\x05\x06")
+                && *i + 22 + u16::from_le_bytes([tail[*i + 20], tail[*i + 21]]) as usize
+                    == tail.len()
+        })
+        .ok_or_else(|| bad("ZIP end directory is missing."))?;
+    let end = tail
+        .get(offset..offset + 22)
+        .ok_or_else(|| bad("ZIP end directory is truncated."))?;
+    let mut count = u16::from_le_bytes([end[10], end[11]]) as u64;
+    let mut metadata = u32::from_le_bytes(end[12..16].try_into().unwrap()) as u64;
+    if count == 65535 || metadata == u32::MAX as u64 {
+        let locator_pos = (len - tail_len as u64 + offset as u64)
+            .checked_sub(20)
+            .ok_or_else(|| bad("Invalid ZIP64 directory."))?;
+        f.seek(SeekFrom::Start(locator_pos))?;
+        let mut locator = [0; 20];
+        f.read_exact(&mut locator)?;
+        if &locator[..4] != b"PK\x06\x07" {
+            return Err(bad("Invalid ZIP64 locator."));
+        }
+        let pos = u64::from_le_bytes(locator[8..16].try_into().unwrap());
+        f.seek(SeekFrom::Start(pos))?;
+        let mut end64 = [0; 56];
+        f.read_exact(&mut end64)?;
+        if &end64[..4] != b"PK\x06\x06" {
+            return Err(bad("Invalid ZIP64 directory."));
+        }
+        count = u64::from_le_bytes(end64[32..40].try_into().unwrap());
+        metadata = u64::from_le_bytes(end64[40..48].try_into().unwrap());
+    }
+    if count > MAX_ENTRIES as u64 {
+        return Err(bad("A bundle may contain at most 5000 entries."));
+    }
+    if metadata > 32 * 1024 * 1024 {
+        return Err(bad("ZIP directory metadata exceeds 32 MB."));
+    }
+    Ok(())
+}
+struct MetadataReader {
+    file: std::fs::File,
+    remaining: Arc<std::sync::atomic::AtomicU64>,
+}
+impl Read for MetadataReader {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::sync::atomic::Ordering;
+        let remaining = self.remaining.load(Ordering::Relaxed);
+        if remaining == 0 {
+            return Err(std::io::Error::other(
+                "ZIP directory metadata exceeds limit",
+            ));
+        }
+        let cap = buf.len().min(remaining.min(usize::MAX as u64) as usize);
+        let n = self.file.read(&mut buf[..cap])?;
+        // zip may fall back to an earlier end record after a malformed directory.
+        // Guard those records too, before zip allocates its entry vector or ZIP64 extension.
+        if remaining != u64::MAX
+            && ((n >= 22
+                && &buf[..4] == b"PK\x05\x06"
+                && u16::from_le_bytes([buf[10], buf[11]]) as usize > MAX_ENTRIES
+                && u16::from_le_bytes([buf[10], buf[11]]) != u16::MAX)
+                || (n >= 56
+                    && &buf[..4] == b"PK\x06\x06"
+                    && (u64::from_le_bytes(buf[32..40].try_into().unwrap()) > MAX_ENTRIES as u64
+                        || u64::from_le_bytes(buf[4..12].try_into().unwrap()) > 32 * 1024 * 1024)))
+        {
+            return Err(std::io::Error::other("ZIP directory limits exceeded"));
+        }
+        if remaining != u64::MAX {
+            self.remaining.fetch_sub(n as u64, Ordering::Relaxed);
+        }
+        Ok(n)
+    }
+}
+impl std::io::Seek for MetadataReader {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
+pub(super) fn unpack(path: &FsPath, dest: &FsPath, budget: u64) -> Result<Vec<Entry>, Error> {
+    check_directory(path)?;
+    let remaining = Arc::new(std::sync::atomic::AtomicU64::new(32 * 1024 * 1024));
+    let reader = MetadataReader {
+        file: std::fs::File::open(path)?,
+        remaining: remaining.clone(),
+    };
+    let mut archive = zip::ZipArchive::new(reader).map_err(zip_error)?;
+    remaining.store(u64::MAX, std::sync::atomic::Ordering::Relaxed);
+    if archive.len() > MAX_ENTRIES {
+        return Err(bad("A bundle may contain at most 5000 entries."));
+    }
+    std::fs::create_dir(dest)?;
+    let mut entries = Vec::new();
+    let mut total = 0;
+    for i in 0..archive.len() {
+        let mut item = archive.by_index(i).map_err(zip_error)?;
+        let enclosed = item
+            .enclosed_name()
+            .ok_or_else(|| bad("Unsafe ZIP path rejected; the original zip is kept."))?;
+        // Backslashes and drive names also remain unsafe when moving the collection to Windows.
+        if item.name().contains(['\\', ':'])
+            || item.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
+        {
+            return Err(bad(
+                "Unsafe ZIP path or symlink rejected; the original zip is kept.",
+            ));
+        }
+        if item.is_dir()
+            || enclosed.components().any(|c| c.as_os_str() == "__MACOSX")
+            || enclosed
+                .file_name()
+                .is_some_and(|n| n == ".DS_Store" || n == "Thumbs.db")
+        {
+            continue;
+        }
+        if item.size() > MAX_UNPACKED || item.size() > budget - total {
+            return Err(bad(
+                "Unpacked ZIP exceeds 4 GB or your remaining 5 GB storage limit.",
+            ));
+        }
+        let path = dest.join(entries.len().to_string());
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut out = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&path)?;
+        let declared = item.size();
+        let (size, hash, head) = copy_entry(&mut item, &mut out, declared, budget - total)?;
+        total += size;
+        let original = enclosed.to_string_lossy().to_string();
+        let name = enclosed
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let ext = extension(&name);
+        entries.push(Entry {
+            original,
+            file: File {
+                name,
+                path,
+                ext,
+                hash,
+                size: size as i64,
+                step_schema: step_schema(&head),
+                head: head[..head.len().min(1024)].to_vec(),
+            },
+        });
+    }
+    Ok(entries)
+}
+pub(super) fn process(st: &AppState, id: i64) -> Result<(), Error> {
+    // Reserve the available extraction budget so concurrent uploads cannot consume it.
+    let mut c = st.conn()?;
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    let vid: i64 = tx
+        .query_row("SELECT volunteer_id FROM bundles WHERE id=?1", [id], |r| {
+            r.get(0)
+        })
+        .map_err(sql)?;
+    let budget = (MAX_BYTES_PER_VOLUNTEER - db::bytes_for(&tx, vid)?).clamp(0, MAX_UNPACKED as i64);
+    tx.execute(
+        "UPDATE bundles SET extracted_size=?1 WHERE id=?2",
+        params![budget, id],
+    )
+    .map_err(sql)?;
+    tx.commit().map_err(sql)?;
+    drop(c);
+    let dir = root(st, id);
+    let mut staging = Temporary(dir.join("files"));
+    let entries = match unpack(&dir.join("bundle.zip"), &staging.0, budget as u64) {
+        Ok(e) => e,
+        Err(e) => {
+            st.conn()?
+                .execute("UPDATE bundles SET extracted_size=0 WHERE id=?1", [id])
+                .map_err(sql)?;
+            return Err(e);
+        }
+    };
+    let size: i64 = entries.iter().map(|e| e.file.size).sum();
+    // Inventory is durable before pairing; any subsequent failure still leaves downloads.
+    let mut summary = json!({"paired":[],"files":entries.iter().enumerate().map(|(i,e)|json!({"id":i,"name":e.original,"reason":"kept, not paired: processing pending"})).collect::<Vec<_>>()});
+    st.conn()?
+        .execute(
+            "UPDATE bundles SET extracted_size=?1,summary=?2 WHERE id=?3",
+            params![size, summary.to_string(), id],
+        )
+        .map_err(sql)?;
+    staging.0.clear();
+    pair_entries(st, id, vid, &entries, &mut summary)?;
+    st.conn()?
+        .execute(
+            "UPDATE bundles SET status='done',summary=?1 WHERE id=?2",
+            params![summary.to_string(), id],
+        )
+        .map_err(sql)?;
+    Ok(())
+}
+
+pub(super) fn stem(entry: &Entry) -> String {
+    let name = entry.file.name.to_lowercase();
+    let mut base = name
+        .rsplit_once('.')
+        .map(|(s, _)| s)
+        .unwrap_or(&name)
+        .to_string();
+    while let Some((plain, ext)) = base.rsplit_once('.') {
+        if native_ext(ext)
+            || drawing_ext(ext)
+            || matches!(ext, "step" | "stp" | "dxf" | "pdf" | "zip")
+        {
+            base = plain.to_string();
+        } else {
+            break;
+        }
+    }
+    if matches!(entry.file.ext.as_str(), "dxf" | "pdf") {
+        static SHEET: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let re = SHEET.get_or_init(|| {
+            regex::Regex::new(r"(?i)(?:[-_ ]sheet\s*\d+|[-_]\d+)$").expect("sheet regex")
+        });
+        base = re.replace(&base, "").to_string();
+    }
+    base
+}
+pub(super) fn groups(entries: &[Entry]) -> Vec<Vec<usize>> {
+    let mut local = BTreeMap::<(String, String), Vec<usize>>::new();
+    for (i, e) in entries.iter().enumerate() {
+        local
+            .entry((
+                FsPath::new(&e.original)
+                    .parent()
+                    .unwrap_or(FsPath::new(""))
+                    .to_string_lossy()
+                    .to_lowercase(),
+                stem(e),
+            ))
+            .or_default()
+            .push(i);
+    }
+    let mut ready = Vec::new();
+    let mut remaining = BTreeMap::<String, Vec<usize>>::new();
+    for ((_, name), group) in local {
+        if classify(entries, &group).is_ok() {
+            ready.push(group);
+        } else {
+            remaining.entry(name).or_default().extend(group);
+        }
+    }
+    ready.extend(remaining.into_values());
+    ready
+}
+pub(super) struct Set {
+    native: usize,
+    step: Option<usize>,
+    models: Vec<usize>,
+    sheets: Vec<usize>,
+    pdf: Option<usize>,
+}
+pub(super) fn classify(entries: &[Entry], ids: &[usize]) -> Result<Set, &'static str> {
+    let by = |pred: fn(&str) -> bool| {
+        ids.iter()
+            .copied()
+            .filter(|i| pred(&entries[*i].file.ext))
+            .collect::<Vec<_>>()
+    };
+    let mut drawings = by(drawing_ext);
+    let sheets = by(|e| matches!(e, "dxf" | "zip"));
+    let pdfs = by(|e| e == "pdf");
+    let mut natives = by(native_ext);
+    if drawings.is_empty() && (!sheets.is_empty() || !pdfs.is_empty()) {
+        let fusion: Vec<_> = natives
+            .iter()
+            .copied()
+            .filter(|i| entries[*i].file.ext == "f3z")
+            .collect();
+        if fusion.len() == 1 {
+            drawings = fusion;
+            natives.retain(|i| *i != drawings[0]);
+        } else if !fusion.is_empty() {
+            return Err("ambiguous Fusion drawing archives");
+        }
+    }
+    let steps = by(|e| matches!(e, "step" | "stp"));
+    if drawings.len() == 1
+        && steps.is_empty()
+        && !sheets.is_empty()
+        && pdfs.len() <= 1
+        && natives.len() <= MAX_MODELS
+        && sheets.len() <= MAX_SHEETS
+        && (entries[drawings[0]].file.ext == "f3z" || !natives.is_empty())
+        && natives.iter().all(|i| model_ext(&entries[*i].file.ext))
+        && ids.len() == 1 + natives.len() + sheets.len() + pdfs.len()
+    {
+        if sheets.iter().any(|i| entries[*i].file.ext == "zip") && sheets.len() > 1 {
+            return Err("ambiguous DXF files and sheet zip");
+        }
+        return Ok(Set {
+            native: drawings[0],
+            step: None,
+            models: natives,
+            sheets,
+            pdf: pdfs.first().copied(),
+        });
+    }
+    if drawings.is_empty() && natives.len() == 1 && steps.len() == 1 && ids.len() == 2 {
+        return Ok(Set {
+            native: natives[0],
+            step: Some(steps[0]),
+            models: vec![],
+            sheets: vec![],
+            pdf: None,
+        });
+    }
+    Err(if ids.len() == 1 {
+        "single file or unknown type"
+    } else {
+        "ambiguous or incomplete set; name drawing, models and exports alike"
+    })
+}
+fn verified(st: &AppState, f: &File) -> Result<(String, Option<String>), Error> {
+    if drawing_ext(&f.ext) {
+        return drawing_identity(&f.path, &f.ext);
+    }
+    #[cfg(test)]
+    let inspector = st.pair_inspector.unwrap_or(inspect);
+    #[cfg(not(test))]
+    let inspector = inspect;
+    inspector(
+        st.tools.cadmpeg_inventor.clone(),
+        f.path.clone(),
+        f.ext.clone(),
+    )
+}
+fn save_set(
+    st: &AppState,
+    bundle: i64,
+    vid: i64,
+    entries: &[Entry],
+    set: &Set,
+) -> Result<i64, Error> {
+    if std::iter::once(set.native)
+        .chain(set.step)
+        .chain(set.models.iter().copied())
+        .chain(set.sheets.iter().copied())
+        .chain(set.pdf)
+        .any(|i| entries[i].file.size == 0)
+    {
+        return Err(bad(
+            "An empty file cannot form a pair; all bundle files are kept.",
+        ));
+    }
+    let native = &entries[set.native].file;
+    let (program, version) = verified(st, native)?;
+    let step = set.step.map(|i| &entries[i].file);
+    if let Some(f) = step {
+        verified(st, f)?;
+    }
+    if set.sheets.iter().any(|i| {
+        let f = &entries[*i].file;
+        if f.ext == "zip" {
+            !zip_signature(f.head.get(..4).unwrap_or_default())
+        } else {
+            !looks_like_dxf(&f.head)
+        }
+    }) {
+        return Err(bad("A sheet is not a DXF export or ZIP."));
+    }
+    if set
+        .pdf
+        .is_some_and(|i| !entries[i].file.head.starts_with(b"%PDF-"))
+    {
+        return Err(bad("The PDF is not a PDF file."));
+    }
+    let mut names = std::collections::HashSet::new();
+    if !set
+        .models
+        .iter()
+        .chain(&set.sheets)
+        .all(|i| names.insert(entries[*i].file.name.to_lowercase()))
+    {
+        return Err(bad("Duplicate model or sheet names."));
+    }
+    let mut c = st.conn()?;
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    if tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM pairs WHERE volunteer_id=?1 AND native_sha256=?2)",
+            params![vid, native.hash],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(sql)?
+    {
+        return Err(bad(
+            "This native file was already submitted; bundle copy kept.",
+        ));
+    }
+    tx.execute("INSERT INTO pairs(volunteer_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,step_schema,native_name,step_name,created,updated,bundle_id,reason) VALUES(?1,'portal',?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14)",params![vid,program,version,native.ext,native.hash,native.size,step.map(|f|&f.hash),step.map(|f|f.size),step.and_then(|f|f.step_schema.as_deref()),native.name,step.map(|f|&f.name),db::now(),bundle,(!set.sheets.is_empty()).then_some("drawing, checked by hand")]).map_err(sql)?;
+    let id = tx.last_insert_rowid();
+    let mut dest = Temporary(st.data_dir.join("pairs").join(id.to_string()));
+    std::fs::create_dir_all(&dest.0)?;
+    std::fs::hard_link(&native.path, dest.0.join(format!("native.{}", native.ext)))?;
+    if let Some(f) = step {
+        std::fs::hard_link(&f.path, dest.0.join("step.step"))?;
+    }
+    for (role, dir, ids) in [
+        ("model", "models", &set.models),
+        ("sheet", "sheets", &set.sheets),
+    ] {
+        for (seq, i) in ids.iter().enumerate() {
+            let f = &entries[*i].file;
+            let name = stored_name(&f.name, format!("{role}-{seq}.{}", f.ext));
+            std::fs::create_dir_all(dest.0.join(dir))?;
+            std::fs::hard_link(&f.path, dest.0.join(dir).join(&name))?;
+            add_file(&tx, id, role, seq, &name, f)?;
+        }
+    }
+    if let Some(i) = set.pdf {
+        let f = &entries[i].file;
+        std::fs::hard_link(&f.path, dest.0.join("sheet.pdf"))?;
+        add_file(&tx, id, "pdf", 0, &f.name, f)?;
+    }
+    tx.commit().map_err(sql)?;
+    dest.0.clear();
+    Ok(id)
+}
+fn pair_entries(
+    st: &AppState,
+    bundle: i64,
+    vid: i64,
+    entries: &[Entry],
+    summary: &mut Value,
+) -> Result<(), Error> {
+    for ids in groups(entries) {
+        let result = classify(entries, &ids)
+            .map_err(str::to_string)
+            .and_then(|set| save_set(st, bundle, vid, entries, &set).map_err(|e| e.1));
+        match result {
+            Ok(id) => {
+                summary["paired"].as_array_mut().unwrap().push(json!({"pair_id":id,"files":ids.iter().map(|i|&entries[*i].original).collect::<Vec<_>>()}));
+                for i in ids {
+                    summary["files"][i]["pair_id"] = json!(id);
+                    summary["files"][i]["reason"] = json!("paired");
+                }
+            }
+            Err(reason) => {
+                for i in ids {
+                    summary["files"][i]["reason"] = json!(format!("kept, not paired: {reason}"));
+                }
+            }
+        }
+        st.conn()?
+            .execute(
+                "UPDATE bundles SET summary=?1 WHERE id=?2",
+                params![summary.to_string(), bundle],
+            )
+            .map_err(sql)?;
+    }
+    Ok(())
+}
+
+pub(super) fn html(st: &AppState, c: &Connection, volunteer: Option<i64>) -> Result<String, Error> {
+    let mut q=c.prepare("SELECT b.id,b.volunteer_id,b.original_name,b.status,b.note,b.summary,v.handle,b.created FROM bundles b JOIN volunteers v ON v.id=b.volunteer_id ORDER BY b.id DESC").map_err(sql)?;
+    let mut rows = q.query([]).map_err(sql)?;
+    let mut html = "<h2>Bundles</h2>".to_string();
+    while let Some(r) = rows.next().map_err(sql)? {
+        let vid: i64 = r.get(1).map_err(sql)?;
+        if volunteer.is_some_and(|v| v != vid) {
+            continue;
+        }
+        let id: i64 = r.get(0).map_err(sql)?;
+        let name: String = r.get(2).map_err(sql)?;
+        let status: String = r.get(3).map_err(sql)?;
+        let note: String = r.get(4).map_err(sql)?;
+        let summary: String = r.get(5).map_err(sql)?;
+        let handle: String = r.get(6).map_err(sql)?;
+        let base = if volunteer.is_some() {
+            format!("/me/bundles/{id}")
+        } else {
+            crate::web::aurl(st, &format!("/bundles/{id}"))
+        };
+        html.push_str(&format!("<article><h3>Bundle {id}: {}</h3><p>{} · {} · {}</p><p>{}</p><a href=\"{base}/zip\">Original zip</a>",esc(&name),esc(&handle),esc(&status),date(r.get(7).map_err(sql)?),esc(&note)));
+        let v: Value = serde_json::from_str(&summary).unwrap_or(json!({}));
+        if let Some(error) = v["error"].as_str() {
+            html.push_str(&format!("<p>{}</p>", esc(error)));
+        }
+        if let Some(paired) = v["paired"].as_array() {
+            html.push_str(&format!("<p>Paired sets: {}</p>", paired.len()));
+            for p in paired {
+                html.push_str(&format!(
+                    "<p>Pair {}: {}</p>",
+                    p["pair_id"],
+                    esc(&p["files"].to_string())
+                ));
+            }
+        }
+        if let Some(files) = v["files"].as_array() {
+            html.push_str("<ul>");
+            for (i, f) in files.iter().enumerate() {
+                html.push_str(&format!(
+                    "<li><a href=\"{base}/{i}\">{}</a>: {}</li>",
+                    text(f, "name"),
+                    text(f, "reason")
+                ));
+            }
+            html.push_str("</ul>");
+        }
+        html.push_str("</article>");
+    }
+    Ok(html)
+}
+async fn portal_file(State(st): St, Path((token, id, file)): Path<(String, i64, String)>) -> R {
+    let v = st.volunteer(&token)?;
+    download(&st, id, &file, Some(v.id)).await
+}
+async fn admin_file(State(st): St, Path((token, id, file)): Path<(String, i64, String)>) -> R {
+    st.admin(&token)?;
+    download(&st, id, &file, None).await
+}
+async fn download(st: &AppState, id: i64, file: &str, volunteer: Option<i64>) -> R {
+    let (vid, summary, original): (i64, String, String) = st
+        .conn()?
+        .query_row(
+            "SELECT volunteer_id,summary,original_name FROM bundles WHERE id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|_| missing())?;
+    if volunteer.is_some_and(|v| v != vid) {
+        return Err(missing());
+    }
+    let (path, name) = if file == "zip" {
+        (root(st, id).join("bundle.zip"), original)
+    } else {
+        let n: usize = file.parse().map_err(|_| missing())?;
+        let summary: Value = serde_json::from_str(&summary).map_err(|_| missing())?;
+        if summary["files"].get(n).is_none() {
+            return Err(missing());
+        }
+        (
+            root(st, id).join("files").join(n.to_string()),
+            clean_name(summary["files"][n]["name"].as_str().unwrap_or("file")),
+        )
+    };
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let f = tokio::fs::File::open(path).await.map_err(|_| missing())?;
+    let stream = futures_util::stream::try_unfold(f, |mut f| async move {
+        use tokio::io::AsyncReadExt;
+        let mut buf = vec![0; 65536];
+        let n = f.read(&mut buf).await?;
+        if n == 0 {
+            Ok::<_, std::io::Error>(None)
+        } else {
+            buf.truncate(n);
+            Ok(Some((buf, f)))
+        }
+    });
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"bundle-{id}-{name}\""),
+            ),
+            (header::CACHE_CONTROL, "no-store".into()),
+        ],
+        axum::body::Body::from_stream(stream),
+    )
+        .into_response())
+}

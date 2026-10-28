@@ -1,4 +1,6 @@
 //! Private, single-design submissions shared by the portal and the bot.
+mod bundles;
+
 use crate::{
     check, db,
     html::{date, esc, page},
@@ -33,6 +35,7 @@ type St = State<Arc<AppState>>;
 type Upload = Result<Multipart, axum::extract::multipart::MultipartRejection>;
 type R = Result<Response, Error>;
 
+#[derive(Debug)]
 pub struct Error(StatusCode, String);
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
@@ -97,6 +100,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/check/pairs/{id}/status", post(check_status))
         .route("/admin/{token}/pairs/{id}/{file}", get(admin_file))
         .layer(DefaultBodyLimit::max(2 * MAX_PAIR_BYTES + 16384))
+        .merge(bundles::routes())
 }
 
 // A drop guard also cleans up on malformed multipart, cancellation, and decoder failure.
@@ -828,7 +832,7 @@ async fn intake(
         + extras().map(|f| f.size).sum::<i64>();
     if let Some(id) = volunteer {
         if db::bytes_for(&tx, id)? + size > MAX_BYTES_PER_VOLUNTEER {
-            return Err(bad("Your stored files would exceed the 2 GB limit."));
+            return Err(bad("Your stored files would exceed the 5 GB limit."));
         }
     }
     let reason = if !input.sheets.is_empty() {
@@ -1068,7 +1072,7 @@ fn attach_step(
     let id = p["id"].as_i64().ok_or_else(missing)?;
     if let Some(volunteer) = p["volunteer_id"].as_i64() {
         if db::bytes_for(&tx, volunteer)? + step.size > MAX_BYTES_PER_VOLUNTEER {
-            return Err(bad("Your stored files would exceed the 2 GB limit."));
+            return Err(bad("Your stored files would exceed the 5 GB limit."));
         }
     }
     tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
@@ -1266,7 +1270,7 @@ struct PageQuery {
 async fn portal_page(State(st): St, Path(token): Path<String>, Query(q): Query<PageQuery>) -> R {
     let v = st.volunteer(&token)?;
     let mut body = format!(
-        r#"<h1>Your own files</h1><p>{RULE} Formats: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), CATIA V5 (.CATPart, .CATProduct), Creo and NX (.prt, .asm, including numbered saves such as .prt.3), Creo View (.pvz), Rhino (.3dm), ACIS (.sat, .sab, .smt, .smb), FreeCAD (.FCStd), and IGES (.igs, .iges). No archives, folders, or multiple native files, except with a drawing (below). Each file may be at most 100 MB. You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><p>STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.</p><h2>A drawing</h2><p>A drawing is welcome too: Inventor (.idw, .dwg), SolidWorks (.slddrw), Creo (.drw), CATIA (.CATDrawing), or Fusion (the drawing exported as a Fusion Archive, .f3z). Put the drawing in the CAD file box above, the part or assembly it shows below, and a DXF export of each sheet (or one .zip of them). DXF export: {DXF_SETTINGS}. A PDF of the sheets is welcome but optional. A drawing takes no STEP export.</p><label>Part or assembly the drawing shows <input type="file" name="model" multiple></label><label>DXF of each sheet, or one .zip <input type="file" name="dxf" accept=".dxf,.zip" multiple></label><label>PDF of the sheets (optional) <input type="file" name="pdf" accept=".pdf"></label><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>STEP or sheets</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
+        r#"<h1>Your own files</h1><p>{RULE} Formats: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), CATIA V5 (.CATPart, .CATProduct), Creo and NX (.prt, .asm, including numbered saves such as .prt.3), Creo View (.pvz), Rhino (.3dm), ACIS (.sat, .sab, .smt, .smb), FreeCAD (.FCStd), and IGES (.igs, .iges). For this single-set form, no archives, folders, or multiple native files, except with a drawing (below). Each file may be at most 100 MB. You may send 10 pairs in 24 hours.</p><form method="post" enctype="multipart/form-data" action="/me/files"><label>Native CAD file <input type="file" name="native" required></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label><p>STEP export: AP242 if your program offers it, otherwise AP214; solid (B-rep), not tessellated or mesh; same units as the design; one file for an assembly.</p><h2>A drawing</h2><p>A drawing is welcome too: Inventor (.idw, .dwg), SolidWorks (.slddrw), Creo (.drw), CATIA (.CATDrawing), or Fusion (the drawing exported as a Fusion Archive, .f3z). Put the drawing in the CAD file box above, the part or assembly it shows below, and a DXF export of each sheet (or one .zip of them). DXF export: {DXF_SETTINGS}. A PDF of the sheets is welcome but optional. A drawing takes no STEP export.</p><label>Part or assembly the drawing shows <input type="file" name="model" multiple></label><label>DXF of each sheet, or one .zip <input type="file" name="dxf" accept=".dxf,.zip" multiple></label><label>PDF of the sheets (optional) <input type="file" name="pdf" accept=".pdf"></label><label><input type="radio" name="consent" value="private" checked> Private: only the team sees it</label><label><input type="radio" name="consent" value="cc0"> Public (CC0): may go in the public test collection</label><label>Note <input type="text" name="note" maxlength="200"></label><button>Send files</button></form><table><tr><th>ID</th><th>Program</th><th>Version</th><th>STEP or sheets</th><th>Consent</th><th>Status</th><th>Reason</th><th>Date</th></tr>"#
     );
     let message = match q.duplicate.as_deref() {
         Some("plain") => Some("This CAD file was already sent. Your existing submission is unchanged."),
@@ -1285,6 +1289,8 @@ async fn portal_page(State(st): St, Path(token): Path<String>, Query(q): Query<P
         body.push_str(&format!("<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",p["id"],text(p,"program"),text(p,"version"),if p["drawing"] == true { format!("drawing, {} DXF", p["sheets"]) } else { esc(p["step_schema"].as_str().unwrap_or("none")) },text(p,"consent"),text(p,"status"),text(p,"reason"),date(p["created"].as_i64().unwrap_or(0))));
     }
     body.push_str("</table>");
+    body.push_str(bundles::FORM);
+    body.push_str(&bundles::html(&st, &*st.conn()?, Some(v.id))?);
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Html(page(
@@ -1323,6 +1329,7 @@ pub fn admin_html(st: &AppState, c: &Connection) -> Result<String, String> {
         s.push_str(&format!("<tr><td>{id}</td><td>{}</td><td>{who}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td><a href=\"{base}/native\">Native</a>{}{drawing}{preview}</td></tr>",text(&p,"source"),text(&p,"program"),text(&p,"version"),text(&p,"consent"),text(&p,"status"),text(&p,"reason"),esc(p["step_schema"].as_str().unwrap_or("none")),p["native_size"],p["step_size"],text(&p,"note"),text(&p,"native_name"),text(&p,"step_name"),text(&p,"step_conflict"),if p["step_sha256"].is_null(){String::new()}else{format!(" · <a href=\"{base}/step\">STEP</a>")}));
     }
     s.push_str("</table></div>");
+    s.push_str(&bundles::html(st, c, None).map_err(|e| e.1)?);
     Ok(s)
 }
 
@@ -1336,4 +1343,164 @@ pub fn fixture_inspect(
         &serde_json::from_slice(&std::fs::read(path)?).map_err(|_| bad("Invalid fixture."))?,
         &ext,
     )
+}
+
+#[cfg(test)]
+pub(crate) async fn test_bundle_receive(
+    st: &AppState,
+    mp: Multipart,
+    vid: i64,
+    cap: usize,
+) -> Result<i64, Error> {
+    bundles::receive(st, mp, Some(vid), cap).await
+}
+
+#[cfg(test)]
+mod bundle_tests {
+    use super::*;
+    use bundles::{classify, copy_entry, groups, stem, unpack};
+    use std::io::Write;
+
+    fn zip_at(dir: &std::path::Path, files: &[(&str, &[u8])]) -> PathBuf {
+        let path = dir.join("test.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (name, data) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap();
+        path
+    }
+    fn temp() -> Temporary {
+        let t = Temporary(
+            std::env::temp_dir().join(format!("bundle-test-{:032x}", rand::random::<u128>())),
+        );
+        std::fs::create_dir(&t.0).unwrap();
+        t
+    }
+    #[test]
+    fn bundle_names_drawing_sets_and_unambiguous_cross_folder_pairs() {
+        let dir = temp();
+        let path = zip_at(
+            &dir.0,
+            &[
+                ("one/Bracket.f3z", b"fusion"),
+                ("one/Bracket.f3d", b"model"),
+                ("one/Bracket-Sheet1.dxf", b"0\nSECTION"),
+                ("one/Bracket.pdf", b"%PDF-1"),
+                ("two/Base.idw", &[0xd0, 0xcf, 0x11, 0xe0]),
+                ("two/Base.ipt", b"model"),
+                ("two/Base_Sheet 2.dxf", b"SECTION"),
+                ("models/Pin.prt.3", b"native"),
+                ("exports/PIN.stp", b"step"),
+                ("readme.txt", b"keep"),
+                ("__MACOSX/._Pin", b"junk"),
+                ("one/.DS_Store", b"junk"),
+                ("Thumbs.db", b"junk"),
+            ],
+        );
+        let entries = unpack(&path, &dir.0.join("out"), 10000).unwrap();
+        assert_eq!(entries.len(), 10);
+        assert_eq!(stem(&entries[7]), "pin");
+        let groups = groups(&entries);
+        assert_eq!(
+            groups
+                .iter()
+                .filter(|ids| classify(&entries, ids).is_ok())
+                .count(),
+            3
+        );
+        assert_eq!(
+            groups
+                .iter()
+                .filter(|ids| classify(&entries, ids).is_err())
+                .count(),
+            1
+        );
+    }
+    #[test]
+    fn bundle_prefers_folders_and_keeps_nested_sheet_zips_whole() {
+        let dir = temp();
+        let nested = zip_at(&dir.0, &[("sheet.dxf", b"SECTION")]);
+        let nested = std::fs::read(nested).unwrap();
+        let path = zip_at(
+            &dir.0,
+            &[
+                ("a/Part.f3z", b"drawing"),
+                ("a/Part.dxf.zip", &nested),
+                ("b/Part.f3z", b"other drawing"),
+                ("b/Part-Sheet1.dxf", b"SECTION"),
+                ("single.xyz", b"unknown"),
+            ],
+        );
+        let entries = unpack(&path, &dir.0.join("out"), 10000).unwrap();
+        assert_eq!(std::fs::read(&entries[1].file.path).unwrap(), nested);
+        assert_eq!(entries.len(), 5);
+        assert_eq!(stem(&entries[1]), "part");
+        assert_eq!(
+            groups(&entries)
+                .iter()
+                .filter(|g| classify(&entries, g).is_ok())
+                .count(),
+            2
+        );
+    }
+    #[test]
+    fn bundle_rejects_traversal_symlinks_and_size_bombs() {
+        let dir = temp();
+        let path = zip_at(&dir.0, &[("../evil", b"evil")]);
+        assert!(unpack(&path, &dir.0.join("bad"), 100)
+            .err()
+            .unwrap()
+            .1
+            .contains("Unsafe"));
+        assert!(!dir.0.parent().unwrap().join("evil").exists());
+        let path = zip_at(&dir.0, &[("file", b"12345")]);
+        assert!(unpack(&path, &dir.0.join("big"), 4).is_err());
+        assert!(copy_entry(&mut &b"12345"[..], &mut Vec::new(), 4, 100).is_err());
+        assert!(copy_entry(&mut &b"12345"[..], &mut Vec::new(), 5, 4).is_err());
+        let path = dir.0.join("symlink.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        zip.add_symlink(
+            "link",
+            "/etc/passwd",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.finish().unwrap();
+        assert!(unpack(&path, &dir.0.join("link"), 100).is_err());
+        assert!(path.exists());
+        let path = dir.0.join("many.zip");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for n in 0..5001 {
+            zip.start_file(n.to_string(), zip::write::SimpleFileOptions::default())
+                .unwrap();
+        }
+        zip.finish().unwrap();
+        assert!(unpack(&path, &dir.0.join("many"), 100)
+            .err()
+            .unwrap()
+            .1
+            .contains("5000"));
+    }
+    #[test]
+    fn bundle_ambiguous_fusion_and_optional_pdf() {
+        let dir = temp();
+        let path = zip_at(
+            &dir.0,
+            &[
+                ("a/Part.f3z", b"drawing"),
+                ("b/Part.f3z", b"model"),
+                ("Part-1.dxf", b"SECTION"),
+                ("Part sheet3.pdf", b"%PDF-"),
+            ],
+        );
+        let entries = unpack(&path, &dir.0.join("out"), 1000).unwrap();
+        assert_eq!(stem(&entries[2]), "part");
+        assert_eq!(stem(&entries[3]), "part");
+        assert!(groups(&entries)
+            .iter()
+            .all(|g| classify(&entries, g).is_err()));
+    }
 }

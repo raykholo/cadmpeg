@@ -22,7 +22,7 @@ use std::time::SystemTime;
 pub const MAX_CAD_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_SHOT_BYTES: usize = 8 * 1024 * 1024;
 /// Everything one volunteer may store with us (files they send again count too).
-pub const MAX_BYTES_PER_VOLUNTEER: i64 = 2 * 1024 * 1024 * 1024;
+pub const MAX_BYTES_PER_VOLUNTEER: i64 = 5 * 1024 * 1024 * 1024;
 /// Automatic checks that may run at once.
 pub const MAX_CHECKS: usize = 2;
 const MAX_TEXT: usize = 4000;
@@ -5919,6 +5919,317 @@ mod tests {
         state.check_token = Some("check-secret".into());
         state.pair_inspector = Some(crate::pairs::fixture_inspect);
         st
+    }
+
+    fn bundle_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in files {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+    async fn bundle_upload(st: &Arc<AppState>, path: &str, zip: Vec<u8>) -> Response {
+        let mut bytes=b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"training.zip\"\r\n\r\n".to_vec();
+        bytes.extend(zip);
+        bytes.extend(b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n<script>alert(1)</script>\r\n--pairs-boundary--\r\n");
+        let chunks = bytes
+            .chunks(97)
+            .map(|c| Ok::<_, std::io::Error>(c.to_vec()))
+            .collect::<Vec<_>>();
+        pair_call(
+            st,
+            "POST",
+            path,
+            None,
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from_stream(futures_util::stream::iter(chunks)),
+        )
+        .await
+    }
+    async fn bundle_finished(st: &AppState, id: i64) -> (String, serde_json::Value) {
+        for _ in 0..500 {
+            let (status, summary): (String, String) = st
+                .conn()
+                .unwrap()
+                .query_row(
+                    "SELECT status,summary FROM bundles WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            if status != "unpacking" {
+                return (status, serde_json::from_str(&summary).unwrap());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("bundle background task did not finish");
+    }
+    #[tokio::test]
+    async fn bundles_stream_pair_keep_download_and_account_storage() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "bundle-helper", None, "");
+        let path = format!("/v/{}/files/bundle", v.token);
+        let zip = bundle_zip(&[
+            (
+                "one/Bracket.f3z",
+                br#"{"format":"f3d","version":"drawing"}"#,
+            ),
+            ("one/Bracket.f3d", b"model"),
+            ("one/Bracket-Sheet1.dxf", b"SECTION"),
+            ("one/Bracket.pdf", b"%PDF-1"),
+            ("two/Base.dwg", b"AC1024drawing"),
+            ("two/Base.ipt", b"model"),
+            ("two/Base_2.dxf", b"SECTION"),
+            ("Pin.prt.3", br#"{"format":"creo"}"#),
+            ("exports/PIN.step", br#"{"format":"step"}"#),
+            ("<lone>.txt", b"keep"),
+            ("__MACOSX/junk", b"skip"),
+        ]);
+        let zip_size = zip.len() as i64;
+        assert_eq!(
+            bundle_upload(&st, &path, zip.clone()).await.status(),
+            StatusCode::SEE_OTHER
+        );
+        let (status, summary) = bundle_finished(&st, 1).await;
+        assert_eq!(status, "done", "{summary}");
+        assert_eq!(summary["paired"].as_array().unwrap().len(), 3);
+        assert_eq!(summary["files"].as_array().unwrap().len(), 10);
+        assert!(summary["files"][9]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("kept, not paired"));
+        assert_eq!(
+            std::fs::read(st.data_dir.join("bundles/1/bundle.zip")).unwrap(),
+            zip
+        );
+        {
+            let c = st.conn().unwrap();
+            let (count, extras): (i64, i64) = c
+                .query_row(
+                    "SELECT COUNT(*),(SELECT COUNT(*) FROM pair_files) FROM pairs WHERE bundle_id=1",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap();
+            assert_eq!((count, extras), (3, 5));
+            let size: i64 = c
+                .query_row("SELECT extracted_size FROM bundles", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(db::bytes_for(&c, v.id).unwrap(), zip_size + size);
+            let html = crate::pairs::admin_html(&st, &c).unwrap();
+            assert!(html.contains("&lt;script&gt;") && html.contains("&lt;lone&gt;"));
+            assert!(!html.contains("<script>alert"));
+        }
+        for (path, expected) in [
+            (format!("/v/{}/bundles/1/9", v.token), StatusCode::OK),
+            (
+                format!("/admin/{}/bundles/1/zip", st.admin_token),
+                StatusCode::OK,
+            ),
+            ("/admin/wrong/bundles/1/zip".into(), StatusCode::NOT_FOUND),
+        ] {
+            assert_eq!(bot_call(&st, &path, None, None).await.status(), expected);
+        }
+        let other = bot_volunteer(&st, "other-helper", None, "");
+        assert_eq!(
+            bot_call(
+                &st,
+                &format!("/v/{}/bundles/1/zip", other.token),
+                None,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            bundle_upload(&st, &path, b"not zip".to_vec())
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let unsafe_zip = bundle_zip(&[("../evil", b"evil")]);
+        assert_eq!(
+            bundle_upload(&st, &path, unsafe_zip.clone()).await.status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(bundle_finished(&st, 2).await.0, "failed");
+        assert_eq!(
+            std::fs::read(st.data_dir.join("bundles/2/bundle.zip")).unwrap(),
+            unsafe_zip
+        );
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE bundles SET extracted_size=?1 WHERE id=1",
+                [MAX_BYTES_PER_VOLUNTEER],
+            )
+            .unwrap();
+        assert_eq!(
+            bundle_upload(&st, &path, zip).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+    #[tokio::test]
+    async fn bundle_upload_checks_file_cap_and_quota_after_streaming() {
+        use axum::extract::FromRequest;
+        let st = pair_state();
+        let v = bot_volunteer(&st, "bundle-limits", None, "");
+        let body=b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"a.zip\"\r\n\r\nPK\x03\x04larger-than-cap\r\n--pairs-boundary--\r\n".to_vec();
+        let req = axum::http::Request::builder()
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let mp = Multipart::from_request(req, &()).await.unwrap();
+        let error = crate::pairs::test_bundle_receive(&st, mp, v.id, 8)
+            .await
+            .err()
+            .unwrap()
+            .into_response();
+        assert_eq!(error.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            std::fs::read_dir(st.data_dir.join("bundles"))
+                .unwrap()
+                .count(),
+            0
+        );
+        // Change usage after the ZIP field, before the final boundary: the commit must recheck.
+        let mut bytes=b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"a.zip\"\r\n\r\n".to_vec();
+        bytes.extend(bundle_zip(&[("one.txt", b"kept")]));
+        bytes.extend(
+            b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n",
+        );
+        let next = st.clone();
+        let chunks = futures_util::stream::iter([Ok::<_, std::io::Error>(bytes)]);
+        let tail = futures_util::stream::once(async move {
+            next.conn().unwrap().execute("INSERT INTO bundles(volunteer_id,original_name,size,sha256,created,status) VALUES(?1,'other.zip',?2,'hash',0,'done')",rusqlite::params![v.id,MAX_BYTES_PER_VOLUNTEER]).unwrap();
+            Ok::<_, std::io::Error>(b"note\r\n--pairs-boundary--\r\n".to_vec())
+        });
+        use futures_util::StreamExt;
+        let req = axum::http::Request::builder()
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .body(axum::body::Body::from_stream(chunks.chain(tail)))
+            .unwrap();
+        let mp = Multipart::from_request(req, &()).await.unwrap();
+        assert_eq!(
+            crate::pairs::test_bundle_receive(&st, mp, v.id, 10000)
+                .await
+                .err()
+                .unwrap()
+                .into_response()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            std::fs::read_dir(st.data_dir.join("bundles"))
+                .unwrap()
+                .count(),
+            0
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn bundle_route_streams_past_single_pair_body_limit_and_bot_guard() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "bundle-bot", None, "");
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE volunteers SET discord_user_id='12345678901234567' WHERE id=?1",
+                [v.id],
+            )
+            .unwrap();
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                "/api/bot/pairs/bundle",
+                None,
+                "multipart/form-data; boundary=pairs-boundary",
+                axum::body::Body::empty()
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let head=b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"discord_user_id\"\r\n\r\n12345678901234567\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"large.zip\"\r\n\r\nPK\x03\x04".to_vec();
+        let data_dir = st.data_dir.clone();
+        let chunks = futures_util::stream::iter(
+            std::iter::once(Ok::<_, std::io::Error>(head))
+                .chain((0..101).map(|_| Ok(vec![0u8; 1024 * 1024]))),
+        );
+        let tail = futures_util::stream::once(async move {
+            // Before sending the closing boundary, bytes must already be on disk.
+            let incoming = std::fs::read_dir(data_dir.join("bundles"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .find(|e| e.file_name().to_string_lossy().starts_with(".incoming-"))
+                .unwrap();
+            assert!(
+                std::fs::metadata(incoming.path().join("bundle.zip"))
+                    .unwrap()
+                    .len()
+                    > 90 * 1024 * 1024
+            );
+            Ok::<_, std::io::Error>(b"\r\n--pairs-boundary--\r\n".to_vec())
+        });
+        use futures_util::StreamExt;
+        let r = pair_call(
+            &st,
+            "POST",
+            "/api/bot/pairs/bundle",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from_stream(chunks.chain(tail)),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::ACCEPTED);
+        assert_eq!(bundle_finished(&st, 1).await.0, "failed");
+        assert!(
+            std::fs::metadata(st.data_dir.join("bundles/1/bundle.zip"))
+                .unwrap()
+                .len()
+                > 100 * 1024 * 1024
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn bundle_schema_migrates_old_pairs_without_double_counting() {
+        let path =
+            std::env::temp_dir().join(format!("bundle-migrate-{:032x}.db", rand::random::<u128>()));
+        let c = db::open(&path).unwrap();
+        db::create_volunteer(&c, "bundle-migrate", "token").unwrap();
+        c.execute_batch("ALTER TABLE pairs DROP COLUMN bundle_id;
+            DROP TABLE bundles;
+            INSERT INTO pairs(volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated)
+            VALUES(1,'portal','Creo','prt','hash',100,0,0);").unwrap();
+        drop(c);
+        let c = db::open(&path).unwrap();
+        assert_eq!(db::bytes_for(&c, 1).unwrap(), 100);
+        let bundle: Option<i64> = c
+            .query_row("SELECT bundle_id FROM pairs", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(bundle, None);
+        c.execute_batch("INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status,extracted_size) VALUES(1,1,'zip',200,'ziphash',0,'done',100);
+            UPDATE pairs SET bundle_id=1;").unwrap();
+        assert_eq!(db::bytes_for(&c, 1).unwrap(), 300);
+        drop(c);
+        let c = db::open(&path).unwrap();
+        assert_eq!(db::bytes_for(&c, 1).unwrap(), 300);
+        drop(c);
+        std::fs::remove_file(path).unwrap();
     }
 
     fn pair_body(files: &[(&str, &str, &str)], fields: &[(&str, &str)]) -> String {

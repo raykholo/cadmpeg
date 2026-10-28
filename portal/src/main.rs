@@ -754,7 +754,7 @@ async fn run() -> Result<(), String> {
             std::fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
             db::backup_to(&conn, &dest.join("portal.db"))?;
             let mut files = 0;
-            for sub in ["uploads", "shots", "intercom", "pairs"] {
+            for sub in ["uploads", "shots", "intercom", "pairs", "bundles"] {
                 files += copy_tree(&data.join(sub), &dest.join(sub))?;
             }
             println!(
