@@ -18,3 +18,7 @@ load if the two disagree. A new recipe starts at r1 and needs no entry.
 A recipe only one app can make carries `<span class="only">Inventor only</span>` (or `Fusion only`)
 in its Make cell; the other flows skip it. The Feature history sets (X, E) are Inventor's alone, and
 Fusion's own Feature history (F15 onward) sits under `<h3 id="fusion-history">` in the Fusion section.
+
+The [portal](portal/README.md) accepts design files in any format, including unknown formats,
+and records optional source program/version context. Programs and scripts are blocked by
+extension and content; unknown design formats are stored and marked `unknown` by the checker.

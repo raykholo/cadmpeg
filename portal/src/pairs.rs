@@ -29,7 +29,8 @@ use tokio::io::AsyncWriteExt;
 pub type Inspector = fn(PathBuf, PathBuf, String) -> Result<(String, Option<String>), Error>;
 
 pub const MAX_PAIR_BYTES: usize = 300 * 1024 * 1024;
-const RULE: &str = "Send one CAD file and, if you have it, one STEP export of the same design.";
+const RULE: &str =
+    "Send one design file in any format and, if you have it, one STEP export of the same design.";
 const DRAWING_RULE: &str = "Send a drawing with the part or assembly it shows and a DXF export of each sheet (or one .zip of them); a PDF is optional.";
 /// How to export a drawing's sheets, everywhere we ask for them.
 pub const DXF_SETTINGS: &str =
@@ -108,6 +109,7 @@ pub(crate) fn test_process_bundle(st: &AppState, id: i64) -> Result<(), Error> {
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/v/{token}/files", get(portal_page).post(portal_post))
+        .route("/api/bot/formats", get(bot_formats))
         .route("/api/bot/pairs", get(bot_list).post(bot_post))
         .route("/api/bot/pairs/{id}/preview", get(bot_preview))
         .route("/api/check/pairs/{id}/preview", post(check_preview))
@@ -151,6 +153,7 @@ struct Intake {
     pdf: Option<File>,
     consent: String,
     note: String,
+    source_program: Option<String>,
     discord: Option<String>,
     discord_username: Option<String>,
     discord_display_name: Option<String>,
@@ -248,28 +251,7 @@ pub(crate) fn step_schema(header: &[u8]) -> Option<String> {
 }
 
 fn native_ext(ext: &str) -> bool {
-    matches!(
-        ext,
-        "ipt"
-            | "iam"
-            | "f3d"
-            | "f3z"
-            | "sldprt"
-            | "sldasm"
-            | "prt"
-            | "asm"
-            | "catpart"
-            | "catproduct"
-            | "fcstd"
-            | "3dm"
-            | "pvz"
-            | "sat"
-            | "sab"
-            | "smt"
-            | "smb"
-            | "igs"
-            | "iges"
-    )
+    crate::formats::format(ext).is_some()
 }
 /// A 2D drawing: Inventor (.idw, or .dwg), SolidWorks, Creo, and CATIA. A Fusion drawing comes as
 /// a Fusion Archive (.f3z) and counts as one when DXF sheets come with it.
@@ -359,7 +341,7 @@ async fn read_parts_budget(
     {
         let name = f.name().unwrap_or("").to_string();
         if let Some(filename) = f.file_name() {
-            if budget.is_some() && !matches!(name.as_str(), "native" | "step") {
+            if budget.is_some() && !matches!(name.as_str(), "native" | "step" | "model") {
                 return Err(bad(RULE));
             }
             let repeat = matches!(name.as_str(), "model" | "dxf");
@@ -380,9 +362,12 @@ async fn read_parts_budget(
             let saved_name = clean_name(filename);
             let filename = line(filename.rsplit(['/', '\\']).next().unwrap_or(""));
             let ext = extension(&filename);
-            if (name == "native" && !native_ext(&ext) && !drawing_ext(&ext))
-                || (name == "step" && !matches!(ext.as_str(), "step" | "stp"))
-                || (name == "model" && !model_ext(&ext))
+            // Defer the .bin exception until all companions have arrived.
+            if ext != "bin" && crate::upload_policy::blocked(&filename, &[], &[]) {
+                return Err(bad(&crate::upload_policy::message(&saved_name)));
+            }
+            if (name == "step" && !matches!(ext.as_str(), "step" | "stp"))
+                || (name == "model" && !model_ext(&ext) && !matches!(ext.as_str(), "gltf" | "bin"))
                 || (name == "dxf" && !matches!(ext.as_str(), "dxf" | "zip"))
                 || (name == "pdf" && ext != "pdf")
             {
@@ -411,7 +396,7 @@ async fn read_parts_budget(
                 if size > cap {
                     return Err(Error(
                         StatusCode::PAYLOAD_TOO_LARGE,
-                        "Each file must be at most 300 MB.".into(),
+                        format!("{} exceeds the 300 MB file limit.", saved_name),
                     ));
                 }
                 if let Some(budget) = budget.as_deref_mut() {
@@ -423,7 +408,7 @@ async fn read_parts_budget(
             }
             out.flush().await?;
             if size == 0 {
-                return Err(bad("The CAD file is empty."));
+                return Err(bad(&format!("{} is empty.", saved_name)));
             }
             let file = File {
                 name: saved_name,
@@ -452,6 +437,7 @@ async fn read_parts_budget(
                 || !matches!(
                     name.as_str(),
                     "consent"
+                        | "source_program"
                         | "note"
                         | "discord_user_id"
                         | "discord_username"
@@ -474,6 +460,15 @@ async fn read_parts_budget(
             }
             let text = String::from_utf8(bytes).map_err(|_| bad("Use plain text for the note."))?;
             fields.insert(name, text);
+        }
+    }
+    let all: Vec<&File> = files.values().chain(many.iter().map(|(_, f)| f)).collect();
+    let names: Vec<&str> = all.iter().map(|f| f.name.as_str()).collect();
+    for file in &all {
+        if crate::upload_policy::blocked(&file.name, &file.head, &names)
+            || (file.ext == "bin" && !file.name.to_lowercase().ends_with(".bin"))
+        {
+            return Err(bad(&crate::upload_policy::message(&file.name)));
         }
     }
     Ok(UploadParts {
@@ -544,11 +539,21 @@ async fn read_budget(
     let (models, sheets): (Vec<_>, Vec<_>) = many.into_iter().partition(|(n, _)| n == "model");
     let models: Vec<File> = models.into_iter().map(|(_, f)| f).collect();
     let sheets: Vec<File> = sheets.into_iter().map(|(_, f)| f).collect();
-    let drawing = drawing_ext(&native.ext) || (native.ext == "f3z" && !sheets.is_empty());
-    if !drawing && (!models.is_empty() || !sheets.is_empty() || pdf.is_some()) {
+    let drawing = (drawing_ext(&native.ext) && (!models.is_empty() || !sheets.is_empty()))
+        || (native.ext == "f3z" && !sheets.is_empty());
+    let gltf_set = sheets.is_empty()
+        && pdf.is_none()
+        && !models.is_empty()
+        && std::iter::once(&native)
+            .chain(&models)
+            .all(|f| matches!(f.ext.as_str(), "gltf" | "bin"));
+    if !drawing && !gltf_set && (!models.is_empty() || !sheets.is_empty() || pdf.is_some()) {
         return Err(bad("A part or assembly comes with its STEP export; the DXF, PDF, and part files go with a drawing."));
     }
     if drawing {
+        if models.iter().any(|f| !model_ext(&f.ext)) {
+            return Err(bad(DRAWING_RULE));
+        }
         // A Fusion Archive carries the design the drawing shows; other drawings need it beside them.
         if step.is_some() || sheets.is_empty() || (models.is_empty() && native.ext != "f3z") {
             return Err(bad(DRAWING_RULE));
@@ -587,6 +592,16 @@ async fn read_budget(
     if note.chars().count() > 200 {
         return Err(bad("The note must be at most 200 characters."));
     }
+    let source_program = fields
+        .remove("source_program")
+        .map(|s| line(&s).trim().to_string())
+        .filter(|s| !s.is_empty());
+    if source_program
+        .as_ref()
+        .is_some_and(|s| s.chars().count() > 120)
+    {
+        return Err(bad("The source program must be at most 120 characters."));
+    }
     let discord = fields.remove("discord_user_id");
     if bot {
         discord_id(discord.as_deref())?;
@@ -602,6 +617,7 @@ async fn read_budget(
         pdf,
         consent,
         note,
+        source_program,
         discord,
         discord_username,
         discord_display_name,
@@ -752,6 +768,17 @@ fn drawing_identity(path: &std::path::Path, ext: &str) -> Result<(String, Option
     }
 }
 async fn inspect_file(st: &AppState, file: &File) -> Result<(String, Option<String>), Error> {
+    if !native_ext(&file.ext) && !drawing_ext(&file.ext) {
+        return Ok(("unknown format".into(), None));
+    }
+    if !crate::formats::has_reader(&file.ext) && !drawing_ext(&file.ext) {
+        return Ok((
+            crate::formats::format(&file.ext)
+                .map_or("unknown format", |f| f.program)
+                .into(),
+            None,
+        ));
+    }
     if drawing_ext(&file.ext) {
         return drawing_identity(&file.path, &file.ext);
     }
@@ -783,7 +810,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        FROM pairs ORDER BY id DESC").map_err(sql)?;
+        ,source_program FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
@@ -791,7 +818,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
         "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
-        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -809,6 +836,7 @@ fn public(st: &AppState, p: &Value) -> Value {
         &[
             "id",
             "program",
+            "source_program",
             "version",
             "native_name",
             "native_size",
@@ -912,7 +940,15 @@ async fn save_input(
         .map_err(|_| bad("Try again later."))?;
     let native = &input.native;
     let identity = if existing.is_none() {
-        Some(inspect_file(st, native).await?)
+        Some(if drawing_ext(&native.ext) && input.sheets.is_empty() {
+            ("unknown format".into(), None)
+        } else if !input.sheets.is_empty() {
+            inspect_file(st, native).await?
+        } else {
+            inspect_file(st, native)
+                .await
+                .unwrap_or_else(|_| ("unknown format".into(), None))
+        })
     } else {
         None
     };
@@ -985,6 +1021,11 @@ async fn save_input(
     };
     tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name)]).map_err(sql)?;
     let id = tx.last_insert_rowid();
+    tx.execute(
+        "UPDATE pairs SET source_program=?1 WHERE id=?2",
+        params![input.source_program, id],
+    )
+    .map_err(sql)?;
     save_identity(
         &tx,
         id,
@@ -1092,6 +1133,13 @@ async fn bot_get(State(st): St, Path(id): Path<i64>, Query(q): Query<DiscordQuer
 struct ListQuery {
     after: Option<i64>,
     limit: Option<usize>,
+}
+async fn bot_formats() -> Response {
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"formats": crate::formats::FORMATS})),
+    )
+        .into_response()
 }
 async fn bot_list(State(st): St, Query(q): Query<ListQuery>) -> R {
     let pairs: Vec<_> = rows(&*st.conn()?)?
@@ -1272,7 +1320,10 @@ struct StatusQuery {
 }
 async fn check_list(State(st): St, Query(q): Query<StatusQuery>) -> R {
     let status = q.status.as_deref().unwrap_or("new");
-    if !matches!(status, "new" | "checked" | "pass" | "partial" | "fail") {
+    if !matches!(
+        status,
+        "new" | "checked" | "pass" | "partial" | "fail" | "unknown"
+    ) {
         return Err(bad("Choose a valid status."));
     }
     let pairs: Vec<_> = rows(&*st.conn()?)?
@@ -1362,6 +1413,7 @@ async fn download(st: &AppState, id: i64, file: &str) -> R {
                 format!("attachment; filename=\"pair-{id}-{name}\""),
             ),
             (header::CACHE_CONTROL, "no-store".into()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
         ],
         axum::body::Body::from_stream(stream),
     )
@@ -1389,7 +1441,7 @@ struct Update {
 fn validate(u: &Update) -> Result<(), Error> {
     if !matches!(
         u.status.as_str(),
-        "new" | "checked" | "pass" | "partial" | "fail"
+        "new" | "checked" | "pass" | "partial" | "fail" | "unknown"
     ) || u.reason.chars().count() > 300
         || u.reason
             .chars()
@@ -1545,6 +1597,7 @@ mod bundle_tests {
                 created: db::now() - 60,
                 consent: "private".into(),
                 status: "unpacking".into(),
+                left_out: 2,
             },
             Received {
                 name: "Housing.sldprt".into(),
@@ -1552,6 +1605,7 @@ mod bundle_tests {
                 created: db::now() - 3600,
                 consent: "cc0".into(),
                 status: "checked".into(),
+                left_out: 0,
             },
             Received {
                 name: "<Bracket & base>.FCStd".into(),
@@ -1559,6 +1613,7 @@ mod bundle_tests {
                 created: db::now() - 86400,
                 consent: "private".into(),
                 status: "new".into(),
+                left_out: 0,
             },
         ];
         for (name, volunteer, received) in [
@@ -1585,6 +1640,15 @@ mod bundle_tests {
             }
             std::fs::write(dir.join(name), html).unwrap();
         }
+        let sample = send_page::render("/u/sample/files", "/u/sample/bundle", false, &[], None, "")
+            .replacen(
+                "<script>",
+                "<script>history.replaceState(null, '', '#demo');",
+                1,
+            );
+        assert!(sample.contains(&esc(&crate::formats::known_line())));
+        assert!(sample.contains("New format, we'll still take it"));
+        std::fs::write(dir.join("upload-unknown.html"), sample).unwrap();
         for (name, state) in [
             ("upload-requested.html", send_page::OfferState::Requested),
             ("upload-member.html", send_page::OfferState::Member),
@@ -1599,6 +1663,42 @@ mod bundle_tests {
                 &offer,
             );
             std::fs::write(dir.join(name), html).unwrap();
+        }
+    }
+
+    #[test]
+    fn bundle_blocks_programs_and_preserves_unknown_designs_and_gltf_buffers() {
+        let dir = temp();
+        let mut files = vec![
+            ("future.cad2027".to_string(), b"design".to_vec()),
+            ("renamed.cad".into(), b"MZprogram".to_vec()),
+            ("a/mesh.bin".into(), b"buffer".to_vec()),
+            ("a/mesh.gltf".into(), b"{}".to_vec()),
+            ("b/mesh.bin".into(), b"buffer".to_vec()),
+            ("fake/mesh.gltf".into(), b"MZ".to_vec()),
+            ("fake/mesh.bin".into(), b"buffer".to_vec()),
+        ];
+        for ext in crate::upload_policy::BLOCKED_EXTENSIONS {
+            files.push((
+                format!("program.{}", ext.to_uppercase()),
+                b"program".to_vec(),
+            ));
+        }
+        let refs: Vec<_> = files
+            .iter()
+            .map(|(n, b)| (n.as_str(), b.as_slice()))
+            .collect();
+        let zip = zip_at(&dir.0, &refs);
+        let entries = unpack(&zip, &dir.0.join("out"), 10000).unwrap();
+        assert!(!entries[0].blocked);
+        assert!(bundles::classify_final(&entries, &[0]).is_ok());
+        assert!(!entries[2].blocked);
+        assert!(!entries[3].blocked);
+        for (i, entry) in entries.iter().enumerate() {
+            if ![0, 2, 3].contains(&i) {
+                assert!(entry.blocked, "{}", entry.original);
+                assert!(!entry.file.path.exists());
+            }
         }
     }
 

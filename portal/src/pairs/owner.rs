@@ -126,6 +126,7 @@ fn detail_html(
     let program = format!("{} {}", text(p, "program"), text(p, "version"));
     for (label, value) in [
         ("Program", program),
+        ("Source program", text(p, "source_program")),
         ("Who", who(p)),
         ("Route", route_label(p).into()),
         (
@@ -304,7 +305,7 @@ fn dashboard_html(q: &Filters, all: &[Value], previews: &[i64]) -> String {
         ("Route", "route", &q.route),
     ] {
         let mut options: std::collections::BTreeSet<String> = match key {
-            "status" => ["new", "checked", "pass", "partial", "fail"]
+            "status" => ["new", "checked", "pass", "partial", "fail", "unknown"]
                 .into_iter()
                 .map(String::from)
                 .collect(),
@@ -342,7 +343,7 @@ fn dashboard_html(q: &Filters, all: &[Value], previews: &[i64]) -> String {
         let size = p["native_size"].as_i64().unwrap_or(0)
             + p["step_size"].as_i64().unwrap_or(0)
             + p["extra_size"].as_i64().unwrap_or(0);
-        body.push_str(&format!("<tr><td>{thumb}</td><td><a class=\"file-name\" href=\"/owner/pairs/{id}\">#{id} · {}</a><small>{}</small></td><td>{}</td><td>{}</td><td>{} {}</td><td>{}</td><td>{}</td><td>{}</td></tr>", text(p, "native_name"), send_page::time_html(p["created_at"].as_str().unwrap_or(""), false), who(p), route_label(p), text(p, "program"), text(p, "version"), send_page::mb(size), if p["consent"] == "cc0" { "Public (CC0)" } else { "Private" }, send_page::status_pill(p["status"].as_str().unwrap_or("new"))));
+        body.push_str(&format!("<tr><td>{thumb}</td><td><a class=\"file-name\" href=\"/owner/pairs/{id}\">#{id} · {}</a><small>{}</small></td><td>{}</td><td>{}</td><td>{} {}<small>{}</small></td><td>{}</td><td>{}</td><td>{}</td></tr>", text(p, "native_name"), send_page::time_html(p["created_at"].as_str().unwrap_or(""), false), who(p), route_label(p), text(p, "program"), text(p, "version"), text(p, "source_program"), send_page::mb(size), if p["consent"] == "cc0" { "Public (CC0)" } else { "Private" }, send_page::status_pill(p["status"].as_str().unwrap_or("new"))));
     }
     body.push_str("</tbody></table></div><nav aria-label=\"Pages\">");
     if page_number > 1 {
@@ -408,7 +409,7 @@ mod tests {
     fn owner_design_samples_and_test_filter() {
         let rows = [
             json!({"id":103,"native_name":"Bracket.FCStd","program":"FreeCAD","version":"1.1","native_size":8808038,"step_size":2202010,"step_sha256":"step","step_name":"Bracket.step","source":"link","consent":"private","status":"new","created_at":"2026-10-26T10:22:00Z","discord_display_name":"Maya Chen","discord_username":"maya.cad","is_test":false}),
-            json!({"id":102,"native_name":"Housing.f3d","program":"Fusion","version":"3-2-0-0","native_size":26004685,"source":"discord","consent":"cc0","status":"pass","created_at":"2026-10-26T09:15:00Z","discord_display_name":"Alex <Designer>","discord_username":"alex.design","note":"Assembly conversion test","metrics":{"faces":128},"is_test":false}),
+            json!({"id":102,"native_name":"Housing.f3d","program":"Fusion","source_program":"Custom CAD <2027>","version":"3-2-0-0","native_size":26004685,"source":"discord","consent":"cc0","status":"pass","created_at":"2026-10-26T09:15:00Z","discord_display_name":"Alex <Designer>","discord_username":"alex.design","note":"Assembly conversion test","metrics":{"faces":128},"is_test":false}),
             json!({"id":101,"native_name":"Pin.ipt","program":"Inventor","version":"2025","native_size":1048576,"source":"portal","consent":"private","status":"fail","created_at":"2026-10-25T16:00:00Z","portal_login":"Robin","is_test":false}),
             json!({"id":100,"native_name":"internal-test.prt","program":"Creo","source":"discord","status":"new","is_test":true}),
         ];
@@ -429,6 +430,8 @@ mod tests {
         assert!(with_tests.url(2).contains("tests=1&page=2"));
         let detail = detail_html(&rows[1], &[], false, "");
         assert!(detail.contains("Fusion 3-2-0-0"));
+        assert!(detail.contains("Custom CAD &lt;2027&gt;"));
+        assert!(body.contains("Custom CAD &lt;2027&gt;"));
         assert!(!detail.contains("preview-slot"));
         assert!(detail.contains("button download"));
         assert!(detail.contains("data-local-time=\"2026-10-26T09:15:00Z\""));

@@ -10,8 +10,23 @@
   const message = document.getElementById('queue-status');
   const drawings = root.dataset.drawings === 'true';
   const demo = location.hash === '#demo';
+  const blockedExtensions = new Set('exe dll msi com scr bat cmd ps1 vbs js jse wsf hta lnk app dmg pkg command sh run appimage deb rpm apk jar py pyw reg msp msix appx cpl pif scpt so dylib'.split(' '));
+  const blockMessage = name => "Programs and scripts can't be sent (" + name + '). Send the CAD file itself.';
+  function blocked(entry) {
+    const name = entry.file.name.toLowerCase();
+    const ext = name.split('.').pop();
+    const head = entry.head || [];
+    const starts = bytes => bytes.every((b, i) => head[i] === b);
+    return blockedExtensions.has(ext) || (ext === 'bin' && !dropped.some(e => e.file.name.toLowerCase() === name.slice(0, -4) + '.gltf' && !blocked(e))) ||
+      [[77, 90], [127, 69, 76, 70], [35, 33], [254, 237, 250, 206], [254, 237, 250, 207], [206, 250, 237, 254], [207, 250, 237, 254], [202, 254, 186, 190], [190, 186, 254, 202], [202, 254, 186, 191], [191, 186, 254, 202]].some(starts);
+  }
+  const UNKNOWN = "New format, we'll still take it";
+  const roles = {native: 'design file', step: 'STEP export', model: 'part file', dxf: 'DXF sheet', pdf: 'PDF', bundle: '.zip bundle'};
   const MB = 1024 * 1024;
-  const native = new Set('ipt iam f3d f3z sldprt sldasm prt asm catpart catproduct fcstd 3dm pvz sat sab smt smb igs iges'.split(' '));
+  const formats = JSON.parse(root.dataset.formats);
+  const native = new Set(formats.flatMap(f => [...f.extensions, ...(f.aliases || [])]).map(e => e.toLowerCase()));
+  const mesh = new Set((formats.find(f => f.program === 'Mesh')?.extensions || []).map(e => e.toLowerCase()));
+  const designKind = ext => mesh.has(ext) ? 'Mesh' : native.has(ext) ? 'Design' : UNKNOWN;
   const model = new Set('ipt iam f3d f3z sldprt sldasm prt asm catpart catproduct'.split(' '));
   const drawing = new Set('idw dwg slddrw drw catdrawing'.split(' '));
   let items = [], dropped = [], nextId = 0, active = null, refreshNeeded = false;
@@ -41,6 +56,7 @@
   // Sharing is chosen per design or bundle. A choice is remembered by the dropped files' ids, so
   // regrouping (adding a STEP later, removing a file) keeps it; new files start from the default.
   const sharing = new Map();
+  const sourcePrograms = new Map();
   const defaultSharing = () => form.elements.consent.value;
   const consentOf = parts => sharing.get(parts[0][1].id) ?? defaultSharing();
   function item(parts, kind, error) {
@@ -54,21 +70,25 @@
     const kept = items.filter(i => !['pending', 'rejected'].includes(i.state));
     const groups = new Map(), extras = [];
     for (const entry of dropped.map(info)) {
-      if (entry.ext === 'zip' && !(drawings && /\.dxf\.zip$/i.test(entry.file.name))) {
+      if (blocked(entry)) {
+        extras.push(item([['native', entry]], 'Not accepted', blockMessage(entry.file.name)));
+      } else if (entry.ext === 'zip' && !(drawings && /\.dxf\.zip$/i.test(entry.file.name))) {
         extras.push(item([['bundle', entry]], 'Bundle'));
-      } else if (native.has(entry.ext) || ['step', 'stp'].includes(entry.ext) || (drawings && (drawing.has(entry.ext) || ['dxf', 'pdf', 'zip'].includes(entry.ext)))) {
+      } else {
         if (!groups.has(entry.stem)) groups.set(entry.stem, []);
         groups.get(entry.stem).push(entry);
-      } else {
-        extras.push(item([['', entry]], 'Not accepted', drawing.has(entry.ext) ? 'Drawings can be sent from the volunteer page.' : 'This file format is not accepted. Send a CAD file or a .zip bundle.'));
       }
     }
     for (const entries of groups.values()) {
+      if (entries.length === 2 && entries.some(e => e.ext === 'gltf') && entries.some(e => e.ext === 'bin')) {
+        extras.push(item(entries.map(e => [e.ext === 'gltf' ? 'native' : 'model', e]), 'Mesh'));
+        continue;
+      }
       const sheets = entries.filter(e => ['dxf', 'zip'].includes(e.ext));
       const explicit = entries.filter(e => drawing.has(e.ext));
       const fusions = entries.filter(e => e.ext === 'f3z');
       const isDrawing = drawings && (explicit.length > 0 || (fusions.length > 0 && sheets.length > 0));
-      const cad = isDrawing ? (explicit.length ? explicit : fusions) : entries.filter(e => native.has(e.ext));
+      const cad = isDrawing ? (explicit.length ? explicit : fusions) : entries.filter(e => !['step', 'stp', 'dxf', 'pdf', 'zip'].includes(e.ext));
       let error = cad.length === 0 ? 'No CAD file with the same name. Add its CAD file before sending.' : cad.length > 1 ? 'More than one CAD file has this name. Use a .zip with separate folders for each design.' : '';
       const parts = entries.map(e => [e === cad[0] ? 'native' : ['step', 'stp'].includes(e.ext) ? 'step' : ['dxf', 'zip'].includes(e.ext) ? 'dxf' : e.ext === 'pdf' ? 'pdf' : 'model', e]);
       const steps = parts.filter(p => p[0] === 'step');
@@ -79,18 +99,30 @@
       if (!error && isDrawing && models.some(p => !model.has(p[1].ext))) error = 'The drawing model must be a native part or assembly.';
       if (!error && isDrawing && (models.length > 20 || sheets.length > 50 || pdfs.length > 1 || (sheets.some(e => e.ext === 'zip') && sheets.length > 1))) error = 'Use up to 20 models, 50 DXF sheets (or one sheet .zip), and one PDF per drawing.';
       if (!error && !isDrawing && parts.some(p => !['native', 'step'].includes(p[0]))) error = 'DXF and PDF exports need a drawing with the same name.';
-      extras.push(item(parts, isDrawing ? 'Drawing' : steps.length ? 'Design + STEP' : 'Design', error));
+      if (error && !isDrawing) {
+        // Incomplete or ambiguous sets can still be sent as individual designs; a drawing keeps its error.
+        for (const entry of entries) extras.push(item([['native', entry]], designKind(entry.ext)));
+      } else {
+        extras.push(item(parts, isDrawing ? 'Drawing' : designKind(cad[0].ext) !== 'Design' ? designKind(cad[0].ext) : steps.length ? 'Design + STEP' : 'Design', error));
+      }
     }
     for (const i of extras) {
+      const empty = i.parts.find(([, e]) => e.file.size === 0);
+      if (empty) { i.error = empty[1].file.name + ' is empty.'; i.state = 'rejected'; }
       const oversized = i.parts.find(([role, e]) => e.file.size > (role === 'bundle' ? 1536 : 300) * MB);
-      if (oversized) { i.error = 'File exceeds the ' + (oversized[0] === 'bundle' ? '1.5 GB bundle' : '300 MB file') + ' limit.'; i.state = 'rejected'; }
+      if (oversized) { i.error = oversized[1].file.name + ' exceeds the ' + (oversized[0] === 'bundle' ? '1.5 GB bundle' : '300 MB file') + ' limit.'; i.state = 'rejected'; }
     }
     items = [...kept, ...extras];
     render();
   }
-  function add(files) {
+  async function add(files) {
     if (demo) return;
-    for (const file of files) dropped.push({id: ++nextId, file});
+    const entries = await Promise.all(Array.from(files, async file => {
+      let head = [];
+      try { head = Array.from(new Uint8Array(await file.slice(0, 8).arrayBuffer())); } catch (_) { /* The server checks the bytes too. */ }
+      return {id: ++nextId, file, head};
+    }));
+    dropped.push(...entries);
     regroup();
   }
   function remove(entry) {
@@ -105,7 +137,7 @@
       for (const [role, entry] of i.parts) {
         const head = el('div', undefined, 'item-head');
         const text = el('div');
-        text.append(el('strong', entry.file.name), el('small', mb(entry.file.size) + (role ? ' · ' + role : ' · Not accepted')));
+        text.append(el('strong', entry.file.name), el('small', mb(entry.file.size) + (i.state === 'rejected' || !roles[role] ? '' : ' · ' + roles[role])));
         const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         icon.setAttribute('viewBox', '0 0 32 32'); icon.setAttribute('class', 'file-icon'); icon.setAttribute('aria-hidden', 'true');
         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -117,6 +149,15 @@
           button.onclick = () => remove(entry); head.append(button);
         }
         row.append(head);
+      }
+      if (i.kind === UNKNOWN) {
+        const label = el('label', 'Which program made it, and which version?', 'source-program');
+        const input = el('input'); input.type = 'text'; input.maxLength = 120;
+        const key = i.parts[0][1].id;
+        input.value = sourcePrograms.get(key) || '';
+        input.disabled = !['pending', 'failed'].includes(i.state);
+        input.oninput = () => sourcePrograms.set(key, input.value);
+        label.append(input); row.append(label);
       }
       if (i.total) {
         const progress = el('progress'); progress.max = i.total; progress.value = i.loaded;
@@ -178,6 +219,7 @@
     active = i; i.state = 'uploading'; i.loaded = 0; i.total = 0;
     const data = new FormData();
     for (const [role, entry] of i.parts) data.append(role, entry.file, entry.file.name);
+    if (i.kind !== 'Bundle') data.append('source_program', sourcePrograms.get(i.parts[0][1].id) || '');
     data.append('consent', i.consent); data.append('note', i.note);
     const xhr = new XMLHttpRequest(); i.xhr = xhr;
     xhr.open('POST', i.kind === 'Bundle' ? root.dataset.bundle : root.dataset.files);
@@ -222,6 +264,7 @@
   };
   if (demo) {
     items = [item([['native', {file: {name: 'Bracket.FCStd', size: 8.4 * MB}}], ['step', {file: {name: 'Bracket.step', size: 2.1 * MB}}]], 'Design + STEP'), item([['native', {file: {name: 'Housing.sldprt', size: 24.8 * MB}}]], 'Design'), item([['bundle', {file: {name: 'Workshop designs.zip', size: 146.2 * MB}}]], 'Bundle')];
+    items.push(item([['native', {id: ++nextId, file: {name: 'Future.design2027', size: 1.2 * MB}}]], UNKNOWN));
     items[0].state = 'done'; items[1].state = 'uploading'; items[1].total = 26004685; items[1].loaded = Math.ceil(items[1].total * 0.42);
     message.textContent = 'Screenshot demo · no files will be sent';
   }

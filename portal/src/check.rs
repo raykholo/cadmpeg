@@ -191,9 +191,9 @@ pub fn decode(
     ext: &str,
     work: &Path,
 ) -> Result<(Measured, String), String> {
-    let cadmpeg = match ext {
-        "ipt" | "iam" => &tools.cadmpeg_inventor,
-        "f3d" | "f3z" => &tools.cadmpeg_f3d,
+    let cadmpeg = match crate::formats::format(ext).map(|f| f.program) {
+        Some("Inventor") => &tools.cadmpeg_inventor,
+        Some("Fusion") => &tools.cadmpeg_f3d,
         _ => return Err(format!("no reader for .{ext} yet")),
     };
     std::fs::create_dir_all(work).map_err(|e| format!("work folder: {e}"))?;
@@ -435,6 +435,21 @@ fn bbox_same(a: &Measured, b: &Measured) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unknown_extension_never_opens_a_reader_or_creates_work() {
+        let work =
+            std::env::temp_dir().join(format!("unknown-reader-{:032x}", rand::random::<u128>()));
+        let tools = Tools {
+            cadmpeg_inventor: work.join("must-not-run"),
+            cadmpeg_f3d: work.join("must-not-run"),
+            solidcraft_cli: work.join("must-not-run"),
+            timeout_secs: 1,
+        };
+        let error = decode(&tools, &work.join("absent.cad2027"), "cad2027", &work).unwrap_err();
+        assert_eq!(error, "no reader for .cad2027 yet");
+        assert!(!work.exists());
+    }
 
     fn blk(v: f64, b: [[f64; 3]; 2]) -> Measured {
         Measured {

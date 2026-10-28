@@ -16,6 +16,52 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+// Rebuild without renaming the old table, so pair_files keeps its foreign key to pairs.
+fn migrate_pair_unknown(c: &Connection) -> Res<()> {
+    let schema = |c: &Connection| {
+        c.query_row(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='pairs'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .map_err(e)
+    };
+    if schema(c)?.contains("'unknown'") {
+        return Ok(());
+    }
+    c.execute_batch("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE;")
+        .map_err(e)?;
+    let result = (|| {
+        // Another portal copy may have migrated while this connection waited for the lock.
+        let old = schema(c)?;
+        if !old.contains("'unknown'") {
+            let indexes = c.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='pairs' AND sql IS NOT NULL")
+                .map_err(e)?.query_map([], |r| r.get::<_, String>(0)).map_err(e)?
+                .collect::<Result<Vec<_>, _>>().map_err(e)?;
+            let new = old.replacen("pairs", "pairs_unknown_migration", 1).replace(
+                "'new','checked','pass','partial','fail'",
+                "'new','checked','pass','partial','fail','unknown'",
+            );
+            c.execute_batch(&new).map_err(e)?;
+            c.execute_batch(
+                "INSERT INTO pairs_unknown_migration SELECT * FROM pairs;
+                DROP TABLE pairs;
+                ALTER TABLE pairs_unknown_migration RENAME TO pairs;",
+            )
+            .map_err(e)?;
+            for index in indexes {
+                c.execute_batch(&index).map_err(e)?;
+            }
+        }
+        c.execute_batch("COMMIT;").map_err(e)
+    })();
+    if result.is_err() {
+        let _ = c.execute_batch("ROLLBACK;");
+    }
+    c.execute_batch("PRAGMA foreign_keys=ON;").map_err(e)?;
+    result
+}
+
 pub fn open(path: &Path) -> Res<Connection> {
     let c = Connection::open(path).map_err(e)?;
     c.execute_batch(
@@ -76,7 +122,7 @@ pub fn open(path: &Path) -> Res<Connection> {
           step_sha256 TEXT, step_size INTEGER,
           consent TEXT NOT NULL DEFAULT 'private' CHECK(consent IN ('private','cc0')),
           note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new'
-            CHECK(status IN ('new','checked','pass','partial','fail')),
+            CHECK(status IN ('new','checked','pass','partial','fail','unknown')),
           reason TEXT, cadmpeg_rev TEXT, metrics TEXT, losses TEXT,
           created INTEGER NOT NULL, updated INTEGER NOT NULL,
           CHECK((source='portal' AND volunteer_id IS NOT NULL AND discord_user_id IS NULL)
@@ -252,6 +298,7 @@ pub fn open(path: &Path) -> Res<Connection> {
         ("native_name", "TEXT"),
         ("step_name", "TEXT"),
         ("step_conflict", "TEXT"),
+        ("source_program", "TEXT"),
         ("checked_at", "INTEGER"),
         ("discord_username", "TEXT"),
         ("discord_display_name", "TEXT"),
@@ -271,6 +318,7 @@ pub fn open(path: &Path) -> Res<Connection> {
             }
         }
     }
+    migrate_pair_unknown(&c)?;
     // Added after the first release: the booklet version each file was made with.
     let has_booklet: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='booklet'")
@@ -1457,4 +1505,40 @@ pub fn set_setting(c: &Connection, key: &str, value: &str) -> Res<()> {
     )
     .map_err(e)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod pair_format_tests {
+    use super::*;
+
+    #[test]
+    fn unknown_status_migration_keeps_rows_indexes_and_foreign_keys() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("PRAGMA foreign_keys=ON;
+            CREATE TABLE pairs(id INTEGER PRIMARY KEY, status TEXT CHECK(status IN ('new','checked','pass','partial','fail')),source_program TEXT);
+            CREATE INDEX pairs_status ON pairs(status,id);
+            CREATE TABLE pair_files(pair_id INTEGER REFERENCES pairs(id));
+            INSERT INTO pairs VALUES(7,'pass','Future CAD');
+            INSERT INTO pair_files VALUES(7);").unwrap();
+        migrate_pair_unknown(&c).unwrap();
+        migrate_pair_unknown(&c).unwrap();
+        c.execute("UPDATE pairs SET status='unknown' WHERE id=7", [])
+            .unwrap();
+        assert_eq!(
+            c.query_row("SELECT source_program FROM pairs WHERE id=7", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap(),
+            "Future CAD"
+        );
+        assert!(c.execute("DELETE FROM pairs WHERE id=7", []).is_err());
+        assert!(c
+            .prepare("SELECT * FROM pairs INDEXED BY pairs_status")
+            .is_ok());
+        assert!(!c
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap());
+    }
 }

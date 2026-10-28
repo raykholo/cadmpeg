@@ -17,6 +17,10 @@ use tokio::{
     process::Command,
 };
 
+#[allow(dead_code)]
+#[path = "../formats.rs"]
+mod formats;
+
 const OUTPUT_CAP: usize = 4 * 1024 * 1024;
 const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
 const NOT_CHECKABLE_REASON: &str = "not checkable yet: no geometry reader for this format";
@@ -623,9 +627,11 @@ struct Pair {
     #[serde(default)]
     program: String,
 }
-// The portal accepts these assemblies by container signature; cadmpeg has no reader for them.
+// Intake accepts formats beyond the readers registered in the shared catalogue.
+/// A known format with no reader yet: kept for the team, not checked automatically.
+const NO_CHECK: &str = "no automatic check for this format yet";
 fn no_reader(ext: &str) -> bool {
-    matches!(ext, "sldasm" | "asm" | "catproduct")
+    !formats::has_reader(ext)
 }
 // Creo and NX parts open in cadmpeg but may decode without geometry. A decoded body is checked
 // as usual, so a decoder update needs no change here.
@@ -779,11 +785,18 @@ async fn row(
     rev: &str,
 ) -> Result<(Report, Scratch, String, bool)> {
     let scratch = Scratch::new(&config.scratch)?;
-    if pair.native_ext.is_empty()
-        || pair.native_ext.len() > 16
-        || !pair.native_ext.bytes().all(|c| c.is_ascii_alphanumeric())
-    {
-        return Err(Error::File("detect invalid_extension".into()));
+    if no_reader(&pair.native_ext) {
+        let reason = if formats::format(&pair.native_ext).is_some() {
+            NO_CHECK
+        } else {
+            "unknown format"
+        };
+        return Ok((
+            Report::new("unknown", reason, rev),
+            scratch,
+            String::new(),
+            false,
+        ));
     }
     let native_name = format!("native.{}", pair.native_ext);
     portal
@@ -802,9 +815,6 @@ async fn row(
             false,
         ))
     };
-    if no_reader(&pair.native_ext) {
-        return not_checkable(scratch, native_name);
-    }
     let native = match analyze(config, &scratch.0, &native_name).await {
         Ok(a) if a.bodies > 0. || !geometry_optional(&pair.program) => a,
         Ok(_) => return not_checkable(scratch, native_name),
@@ -964,7 +974,7 @@ async fn run() -> Result<()> {
         token: token.trim().into(),
     };
     let statuses = if config.recheck {
-        vec!["new", "partial", "fail"]
+        vec!["new", "partial", "fail", "unknown"]
     } else {
         vec!["new"]
     };
