@@ -87,6 +87,19 @@ pub fn authorized(token: Option<&str>, headers: &HeaderMap) -> bool {
         .ct_eq(&Sha256::digest(supplied.as_bytes()))
         .into()
 }
+pub fn resume_bundles(st: Arc<AppState>) {
+    bundles::resume(st);
+}
+
+#[cfg(test)]
+pub(crate) fn test_recover_bundles(st: Arc<AppState>) -> Result<(), Error> {
+    bundles::recover(st)
+}
+#[cfg(test)]
+pub(crate) fn test_process_bundle(st: &AppState, id: i64) -> Result<(), Error> {
+    bundles::process(st, id)
+}
+
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/v/{token}/files", get(portal_page).post(portal_post))

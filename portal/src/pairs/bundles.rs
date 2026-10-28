@@ -9,6 +9,11 @@ use std::{
 pub(super) const MAX_BUNDLE_BYTES: usize = 1536 * 1024 * 1024;
 const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5000;
+const LEASE_SECONDS: i64 = 10 * 60;
+#[cfg(not(test))]
+const HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+#[cfg(test)]
+const HEARTBEAT_INTERVAL: std::time::Duration = std::time::Duration::from_millis(20);
 const LIMIT: &str = "Your stored files would exceed the 5 GB limit (zip plus unpacked files).";
 pub(super) const FORM: &str = r#"<h2>A bundle</h2><p>one .zip, up to 1.5 GB. Name each drawing, its parts and its exports alike; put different designs in separate folders. PDF is optional. We unpack and pair the files in the background; refresh this page to see the results. We keep the original zip and every file, including anything we cannot pair. Bundles are private. Your total storage limit is 5 GB, including the zip and unpacked files.</p><form method="post" enctype="multipart/form-data" action="/me/files/bundle"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label><label>Note <textarea name="note" maxlength="200"></textarea></label><button>Send bundle</button></form>"#;
 
@@ -214,17 +219,43 @@ fn start(st: Arc<AppState>, id: i64) {
             return;
         };
         let work = st.clone();
-        let result = tokio::task::spawn_blocking(move || process(&work, id)).await;
-        let error = match result {
-            Ok(Ok(())) => return,
-            Ok(Err(e)) => e.1,
-            Err(_) => "Bundle processing stopped unexpectedly; the original zip is kept.".into(),
-        };
-        if let Ok(c) = st.conn() {
-            let _ = c.execute("UPDATE bundles SET status='failed',extracted_size=CASE WHEN json_type(summary,'$.files')='array' THEN extracted_size ELSE 0 END,summary=json_set(summary,'$.error',?1) WHERE id=?2",params![error,id]);
+        match tokio::task::spawn_blocking(move || process(&work, id)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => eprintln!("bundle {id}: {}", e.1),
+            Err(e) => eprintln!("bundle {id} worker stopped: {e}"),
         }
     });
 }
+
+/// Both copies scan on startup and every five minutes. Claiming happens only after the
+/// semaphore is acquired, so queued jobs cannot hold leases while waiting for a worker.
+pub(super) fn resume(st: Arc<AppState>) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(5 * 60));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            tick.tick().await;
+            if let Err(e) = recover(st.clone()) {
+                eprintln!("bundle recovery: {}", e.1);
+            }
+        }
+    });
+}
+pub(super) fn recover(st: Arc<AppState>) -> Result<(), Error> {
+    let ids = {
+        let c = st.conn()?;
+        let mut q = c.prepare("SELECT id FROM bundles WHERE status='unpacking' AND (claimed_at IS NULL OR claimed_at < ?1) ORDER BY id").map_err(sql)?;
+        let rows = q
+            .query_map([db::now() - LEASE_SECONDS], |r| r.get::<_, i64>(0))
+            .map_err(sql)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql)?
+    };
+    for id in ids {
+        start(st.clone(), id);
+    }
+    Ok(())
+}
+
 pub(super) struct Entry {
     pub(super) original: String,
     pub(super) file: File,
@@ -427,7 +458,74 @@ pub(super) fn unpack(path: &FsPath, dest: &FsPath, budget: u64) -> Result<Vec<En
     }
     Ok(entries)
 }
+// A lease alone cannot exclude a live but stalled worker after expiry. Keep an OS lock
+// until all filesystem work and status updates finish; process exit releases it automatically.
 pub(super) fn process(st: &AppState, id: i64) -> Result<(), Error> {
+    use std::os::fd::AsRawFd;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root(st, id).join(".unpack.lock"))?;
+    // SAFETY: lock owns a valid descriptor throughout the operation and until this worker exits.
+    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let error = std::io::Error::last_os_error();
+        return if error.kind() == std::io::ErrorKind::WouldBlock {
+            Ok(())
+        } else {
+            Err(error.into())
+        };
+    }
+    if st.conn()?.execute("UPDATE bundles SET claimed_at=?1 WHERE id=?2 AND status='unpacking' AND (claimed_at IS NULL OR claimed_at < ?3)", params![db::now(),id,db::now()-LEASE_SECONDS]).map_err(sql)? == 0 {
+        return Ok(());
+    }
+    // A scoped heartbeat also runs during a single large entry, slow filesystem operation,
+    // or CAD inspection. Disconnecting the channel stops and joins it before releasing lock.
+    let result = std::thread::scope(|scope| {
+        let (stop, stopped) = std::sync::mpsc::channel::<()>();
+        scope.spawn(move || {
+            while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+                stopped.recv_timeout(HEARTBEAT_INTERVAL)
+            {
+                if let Err(e) = renew(st, id) {
+                    eprintln!("bundle {id} heartbeat: {}", e.1);
+                }
+            }
+        });
+        let result =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| process_claimed(st, id)))
+                .unwrap_or_else(|_| {
+                    Err(bad(
+                        "Bundle processing stopped unexpectedly; the original zip is kept.",
+                    ))
+                });
+        if let Err(e) = &result {
+            // Do this while holding the file lock: a late task failure must never overwrite
+            // a successor's status or release its storage reservation.
+            st.conn()?.execute("UPDATE bundles SET status='failed',claimed_at=NULL,extracted_size=CASE WHEN json_type(summary,'$.files')='array' THEN extracted_size ELSE 0 END,summary=json_set(summary,'$.error',?1) WHERE id=?2",params![e.1,id]).map_err(sql)?;
+        }
+        drop(stop);
+        result
+    });
+    drop(lock);
+    result
+}
+fn renew(st: &AppState, id: i64) -> Result<(), Error> {
+    st.conn()?
+        .execute(
+            "UPDATE bundles SET claimed_at=?1 WHERE id=?2 AND status='unpacking'",
+            params![db::now(), id],
+        )
+        .map_err(sql)?;
+    Ok(())
+}
+fn remove_directory(path: &FsPath) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
     // Reserve the available extraction budget so concurrent uploads cannot consume it.
     let mut c = st.conn()?;
     let tx = c
@@ -438,6 +536,43 @@ pub(super) fn process(st: &AppState, id: i64) -> Result<(), Error> {
             r.get(0)
         })
         .map_err(sql)?;
+    // Remove files before deleting their rows, so another crash leaves enough information
+    // to repeat cleanup. Markers also cover a crash before a pair transaction committed.
+    let mut ids = {
+        let mut q = tx
+            .prepare("SELECT id FROM pairs WHERE bundle_id=?1")
+            .map_err(sql)?;
+        let rows = q.query_map([id], |r| r.get::<_, i64>(0)).map_err(sql)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(sql)?
+    };
+    let markers = root(st, id).join("pair-ids");
+    if markers.exists() {
+        for marker in std::fs::read_dir(&markers)? {
+            if let Ok(pair) = marker?.file_name().to_string_lossy().parse::<i64>() {
+                let other: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM pairs WHERE id=?1 AND (bundle_id IS NULL OR bundle_id!=?2))",params![pair,id],|r|r.get(0)).map_err(sql)?;
+                if !other {
+                    ids.push(pair);
+                }
+            }
+        }
+    }
+    for pair in ids {
+        remove_directory(&st.data_dir.join("pairs").join(pair.to_string()))?;
+    }
+    tx.execute(
+        "DELETE FROM pair_files WHERE pair_id IN (SELECT id FROM pairs WHERE bundle_id=?1)",
+        [id],
+    )
+    .map_err(sql)?;
+    tx.execute("DELETE FROM pairs WHERE bundle_id=?1", [id])
+        .map_err(sql)?;
+    remove_directory(&markers)?;
+    remove_directory(&root(st, id).join("files"))?;
+    tx.execute(
+        "UPDATE bundles SET extracted_size=0,summary='{}' WHERE id=?1",
+        [id],
+    )
+    .map_err(sql)?;
     let budget = (MAX_BYTES_PER_VOLUNTEER - db::bytes_for(&tx, vid)?).clamp(0, MAX_UNPACKED as i64);
     tx.execute(
         "UPDATE bundles SET extracted_size=?1 WHERE id=?2",
@@ -470,7 +605,7 @@ pub(super) fn process(st: &AppState, id: i64) -> Result<(), Error> {
     pair_entries(st, id, vid, &entries, &mut summary)?;
     st.conn()?
         .execute(
-            "UPDATE bundles SET status='done',summary=?1 WHERE id=?2",
+            "UPDATE bundles SET status='done',claimed_at=NULL,summary=?1 WHERE id=?2",
             params![summary.to_string(), id],
         )
         .map_err(sql)?;
@@ -679,7 +814,13 @@ fn save_set(
     }
     tx.execute("INSERT INTO pairs(volunteer_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,step_schema,native_name,step_name,created,updated,bundle_id,reason) VALUES(?1,'portal',?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14)",params![vid,program,version,native.ext,native.hash,native.size,step.map(|f|&f.hash),step.map(|f|f.size),step.and_then(|f|f.step_schema.as_deref()),native.name,step.map(|f|&f.name),db::now(),bundle,(!set.sheets.is_empty()).then_some("drawing, checked by hand")]).map_err(sql)?;
     let id = tx.last_insert_rowid();
+    let markers = root(st, bundle).join("pair-ids");
+    std::fs::create_dir_all(&markers)?;
+    std::fs::write(markers.join(id.to_string()), b"")?;
     let mut dest = Temporary(st.data_dir.join("pairs").join(id.to_string()));
+    // This ID was just allocated under the write transaction. Any pre-existing directory
+    // is an orphan from a rolled-back insert (including workers predating pair markers).
+    remove_directory(&dest.0)?;
     std::fs::create_dir_all(&dest.0)?;
     std::fs::hard_link(&native.path, dest.0.join(format!("native.{}", native.ext)))?;
     if let Some(f) = step {

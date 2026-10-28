@@ -437,7 +437,11 @@ Storage: `bundles/<id>/bundle.zip` and `bundles/<id>/files/<index>`; original en
 are recorded in the summary. `bundles` stores original name, size, SHA-256, volunteer,
 created time, status, note, summary JSON and unpacked byte count. `pairs.bundle_id` links
 created sets; their ordinary download paths use hard links, so storage is counted once.
-Backups include the bundles directory.
+Backups include the bundles directory. Bundles interrupted by a restart are
+retried at startup and every five minutes. Workers claim a ten-minute database lease,
+renew it every 30 seconds, and hold a shared-data-directory file lock to exclude the
+other server copy even if a live worker stalls. Retries remove partial extracted files
+and this bundle's previous pair rows/downloads, then rebuild them from the original zip.
 
 ## Bot pairs API
 

@@ -99,6 +99,14 @@ pub fn open(path: &Path) -> Res<Connection> {
         note TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '{}',
         extracted_size INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS bundles_volunteer ON bundles(volunteer_id,id);").map_err(e)?;
+    let has_bundle_lease = c
+        .prepare("SELECT 1 FROM pragma_table_info('bundles') WHERE name='claimed_at'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_bundle_lease {
+        c.execute_batch("ALTER TABLE bundles ADD COLUMN claimed_at INTEGER")
+            .map_err(e)?;
+    }
     // Added later: the schema declared in a pair's STEP header.
     let has_step_schema: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('pairs') WHERE name='step_schema'")

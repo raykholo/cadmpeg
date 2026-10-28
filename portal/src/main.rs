@@ -248,6 +248,7 @@ async fn run() -> Result<(), String> {
             let listener = tokio::net::TcpListener::bind(&addr)
                 .await
                 .map_err(|e| format!("bind {addr}: {e}"))?;
+            pairs::resume_bundles(state.clone());
             println!("portal on http://{addr}");
             println!("admin: {}/admin/{admin}", admin_base_url());
             for m in state.tools.missing() {

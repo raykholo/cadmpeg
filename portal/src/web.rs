@@ -5967,6 +5967,236 @@ mod tests {
         }
         panic!("bundle background task did not finish");
     }
+    fn bundle_copies() -> (Arc<AppState>, Arc<AppState>) {
+        let mut one = pair_state();
+        let state = Arc::get_mut(&mut one).unwrap();
+        let path = state.data_dir.join("portal.db");
+        state.db = Mutex::new(db::open(&path).unwrap());
+        let mut two = crate::app_state(
+            db::open(&path).unwrap(),
+            state.data_dir.clone(),
+            state.admin_token.clone(),
+        )
+        .unwrap();
+        two.pair_inspector = Some(crate::pairs::fixture_inspect);
+        (one, Arc::new(two))
+    }
+    fn pending_bundle(st: &AppState, vid: i64) -> Vec<u8> {
+        let zip = bundle_zip(&[
+            ("Part.prt", br#"{"format":"creo"}"#),
+            ("Part.step", br#"{"format":"step"}"#),
+            ("alone.txt", b"kept"),
+        ]);
+        st.conn().unwrap().execute("INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status) VALUES(1,?1,'training.zip',?2,?3,?4,'unpacking')",rusqlite::params![vid,zip.len() as i64,hex(&Sha256::digest(&zip)),db::now()]).unwrap();
+        std::fs::create_dir_all(st.data_dir.join("bundles/1")).unwrap();
+        std::fs::write(st.data_dir.join("bundles/1/bundle.zip"), &zip).unwrap();
+        zip
+    }
+    #[tokio::test]
+    async fn bundle_recovery_restarts_partial_files_pairs_and_reservation() {
+        let (one, two) = bundle_copies();
+        let v = bot_volunteer(&one, "restart-helper", None, "");
+        let zip = pending_bundle(&one, v.id);
+        std::fs::create_dir_all(one.data_dir.join("pairs/1")).unwrap();
+        std::fs::write(one.data_dir.join("pairs/1/old-orphan"), b"old worker").unwrap();
+        crate::pairs::test_process_bundle(&one, 1).unwrap();
+        assert!(!one.data_dir.join("pairs/1/old-orphan").exists());
+        let (_, before) = bundle_finished(&one, 1).await;
+        assert_eq!(before["paired"].as_array().unwrap().len(), 1);
+        let pair = before["paired"][0]["pair_id"].as_i64().unwrap();
+        // Simulate a killed run after inserting a pair and reserving the whole budget.
+        one.conn()
+            .unwrap()
+            .execute(
+                "UPDATE bundles SET status='unpacking',claimed_at=?1,extracted_size=?2 WHERE id=1",
+                rusqlite::params![db::now() - 3600, MAX_BYTES_PER_VOLUNTEER - zip.len() as i64],
+            )
+            .unwrap();
+        std::fs::write(one.data_dir.join("bundles/1/files/partial"), b"partial").unwrap();
+        std::fs::write(
+            one.data_dir
+                .join("pairs")
+                .join(pair.to_string())
+                .join("partial"),
+            b"partial",
+        )
+        .unwrap();
+        one.conn().unwrap().execute("INSERT INTO pair_files(pair_id,role,seq,name,ext,sha256,size) VALUES(?1,'model',0,'partial','prt','partial-hash',7)",[pair]).unwrap();
+        // A file created before its pair transaction committed is tracked too.
+        std::fs::create_dir_all(one.data_dir.join("pairs/999")).unwrap();
+        std::fs::write(one.data_dir.join("pairs/999/partial"), b"partial").unwrap();
+        std::fs::write(one.data_dir.join("bundles/1/pair-ids/999"), b"").unwrap();
+        crate::pairs::test_recover_bundles(two.clone()).unwrap();
+        // Both copies can scan the same expired row.
+        crate::pairs::test_recover_bundles(one.clone()).unwrap();
+        let (status, after) = bundle_finished(&two, 1).await;
+        assert_eq!(status, "done", "{after}");
+        assert_eq!(after["paired"].as_array().unwrap().len(), 1);
+        assert_eq!(after["files"].as_array().unwrap().len(), 3);
+        assert!(after["files"][2]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("kept, not paired"));
+        assert!(!one.data_dir.join("bundles/1/files/partial").exists());
+        assert!(!one
+            .data_dir
+            .join("pairs")
+            .join(pair.to_string())
+            .join("partial")
+            .exists());
+        assert!(!one.data_dir.join("pairs/999").exists());
+        assert_eq!(
+            std::fs::read(one.data_dir.join("bundles/1/bundle.zip")).unwrap(),
+            zip
+        );
+        {
+            let c = two.conn().unwrap();
+            assert_eq!(
+                c.query_row("SELECT COUNT(*) FROM pairs WHERE bundle_id=1", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+            assert_eq!(
+                c.query_row("SELECT COUNT(*) FROM pair_files", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            let (size, claim): (i64, Option<i64>) = c
+                .query_row("SELECT extracted_size,claimed_at FROM bundles", [], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .unwrap();
+            assert_eq!(claim, None);
+            assert_eq!(db::bytes_for(&c, v.id).unwrap(), zip.len() as i64 + size);
+        }
+        std::fs::remove_dir_all(&one.data_dir).unwrap();
+    }
+    #[tokio::test]
+    async fn bundle_fresh_lease_is_not_recovered_or_processed() {
+        let (one, two) = bundle_copies();
+        let v = bot_volunteer(&one, "fresh-lease", None, "");
+        pending_bundle(&one, v.id);
+        let now = db::now();
+        one.conn()
+            .unwrap()
+            .execute("UPDATE bundles SET claimed_at=?1 WHERE id=1", [now])
+            .unwrap();
+        std::fs::create_dir_all(one.data_dir.join("bundles/1/files")).unwrap();
+        std::fs::write(one.data_dir.join("bundles/1/files/sentinel"), b"active").unwrap();
+        crate::pairs::test_recover_bundles(two.clone()).unwrap();
+        crate::pairs::test_process_bundle(&two, 1).unwrap();
+        assert_eq!(
+            std::fs::read(one.data_dir.join("bundles/1/files/sentinel")).unwrap(),
+            b"active"
+        );
+        let row: (String, i64) = one
+            .conn()
+            .unwrap()
+            .query_row("SELECT status,claimed_at FROM bundles", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(row, ("unpacking".into(), now));
+        assert!(!one.data_dir.join("pairs").exists());
+        std::fs::remove_dir_all(&one.data_dir).unwrap();
+    }
+    #[test]
+    fn bundle_concurrent_copies_process_once_even_if_lease_expires() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc,
+        };
+        static INSPECTIONS: AtomicUsize = AtomicUsize::new(0);
+        static BLOCK: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>> = Mutex::new(None);
+        fn inspector(
+            prog: PathBuf,
+            path: PathBuf,
+            ext: String,
+        ) -> Result<(String, Option<String>), crate::pairs::Error> {
+            if ext == "prt" {
+                INSPECTIONS.fetch_add(1, Ordering::SeqCst);
+                let (entered, release) = BLOCK.lock().unwrap().take().unwrap();
+                entered.send(()).unwrap();
+                release
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap();
+            }
+            crate::pairs::fixture_inspect(prog, path, ext)
+        }
+        let (mut one, mut two) = bundle_copies();
+        Arc::get_mut(&mut one).unwrap().pair_inspector = Some(inspector);
+        Arc::get_mut(&mut two).unwrap().pair_inspector = Some(inspector);
+        let v = bot_volunteer(&one, "concurrent-bundle", None, "");
+        pending_bundle(&one, v.id);
+        let (entered, started) = mpsc::channel();
+        let (release, finish) = mpsc::channel();
+        *BLOCK.lock().unwrap() = Some((entered, finish));
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| crate::pairs::test_process_bundle(&one, 1).unwrap());
+            started
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+            // A paused live worker must not be stolen even when its timestamp is stale.
+            two.conn()
+                .unwrap()
+                .execute(
+                    "UPDATE bundles SET claimed_at=?1 WHERE id=1",
+                    [db::now() - 3600],
+                )
+                .unwrap();
+            crate::pairs::test_process_bundle(&two, 1).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                let claimed: i64 = two
+                    .conn()
+                    .unwrap()
+                    .query_row("SELECT claimed_at FROM bundles WHERE id=1", [], |r| {
+                        r.get(0)
+                    })
+                    .unwrap();
+                if claimed >= db::now() - 1 {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "heartbeat did not renew the active worker's lease"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            release.send(()).unwrap();
+            worker.join().unwrap();
+        });
+        assert_eq!(INSPECTIONS.load(Ordering::SeqCst), 1);
+        // A later call for a completed bundle also does no work.
+        crate::pairs::test_process_bundle(&two, 1).unwrap();
+        assert_eq!(INSPECTIONS.load(Ordering::SeqCst), 1);
+        let (status, summary): (String, String) = two
+            .conn()
+            .unwrap()
+            .query_row("SELECT status,summary FROM bundles", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(status, "done");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&summary).unwrap()["paired"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            two.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM pairs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        std::fs::remove_dir_all(&one.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn bundles_stream_pair_keep_download_and_account_storage() {
         let st = pair_state();
@@ -6225,9 +6455,17 @@ mod tests {
         c.execute_batch("INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status,extracted_size) VALUES(1,1,'zip',200,'ziphash',0,'done',100);
             UPDATE pairs SET bundle_id=1;").unwrap();
         assert_eq!(db::bytes_for(&c, 1).unwrap(), 300);
+        c.execute_batch("ALTER TABLE bundles DROP COLUMN claimed_at")
+            .unwrap();
         drop(c);
         let c = db::open(&path).unwrap();
         assert_eq!(db::bytes_for(&c, 1).unwrap(), 300);
+        assert_eq!(
+            c.query_row("SELECT claimed_at FROM bundles", [], |r| r
+                .get::<_, Option<i64>>(0))
+                .unwrap(),
+            None
+        );
         drop(c);
         std::fs::remove_file(path).unwrap();
     }
