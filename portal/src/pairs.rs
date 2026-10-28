@@ -712,7 +712,7 @@ async fn inspect_file(st: &AppState, file: &File) -> Result<(String, Option<Stri
 }
 
 fn rows(c: &Connection) -> Result<Vec<Value>, String> {
-    let mut q = c.prepare("SELECT id,volunteer_id,discord_user_id,CASE WHEN link_id IS NOT NULL THEN 'link' ELSE source END,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,status,reason,created,step_schema,native_name,step_name,cadmpeg_rev,metrics,
+    let mut q = c.prepare("SELECT id,volunteer_id,COALESCE(discord_user_id,(SELECT discord_user_id FROM volunteers WHERE id=pairs.volunteer_id)),CASE WHEN link_id IS NOT NULL THEN 'link' ELSE source END,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,status,reason,created,step_schema,native_name,step_name,cadmpeg_rev,metrics,
         strftime('%Y-%m-%dT%H:%M:%SZ',created,'unixepoch') AS created_at,
         strftime('%Y-%m-%dT%H:%M:%SZ',checked_at,'unixepoch') AS checked_at,
         (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id) AS portal_login,
@@ -721,7 +721,8 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='model'),
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='sheet'),
         (SELECT COUNT(*) FROM pair_files WHERE pair_id=pairs.id AND role='pdf'),
-        (SELECT username FROM upload_links WHERE id=pairs.link_id)
+        COALESCE((SELECT username FROM upload_links WHERE id=pairs.link_id),
+            (SELECT discord_username FROM volunteers WHERE id=pairs.volunteer_id))
         FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,

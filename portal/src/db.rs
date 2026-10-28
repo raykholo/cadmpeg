@@ -107,7 +107,7 @@ pub fn open(path: &Path) -> Res<Connection> {
         c.execute_batch("ALTER TABLE bundles ADD COLUMN claimed_at INTEGER")
             .map_err(e)?;
     }
-    // Personal upload links never create a volunteer or store a bearer token.
+    // Personal upload links never create a volunteer identity or session.
     c.execute_batch("CREATE TABLE IF NOT EXISTS upload_links(
         id INTEGER PRIMARY KEY, token_hash BLOB UNIQUE NOT NULL,
         discord_user_id TEXT NOT NULL, username TEXT NOT NULL,
@@ -119,6 +119,39 @@ pub fn open(path: &Path) -> Res<Connection> {
         discord_user_id TEXT NOT NULL, file_name TEXT NOT NULL, size INTEGER NOT NULL,
         kind TEXT NOT NULL CHECK(kind IN ('file','bundle')),
         consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), created INTEGER NOT NULL);").map_err(e)?;
+    for (col, def) in [("token", "TEXT"), ("revoked", "INTEGER")] {
+        let exists = c
+            .prepare(&format!(
+                "SELECT 1 FROM pragma_table_info('upload_links') WHERE name='{col}'"
+            ))
+            .and_then(|mut s| s.exists([]))
+            .map_err(e)?;
+        if !exists {
+            c.execute_batch(&format!("ALTER TABLE upload_links ADD COLUMN {col} {def}"))
+                .map_err(e)?;
+        }
+    }
+    // Keep expiry and lifetime counters for compatibility. Quotas use all links' bytes
+    // and timestamped upload reservations (including those currently streaming).
+    c.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS upload_links_current ON upload_links(discord_user_id) WHERE revoked IS NULL AND token IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS upload_link_replacements(
+        id INTEGER PRIMARY KEY, discord_user_id TEXT NOT NULL, created INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS upload_link_replacements_user ON upload_link_replacements(discord_user_id,created);
+        CREATE TABLE IF NOT EXISTS upload_link_uploads(
+        id INTEGER PRIMARY KEY, link_id INTEGER NOT NULL REFERENCES upload_links(id),
+        discord_user_id TEXT NOT NULL, created INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS upload_link_uploads_user ON upload_link_uploads(discord_user_id,created);").map_err(e)?;
+    if setting(&c, "upload_link_uploads_migrated")?.is_none() {
+        c.execute_batch(
+            "BEGIN IMMEDIATE;
+            INSERT INTO upload_link_uploads(link_id,discord_user_id,created)
+              SELECT link_id,discord_user_id,created FROM upload_receipts
+              WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key='upload_link_uploads_migrated');
+            INSERT OR IGNORE INTO settings(key,value) VALUES('upload_link_uploads_migrated','1');
+            COMMIT;",
+        )
+        .map_err(e)?;
+    }
     let has_link = c
         .prepare("SELECT 1 FROM pragma_table_info('bundles') WHERE name='link_id'")
         .and_then(|mut s| s.exists([]))

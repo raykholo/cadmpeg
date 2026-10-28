@@ -466,7 +466,8 @@ and this bundle's previous pair rows/downloads, then rebuild them from the origi
 ## Personal upload links (no volunteer account)
 
 Discord users can type `/upload` in the Dutchman CAD Discord (or DM Dutchy) to get
-an upload-only personal link. `GET /u/<token>` shows the Your own files style page:
+their permanent upload-only personal link. Keep it private. If it leaks, type
+`/upload new` to replace it. `GET /u/<token>` shows the Your own files style page:
 
 - `POST /u/<token>/files`: multipart `native` (one CAD file, up to 300 MiB), `step`
   (optional STEP export, up to 300 MiB), optional `note` (200 characters), and
@@ -478,11 +479,13 @@ an upload-only personal link. `GET /u/<token>` shows the Your own files style pa
 
 The choices read “Send privately (only the Dutchman CAD team sees it)” and “Public (CC0)”.
 After each upload the page lists received names, byte sizes, and consent, only for that
-link. Multiple designs are welcome, up to 50 accepted uploads per link. Links last seven
-days and have a separate 5 GiB allowance; volunteer storage allowances do not apply.
+link. Multiple designs are welcome, up to 50 accepted uploads per person per rolling
+24 hours. Each Discord user has a total 5 GiB allowance across all their links, including
+revoked links; replacing a link does not reset either quota. Volunteer storage allowances
+do not apply. Links do not expire.
 Accepted upload bytes (including duplicate submissions) and unpacked bundle bytes count
-against the link. Failed or cancelled intake refunds its bytes and upload slot. Streaming
-reserves bytes atomically before writing them; bundle workers reserve their extraction
+against the person's allowance. Failed or cancelled intake refunds its bytes and upload
+slot. Streaming reserves bytes atomically before writing them; bundle workers reserve their extraction
 budget too, across both server copies. Files are never buffered in memory.
 
 No volunteer or sign-in session is created. The link cannot sign into volunteer pages;
@@ -490,12 +493,14 @@ uploads are attributed to its Discord user ID and link, and the admin view label
 `link`. Single sets use the bot DM pair validators, identity checks, STEP schema extraction,
 hashing, duplicate handling and checker queue. As with DM duplicates, resending an existing
 native preserves its original consent and note, and can add a missing STEP. These uploads
-use the link's 50-upload limit instead of the DM/volunteer 10-pair daily limit.
+use the person's rolling 50-upload limit instead of the DM/volunteer 10-pair daily limit.
 
-Tokens are 256 random bits, encoded as unpadded URL-safe base64. Only their SHA-256 digests
-are stored; lookup uses a constant-time digest comparison, also on misses. Unknown,
-expired, byte-exhausted and upload-exhausted links all return the same plain 410 page:
-“This link has expired. Type /upload in the Dutchman CAD Discord (or DM Dutchy) to get a new one.”
+Tokens are 256 random bits, encoded as unpadded URL-safe base64. They are retained so the
+bot can return the same URL again, as for volunteer links;
+lookups remain indexed by SHA-256 with a constant-time digest comparison, also on misses.
+Unknown and revoked links return the same plain 410 page:
+“This link no longer works. Type /upload in the Dutchman CAD Discord (or DM Dutchy) to get yours.”
+Valid links still show their page at quota; uploads that exceed either quota return 429.
 The checked-in Caddy public allowlist includes `/u/*`, with the same upload body allowances
 as Your own files. Bot endpoints remain on the private side. All upload-link page responses, including errors, carry `Cache-Control: no-store`,
 `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex`. There is no public listing or
@@ -504,13 +509,16 @@ public download route.
 Both bot endpoints use the existing `Authorization: Bearer <FIXTURE_BOT_TOKEN>` guard:
 
 - `POST /api/bot/upload-links`, JSON
-  `{"discord_user_id":"123456789012345678","username":"helper_account"}`.
+  `{"discord_user_id":"123456789012345678","username":"helper_account","new":false}`.
   The ID must be 17–20 digits and the username nonempty, at most 100 characters, with no
-  control characters. Returns 201
-  `{"url":"https://<public origin>/u/<token>","expires_at":<unix seconds>}`.
-  The origin is `FH_BASE_URL`, exactly as for volunteer links. A rolling 24-hour limit of
-  three links per Discord user returns 429 `{"error":"..."}`; invalid input returns
-  400 `{"error":"..."}`. Keep the URL private; it is returned only at creation.
+  control characters. With `new` false or absent, returns the current URL (200,
+  `created:false`), or creates one if none exists (201, `created:true`). With `new:true`,
+  revokes the user's existing links and creates a new one (201, `created:true`).
+  The response is `{"url":"https://<public origin>/u/<token>","created":true|false}`,
+  without an expiry field. The origin is `FH_BASE_URL`, exactly as for volunteer links.
+  At most three replacements per Discord user per rolling 24 hours are allowed;
+  further replacements return 429 `{"error":"..."}` without revoking the current link.
+  Invalid input returns 400 `{"error":"..."}`.
 - `GET /api/bot/upload-receipts?after=0&limit=50` returns 200
   `{"receipts":[{"id":1,"discord_user_id":"123456789012345678","file_name":"Bracket.prt","size":1234,"kind":"file","consent":"private","created":<unix seconds>}],"next":1}`.
   `after` defaults to 0; `limit` defaults to 50 and must be 1–100. Receipts are ordered by
@@ -520,8 +528,16 @@ Both bot endpoints use the existing `Authorization: Bearer <FIXTURE_BOT_TOKEN>` 
   counting both sizes; one ZIP is one `bundle` receipt counting its compressed size, even
   if background processing later fails. Rejected uploads and extracted pairs add none.
 
-The automatic SQLite migration creates `upload_links` (digest, Discord identity, creation,
-expiry, bytes and upload count) and `upload_receipts`; it adds nullable `pairs.link_id`
+The automatic SQLite migration adds retained `token` and nullable `revoked` timestamp
+columns to `upload_links`, plus indexed timestamped upload reservations and replacement
+records. Recent receipts seed the rolling upload count once. Existing rows keep working;
+their old expiry timestamps are ignored and their bytes remain charged. Legacy tokens
+cannot be recovered from hashes: the first legacy URL used is retained if the user has no
+retained active link yet. If the bot is called first, it creates a retrievable personal link
+while preserving the legacy URLs; `/upload new` revokes all of them. Later legacy visits do
+not change the bot's current URL.
+
+The upload-link schema also includes `upload_receipts`; it adds nullable `pairs.link_id`
 and rebuilds `bundles` with nullable volunteer ownership, Discord/link ownership and consent.
 Existing volunteer bundles and their pair references are preserved. Ownership constraints
 continue to require either a volunteer-owned private bundle or a link-owned Discord bundle.

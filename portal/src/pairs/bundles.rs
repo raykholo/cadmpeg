@@ -634,7 +634,7 @@ fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
         )
         .map_err(sql)?;
         tx.query_row(
-            "SELECT bytes_used FROM upload_links WHERE id=?1",
+            "SELECT COALESCE(SUM(bytes_used),0) FROM upload_links WHERE discord_user_id=(SELECT discord_user_id FROM upload_links WHERE id=?1)",
             [link],
             |r| r.get(0),
         )

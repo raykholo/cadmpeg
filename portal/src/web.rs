@@ -6005,6 +6005,17 @@ mod tests {
         )
         .await
     }
+    async fn upload_link_replace(st: &Arc<AppState>, user: &str) -> Response {
+        bot_call(
+            st,
+            "/api/bot/upload-links",
+            Some("bot-secret"),
+            Some(&format!(
+                r#"{{"discord_user_id":"{user}","username":"link-user","new":true}}"#
+            )),
+        )
+        .await
+    }
     async fn upload_link_path(st: &Arc<AppState>) -> String {
         let r = upload_link_create(st, "12345678901234567").await;
         assert_eq!(r.status(), StatusCode::CREATED);
@@ -6051,7 +6062,7 @@ mod tests {
         );
     }
     #[tokio::test]
-    async fn upload_links_creation_auth_hash_expiry_and_rolling_rate_limit() {
+    async fn upload_links_creation_auth_hash_reuse_and_replacement_limit() {
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
         let st = pair_state();
         for path in ["/api/bot/upload-links", "/api/bot/upload-receipts"] {
@@ -6081,36 +6092,63 @@ mod tests {
             assert_eq!(r.status(), StatusCode::BAD_REQUEST);
             assert!(pair_json(r).await["error"].is_string());
         }
-        for _ in 0..3 {
-            let now = db::now();
-            let r = upload_link_create(&st, "12345678901234567").await;
-            assert_eq!(r.status(), StatusCode::CREATED);
-            assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
-            let v = pair_json(r).await;
-            assert!(v["url"]
-                .as_str()
-                .unwrap()
-                .starts_with(&format!("{}/u/", crate::base_url())));
-            let token = v["url"].as_str().unwrap().rsplit('/').next().unwrap();
-            assert_eq!(URL_SAFE_NO_PAD.decode(token).unwrap().len(), 32);
-            let hash = Sha256::digest(token.as_bytes());
+        let now = db::now();
+        let r = upload_link_create(&st, "12345678901234567").await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        let first = pair_json(r).await;
+        assert_eq!(first["created"], true);
+        assert!(first.get("expires_at").is_none());
+        assert!(first["url"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("{}/u/", crate::base_url())));
+        let token = first["url"].as_str().unwrap().rsplit('/').next().unwrap();
+        assert_eq!(URL_SAFE_NO_PAD.decode(token).unwrap().len(), 32);
+        let hash = Sha256::digest(token.as_bytes());
+        {
             let c = st.conn().unwrap();
-            let (stored, created, expires): (Vec<u8>, i64, i64) = c
+            let (stored, retained, created): (Vec<u8>, String, i64) = c
                 .query_row(
-                    "SELECT token_hash,created,expires FROM upload_links WHERE token_hash=?1",
+                    "SELECT token_hash,token,created FROM upload_links WHERE token_hash=?1",
                     rusqlite::params![hash.as_slice()],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .unwrap();
             assert_eq!(stored, hash.as_slice());
-            assert_ne!(stored, token.as_bytes());
+            assert_eq!(retained, token);
             assert!(created >= now);
-            assert_eq!(expires, created + 7 * 86400);
-            assert_eq!(v["expires_at"], expires);
         }
-        let limited = upload_link_create(&st, "12345678901234567").await;
+        // Both absent and explicit false reuse the same URL, without consuming replacements.
+        let r = upload_link_create(&st, "12345678901234567").await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let again = pair_json(r).await;
+        assert_eq!(again["url"], first["url"]);
+        assert_eq!(again["created"], false);
+        let r = bot_call(
+            &st,
+            "/api/bot/upload-links",
+            Some("bot-secret"),
+            Some(r#"{"discord_user_id":"12345678901234567","username":"renamed","new":false}"#),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_json(r).await, again);
+        let mut previous = first;
+        for _ in 0..3 {
+            let r = upload_link_replace(&st, "12345678901234567").await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            let next = pair_json(r).await;
+            assert_eq!(next["created"], true);
+            assert_ne!(next["url"], previous["url"]);
+            previous = next;
+        }
+        let limited = upload_link_replace(&st, "12345678901234567").await;
         assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
         assert!(pair_json(limited).await["error"].is_string());
+        let r = upload_link_create(&st, "12345678901234567").await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_json(r).await["url"], previous["url"]);
         assert_eq!(
             upload_link_create(&st, "22345678901234567").await.status(),
             StatusCode::CREATED
@@ -6118,19 +6156,19 @@ mod tests {
         st.conn()
             .unwrap()
             .execute(
-                "UPDATE upload_links SET created=?1 WHERE id=1",
+                "UPDATE upload_link_replacements SET created=?1 WHERE id=1",
                 [db::now() - 86401],
             )
             .unwrap();
         assert_eq!(
-            upload_link_create(&st, "12345678901234567").await.status(),
+            upload_link_replace(&st, "12345678901234567").await.status(),
             StatusCode::CREATED
         );
         upload_links_no_volunteer(&st);
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
     #[tokio::test]
-    async fn upload_links_pages_hide_invalid_expired_and_used_up_tokens() {
+    async fn upload_links_pages_hide_unknown_and_revoked_tokens_without_expiry() {
         let st = pair_state();
         let path = upload_link_path(&st).await;
         let good = bot_call(&st, &path, None, None).await;
@@ -6142,26 +6180,46 @@ mod tests {
         let unknown = bot_call(&st, "/u/unknown", None, None).await;
         assert_eq!(unknown.status(), StatusCode::GONE);
         let expected = upload_link_html(unknown).await;
-        assert!(expected.contains("This link has expired. Type /upload in the Dutchman CAD Discord (or DM Dutchy) to get a new one."));
-        for update in ["expires=0", "bytes_used=5368709120", "uploads_used=50"] {
-            st.conn().unwrap().execute_batch(&format!("UPDATE upload_links SET expires={},bytes_used=0,uploads_used=0; UPDATE upload_links SET {update}",db::now()+86400)).unwrap();
-            for suffix in ["", "/files", "/bundle"] {
-                let r = if suffix.is_empty() {
-                    bot_call(&st, &path, None, None).await
-                } else {
-                    pair_call(
-                        &st,
-                        "POST",
-                        &format!("{path}{suffix}"),
-                        None,
-                        "multipart/form-data; boundary=pairs-boundary",
-                        axum::body::Body::empty(),
-                    )
-                    .await
-                };
-                assert_eq!(r.status(), StatusCode::GONE);
-                assert_eq!(upload_link_html(r).await, expected);
-            }
+        assert!(expected.contains("This link no longer works. Type /upload in the Dutchman CAD Discord (or DM Dutchy) to get yours."));
+        assert!(good.contains("This link is yours to keep. Keep it private."));
+        assert!(good.contains("If it leaks, type /upload new to replace it."));
+        assert!(!good.contains("7 days"));
+        // Old creation and expiry timestamps do not disable a permanent link.
+        st.conn()
+            .unwrap()
+            .execute_batch("UPDATE upload_links SET created=1,expires=2")
+            .unwrap();
+        assert_eq!(
+            bot_call(&st, &path, None, None).await.status(),
+            StatusCode::OK
+        );
+        let r = upload_link_replace(&st, "12345678901234567").await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        assert!(st
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT revoked IS NOT NULL FROM upload_links WHERE id=1",
+                [],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap());
+        for suffix in ["", "/files", "/bundle"] {
+            let r = if suffix.is_empty() {
+                bot_call(&st, &path, None, None).await
+            } else {
+                pair_call(
+                    &st,
+                    "POST",
+                    &format!("{path}{suffix}"),
+                    None,
+                    "multipart/form-data; boundary=pairs-boundary",
+                    axum::body::Body::empty(),
+                )
+                .await
+            };
+            assert_eq!(r.status(), StatusCode::GONE);
+            assert_eq!(upload_link_html(r).await, expected);
         }
         let r = upload_link_files(&st, "/u/unknown", &[], &[]).await;
         assert_eq!(r.status(), StatusCode::GONE);
@@ -6451,19 +6509,25 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
     #[tokio::test]
-    async fn upload_links_storage_and_upload_count_limits_refund_rejected_uploads() {
+    async fn upload_links_storage_is_per_person_across_replacements_and_refunds_failures() {
         let st = pair_state();
-        let path = upload_link_path(&st).await;
+        let old = upload_link_path(&st).await;
         let native = r#"{"format":"creo","version":"one"}"#;
         let start = MAX_BYTES_PER_VOLUNTEER - native.len() as i64 - 1;
         st.conn()
             .unwrap()
             .execute("UPDATE upload_links SET bytes_used=?1", [start])
             .unwrap();
-        // The native fits but the STEP takes the sum beyond the link allowance.
+        let r = upload_link_replace(&st, "12345678901234567").await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let v = pair_json(r).await;
+        let url = v["url"].as_str().unwrap();
+        let path = &url[url.find("/u/").unwrap()..];
+        assert_ne!(path, old);
+        // The native fits, but adding STEP crosses the user's total across both links.
         let r = upload_link_files(
             &st,
-            &path,
+            path,
             &[
                 ("native", "a.prt", native),
                 ("step", "a.stp", "ISO-10303-21;"),
@@ -6471,76 +6535,137 @@ mod tests {
             &[],
         )
         .await;
-        assert_eq!(r.status(), StatusCode::GONE);
-        let expired = upload_link_html(r).await;
-        assert!(expired.contains("This link has expired."));
-        assert_eq!(
-            st.conn()
-                .unwrap()
-                .query_row("SELECT bytes_used FROM upload_links", [], |r| r
-                    .get::<_, i64>(0))
-                .unwrap(),
-            start
-        );
-        assert_eq!(
-            st.conn()
-                .unwrap()
-                .query_row("SELECT uploads_used FROM upload_links", [], |r| r
-                    .get::<_, i64>(0))
-                .unwrap(),
-            0
-        );
-        // Boundary: precisely the remaining allowance is accepted, then the link is closed.
-        st.conn()
-            .unwrap()
-            .execute(
-                "UPDATE upload_links SET bytes_used=?1",
-                [MAX_BYTES_PER_VOLUNTEER - native.len() as i64],
-            )
-            .unwrap();
-        assert_eq!(
-            upload_link_files(&st, &path, &[("native", "a.prt", native)], &[])
-                .await
-                .status(),
-            StatusCode::OK
-        );
-        let r = bot_call(&st, &path, None, None).await;
-        assert_eq!(r.status(), StatusCode::GONE);
-        assert_eq!(upload_link_html(r).await, expired);
-        st.conn()
-            .unwrap()
-            .execute_batch("UPDATE upload_links SET bytes_used=0,uploads_used=49")
-            .unwrap();
-        // Duplicates use the same intake and create a single receipt each.
-        assert_eq!(
-            upload_link_files(&st, &path, &[("native", "a.prt", native)], &[])
-                .await
-                .status(),
-            StatusCode::OK
-        );
-        let r = upload_link_files(&st, &path, &[("native", "a.prt", native)], &[]).await;
-        assert_eq!(r.status(), StatusCode::GONE);
-        assert_eq!(upload_link_html(r).await, expired);
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(upload_link_html(r).await.contains("5 GB total"));
         {
             let c = st.conn().unwrap();
             assert_eq!(
-                c.query_row("SELECT COUNT(*) FROM pairs", [], |r| r.get::<_, i64>(0))
+                c.query_row("SELECT SUM(bytes_used) FROM upload_links", [], |r| r
+                    .get::<_, i64>(0))
                     .unwrap(),
-                1
+                start
             );
+            assert_eq!(
+                c.query_row("SELECT COUNT(*) FROM upload_link_uploads", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            c.execute(
+                "UPDATE upload_links SET bytes_used=?1 WHERE id=1",
+                [MAX_BYTES_PER_VOLUNTEER - native.len() as i64],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            upload_link_files(&st, path, &[("native", "a.prt", native)], &[])
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        // The page stays available at quota; uploading fails before streaming.
+        assert_eq!(
+            bot_call(&st, path, None, None).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            upload_link_files(&st, path, &[("native", "a.prt", native)], &[])
+                .await
+                .status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT SUM(bytes_used) FROM upload_links", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            MAX_BYTES_PER_VOLUNTEER
+        );
+        // A different Discord user still has their own allowance.
+        let r = upload_link_create(&st, "22345678901234567").await;
+        let v = pair_json(r).await;
+        let url = v["url"].as_str().unwrap();
+        let other = &url[url.find("/u/").unwrap()..];
+        assert_eq!(
+            upload_link_files(&st, other, &[("native", "a.prt", native)], &[])
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        upload_links_no_volunteer(&st);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+    #[tokio::test]
+    async fn upload_links_daily_upload_cap_is_per_person_and_rolls_over() {
+        let st = pair_state();
+        let old = upload_link_path(&st).await;
+        let native = r#"{"format":"creo","version":"one"}"#;
+        // Duplicates count as uploads, including those on the old link.
+        for _ in 0..49 {
+            assert_eq!(
+                upload_link_files(&st, &old, &[("native", "a.prt", native)], &[])
+                    .await
+                    .status(),
+                StatusCode::OK
+            );
+        }
+        let r = upload_link_replace(&st, "12345678901234567").await;
+        let v = pair_json(r).await;
+        let url = v["url"].as_str().unwrap();
+        let path = &url[url.find("/u/").unwrap()..];
+        assert_eq!(
+            upload_link_files(&st, path, &[("native", "a.prt", native)], &[])
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let before: i64 = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT SUM(bytes_used) FROM upload_links", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            upload_link_files(&st, path, &[("native", "a.prt", native)], &[])
+                .await
+                .status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        {
+            let c = st.conn().unwrap();
             assert_eq!(
                 c.query_row("SELECT COUNT(*) FROM upload_receipts", [], |r| r
                     .get::<_, i64>(0))
                     .unwrap(),
-                2
-            );
-            assert_eq!(
-                c.query_row("SELECT uploads_used FROM upload_links", [], |r| r
-                    .get::<_, i64>(0))
-                    .unwrap(),
                 50
             );
+            assert_eq!(
+                c.query_row("SELECT SUM(bytes_used) FROM upload_links", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                before
+            );
+            c.execute(
+                "UPDATE upload_link_uploads SET created=?1",
+                [db::now() - 86401],
+            )
+            .unwrap();
         }
+        // Lifetime counts over 50 do not block a later day's uploads.
+        assert_eq!(
+            upload_link_files(&st, path, &[("native", "a.prt", native)], &[])
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT SUM(uploads_used) FROM upload_links", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            51
+        );
         upload_links_no_volunteer(&st);
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
@@ -6612,7 +6737,7 @@ mod tests {
     #[tokio::test]
     async fn upload_links_bundle_extraction_cap_keeps_zip_and_refunds_reservation() {
         let st = pair_state();
-        let path = upload_link_path(&st).await;
+        let _old = upload_link_path(&st).await;
         let zip = bundle_zip(&[("too-big.txt", &[b'x'; 4096])]);
         let size = zip.len() as i64;
         let before = MAX_BYTES_PER_VOLUNTEER - size - 100;
@@ -6620,6 +6745,12 @@ mod tests {
             .unwrap()
             .execute("UPDATE upload_links SET bytes_used=?1", [before])
             .unwrap();
+        // Extraction must include storage charged to a revoked link too.
+        let r = upload_link_replace(&st, "12345678901234567").await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let v = pair_json(r).await;
+        let url = v["url"].as_str().unwrap();
+        let path = &url[url.find("/u/").unwrap()..];
         let r = bundle_upload(&st, &format!("{path}/bundle"), zip).await;
         assert_eq!(r.status(), StatusCode::OK);
         let (status, summary) = bundle_finished(&st, 1).await;
@@ -6629,7 +6760,7 @@ mod tests {
         {
             let c = st.conn().unwrap();
             assert_eq!(
-                c.query_row("SELECT bytes_used FROM upload_links", [], |r| r
+                c.query_row("SELECT SUM(bytes_used) FROM upload_links", [], |r| r
                     .get::<_, i64>(0))
                     .unwrap(),
                 before + size
@@ -6654,8 +6785,8 @@ mod tests {
             bundle_zip(&[("b.txt", b"b")]),
         )
         .await;
-        assert_eq!(r.status(), StatusCode::GONE);
-        assert!(upload_link_html(r).await.contains("This link has expired."));
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(upload_link_html(r).await.contains("5 GB total"));
         assert_eq!(
             st.conn()
                 .unwrap()
@@ -6665,6 +6796,84 @@ mod tests {
             1
         );
         upload_links_no_volunteer(&st);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+    #[tokio::test]
+    async fn upload_links_migrate_hash_only_rows_and_preserve_old_urls_and_counts() {
+        let mut st = pair_state();
+        let path = st.data_dir.join("legacy.db");
+        let old = rusqlite::Connection::open(&path).unwrap();
+        old.execute_batch("CREATE TABLE upload_links(
+            id INTEGER PRIMARY KEY, token_hash BLOB UNIQUE NOT NULL,
+            discord_user_id TEXT NOT NULL, username TEXT NOT NULL,
+            created INTEGER NOT NULL, expires INTEGER NOT NULL,
+            bytes_used INTEGER NOT NULL DEFAULT 0, uploads_used INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE upload_receipts(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, link_id INTEGER NOT NULL REFERENCES upload_links(id),
+            discord_user_id TEXT NOT NULL, file_name TEXT NOT NULL, size INTEGER NOT NULL,
+            kind TEXT NOT NULL, consent TEXT NOT NULL, created INTEGER NOT NULL);").unwrap();
+        for token in ["old-first", "old-second"] {
+            old.execute(
+                "INSERT INTO upload_links(token_hash,discord_user_id,username,created,expires,bytes_used,uploads_used) VALUES(?1,'12345678901234567','legacy',1,2,100,1)",
+                rusqlite::params![Sha256::digest(token.as_bytes()).as_slice()],
+            ).unwrap();
+        }
+        old.execute("INSERT INTO upload_receipts(link_id,discord_user_id,file_name,size,kind,consent,created) VALUES(1,'12345678901234567','old.prt',100,'file','private',?1)", [db::now()]).unwrap();
+        drop(old);
+        // Reopening must not double-count migrated receipts.
+        for _ in 0..2 {
+            let c = db::open(&path).unwrap();
+            assert_eq!(
+                c.query_row("SELECT COUNT(*) FROM upload_link_uploads", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                1
+            );
+            assert_eq!(
+                c.query_row("SELECT SUM(bytes_used) FROM upload_links", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                200
+            );
+        }
+        Arc::get_mut(&mut st).unwrap().db = Mutex::new(db::open(&path).unwrap());
+        assert_eq!(
+            bot_call(&st, "/u/old-first", None, None).await.status(),
+            StatusCode::OK
+        );
+        let r = upload_link_create(&st, "12345678901234567").await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let current = pair_json(r).await;
+        assert!(current["url"].as_str().unwrap().ends_with("/u/old-first"));
+        assert_eq!(current["created"], false);
+        assert_eq!(
+            bot_call(&st, "/u/old-second", None, None).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            pair_json(upload_link_create(&st, "12345678901234567").await).await,
+            current
+        );
+        assert_eq!(
+            upload_link_replace(&st, "12345678901234567").await.status(),
+            StatusCode::CREATED
+        );
+        for token in ["old-first", "old-second"] {
+            assert_eq!(
+                bot_call(&st, &format!("/u/{token}"), None, None)
+                    .await
+                    .status(),
+                StatusCode::GONE
+            );
+        }
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT SUM(bytes_used) FROM upload_links", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            200
+        );
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
     #[test]
@@ -7830,6 +8039,12 @@ mod tests {
             pair_json(bot_call(&st, "/api/bot/pairs/3", Some("bot-secret"), None).await).await;
         assert_eq!(own["portal_login"], "card-helper");
         assert_eq!(own["github_username"], "helper-account");
+        // A volunteer's portal upload carries the Discord account on record for them.
+        st.conn().unwrap().execute("UPDATE volunteers SET discord_user_id='42345678901234567',discord_username='card_helper' WHERE id=?1",[v.id]).unwrap();
+        let own =
+            pair_json(bot_call(&st, "/api/bot/pairs/3", Some("bot-secret"), None).await).await;
+        assert_eq!(own["discord_user_id"], "42345678901234567");
+        assert_eq!(own["discord_username"], "card_helper");
         // Additional rows exercise both the default and maximum page sizes without intake rate limits.
         st.conn().unwrap().execute_batch("WITH RECURSIVE n(x) AS (SELECT 4 UNION ALL SELECT x+1 FROM n WHERE x<105)
             INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,created,updated)
