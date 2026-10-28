@@ -1,4 +1,4 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.30</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CAD Fixture Recipes v1.31</title></head><body><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
 <style>
 /* Layout: single reading column, recipe tables as checklists, one sticky progress bar */
 :root{
@@ -72,10 +72,10 @@ figcaption b{color:var(--fg)}
 
 <div class="wrap">
 <svg id="figdefs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9z" fill="#1d2321"/></marker><g id="lshape"><path d="M10,150 L90,150 A20,20 0 0 0 110,130 L110,30 L98,30 L98,130 A8,8 0 0 1 90,138 L10,138 Z" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5"/></g></defs></svg>
-<div class="ver">Version 1.30 · 2026-10-28</div>
+<div class="ver">Version 1.31 · 2026-10-28</div>
 <h1>CAD Fixture Recipes</h1>
-<p class="lede">Tiny Inventor, Fusion, SolidWorks, Creo, CATIA, and NX files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
-<div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">SolidWorks (any year; note which)</span><span class="chip">Creo (any release; note which)</span><span class="chip">CATIA (V5 file release; note which)</span><span class="chip">NX (any listed release; note which)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
+<p class="lede">Tiny Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, and Alibre Design files, each changing one thing at a time, for clean-room native import testing in cadmpeg and SolidCraft. About 15–45 minutes depending on how far you get. Every file helps; partial sets are welcome.</p>
+<div class="chips"><span class="chip">Inventor 2022+ (2025+ ideal)</span><span class="chip">Fusion (any current build)</span><span class="chip">SolidWorks (any year; note which)</span><span class="chip">Creo (any release; note which)</span><span class="chip">CATIA (V5 file release; note which)</span><span class="chip">NX (any listed release; note which)</span><span class="chip">Solid Edge (any listed year; note which)</span><span class="chip">Alibre Design (any listed release; note which)</span><span class="chip">units: mm</span><span class="chip">dedicated CC0</span></div>
 
 
 <h2>How to make them</h2>
@@ -487,6 +487,65 @@ figcaption b{color:var(--fg)}
 <tr><td>Insert (A05) · Tangent (A06)</td><td>Assembly Constraints → Concentric on the axes plus Touch Align on the seating faces (A05b: Distance 2) · Touch Align with the tangent solution between cylinder and plane; record the inside or outside solution</td></tr>
 <tr><td>Pattern Component (A07)</td><td>Component Pattern, Linear, direction +X, 3 instances, spacing 70 (b: 4); keep P01a in place</td></tr>
 <tr><td>Model state (A08)</td><td>Arrangements: keep the default arrangement with both components, and create a second arrangement with P02a suppressed only in that arrangement. Save with the default active for a, and the second active for b</td></tr>
+</tbody></table></div>
+
+<h2 id="solidedge">Solid Edge</h2>
+<p>Make the Inventor part, sheet-metal, and assembly recipes above (P, S, and A IDs, except those marked Inventor only) with the Solid Edge tools in this table. Start from part, sheet-metal, and assembly templates in millimetres. Use the ordered (history) modeling mode, not synchronous, so features keep their order. Use Solid Edge’s own Sheet Metal environment for S recipes. Save parts as <span class="mono">P01a.par</span>, sheet-metal parts as <span class="mono">S01a.psm</span>, and assemblies as <span class="mono">A01a.asm</span>. Choose your year in the portal, for example Solid Edge 2026; each year is its own set, made and saved in that year. Use Alternate Assemblies for A08 and Display Configurations for A09. Check volume with Inspect, Physical Properties. Fully constrain sketches, keep the written coordinates and positive directions, and make every twin from its <span class="mono">a</span> file with just the one change. Keep component files beside each assembly. If an option differs, note what you used on the card. Files are checked by hand.</p>
+<div class="tbl"><table><thead><tr><th>Recipe says</th><th>In Solid Edge</th></tr></thead><tbody>
+<tr><td>Planes XY · XZ · YZ (coordinates as written)</td><td>Reference planes XY · XZ · YZ; sketch on the named plane with dimensional and geometric relationships. Keep x, y, z, and their positive directions as written</td></tr>
+<tr><td>Extrude (P01, P07–P09, P12, P13, P16)</td><td>Protrusion in Ordered mode; use a circle for the discs and pin, and a sketch on the end face for the boss</td></tr>
+<tr><td>Revolve (P02)</td><td>Revolved Protrusion, 360° about the sketch axis; keep the ring above XY</td></tr>
+<tr><td>Hole command (P03, P07, P08)</td><td>Hole, simple, Through All, with constrained hole centers (P03b: Counterbore, Ø9, depth 3)</td></tr>
+<tr><td>Fillet (P04) · Chamfer (P05) · Shell (P06)</td><td>Round, constant radius · Chamfer, 45° · Thin Wall, remove the top face, thickness inward</td></tr>
+<tr><td>Rectangular / Circular Pattern (P07, P08) · Mirror (P09)</td><td>Rectangular Pattern of the hole, counts and pitch in both directions · Circular Pattern about Z, equally spaced over 360° · Mirror Copy Feature of the boss about XZ</td></tr>
+<tr><td>Sweep (P10)</td><td>Swept Protrusion, circle section along the rounded sketch path. Round the path corner R10; use a reference plane normal to the path at its start for the circle, and record the orientation option</td></tr>
+<tr><td>Loft (P11)</td><td>Lofted Protrusion between the square and circle sketches; align section start points and directions, and note the mapping option</td></tr>
+<tr><td>User parameter plate_w (P12)</td><td>Variable Table: create a distance variable <span class="mono">plate_w = 20</span> in mm; set sketch width to <span class="mono">plate_w</span> and Protrusion distance to <span class="mono">plate_w / 2</span></td></tr>
+<tr><td>Work plane offset (P11, P13)</td><td>Reference Plane, Parallel Plane, offset from XY; sketch on the resulting plane</td></tr>
+<tr><td>3D sketch (P14)</td><td>3D Sketch, lines through the three coordinate points; Swept Protrusion of a Ø3 circle on a reference plane normal to the path at its start. For b, change only the last point’s z coordinate</td></tr>
+<tr><td>Appearance (P15, A10)</td><td>Part Painter: part red; b: top face blue. In the assembly, apply a blue face style to the component occurrence for A10</td></tr>
+<tr><td>Sheet Metal Defaults (thickness 2, bend R 1, K 0.44, relief round 4, gap 0.5)</td><td>Sheet Metal environment, Material Table and bend options: thickness 2, inside bend radius 1, neutral factor 0.44, round relief size 4, and gap 0.5 where offered; record the settings</td></tr>
+<tr><td>Face (S01) · Flange (S02, S03)</td><td>Tab from the rectangle · Flange, height 20, angle 90°. For S03, select both edges in one feature where supported. Contour Flange makes a wall from an open section</td></tr>
+<tr><td>Height datum · bend position · width (S02)</td><td>Flange options: change the height reference, material side, or width limits to match the named twin; keep the other values, and record the options used</td></tr>
+<tr><td>Hem (S04)</td><td>Hem on the flange’s free edge, toward −Y, gap 1 (b: 1.5); record the hem type</td></tr>
+<tr><td>Corner relief / gap (S03) · Bend relief (S06)</td><td>Flange and bend options: set the named corner or bend relief shape, size, width, or gap; record the options used</td></tr>
+<tr><td>Flat Pattern, back to folded (S05)</td><td>Flat Pattern for the flat dimensions; return to the folded model before saving</td></tr>
+<tr><td>Corner Round (S07)</td><td>Break Corner, round, radius 3; c: select all four named corners in the same feature</td></tr>
+<tr><td>Place parts · Ground / unground (A01)</td><td>Place Part to insert P01a and P02a · Ground both occurrences for a; remove the Ground relationships for b</td></tr>
+<tr><td>Mate · Flush · Angle (A02–A04)</td><td>Assembly relationships: Mate, opposed faces (A02b: offset 5) · Planar Align, aligned faces · Angle; select the recipe’s faces, and record the orientation</td></tr>
+<tr><td>Insert (A05) · Tangent (A06)</td><td>Axial Align on the axes plus Mate on the seating faces for Insert (A05b: offset 2) · Tangent, with the named inside or outside solution</td></tr>
+<tr><td>Pattern Component (A07)</td><td>Pattern Parts, rectangular, direction +X, 3 instances, spacing 70 (b: 4); keep P01a in place</td></tr>
+<tr><td>Model state (A08)</td><td>Alternate Assemblies: make an alternate member with P02a excluded; keep both parts in the primary member. Save the primary active for a, and the alternate active for b</td></tr>
+<tr><td>View representation (A09)</td><td>Display Configurations: save a configuration named View1 with P02a hidden; retain a default configuration with both visible. Save the default active for a, and View1 active for b</td></tr>
+</tbody></table></div>
+
+<h2 id="alibre">Alibre Design</h2>
+<p>Make the Inventor part, sheet-metal, and assembly recipes above (P, S, and A IDs, except those marked Inventor only and A09) with the Alibre Design tools in this table. Start from part, sheet-metal, and assembly templates in millimetres. Save parts as <span class="mono">P01a.AD_PRT</span>, sheet-metal parts as <span class="mono">S01a.AD_SMP</span>, and assemblies as <span class="mono">A01a.AD_ASM</span>. Choose your release in the portal, for example Alibre Design 28; each release is its own set, made and saved in that release. Use Configurations for A08; sheet metal and configurations need an edition that includes them. Leave out A09: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active. Check volume with Tools, Physical Properties. Fully constrain sketches, keep the written coordinates and positive directions, and make every twin from its <span class="mono">a</span> file with just the one change. Keep component files beside each assembly. If an option differs, note what you used on the card. Files are checked by hand.</p>
+<div class="tbl"><table><thead><tr><th>Recipe says</th><th>In Alibre Design</th></tr></thead><tbody>
+<tr><td>Planes XY · XZ · YZ (coordinates as written)</td><td>XY-Plane · XZ-Plane · YZ-Plane; sketch on the named plane with dimensional and geometric constraints. Keep x, y, z, and their positive directions as written</td></tr>
+<tr><td>Extrude (P01, P07–P09, P12, P13, P16)</td><td>Extrude Boss; use a circle for the discs and pin, and a sketch on the end face for the boss</td></tr>
+<tr><td>Revolve (P02)</td><td>Revolve Boss, 360° about the sketch axis; keep the ring above XY</td></tr>
+<tr><td>Hole command (P03, P07, P08)</td><td>Hole, simple, Through All, with a constrained placement sketch (P03b: Counterbore, Ø9, depth 3)</td></tr>
+<tr><td>Fillet (P04) · Chamfer (P05) · Shell (P06)</td><td>Fillet, constant radius · Chamfer, 45° · Shell, remove the top face, thickness inward</td></tr>
+<tr><td>Rectangular / Circular Pattern (P07, P08) · Mirror (P09)</td><td>Linear Feature Pattern of the hole, counts and pitch in both directions · Circular Feature Pattern about Z, equally spaced over 360° · Mirror of the boss about XZ</td></tr>
+<tr><td>Sweep (P10)</td><td>Sweep Boss, circle section along the rounded sketch path. Sketch Fillet R10 for the path corner; insert a plane normal to the path at its start for the circle, and record the orientation option</td></tr>
+<tr><td>Loft (P11)</td><td>Loft Boss between the square and circle sketches; align section start points and directions, and note the connection option</td></tr>
+<tr><td>User parameter plate_w (P12)</td><td>Equation Editor: create a distance parameter <span class="mono">plate_w = 20</span> in mm; set sketch width to <span class="mono">plate_w</span> and Extrude Boss depth to <span class="mono">plate_w / 2</span></td></tr>
+<tr><td>Work plane offset (P11, P13)</td><td>Insert Plane, offset from XY-Plane; sketch on the resulting plane</td></tr>
+<tr><td>3D sketch (P14)</td><td>3D Sketch, lines through the three coordinate points; Sweep Boss of a Ø3 circle on a plane normal to the path at its start. For b, change only the last point’s z coordinate</td></tr>
+<tr><td>Appearance (P15, A10)</td><td>Color Properties: part red; b: top face blue. In the assembly, set the component instance color blue for A10</td></tr>
+<tr><td>Sheet Metal Defaults (thickness 2, bend R 1, K 0.44, relief round 4, gap 0.5)</td><td>Sheet Metal Parameters: thickness 2, inside bend radius 1, K factor 0.44, round relief size 4, and gap 0.5 where offered; record the settings</td></tr>
+<tr><td>Face (S01) · Flange (S02, S03)</td><td>Tab from the rectangle · Flange, height 20, angle 90°. For S03, select both edges in one feature where supported. Contour Flange makes a wall from an open section</td></tr>
+<tr><td>Height datum · bend position · width (S02)</td><td>Flange options: change the length reference, bend position, or width limits to match the named twin; keep the other values, and record the options used</td></tr>
+<tr><td>Hem (S04)</td><td>Hem on the flange’s free edge, toward −Y, gap 1 (b: 1.5); record the hem type</td></tr>
+<tr><td>Corner relief / gap (S03) · Bend relief (S06)</td><td>Flange and Sheet Metal Parameters relief options: set the named corner or bend relief shape, size, width, or gap; record the options used</td></tr>
+<tr><td>Flat Pattern, back to folded (S05)</td><td>Flat Pattern for the flat dimensions; return to the folded model before saving</td></tr>
+<tr><td>Corner Round (S07)</td><td>Corner Round, radius 3; c: select all four named corners in the same feature</td></tr>
+<tr><td>Place parts · Ground / unground (A01)</td><td>Insert the P01a and P02a parts · Anchor both for a; remove their anchors for b</td></tr>
+<tr><td>Mate · Flush · Angle (A02–A04)</td><td>Assembly constraints: Mate, opposed faces (A02b: offset 5) · Align, aligned faces · Angle; select the recipe’s faces, and record the orientation</td></tr>
+<tr><td>Insert (A05) · Tangent (A06)</td><td>Insert constraint, or Align axes plus Mate seating faces (A05b: offset 2) · Tangent, with the named inside or outside solution</td></tr>
+<tr><td>Pattern Component (A07)</td><td>Linear Component Pattern, direction +X, 3 instances, spacing 70 (b: 4); keep P01a in place</td></tr>
+<tr><td>Model state (A08)</td><td>Configurations: create a second configuration with P02a suppressed, locking suppression separately from the original. Save the original active for a, and the second active for b</td></tr>
 </tbody></table></div>
 
 <h2 id="send">Send them</h2>

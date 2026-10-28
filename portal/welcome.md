@@ -72,6 +72,14 @@ The booklet has a CATIA section with the matching tool for each step. If a step 
 
 NX files are our top ask right now, NX 2412 above all: we have none yet. The booklet has an NX section with the matching tool for each step; if an option differs, add a note when you drop the file. Each NX release is its own set, checked by hand. Start from the Model template in millimetres, save parts and assemblies alike as .prt (P01a.prt, A01a.prt) with component files beside the assembly, and keep the recipe's coordinates as written.
 
+## Notes: Solid Edge
+
+The booklet has a Solid Edge section with the matching tool for each step; if an option differs, add a note when you drop the file. Each year is its own set, checked by hand. Start from templates in millimetres, use ordered (history) modeling so features keep their order, and use the Sheet Metal environment for S recipes. Save parts as .par (P01a.par), sheet-metal parts as .psm (S01a.psm), and assemblies as .asm (A01a.asm), with component files beside the assembly. Choose your year, for example Solid Edge 2026, and keep the recipe's coordinates as written.
+
+## Notes: Alibre
+
+The booklet has an Alibre Design section with the matching tool for each step; if an option differs, add a note when you drop the file. Each release is its own set, checked by hand. Start from templates in millimetres; save parts as .AD_PRT (P01a.AD_PRT), sheet-metal parts as .AD_SMP (S01a.AD_SMP), and assemblies as .AD_ASM (A01a.AD_ASM), with component files beside the assembly. Choose your release, for example Alibre Design 28, and keep the recipe's coordinates as written. Leave out A09: it has no plain named visibility representation. Sheet metal and A08's configurations need an edition that includes them.
+
 ## Not in the portal yet
 
 Some of the programs you listed don't have a section in the portal yet, so pick from the apps it shows. We'll say in the server when more are added.

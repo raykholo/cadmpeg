@@ -28,7 +28,7 @@ pub const PER_HOUR: i64 = 20;
 /// Largest attachment: a screenshot or a CAD file, the same cap as uploads.
 pub const MAX_FILE: usize = web::MAX_CAD_BYTES;
 /// CAD files the intercom accepts as attachments (screenshots are recognised by their bytes).
-const CAD_EXTS: [&str; 12] = [
+const CAD_EXTS: [&str; 17] = [
     "ipt",
     "iam",
     "f3d",
@@ -39,6 +39,11 @@ const CAD_EXTS: [&str; 12] = [
     "asm",
     "catpart",
     "catproduct",
+    "par",
+    "psm",
+    "ad_prt",
+    "ad_smp",
+    "ad_asm",
     "step",
     "stp",
 ];
@@ -1031,6 +1036,12 @@ mod tests {
             "A02a.cAtPrOdUcT",
             "P01a.prt",
             "A02a.PRT",
+            "P01a.par",
+            "S01a.PSM",
+            "A01a.asm",
+            "P01a.AD_PRT",
+            "S01a.ad_smp",
+            "A01a.aD_AsM",
         ] {
             assert!(CAD_EXTS.contains(&web::ext_of(name).as_str()));
         }
