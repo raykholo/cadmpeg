@@ -751,7 +751,7 @@ fn preview_tags() -> String {
         .to_string();
     let (title, desc) = (
         "CAD Fixture Recipes",
-        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, or CATIA. Each one is checked in seconds and helps test open readers for native CAD files.",
+        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, or NX. Each one is checked in seconds and helps test open readers for native CAD files.",
     );
     format!(
         r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png?v=2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png?v=2"><meta name="theme-color" content="#1f6f5c">"##,
@@ -778,7 +778,7 @@ async fn root(State(st): St) -> Html<String> {
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, and CATIA, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, CATIA, and NX, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
 {booklet}
 <p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></div>"#,
             booklet = booklet_link(&st),
@@ -1440,7 +1440,7 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
             .collect(),
         None => match kind {
             Kind::Fusion => ["F01a", "F01b", "F03a", "F07a", "F10a"],
-            Kind::Inventor | Kind::SolidWorks | Kind::Creo | Kind::Catia => {
+            Kind::Inventor | Kind::SolidWorks | Kind::Creo | Kind::Catia | Kind::Nx => {
                 ["P01a", "P01b", "P03a", "S01a", "A01a"]
             }
         }
@@ -2161,7 +2161,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             ));
             continue;
         }
-        // Inventor, SolidWorks, Creo, and CATIA: each year or release is its own flow.
+        // Inventor, SolidWorks, Creo, CATIA, and NX: each year or release is its own flow.
         let mut years = String::new();
         let mut details = String::new();
         for y in kind.years() {
@@ -2174,7 +2174,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             years.push_str(&format!(
                 r#"<label class="check yearbox"><input type="checkbox" name="{fk}" value="yes" data-year="{fk}"{}> <span>{}{}</span></label>"#,
                 if on { " checked" } else { "" },
-                if kind == Kind::Catia { format!("V5-6R{y}") } else { y.to_string() },
+                if kind == Kind::Catia { format!("V5-6R{y}") } else if kind == Kind::Nx { format!("NX {y}") } else { y.to_string() },
                 kind.release_year(y).filter(|_| kind != Kind::Catia)
                     .map(|ry| format!(r#" <span class="muted">({ry})</span>"#))
                     .unwrap_or_default()
@@ -2187,6 +2187,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
                 ph = match kind {
                     Kind::Inventor => "e.g. 2025.5, build 498",
                     Kind::Creo => "e.g. 12.2.0.0",
+                    Kind::Nx => "e.g. NX 2412",
                     Kind::Catia => "e.g. 3DEXPERIENCE R2024x, saved as V5-6R2024",
                     _ => "e.g. 2024 SP3",
                 },
@@ -2288,7 +2289,7 @@ async fn vol_apps(
     }
     if keys.is_empty() {
         return Err(bad(
-            "Pick at least one app (and, for Inventor or SolidWorks, its year; for Creo or CATIA, its release).",
+            "Pick at least one app (and, for Inventor or SolidWorks, its year; for Creo, CATIA, or NX, its release).",
         ));
     }
     save_apps(&st, v.id, &keys.join(","), &card.to_string())?;
@@ -2502,6 +2503,7 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
                 Kind::Fusion => "Fusion 2705.1.30",
                 Kind::SolidWorks => "SolidWorks 2024 SP3",
                 Kind::Creo => "Creo Parametric 12.2.0.0",
+                Kind::Nx => "NX 2412",
                 Kind::Catia => "3DEXPERIENCE R2024x, saved as V5-6R2024",
             }
         );
@@ -2629,6 +2631,7 @@ fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
             Kind::Fusion => "right-click the body, Properties",
             Kind::SolidWorks => "Evaluate, Mass Properties",
             Kind::Creo => "Analysis, Mass Properties",
+            Kind::Nx => "Analysis, Measure Bodies",
             Kind::Catia => "Measure Inertia (Measure toolbar)",
         };
         parts.push(format!("volume {} mm³ ({where_})", num(v)));
@@ -2825,25 +2828,36 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         // own file) the part it names beside it.
         items.pop();
         if s.app.kind == Kind::Fusion {
-            items.push("Export its sheets from the drawing's Export panel as a PDF and a DXF, then the drawing itself from the web: in the Data Panel, Open on the Web, open the drawing, Export → Fusion Archive.".to_string());
+            items.push("Export its sheets from the drawing's Export panel as a DXF (and a PDF if you like), then the drawing itself from the web: in the Data Panel, Open on the Web, open the drawing, Export → Fusion Archive.".to_string());
         }
         let mut files = vec![name.clone()];
-        for (_, exts) in s.companions() {
-            files.push(format!(
+        let mut optional = Vec::new();
+        for (field, exts) in s.companions() {
+            let file = format!(
                 r#"<b class="mono">{}.{}</b>"#,
                 esc(&p.fid(s)),
                 exts.first().copied().unwrap_or("")
-            ));
+            );
+            if Step::companion_required(field) {
+                files.push(file);
+            } else {
+                optional.push(file);
+            }
         }
         let part = steps::deps(b, s)
             .into_iter()
             .find(|d| !d.is_drawing())
             .filter(|_| s.app.kind != Kind::Fusion);
         items.push(format!(
-            "Put {} in your {folder} folder{}.",
+            "Put {} in your {folder} folder{}{}.",
             and_list(&files),
             part.map(|d| format!(r#", beside <b class="mono">{}</b>"#, esc(&p.name(&d))))
-                .unwrap_or_default()
+                .unwrap_or_default(),
+            if optional.is_empty() {
+                String::new()
+            } else {
+                format!(" ({} too, if you have it)", and_list(&optional))
+            }
         ));
     }
     (goal, items)
@@ -2885,7 +2899,7 @@ fn row_ids(cell: &str) -> Vec<String> {
     out
 }
 
-/// For SolidWorks, Creo, or CATIA: the booklet's tool-mapping rows that this recipe needs.
+/// For SolidWorks, Creo, CATIA, or NX: the booklet's tool-mapping rows that this recipe needs.
 fn map_items(b: &Booklet, kind: Kind, r: &crate::booklet::Recipe) -> Vec<String> {
     const STOP: [&str; 12] = [
         "plane",
@@ -3647,8 +3661,10 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
         name = {
             let mut names = vec![esc(&p.name(&s))];
-            for (_, exts) in s.companions() {
-                names.push(format!("{}.{}", esc(&p.fid(&s)), exts.first().copied().unwrap_or("")));
+            for (field, exts) in s.companions() {
+                if Step::companion_required(field) {
+                    names.push(format!("{}.{}", esc(&p.fid(&s)), exts.first().copied().unwrap_or("")));
+                }
             }
             and_list(&names)
         },
@@ -3687,7 +3703,7 @@ document.getElementById("note-open").onclick=function(){{note.hidden=false;this.
 function extOf(f){{return f.name.toLowerCase().replace(/\.(prt|asm)\.\d+$/,".$1").split(".").pop()||""}}
 function send(list){{if(!list||!list.length||busy)return;var files=Array.prototype.slice.call(list),f=files[0],got=[];
 if(extras.length){{f=files.filter(function(x){{return exts.indexOf(extOf(x))>=0}})[0];
-var miss=!f;extras.forEach(function(c){{var x=files.filter(function(y){{return c[1].indexOf(extOf(y))>=0}})[0];if(x)got.push([c[0],x]);else miss=true}});
+var miss=!f;extras.forEach(function(c){{var x=files.filter(function(y){{return c[1].indexOf(extOf(y))>=0}})[0];if(x)got.push([c[0],x]);else if(c[2])miss=true}});
 if(miss){{err.textContent="Drop the drawing and its exports together ("+[exts].concat(extras.map(function(c){{return c[1]}})).map(function(e){{return "."+e.join(" or .")}}).join(", ")+"): select them all, then drop or choose them.";return}}}}
 var ext=extOf(f);
 if(exts.indexOf(ext)<0){{err.textContent="This screen needs a ."+exts.join(" or .")+" file; that one is ."+ext+".";return}}
@@ -3702,7 +3718,13 @@ return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/
         up = serde_json::to_string(&vurl(&v, &format!("/step/{}/upload", s.key()))).unwrap_or_default(),
         here = serde_json::to_string(&vurl(&v, &format!("/step/{}", s.key()))).unwrap_or_default(),
         exts = serde_json::to_string(&s.extensions()).unwrap_or_default(),
-        extras = serde_json::to_string(&s.companions()).unwrap_or_default(),
+        extras = serde_json::to_string(
+            &s.companions()
+                .iter()
+                .map(|(field, exts)| (*field, *exts, Step::companion_required(field)))
+                .collect::<Vec<_>>()
+        )
+        .unwrap_or_default(),
     ));
 
     Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response())
@@ -3876,12 +3898,15 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
     }
     let mut extras: Vec<(String, Vec<u8>)> = Vec::new();
     for (field, exts) in s.companions() {
-        let (xname, xbytes) = parts.extras.remove(*field).ok_or_else(|| {
-            bad(&format!(
+        let Some((xname, xbytes)) = parts.extras.remove(*field) else {
+            if !Step::companion_required(field) {
+                continue;
+            }
+            return Err(bad(&format!(
                 "Send the drawing's .{} export with it: select all the files together.",
                 exts.join(" or .")
-            ))
-        })?;
+            )));
+        };
         let xext = ext_of(&xname);
         let looks_right = match xext.as_str() {
             "pdf" => xbytes.starts_with(b"%PDF-"),
@@ -3997,6 +4022,14 @@ pub async fn import_folder(
             v.handle, v.apps
         ));
     }
+    if flow.is_none()
+        && apps.iter().any(|a| a.kind == Kind::Nx)
+        && apps.iter().any(|a| a.kind == Kind::Creo)
+    {
+        return Err(
+            "NX and Creo both use .prt; choose the files' app and release with --flow".into(),
+        );
+    }
     let mut files: HashMap<String, std::path::PathBuf> = HashMap::new();
     for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let path = e.map_err(|e| e.to_string())?.path();
@@ -4022,7 +4055,8 @@ pub async fn import_folder(
             .map_or(name.as_str(), |x| x.0)
             .to_string();
         let mut extras = Vec::new();
-        for (_, exts) in s.companions() {
+        let mut missing = false;
+        for (field, exts) in s.companions() {
             if let Some((e, pp)) = exts
                 .iter()
                 .find_map(|e| files.get(&format!("{stem}.{e}")).map(|pp| (*e, pp)))
@@ -4032,9 +4066,11 @@ pub async fn import_folder(
                     e.to_string(),
                     std::fs::read(pp).map_err(|e| format!("{}: {e}", pp.display()))?,
                 ));
+            } else if Step::companion_required(field) {
+                missing = true;
             }
         }
-        if extras.len() < s.companions().len() {
+        if missing {
             out.push(format!(
                 "{}: its exports aren't all beside it, skipped",
                 s.key()
@@ -4179,11 +4215,19 @@ pub async fn store_upload(
     for (e, x) in up.extras {
         std::fs::write(stored.with_extension(e), x).map_err(|e| format!("storage: {e}"))?;
     }
-    // Nothing reads drawings yet: a person looks at the drawing and its PDF.
-    if s.is_drawing() {
+    // Drawings and mapped apps are taken as sent and reviewed by hand. In particular,
+    // NX parts and assemblies share .prt with Creo parts; do not infer the app from it.
+    if s.is_drawing() || s.app.kind.mapped() {
         let outcome = Outcome {
             verdict: Verdict::Unchecked,
-            summary: "Got it. We check drawings by hand for now.".into(),
+            summary: if s.is_drawing() {
+                "Got it. We check drawings by hand for now.".into()
+            } else {
+                format!(
+                    "Got it. We check {} files by hand for now.",
+                    s.app.kind.label()
+                )
+            },
             notes: vec![],
             measured: None,
             internal: String::new(),
@@ -4216,42 +4260,39 @@ pub async fn store_upload(
     .await
     .map_err(|e| format!("check task: {e}"))?;
 
-    let outcome = if s.app.kind.mapped() {
-        Outcome {
+    let outcome = match decoded {
+        Ok((m, log)) => {
+            let (verdict, summary, notes) = if s.is_assembly() {
+                (
+                    Verdict::Unchecked,
+                    "Got it. We check assemblies by hand for now.".to_string(),
+                    vec![],
+                )
+            } else {
+                judge_upload(&*st.conn()?, content, v, s, &m, rev)?
+            };
+            Outcome {
+                verdict,
+                summary,
+                notes,
+                measured: Some(m),
+                internal: log,
+            }
+        }
+        Err(log) if s.is_assembly() => Outcome {
             verdict: Verdict::Unchecked,
-            summary: format!(
-                "Got it. We check {} files by hand for now.",
-                s.app.kind.label()
-            ),
+            summary: "Got it. We check assemblies by hand for now.".into(),
             notes: vec![],
             measured: None,
-            internal: String::new(),
-        }
-    } else {
-        match decoded {
-            Ok((m, log)) => {
-                let (verdict, summary, notes) = if s.is_assembly() {
-                    (Verdict::Unchecked, "Got it. We check assemblies by hand for now.".to_string(), vec![])
-                } else {
-                    judge_upload(&*st.conn()?, content, v, s, &m, rev)?
-                };
-                Outcome { verdict, summary, notes, measured: Some(m), internal: log }
-            }
-            Err(log) if s.is_assembly() => Outcome {
-                verdict: Verdict::Unchecked,
-                summary: "Got it. We check assemblies by hand for now.".into(),
-                notes: vec![],
-                measured: None,
-                internal: log,
-            },
-            Err(log) => Outcome {
-                verdict: Verdict::Unreadable,
-                summary: "Our reader couldn't open this one yet. That's on our side, not yours; we'll look at it. Carry on with the next file.".into(),
-                notes: vec![],
-                measured: None,
-                internal: log,
-            },
-        }
+            internal: log,
+        },
+        Err(log) => Outcome {
+            verdict: Verdict::Unreadable,
+            summary: "Our reader couldn't open this one yet. That's on our side, not yours; we'll look at it. Carry on with the next file.".into(),
+            notes: vec![],
+            measured: None,
+            internal: log,
+        },
     };
     record_upload(st, v, s, &up, &stored, &sha, rev, &outcome)
 }
@@ -7355,6 +7396,7 @@ mod tests {
         }
         for (ext, format, key, version, program) in [
             ("prt", "creo", "version_line", "7.0", "Creo"),
+            ("prt", "nx", "ugii_version", "2412", "NX"),
             ("ipt", "inventor", "rse_db_schema", "31", "Inventor"),
             ("catpart", "catia", "last_save_version", "V5R20", "CATIA"),
             ("sldprt", "sldprt", "sw_version", "2025", "SolidWorks"),
@@ -7439,20 +7481,30 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(ok.status(), StatusCode::SEE_OTHER);
-        let c = st.conn().unwrap();
-        let u = db::uploads_for(&c, v.id)
-            .unwrap()
-            .into_iter()
-            .find(|u| u.step == "inventor-2025:D05a")
-            .unwrap();
-        assert_eq!(u.verdict, "unchecked");
-        let stored = dir.join(&u.stored_path);
-        assert_eq!(std::fs::read(&stored).unwrap(), b"drawing");
-        assert_eq!(
-            std::fs::read(stored.with_extension("pdf")).unwrap(),
-            b"%PDF-1.7 sheet"
-        );
-        assert_eq!(exports_of(&st, &u.stored_path), ["pdf", "dxf"]);
+        {
+            let c = st.conn().unwrap();
+            let u = db::uploads_for(&c, v.id)
+                .unwrap()
+                .into_iter()
+                .find(|u| u.step == "inventor-2025:D05a")
+                .unwrap();
+            assert_eq!(u.verdict, "unchecked");
+            let stored = dir.join(&u.stored_path);
+            assert_eq!(std::fs::read(&stored).unwrap(), b"drawing");
+            assert_eq!(
+                std::fs::read(stored.with_extension("pdf")).unwrap(),
+                b"%PDF-1.7 sheet"
+            );
+            assert_eq!(exports_of(&st, &u.stored_path), ["pdf", "dxf"]);
+        }
+        // The PDF is optional: the drawing and its DXF are enough.
+        let no_pdf = send(&[
+            ("file", "D05a.idw", "drawing"),
+            ("dxf", "D05a.dxf", "0\nSECTION"),
+        ])
+        .await
+        .unwrap();
+        assert_eq!(no_pdf.status(), StatusCode::SEE_OTHER);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -7981,7 +8033,7 @@ mod tests {
     }
 
     #[test]
-    fn catia_extensions_and_imports_match_without_case() {
+    fn catia_and_nx_extensions_and_imports_match_without_case() {
         for (name, ext) in [
             ("P01a.CATPart", "catpart"),
             ("p01a.cAtPaRt", "catpart"),
@@ -7994,12 +8046,20 @@ mod tests {
             assert!(s.extensions().contains(&ext_of(name).as_str()));
             assert!(same_name(name, &s.file_name(1)));
         }
+        for id in ["P01a", "S01a", "A02a"] {
+            let step = Step::parse(&format!("nx-2412:{id}")).unwrap();
+            let name = step.file_name(1);
+            assert_eq!(ext_of(&name), "prt");
+            assert!(same_name(&name.to_ascii_lowercase(), &name));
+        }
         assert!(!same_name("P01a.CATPart", "P01a-v2.CATPart"));
         let names: Vec<String> = [
             "P01a.CATPart",
             "p01a-V2.catpart",
             "A02a.CATProduct",
             "A02a-v3.cAtPrOdUcT",
+            "A02a.prt",
+            "A02a-v2.PRT",
         ]
         .into_iter()
         .map(str::to_string)
@@ -8007,6 +8067,7 @@ mod tests {
         let m = import_names(names.iter());
         assert_eq!(m["p01a.catpart"], "p01a-V2.catpart");
         assert_eq!(m["a02a.catproduct"], "A02a-v3.cAtPrOdUcT");
+        assert_eq!(m["a02a.prt"], "A02a-v2.PRT");
     }
 
     #[test]
@@ -8044,6 +8105,98 @@ mod tests {
         assert!(expect_line(Some(&e), Kind::Catia)
             .unwrap()
             .contains("Measure Inertia (Measure toolbar)"));
+    }
+
+    #[test]
+    fn nx_steps_use_the_tool_table_and_release_fields() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "nx-helper", None, "nx-2412,nx-12");
+        let content = st.content();
+        let c = st.conn().unwrap();
+        db::set_setting(&c, &format!("focus_{}", v.id), "P14,A08,A09,S08").unwrap();
+        let p = progress(&c, &content, &v).unwrap();
+        let app = App::from_key("nx-2412").unwrap();
+        assert_eq!(p.next_after(app, None).unwrap().key(), "nx-2412:P14a");
+        assert!(priority_panel(&p, &v).contains("For you"));
+        for (id, tool) in [
+            ("P01a", "Extrude"),
+            ("P11a", "Through Curves"),
+            ("P14a", "Sweep Along Guide"),
+            ("S01a", "Tab"),
+            ("A02a", "Assembly Constraints"),
+            ("A08a", "Arrangements"),
+        ] {
+            let step = Step::parse(&format!("nx-2412:{id}")).unwrap();
+            let (_, items) = step_items(&p, &step, "fixtures");
+            let text = items.join(" ");
+            assert!(
+                text.contains(tool) && text.contains(&step.file_name(1)),
+                "{text}"
+            );
+        }
+        let html = apps_page(&v, "");
+        assert!(html.contains("nx-2412") && html.contains("NX 2412"));
+        assert!(html.contains("placeholder=\"e.g. NX 2412\""));
+        assert!(html.find("name=\"nx-2506\"").unwrap() < html.find("name=\"nx-2412\"").unwrap());
+        let e = Expect {
+            volume: Some(6000.0),
+            ..Default::default()
+        };
+        assert!(expect_line(Some(&e), Kind::Nx)
+            .unwrap()
+            .contains("Analysis, Measure Bodies"));
+        for key in ["nx-2412:P01a", "nx-12:A01a"] {
+            fake_upload(&c, v.id, key);
+        }
+        let data = coverage_data(&c, &content.booklet).unwrap();
+        let nx = data
+            .scoreboard
+            .programs
+            .iter()
+            .find(|p| p.program == "NX")
+            .unwrap();
+        assert_eq!(nx.versions.len(), 2);
+        assert!(nx
+            .versions
+            .iter()
+            .any(|v| v.label == "NX 2412" && v.counts.checked == 1));
+        assert!(nx
+            .versions
+            .iter()
+            .any(|v| v.label == "NX 12" && v.counts.checked == 1));
+    }
+
+    #[tokio::test]
+    async fn nx_import_requires_a_flow_when_creo_shares_prt_and_keeps_nx_identity() {
+        let mut st = bot_state(None);
+        let dir = std::env::temp_dir().join(format!("fx-nx-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&dir).unwrap();
+        Arc::get_mut(&mut st).unwrap().data_dir = dir.join("data");
+        let v = bot_volunteer(&st, "nx-import", None, "creo-13,nx-2412");
+        // No invented NX signature: recipe files are taken as sent for manual review.
+        std::fs::write(dir.join("P01a.prt"), b"NX part as sent").unwrap();
+        std::fs::write(dir.join("A01a.prt"), b"NX assembly as sent").unwrap();
+        let version = st.content().booklet.version.clone();
+        let err = import_folder(&st, &v, &dir, &version, None, None)
+            .await
+            .unwrap_err();
+        assert!(err.contains("--flow"));
+        assert!(db::uploads_for(&st.conn().unwrap(), v.id)
+            .unwrap()
+            .is_empty());
+        import_folder(&st, &v, &dir, &version, None, Some("nx-2412"))
+            .await
+            .unwrap();
+        let uploads = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+        assert_eq!(uploads.len(), 2);
+        for u in uploads {
+            assert!(u.step.starts_with("nx-2412:"));
+            assert_eq!(u.verdict, "unchecked");
+            assert!(u.outcome.contains("We check NX files by hand"));
+            assert!(!u.outcome.contains("Creo"));
+        }
+        assert!(!st.data_dir.join("work").exists());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -8928,6 +9081,49 @@ mod tests {
         assert_eq!(next(&p).as_deref(), Some("P01a"));
         for f in ["P01a", "P03a", "S01a"] {
             fake_upload(&c, v.id, &format!("catia-r2020:{f}"));
+        }
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(next(&p), None);
+        assert_eq!(p.app_done(other_release), 3);
+        assert!(plan_panel(&p, &v).unwrap().contains("all in"));
+        assert_eq!(oxford(&["a".into(), "b".into(), "c".into()]), "a, b, and c");
+    }
+
+    #[test]
+    fn an_nx_plan_uses_one_release_in_full_and_core_files_elsewhere() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "cr", &"3".repeat(64)).unwrap();
+        let mut v = db::volunteer_by_handle(&c, "cr").unwrap().unwrap();
+        db::set_apps(&c, v.id, "nx-2412,nx-2007,nx-12").unwrap();
+        v.apps = "nx-2412,nx-2007,nx-12".into();
+        let plan = Plan {
+            main: "nx-2412".into(),
+            core: vec!["P01a".into(), "P03a".into(), "S01a".into()],
+        };
+        assert_eq!(Plan::parse(&plan.store()), Some(plan.clone()));
+        assert_eq!(Plan::parse("nx-2099|P01a"), None);
+        db::set_setting(&c, &format!("plan_{}", v.id), &plan.store()).unwrap();
+        let other_release = App::from_key("nx-2007").unwrap();
+        let main_release = App::from_key("nx-2412").unwrap();
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(p.app_wanted(other_release).len(), 3);
+        assert!(
+            p.app_wanted(main_release).len() > 50,
+            "every file of the main flow"
+        );
+        let h = plan_panel(&p, &v).unwrap();
+        assert!(h.contains("First, all of NX 2412") && h.contains("NX 2007 and NX 12"));
+        assert!(h.contains("only these 3 files"));
+        // The other flows walk only their core files, then are done.
+        let next = |p: &Progress| p.next_after(other_release, None).map(|s| s.file_id());
+        assert_eq!(next(&p).as_deref(), Some("P01a"));
+        for f in ["P01a", "P03a", "S01a"] {
+            fake_upload(&c, v.id, &format!("nx-2007:{f}"));
         }
         let p = progress(&c, &content, &v).unwrap();
         assert_eq!(next(&p), None);

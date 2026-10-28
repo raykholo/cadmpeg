@@ -10,15 +10,17 @@ pub enum Kind {
     SolidWorks,
     Creo,
     Catia,
+    Nx,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::Inventor,
         Kind::Fusion,
         Kind::SolidWorks,
         Kind::Creo,
         Kind::Catia,
+        Kind::Nx,
     ];
 
     pub fn key(self) -> &'static str {
@@ -28,6 +30,7 @@ impl Kind {
             Kind::SolidWorks => "solidworks",
             Kind::Creo => "creo",
             Kind::Catia => "catia",
+            Kind::Nx => "nx",
         }
     }
 
@@ -38,6 +41,7 @@ impl Kind {
             Kind::SolidWorks => "SolidWorks",
             Kind::Creo => "Creo",
             Kind::Catia => "CATIA",
+            Kind::Nx => "NX",
         }
     }
 
@@ -53,14 +57,18 @@ impl Kind {
             Kind::SolidWorks => (2016..=2026).rev().collect(),
             Kind::Creo => (4..=13).rev().collect(),
             Kind::Catia => (2012..=2026).rev().collect(),
+            Kind::Nx => vec![
+                2506, 2412, 2406, 2312, 2306, 2212, 2206, 2007, 1980, 1953, 1926, 1899, 1872, 1847,
+                12,
+            ],
             Kind::Fusion => vec![],
         }
     }
 
-    /// What one of `years()` is called: "year", or "release" for Creo and CATIA.
+    /// What one of `years()` is called: "year", or "release" for Creo, CATIA, and NX.
     pub fn year_word(self) -> &'static str {
         match self {
-            Kind::Creo | Kind::Catia => "release",
+            Kind::Creo | Kind::Catia | Kind::Nx => "release",
             _ => "year",
         }
     }
@@ -69,6 +77,8 @@ impl Kind {
     pub fn release_year(self, n: u16) -> Option<u16> {
         match (self, n) {
             (Kind::Catia, 2012..=2026) => Some(n),
+            (Kind::Nx, 12) => Some(2017),
+            (Kind::Nx, 1847..=2506) if self.years().contains(&n) => Some(2000 + n / 100),
             (Kind::Creo, 4) => Some(2017),
             (Kind::Creo, 5..=13) => Some(2013 + n),
             _ => None,
@@ -78,14 +88,14 @@ impl Kind {
     /// Made from the booklet's Inventor recipes through a table of matching tools, and
     /// checked by hand (no reader for its files yet).
     pub fn mapped(self) -> bool {
-        matches!(self, Kind::SolidWorks | Kind::Creo | Kind::Catia)
+        matches!(self, Kind::SolidWorks | Kind::Creo | Kind::Catia | Kind::Nx)
     }
 
     fn groups(self) -> &'static [char] {
         match self {
             Kind::Inventor => &['P', 'X', 'E', 'S', 'A', 'D'],
             Kind::SolidWorks => &['P', 'S', 'A', 'D'],
-            Kind::Creo | Kind::Catia => &['P', 'S', 'A'],
+            Kind::Creo | Kind::Catia | Kind::Nx => &['P', 'S', 'A'],
             Kind::Fusion => &['F', 'D'],
         }
     }
@@ -147,6 +157,7 @@ impl App {
             && r.only
                 .as_deref()
                 .is_none_or(|o| o.split(" and ").any(|x| x == self.kind.label()))
+            && !(self.kind == Kind::Nx && r.id == "A09")
             && !(self.kind == Kind::Catia && matches!(r.id.as_str(), "P14" | "A08" | "A09"))
     }
 }
@@ -177,7 +188,7 @@ impl Step {
     }
 
     pub fn is_assembly(&self) -> bool {
-        self.recipe.starts_with('A') || matches!(self.recipe.as_str(), "F10" | "F12")
+        self.recipe.starts_with('A') || matches!(self.recipe.as_str(), "F10" | "F12" | "F28")
     }
 
     /// A 2D drawing (every D recipe but the parts the drawings show: D04 and D06): sent with
@@ -187,7 +198,12 @@ impl Step {
     }
 
     /// The exports a drawing comes with, as (form field, accepted extensions): its sheets as a
-    /// PDF and as DXF (a .zip when the app writes one DXF per sheet).
+    /// PDF and as DXF (a .zip when the app writes one DXF per sheet). Only the DXF is required.
+    /// Whether a drawing upload must come with this export: the PDF is welcome but optional.
+    pub fn companion_required(field: &str) -> bool {
+        field != "pdf"
+    }
+
     pub fn companions(&self) -> &'static [(&'static str, &'static [&'static str])] {
         if self.is_drawing() {
             &[("pdf", &["pdf"]), ("dxf", &["dxf", "zip"])]
@@ -213,6 +229,7 @@ impl Step {
             Kind::Creo => &["prt"],
             Kind::Catia if self.is_assembly() => &["catproduct"],
             Kind::Catia => &["catpart"],
+            Kind::Nx => &["prt"],
         }
     }
 
@@ -374,7 +391,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('X' | 'E') => "Feature history",
         Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
-        Some('F') if matches!(recipe, "F10" | "F12") => "Assemblies",
+        Some('F') if matches!(recipe, "F10" | "F12" | "F28") => "Assemblies",
         Some('F') if fusion_history(recipe) => "Feature history",
         _ => "Parts",
     }
@@ -622,6 +639,53 @@ mod tests {
             "D07a.idw"
         );
         assert_eq!(section("D03"), "Drawings");
+    }
+
+    #[test]
+    fn nx_flows_use_each_release_and_prt_for_parts_and_assemblies() {
+        let b = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
+        let releases = [
+            2506, 2412, 2406, 2312, 2306, 2212, 2206, 2007, 1980, 1953, 1926, 1899, 1872, 1847, 12,
+        ];
+        assert_eq!(Kind::Nx.years(), releases);
+        assert_eq!(Kind::Nx.year_word(), "release");
+        assert!(Kind::Nx.mapped());
+        for (n, year) in [
+            (2506, 2025),
+            (2412, 2024),
+            (2007, 2020),
+            (1847, 2018),
+            (12, 2017),
+        ] {
+            assert_eq!(Kind::Nx.release_year(n), Some(year));
+        }
+        for n in releases {
+            let key = format!("nx-{n}");
+            let app = App::from_key(&key).unwrap();
+            assert_eq!(app.key(), key);
+            assert_eq!(app.label(), format!("NX {n}"));
+            for id in ["P01a", "P14a", "P14b", "S01a", "A02a", "A08a", "A08b"] {
+                let step = Step::parse(&format!("{key}:{id}")).unwrap();
+                assert!(is_valid(&b, &step));
+                assert_eq!(step.extensions(), ["prt"]);
+                assert_eq!(step.file_name(1), format!("{id}.prt"));
+                assert_eq!(step.file_name(2), format!("{id}-v2.prt"));
+            }
+            for id in ["A09a", "S08a", "X01a", "F01a", "D01a"] {
+                assert!(!is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()));
+            }
+        }
+        for key in ["nx-13", "nx-2024", "nx-2512", "nx-r2412"] {
+            assert!(App::from_key(key).is_none());
+        }
+        assert_eq!(Kind::Nx.release_year(2024), None);
+        assert_eq!(
+            deps(&b, &Step::parse("nx-2412:A05a").unwrap())
+                .iter()
+                .map(Step::key)
+                .collect::<Vec<_>>(),
+            ["nx-2412:P03a", "nx-2412:P16a"]
+        );
     }
 
     #[test]
