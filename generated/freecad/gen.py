@@ -810,6 +810,7 @@ def f_omissions():
         'F22': 'Fusion Align and Move/Copy history has no direct PartDesign feature.',
         'F23': 'PartDesign patterns features, not selected boundary faces.',
         'F24': 'A pattern of disconnected bodies is not a direct single-body PartDesign feature.',
+        'F28': 'Fusion component and body visibility is assembly display state; FreeCAD Part and Body visibility is covered by N13.',
         'F04d': 'The native Hole DepthType supports Dimension and ThroughAll, but not a To-face extent.',
         'F15f': 'Native Revolution To-face computation returns an invalid null shape for the YZ limit in these runners.',
         'F20d': 'A native Pad has no Thin Extrude mode; changing the profile to a ring would change the requested history.',
