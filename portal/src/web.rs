@@ -8039,6 +8039,12 @@ mod tests {
             pair_json(bot_call(&st, "/api/bot/pairs/3", Some("bot-secret"), None).await).await;
         assert_eq!(own["portal_login"], "card-helper");
         assert_eq!(own["github_username"], "helper-account");
+        // A volunteer's portal upload carries the Discord account on record for them.
+        st.conn().unwrap().execute("UPDATE volunteers SET discord_user_id='42345678901234567',discord_username='card_helper' WHERE id=?1",[v.id]).unwrap();
+        let own =
+            pair_json(bot_call(&st, "/api/bot/pairs/3", Some("bot-secret"), None).await).await;
+        assert_eq!(own["discord_user_id"], "42345678901234567");
+        assert_eq!(own["discord_username"], "card_helper");
         // Additional rows exercise both the default and maximum page sizes without intake rate limits.
         st.conn().unwrap().execute_batch("WITH RECURSIVE n(x) AS (SELECT 4 UNION ALL SELECT x+1 FROM n WHERE x<105)
             INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,created,updated)
