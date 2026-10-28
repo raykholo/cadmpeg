@@ -80,7 +80,7 @@ and listen on loopback only, so nothing is open on the LAN.
 
 | Address | Goes to | Who |
 |---|---|---|
-| `https://fixtures.<tailnet>.ts.net` (443, Funnel) | Caddy 127.0.0.1:8080: the front page `/`, `/v/*`, `/me/*` and `/booklet.pdf` only, 404 for the rest | everyone |
+| `https://fixtures.<tailnet>.ts.net` (443, Funnel) | Caddy 127.0.0.1:8080: the front page `/`, `/v/*`, `/u/*`, `/me/*` and `/booklet.pdf` only, 404 for the rest | everyone |
 | `https://fixtures.<tailnet>.ts.net:8443` | portal 127.0.0.1:8787, all of it (admin) | tailnet only |
 
 ```sh
@@ -93,7 +93,7 @@ sudo docker compose exec tailscale tailscale funnel status
 
 Needs, from the tailnet owner: an auth key for the node, and the Funnel attribute for it in the
 tailnet policy. Funnel covers all of :443, which is why Caddy does the gating; :8443 is not in
-`AllowFunnel`, so admin stays private. Caddy limits request bodies to 211 MB, except a single-set upload on Your own files (`/me/files`, `/v/<link>/files`: up to 640 MB, two 300 MiB files plus overhead) and a bundle upload (`/me/files/bundle`, `/v/<link>/files/bundle`; upload links `/u/<token>/files` and `/u/<token>/bundle` take the same two sizes), which may be up to 1650 MB for its 1.5 GiB zip (the portal caps recipe uploads
+`AllowFunnel`, so admin stays private. Caddy limits request bodies to 211 MB, except a single-set upload on Your own files (`/me/files`, `/v/<link>/files`, `/u/<token>/files`: up to 640 MB, two 300 MiB files plus overhead) and a bundle upload (`/me/files/bundle`, `/v/<link>/files/bundle`, `/u/<token>/bundle`), which may be up to 1650 MB for its 1.5 GiB zip (the portal caps recipe uploads
 at 50 MB). Tested against the running portal: volunteer pages and the PDF answer 200; `/`,
 `/admin/<token>` and unknown links answer 404; a 70 MB upload is refused.
 
