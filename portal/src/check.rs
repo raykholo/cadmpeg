@@ -436,6 +436,32 @@ fn bbox_same(a: &Measured, b: &Measured) -> bool {
 mod tests {
     use super::*;
 
+    /// A twin that must differ from its base file can't be told apart when the recipe expects
+    /// the same volume and box for both; a correct file would read as "identical to your …a".
+    /// Such twins are checked by hand instead. Assemblies are never measured, so they are exempt.
+    #[test]
+    fn differs_from_twins_have_measurably_different_expectations() {
+        let text = std::fs::read_to_string("../expect.json").unwrap();
+        let ex: ExpectFile = serde_json::from_str(&text).unwrap();
+        for (id, e) in &ex.files {
+            let Some(d) = &e.differs_from else { continue };
+            let recipe = &id[..id.len() - 1];
+            if recipe.starts_with('A') || matches!(recipe, "F10" | "F12" | "F28") {
+                continue;
+            }
+            let base = &ex.files[&format!("{recipe}{d}")];
+            // Twins whose values the recipe leaves open (S03) can still be told apart.
+            let same_volume = match (e.volume, base.volume) {
+                (Some(a), Some(b)) => vol_close(a, b),
+                _ => false,
+            };
+            assert!(
+                !(same_volume && e.bbox == base.bbox),
+                "{id} must differ from {recipe}{d}, but expects the same volume and box"
+            );
+        }
+    }
+
     #[test]
     fn unknown_extension_never_opens_a_reader_or_creates_work() {
         let work =
