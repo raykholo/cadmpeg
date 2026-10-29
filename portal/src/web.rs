@@ -5996,6 +5996,330 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn share_fetch_charges_shared_discord_storage_and_refunds_failure() {
+        use crate::pairs::fetches::{run_next, test_network};
+        let st = pair_state();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = Router::new().route("/design.cad", get(|| async { "12345" }));
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        st.conn().unwrap().execute("INSERT INTO upload_links(token_hash,discord_user_id,username,created,expires,bytes_used) VALUES(?1,'12345678901234567','helper',0,0,?2)",rusqlite::params![vec![7u8;32],MAX_BYTES_PER_VOLUNTEER-4]).unwrap();
+        let body = serde_json::json!({"url":format!("http://{addr}/design.cad"),"discord_user_id":"12345678901234567","discord_username":"helper"}).to_string();
+        let id =
+            pair_json(bot_call(&st, "/api/bot/fetches", Some("bot-secret"), Some(&body)).await)
+                .await["id"]
+                .as_i64()
+                .unwrap();
+        assert!(run_next(st.clone(), test_network(1024)).await.unwrap());
+        let result = pair_json(
+            bot_call(
+                &st,
+                &format!("/api/bot/fetches/{id}"),
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(result["status"], "failed");
+        assert!(result["reason"].as_str().unwrap().contains("5 GB"));
+        let used: i64 = st.conn().unwrap().query_row("SELECT SUM(bytes_used) FROM discord_storage WHERE discord_user_id='12345678901234567'",[],|r|r.get(0)).unwrap();
+        assert_eq!(used, MAX_BYTES_PER_VOLUNTEER - 4);
+        assert!(!st.data_dir.join(format!(".fetch-{id}")).exists());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn share_fetch_intake_recovery_and_failures() {
+        use crate::pairs::fetches::{run_next, test_network, test_timing};
+        use std::io::Write;
+        let st = pair_state();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("design.newcad", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(b"design").unwrap();
+        let zip = zip.finish().unwrap().into_inner();
+        let retries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let denials = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let retry_count = retries.clone();
+        let denial_count = denials.clone();
+        let nameless_zip = zip.clone();
+        let app = Router::new()
+            .route(
+                "/retry.cad",
+                get(move || {
+                    let count = retry_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    async move {
+                        if count < 2 {
+                            (StatusCode::SERVICE_UNAVAILABLE, "internal secret")
+                        } else {
+                            (StatusCode::OK, "design")
+                        }
+                    }
+                }),
+            )
+            .route(
+                "/denied.cad",
+                get(move || {
+                    denial_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    async { (StatusCode::FORBIDDEN, "internal secret") }
+                }),
+            )
+            .route(
+                "/slow.cad",
+                get(|| async {
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    "design"
+                }),
+            )
+            .route("/design.newcad", get(|| async { "design bytes" }))
+            .route(
+                "/bundle.zip",
+                get(move || {
+                    let zip = zip.clone();
+                    async move { zip }
+                }),
+            )
+            .route(
+                "/empty-name/",
+                get(move || {
+                    let data = nameless_zip.clone();
+                    async move {
+                        (
+                            [(header::CONTENT_DISPOSITION, "attachment; filename=\"\"")],
+                            data,
+                        )
+                    }
+                }),
+            )
+            .route("/html", get(|| async { Html("<html>Sign in</html>") }))
+            .route("/renamed.cad", get(|| async { "MZprogram" }))
+            .route("/script.py", get(|| async { "print('hello')" }))
+            .route("/declared.cad", get(|| async { "123456789" }))
+            .route(
+                "/streamed.cad",
+                get(|| async {
+                    axum::body::Body::from_stream(futures_util::stream::iter([
+                        Ok::<_, std::io::Error>("1234"),
+                        Ok("56789"),
+                    ]))
+                }),
+            );
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let request = |path: &str| {
+            serde_json::json!({
+                "url":format!("http://{addr}{path}"),"discord_user_id":"12345678901234567",
+                "discord_username":"helper","consent":"cc0","note":"A bracket"
+            })
+            .to_string()
+        };
+        for path in ["/api/bot/fetches", "/api/bot/fetches/1"] {
+            for token in [None, Some("wrong")] {
+                assert_eq!(
+                    bot_call(&st, path, token, None).await.status(),
+                    StatusCode::NOT_FOUND
+                );
+            }
+        }
+        assert_eq!(
+            bot_call(&st, "/api/bot/fetches", Some("wrong"), Some("malformed"))
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let body = request("/design.newcad");
+        let response = bot_call(&st, "/api/bot/fetches", Some("bot-secret"), Some(&body)).await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let first = pair_json(response).await;
+        let response = bot_call(&st, "/api/bot/fetches", Some("bot-secret"), Some(&body)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(pair_json(response).await, first);
+        // No POST-spawned task: a fresh worker scan resumes the durable queued row.
+        {
+            use std::os::fd::AsRawFd;
+            let locks = st.data_dir.join("fetch-locks");
+            std::fs::create_dir_all(&locks).unwrap();
+            let lock = std::fs::File::create(locks.join("1")).unwrap();
+            // SAFETY: this test owns the descriptor until the worker scan returns.
+            assert_eq!(
+                unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+                0
+            );
+            assert!(!run_next(st.clone(), test_network(1024)).await.unwrap());
+        }
+        assert!(run_next(st.clone(), test_network(1024)).await.unwrap());
+        let fetched =
+            pair_json(bot_call(&st, "/api/bot/fetches/1", Some("bot-secret"), None).await).await;
+        assert_eq!(fetched["status"], "done", "{fetched}");
+        let pair_id = fetched["pair_id"].as_i64().unwrap();
+        let pair = pair_json(
+            bot_call(
+                &st,
+                &format!("/api/bot/pairs/{pair_id}"),
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(pair["discord_user_id"], "12345678901234567");
+        assert_eq!(pair["discord_username"], "helper");
+        assert_eq!(pair["consent"], "cc0");
+        assert_eq!(pair["source"], "discord");
+        assert_eq!(pair["note"], "From a shared link: A bracket");
+        let listed =
+            pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
+        assert_eq!(listed["pairs"][0]["id"], pair_id);
+        for (path, limit, reason) in [
+            ("/html", 1024, "can't be fetched automatically"),
+            ("/renamed.cad", 1024, "Programs and scripts"),
+            ("/script.py", 1024, "Programs and scripts"),
+            ("/declared.cad", 8, "exceeds the download limit"),
+            ("/streamed.cad", 8, "exceeds the download limit"),
+        ] {
+            let response = bot_call(
+                &st,
+                "/api/bot/fetches",
+                Some("bot-secret"),
+                Some(&request(path)),
+            )
+            .await;
+            let id = pair_json(response).await["id"].as_i64().unwrap();
+            assert!(run_next(st.clone(), test_network(limit)).await.unwrap());
+            let result = pair_json(
+                bot_call(
+                    &st,
+                    &format!("/api/bot/fetches/{id}"),
+                    Some("bot-secret"),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(result["status"], "failed");
+            assert!(
+                result["reason"].as_str().unwrap().contains(reason),
+                "{result}"
+            );
+            assert!(!result["finished_at"].is_null());
+        }
+        for (path, network, expected) in [
+            ("/retry.cad", test_network(4096), "done"),
+            ("/denied.cad", test_network(4096), "failed"),
+            ("/slow.cad?read=1", test_timing(20, 1000), "failed"),
+            ("/slow.cad?whole=1", test_timing(1000, 20), "failed"),
+            ("/empty-name/", test_network(4096), "done"),
+        ] {
+            let response = bot_call(
+                &st,
+                "/api/bot/fetches",
+                Some("bot-secret"),
+                Some(&request(path)),
+            )
+            .await;
+            let id = pair_json(response).await["id"].as_i64().unwrap();
+            assert!(run_next(st.clone(), network).await.unwrap());
+            let result = pair_json(
+                bot_call(
+                    &st,
+                    &format!("/api/bot/fetches/{id}"),
+                    Some("bot-secret"),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(result["status"], expected, "{path}: {result}");
+            assert!(!result.to_string().contains("internal secret"));
+            if path.contains("whole=1") {
+                assert!(result["reason"].as_str().unwrap().contains("too long"));
+            }
+            if path == "/empty-name/" {
+                assert_eq!(result["name"], "shared-file.zip");
+            }
+        }
+        assert_eq!(retries.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(denials.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // A lost process's reservation is reset only after its lease expires.
+        let response = bot_call(
+            &st,
+            "/api/bot/fetches",
+            Some("bot-secret"),
+            Some(&request("/design.newcad?again=1")),
+        )
+        .await;
+        let resumed_id = pair_json(response).await["id"].as_i64().unwrap();
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE fetches SET status='fetching',claimed_at=?2 WHERE id=?1",
+                rusqlite::params![resumed_id, db::now()],
+            )
+            .unwrap();
+        assert!(!run_next(st.clone(), test_network(1024)).await.unwrap());
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE fetches SET claimed_at=?2 WHERE id=?1",
+                rusqlite::params![resumed_id, db::now() - 601],
+            )
+            .unwrap();
+        assert!(run_next(st.clone(), test_network(1024)).await.unwrap());
+        let resumed = pair_json(
+            bot_call(
+                &st,
+                &format!("/api/bot/fetches/{resumed_id}"),
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(resumed["status"], "done");
+        assert_eq!(resumed["pair_id"], pair_id);
+        let response = bot_call(
+            &st,
+            "/api/bot/fetches",
+            Some("bot-secret"),
+            Some(&request("/bundle.zip")),
+        )
+        .await;
+        let id = pair_json(response).await["id"].as_i64().unwrap();
+        assert!(run_next(st.clone(), test_network(4096)).await.unwrap());
+        let result = pair_json(
+            bot_call(
+                &st,
+                &format!("/api/bot/fetches/{id}"),
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(result["status"], "done");
+        assert!(result["bundle_id"].is_i64());
+        let list = pair_json(
+            bot_call(
+                &st,
+                "/api/bot/fetches?after=1&limit=2",
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(list["fetches"].as_array().unwrap().len(), 2);
+        assert_eq!(list["fetches"][0]["id"], 2);
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn pairs_accept_complete_bodies_and_split_initial_boundaries() {
         let st = pair_state();
         for (version, cut) in [(1, None), (2, Some(1)), (3, Some(10))] {
@@ -7349,7 +7673,7 @@ mod tests {
             std::env::temp_dir().join(format!("link-migration-{:032x}.db", rand::random::<u128>()));
         let c = db::open(&path).unwrap();
         db::create_volunteer(&c, "old-volunteer", "old-token").unwrap();
-        c.execute_batch("PRAGMA foreign_keys=OFF;
+        c.execute_batch("PRAGMA foreign_keys=OFF; DROP VIEW discord_storage;
           ALTER TABLE pairs DROP COLUMN link_id;
           DROP TABLE bundles;
           CREATE TABLE bundles(id INTEGER PRIMARY KEY,volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),original_name TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL,created INTEGER NOT NULL,status TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL DEFAULT '{}',extracted_size INTEGER NOT NULL DEFAULT 0,claimed_at INTEGER);
@@ -7950,7 +8274,7 @@ mod tests {
             std::env::temp_dir().join(format!("bundle-migrate-{:032x}.db", rand::random::<u128>()));
         let c = db::open(&path).unwrap();
         db::create_volunteer(&c, "bundle-migrate", "token").unwrap();
-        c.execute_batch("ALTER TABLE pairs DROP COLUMN bundle_id;
+        c.execute_batch("DROP VIEW discord_storage; ALTER TABLE pairs DROP COLUMN bundle_id;
             DROP TABLE bundles;
             INSERT INTO pairs(volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated)
             VALUES(1,'portal','Creo','prt','hash',100,0,0);").unwrap();

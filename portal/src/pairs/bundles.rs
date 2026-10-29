@@ -204,6 +204,31 @@ async fn receive_budget(
         return Err(bad("The note must be at most 200 characters."));
     }
     let (name, size, hash) = upload.ok_or_else(|| bad("Send one .zip in the bundle field."))?;
+    let consent = fields
+        .get("consent")
+        .map(String::as_str)
+        .unwrap_or("private");
+    if !matches!(consent, "private" | "cc0") {
+        return Err(bad("Choose private or CC0 consent."));
+    }
+    let link = budget.as_ref().map(|b| &b.link);
+    save_received(
+        st, temp, vid, &name, size, &hash, &note, consent, link, None,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub(super) fn save_received(
+    st: &AppState,
+    temp: Temporary,
+    vid: Option<i64>,
+    name: &str,
+    size: i64,
+    hash: &str,
+    note: &str,
+    consent: &str,
+    link: Option<&links::Link>,
+    fetch_id: Option<i64>,
+) -> Result<i64, Error> {
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -213,27 +238,27 @@ async fn receive_budget(
             return Err(bad(LIMIT));
         }
     }
-    let consent = fields
-        .get("consent")
-        .map(String::as_str)
-        .unwrap_or("private");
-    if !matches!(consent, "private" | "cc0") {
-        return Err(bad("Choose private or CC0 consent."));
-    }
-    let link = budget.as_ref().map(|b| &b.link);
     tx.execute("INSERT INTO bundles(volunteer_id,original_name,size,sha256,created,status,note,link_id,discord_user_id,consent) VALUES(?1,?2,?3,?4,?5,'unpacking',?6,?7,?8,?9)", params![vid,name,size,hash,db::now(),note,link.map(|l|l.id),link.map(|l|&l.discord),consent]).map_err(sql)?;
     let id = tx.last_insert_rowid();
-    if let Some(link) = link {
-        links::receipt(&tx, link, &name, size, "bundle", consent)?;
+    if fetch_id.is_none() {
+        if let Some(link) = link {
+            links::receipt(&tx, link, name, size, "bundle", consent)?;
+        }
     }
     let mut dest = Temporary(root(st, id));
+    if let Some(parent) = dest.0.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     std::fs::create_dir(&dest.0)?;
     std::fs::rename(temp.0.join("bundle.zip"), dest.0.join("bundle.zip"))?;
+    if let Some(fetch_id) = fetch_id {
+        super::fetches::complete(&tx, fetch_id, None, Some(id))?;
+    }
     tx.commit().map_err(sql)?;
     dest.0.clear();
     Ok(id)
 }
-fn zip_signature(head: &[u8]) -> bool {
+pub(super) fn zip_signature(head: &[u8]) -> bool {
     matches!(head, b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08")
 }
 async fn portal_post(
@@ -710,7 +735,7 @@ fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
         )
         .map_err(sql)?;
         tx.query_row(
-            "SELECT COALESCE(SUM(bytes_used),0) FROM upload_links WHERE discord_user_id=(SELECT discord_user_id FROM upload_links WHERE id=?1)",
+            "SELECT COALESCE(SUM(bytes_used),0) FROM discord_storage WHERE discord_user_id=(SELECT discord_user_id FROM upload_links WHERE id=?1)",
             [link],
             |r| r.get(0),
         )
@@ -988,7 +1013,12 @@ fn save_set(
     } else if !set.sheets.is_empty() {
         verified(st, native)?
     } else {
-        verified(st, native).unwrap_or_else(|_| ("unknown format".into(), None))
+        verified(st, native).unwrap_or_else(|_| {
+            (
+                crate::formats::program_for(&native.ext).unwrap_or_else(|| "unknown format".into()),
+                None,
+            )
+        })
     };
     let step = set.step.map(|i| &entries[i].file);
     if let Some(f) = step {

@@ -111,6 +111,21 @@ pub fn format(ext: &str) -> Option<&'static Format> {
     })
 }
 
+/// The program a file type comes from, whether or not a reader can open it ("Creo or NX" for .prt).
+pub fn program_for(ext: &str) -> Option<String> {
+    let names: Vec<&str> = FORMATS
+        .iter()
+        .filter(|f| {
+            f.extensions
+                .iter()
+                .chain(f.aliases)
+                .any(|e| e.eq_ignore_ascii_case(ext))
+        })
+        .map(|f| f.program)
+        .collect();
+    (!names.is_empty()).then(|| names.join(" or "))
+}
+
 pub fn has_reader(ext: &str) -> bool {
     FORMATS
         .iter()
@@ -146,6 +161,9 @@ mod tests {
     #[test]
     fn known_line_and_reader_catalogue() {
         assert_eq!(known_line(), "Known: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), FreeCAD (.FCStd), Creo (.prt, .asm), CATIA (.CATPart, .CATProduct), NX (.prt), Solid Edge (.par, .psm, .asm), Alibre (.AD_PRT, .AD_SMP, .AD_ASM), Rhino (.3dm), ACIS (.sat, .sab), STEP, IGES, Mesh (.gltf, .glb, .stl, .3mf, .obj), or a .zip. Anything else is welcome too.");
+        assert_eq!(program_for("F3Z").as_deref(), Some("Fusion"));
+        assert_eq!(program_for("prt").as_deref(), Some("Creo or NX"));
+        assert_eq!(program_for("design2027"), None);
         for f in FORMATS {
             for ext in f.extensions.iter().chain(f.aliases) {
                 assert!(format(ext).is_some());
