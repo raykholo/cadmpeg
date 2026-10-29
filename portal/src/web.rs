@@ -169,6 +169,90 @@ async fn bot_scoreboard(State(st): St) -> R {
         .into_response())
 }
 
+/// Every volunteer with uploads, for the opt-in leaderboard: recipes done (a file that matched
+/// or was accepted, counted once per step), files sent, recipes done in the last 7 days, the
+/// programs they made files in (most files first), and whether they chose to be shown.
+/// Dutchy shows names only for `shown` volunteers; the rest are counted, never named.
+async fn bot_leaderboard(State(st): St) -> R {
+    let c = st.conn()?;
+    let tests: Vec<String> = format!(
+        "demo,newbie-preview,ray-test,{}",
+        db::setting(&c, "test_accounts")?.unwrap_or_default()
+    )
+    .split(',')
+    .map(str::to_string)
+    .collect();
+    let (vols, ups) = db::leaderboard_rows(&c)?;
+    let week_ago = db::now() - 7 * 86400;
+    let mut rows = Vec::new();
+    for (id, handle, username, user_id, shown) in vols {
+        let mine: Vec<_> = ups.iter().filter(|u| u.0 == id).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let done: HashSet<&str> = mine.iter().filter(|u| u.2).map(|u| u.1.as_str()).collect();
+        let before: HashSet<&str> = mine
+            .iter()
+            .filter(|u| u.2 && u.3 < week_ago)
+            .map(|u| u.1.as_str())
+            .collect();
+        let mut programs: Vec<(String, usize)> = Vec::new();
+        for u in &mine {
+            let Some(label) = Step::parse(&u.1).map(|s| s.app.label()) else {
+                continue;
+            };
+            match programs.iter_mut().find(|(l, _)| *l == label) {
+                Some((_, n)) => *n += 1,
+                None => programs.push((label, 1)),
+            }
+        }
+        programs.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        rows.push(serde_json::json!({
+            "discord_username": username,
+            "discord_user_id": user_id,
+            "portal_login": handle,
+            "shown": shown,
+            "done": done.len(),
+            "files": mine.len(),
+            "week": done.difference(&before).count(),
+            "programs": programs.into_iter().map(|p| p.0).collect::<Vec<_>>(),
+            "is_test": tests.contains(&handle),
+        }));
+    }
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({"volunteers": rows})),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct BoardConsent {
+    discord_user_id: String,
+    show: bool,
+}
+
+/// A volunteer's own choice from Discord: 200 with their portal login, or 404 when nobody in
+/// the portal has that Discord id.
+async fn bot_leaderboard_consent(State(st): St, req: axum::extract::Request) -> R {
+    let bytes = axum::body::to_bytes(req.into_body(), 1024)
+        .await
+        .map_err(|_| bad("Invalid consent body."))?;
+    let b: BoardConsent =
+        serde_json::from_slice(&bytes).map_err(|_| bad("Invalid consent body."))?;
+    if !(17..=20).contains(&b.discord_user_id.len())
+        || !b.discord_user_id.bytes().all(|x| x.is_ascii_digit())
+    {
+        return Err(bad("Invalid Discord user id."));
+    }
+    match db::set_leaderboard(&*st.conn()?, &b.discord_user_id, b.show)? {
+        Some(handle) => {
+            Ok(Json(serde_json::json!({"portal_login": handle, "shown": b.show})).into_response())
+        }
+        None => Ok(StatusCode::NOT_FOUND.into_response()),
+    }
+}
+
 #[derive(Deserialize)]
 struct UploadsQuery {
     after: Option<i64>,
@@ -444,6 +528,11 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/api/bot/roster", get(bot_roster))
         .route("/api/bot/scoreboard", get(bot_scoreboard))
         .route("/api/bot/uploads", get(bot_uploads))
+        .route("/api/bot/leaderboard", get(bot_leaderboard))
+        .route(
+            "/api/bot/leaderboard/consent",
+            post(bot_leaderboard_consent),
+        )
         .route("/api/bot/roster/match", post(bot_match))
         .route("/healthz", get(healthz))
         .route("/booklet.pdf", get(booklet_pdf))
@@ -10693,6 +10782,76 @@ mod tests {
                 ]
             })
         );
+    }
+
+    #[tokio::test]
+    async fn bot_leaderboard_counts_and_consent() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "private-maker", Some("maker"), "inventor-2027");
+        let quiet = bot_volunteer(&st, "private-quiet", Some("quiet"), "fusion");
+        bot_volunteer(&st, "private-idle", Some("idle"), "fusion");
+        {
+            let c = st.conn().unwrap();
+            db::match_discord(&c, "maker", "123456789012345678").unwrap();
+            fake_upload(&c, v.id, "inventor-2027:P01a");
+            fake_upload(&c, v.id, "inventor-2027:P01a");
+            fake_upload(&c, v.id, "inventor-2027:P02a");
+            c.execute("UPDATE uploads SET verdict = 'mismatch' WHERE id = 3", [])
+                .unwrap();
+            fake_upload(&c, v.id, "inventor-2025:P01a");
+            c.execute(
+                "UPDATE uploads SET created = created - 30 * 86400 WHERE id = 4",
+                [],
+            )
+            .unwrap();
+            fake_upload(&c, quiet.id, "fusion:F01a");
+        }
+        let json =
+            pair_json(bot_call(&st, "/api/bot/leaderboard", Some("secret"), None).await).await;
+        let rows = json["volunteers"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let maker = &rows[0];
+        assert_eq!(maker["discord_username"], "maker");
+        assert_eq!(maker["shown"], false);
+        assert_eq!(maker["done"], 2);
+        assert_eq!(maker["files"], 4);
+        assert_eq!(maker["week"], 1);
+        assert_eq!(
+            maker["programs"],
+            serde_json::json!(["Inventor 2027", "Inventor 2025"])
+        );
+        let body = r#"{"discord_user_id":"123456789012345678","show":true}"#;
+        let r = bot_call(
+            &st,
+            "/api/bot/leaderboard/consent",
+            Some("secret"),
+            Some(body),
+        )
+        .await;
+        assert_eq!(pair_json(r).await["portal_login"], "private-maker");
+        let json =
+            pair_json(bot_call(&st, "/api/bot/leaderboard", Some("secret"), None).await).await;
+        assert_eq!(json["volunteers"][0]["shown"], true);
+        assert_eq!(json["volunteers"][1]["shown"], false);
+        let unknown = r#"{"discord_user_id":"999999999999999999","show":true}"#;
+        let r = bot_call(
+            &st,
+            "/api/bot/leaderboard/consent",
+            Some("secret"),
+            Some(unknown),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let r = bot_call(
+            &st,
+            "/api/bot/leaderboard/consent",
+            Some("secret"),
+            Some(r#"{"discord_user_id":"x","show":true}"#),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let r = bot_call(&st, "/api/bot/leaderboard", Some("wrong"), None).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

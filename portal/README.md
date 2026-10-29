@@ -173,6 +173,14 @@ Opening their link alone does not count.
   (at most 1 KB). The username matches without case. The id must be a string of 17 to 20 digits.
   It returns 204 for a new or identical match, 404 for an unknown username, 409 if a different id
   is already stored, and 400 for an invalid id or malformed body. It never overwrites an id.
+- `GET /api/bot/leaderboard` lists every volunteer with uploads for the opt-in leaderboard:
+  `discord_username`, `discord_user_id`, `portal_login`, `shown` (their choice; default
+  false), `done` (recipes with a file that matched or was accepted, once per step), `files`,
+  `week` (recipes done in the last 7 days), `programs` (most files first), and `is_test`.
+  Dutchy names only `shown` volunteers.
+- `POST /api/bot/leaderboard/consent` with `{"discord_user_id":"…","show":true}` saves a
+  volunteer's own choice; 200 with their `portal_login`, 404 when no volunteer has that
+  Discord id, and 400 for an invalid id or body.
 - `GET /api/bot/uploads?after=&before=&limit=` lists volunteer uploads for the team dashboard,
   newest first, with `Cache-Control: no-store`: ids above `after` and below `before`, `limit`
   1 to 100 (default 50). Each row has `id`, `uploaded_at`, `portal_login`, `discord_username`,
