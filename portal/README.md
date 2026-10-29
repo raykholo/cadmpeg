@@ -177,7 +177,11 @@ Opening their link alone does not count.
   `discord_username`, `discord_user_id`, `portal_login`, `shown` (their choice; default
   false), `made` (recipes whose latest file is not an unresolved mismatch, so files checked
   by hand count), `checked` (latest file matched or was accepted), `files`, `week` (recipes
-  made in the last 7 days), `programs` (most files first), and `is_test`.
+  made in the last 7 days), `programs` (most files first), `designs` (test designs sent
+  through /upload, a DM, or a shared link that aren't test pairs, each file once by content
+  and credited to its first sender), and `is_test`. A design sent from Discord counts for
+  the volunteer with that Discord id; people with designs but no portal login get their own
+  row with a null `portal_login`.
   Dutchy names only `shown` volunteers.
 - `POST /api/bot/leaderboard/consent` with `{"discord_user_id":"…","show":true}` saves a
   volunteer's own choice; 200 with their `portal_login`, 404 when no volunteer has that

@@ -174,6 +174,9 @@ async fn bot_scoreboard(State(st): St) -> R {
 /// (latest file matched or was accepted), files sent, recipes made in the last 7 days, the
 /// programs they made files in (most files first), and whether they chose to be shown.
 /// Dutchy shows names only for `shown` volunteers; the rest are counted, never named.
+/// `designs` counts the test designs each person sent through /upload, a DM, or a shared link
+/// (intake pairs that aren't test pairs), each file once by content; people with designs but
+/// no portal login get a row of their own, keyed by Discord id.
 async fn bot_leaderboard(State(st): St) -> R {
     let c = st.conn()?;
     let tests: Vec<String> = format!(
@@ -184,11 +187,40 @@ async fn bot_leaderboard(State(st): St) -> R {
     .map(str::to_string)
     .collect();
     let (vols, ups) = db::leaderboard_rows(&c)?;
+    // One person, one row: a design sent from Discord belongs to the volunteer with that
+    // Discord id when there is one. The first sender of a file gets the credit.
+    let mut seen = HashSet::new();
+    let mut designs: HashMap<i64, usize> = HashMap::new();
+    let mut outsiders: Vec<(String, Option<String>, usize)> = Vec::new();
+    for (vid, user_id, username, sha) in db::leaderboard_designs(&c)? {
+        if !seen.insert(sha) {
+            continue;
+        }
+        let owner = vid.or_else(|| {
+            vols.iter()
+                .find(|v| v.3.is_some() && v.3 == user_id)
+                .map(|v| v.0)
+        });
+        match (owner, user_id) {
+            (Some(v), _) => *designs.entry(v).or_default() += 1,
+            (None, Some(id)) => match outsiders.iter_mut().find(|o| o.0 == id) {
+                Some(o) => {
+                    o.2 += 1;
+                    if o.1.is_none() {
+                        o.1 = username;
+                    }
+                }
+                None => outsiders.push((id, username, 1)),
+            },
+            (None, None) => {}
+        }
+    }
     let week_ago = db::now() - 7 * 86400;
     let mut rows = Vec::new();
     for (id, handle, username, user_id, shown) in vols {
         let mine: Vec<_> = ups.iter().filter(|u| u.0 == id).collect();
-        if mine.is_empty() {
+        let designed = designs.get(&id).copied().unwrap_or(0);
+        if mine.is_empty() && designed == 0 {
             continue;
         }
         // Uploads are oldest first, so the last one per step is its latest try.
@@ -233,7 +265,23 @@ async fn bot_leaderboard(State(st): St) -> R {
             "files": mine.len(),
             "week": made.difference(&before).count(),
             "programs": programs.into_iter().map(|p| p.0).collect::<Vec<_>>(),
+            "designs": designed,
             "is_test": tests.contains(&handle),
+        }));
+    }
+    for (user_id, username, n) in outsiders {
+        rows.push(serde_json::json!({
+            "discord_username": username,
+            "discord_user_id": user_id,
+            "portal_login": null,
+            "shown": false,
+            "made": 0,
+            "checked": 0,
+            "files": 0,
+            "week": 0,
+            "programs": [],
+            "designs": n,
+            "is_test": false,
         }));
     }
     Ok((
@@ -10875,6 +10923,44 @@ mod tests {
         assert_eq!(r.status(), StatusCode::BAD_REQUEST);
         let r = bot_call(&st, "/api/bot/leaderboard", Some("wrong"), None).await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn bot_leaderboard_counts_designs_once_per_person() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "private-maker", Some("maker"), "fusion");
+        {
+            let c = st.conn().unwrap();
+            db::match_discord(&c, "maker", "123456789012345678").unwrap();
+            let pair = |user: &str, name: &str, sha: &str, test: i64| {
+                c.execute(
+                    "INSERT INTO pairs(discord_user_id, discord_username, source, program, native_ext, native_sha256, native_size, is_test, created, updated)
+                     VALUES(?1, ?2, 'discord', 'Fusion', 'f3d', ?3, 1, ?4, 0, 0)",
+                    rusqlite::params![user, name, sha, test],
+                )
+                .unwrap();
+            };
+            // The volunteer's own Discord id: one row, with two designs.
+            pair("123456789012345678", "maker", "a", 0);
+            pair("123456789012345678", "maker", "b", 0);
+            // Someone without a portal login; their copy of "a" counts for its first sender.
+            pair("223456789012345678", "outsider", "c", 0);
+            pair("223456789012345678", "outsider", "a", 0);
+            // A test pair never counts.
+            pair("323456789012345678", "tester", "d", 1);
+            let _ = v;
+        }
+        let json =
+            pair_json(bot_call(&st, "/api/bot/leaderboard", Some("secret"), None).await).await;
+        let rows = json["volunteers"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["portal_login"], "private-maker");
+        assert_eq!(rows[0]["designs"], 2);
+        assert_eq!(rows[0]["files"], 0);
+        assert_eq!(rows[1]["discord_username"], "outsider");
+        assert_eq!(rows[1]["portal_login"], serde_json::Value::Null);
+        assert_eq!(rows[1]["designs"], 1);
+        assert_eq!(rows[1]["made"], 0);
     }
 
     #[tokio::test]

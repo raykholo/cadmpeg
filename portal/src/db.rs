@@ -594,6 +594,19 @@ pub fn leaderboard_rows(c: &Connection) -> Res<(Vec<BoardVolunteer>, Vec<BoardUp
     Ok((vols, ups))
 }
 
+/// One kept design from the intake (not a test pair), oldest first: portal volunteer id,
+/// Discord id, Discord username, and the native file's SHA-256.
+pub type BoardDesign = (Option<i64>, Option<String>, Option<String>, String);
+
+pub fn leaderboard_designs(c: &Connection) -> Res<Vec<BoardDesign>> {
+    c.prepare("SELECT volunteer_id, discord_user_id, discord_username, native_sha256 FROM pairs WHERE is_test = 0 ORDER BY id")
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect()
+        })
+        .map_err(e)
+}
+
 pub fn set_contributed(c: &Connection, id: i64, contributed: bool) -> Res<()> {
     c.execute(
         "UPDATE volunteers SET contributed=?1 WHERE id=?2",
