@@ -2580,7 +2580,7 @@
      20
     ]
    ],
-   "differs_from": "a"
+   "manual": "The relief depth doesn't change this part's shape, so we check the setting in the file by hand."
   },
   "S04c": {
    "manual": "A double hem has values the recipe leaves as they come; we check it by hand.",
