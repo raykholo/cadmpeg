@@ -571,8 +571,8 @@ pub fn set_leaderboard(c: &Connection, discord_user_id: &str, show: bool) -> Res
 
 /// One volunteer's row for the leaderboard: id, handle, Discord name and id, consent.
 pub type BoardVolunteer = (i64, String, Option<String>, Option<String>, bool);
-/// One upload for the leaderboard: volunteer id, step key, done (match or accepted), time.
-pub type BoardUpload = (i64, String, bool, i64);
+/// One upload for the leaderboard: volunteer id, step key, verdict, accepted by hand, time.
+pub type BoardUpload = (i64, String, String, bool, i64);
 
 pub fn leaderboard_rows(c: &Connection) -> Res<(Vec<BoardVolunteer>, Vec<BoardUpload>)> {
     let vols = c
@@ -583,10 +583,12 @@ pub fn leaderboard_rows(c: &Connection) -> Res<(Vec<BoardVolunteer>, Vec<BoardUp
         })
         .map_err(e)?;
     let ups = c
-        .prepare("SELECT volunteer_id, step, (verdict = 'match' OR kept = 1), created FROM uploads ORDER BY id")
+        .prepare("SELECT volunteer_id, step, verdict, kept, created FROM uploads ORDER BY id")
         .and_then(|mut s| {
-            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-                .collect()
+            s.query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect()
         })
         .map_err(e)?;
     Ok((vols, ups))

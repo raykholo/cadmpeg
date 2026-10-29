@@ -175,8 +175,9 @@ Opening their link alone does not count.
   is already stored, and 400 for an invalid id or malformed body. It never overwrites an id.
 - `GET /api/bot/leaderboard` lists every volunteer with uploads for the opt-in leaderboard:
   `discord_username`, `discord_user_id`, `portal_login`, `shown` (their choice; default
-  false), `done` (recipes with a file that matched or was accepted, once per step), `files`,
-  `week` (recipes done in the last 7 days), `programs` (most files first), and `is_test`.
+  false), `made` (recipes whose latest file is not an unresolved mismatch, so files checked
+  by hand count), `checked` (latest file matched or was accepted), `files`, `week` (recipes
+  made in the last 7 days), `programs` (most files first), and `is_test`.
   Dutchy names only `shown` volunteers.
 - `POST /api/bot/leaderboard/consent` with `{"discord_user_id":"…","show":true}` saves a
   volunteer's own choice; 200 with their `portal_login`, 404 when no volunteer has that

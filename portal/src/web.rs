@@ -169,8 +169,9 @@ async fn bot_scoreboard(State(st): St) -> R {
         .into_response())
 }
 
-/// Every volunteer with uploads, for the opt-in leaderboard: recipes done (a file that matched
-/// or was accepted, counted once per step), files sent, recipes done in the last 7 days, the
+/// Every volunteer with uploads, for the opt-in leaderboard: recipes made (each step whose
+/// latest file is not an unresolved mismatch, so files checked by hand count), recipes checked
+/// (latest file matched or was accepted), files sent, recipes made in the last 7 days, the
 /// programs they made files in (most files first), and whether they chose to be shown.
 /// Dutchy shows names only for `shown` volunteers; the rest are counted, never named.
 async fn bot_leaderboard(State(st): St) -> R {
@@ -190,12 +191,27 @@ async fn bot_leaderboard(State(st): St) -> R {
         if mine.is_empty() {
             continue;
         }
-        let done: HashSet<&str> = mine.iter().filter(|u| u.2).map(|u| u.1.as_str()).collect();
-        let before: HashSet<&str> = mine
-            .iter()
-            .filter(|u| u.2 && u.3 < week_ago)
-            .map(|u| u.1.as_str())
-            .collect();
+        // Uploads are oldest first, so the last one per step is its latest try.
+        let latest = |before: i64| {
+            let mut by_step: HashMap<&str, (&str, bool)> = HashMap::new();
+            for u in mine.iter().filter(|u| u.4 < before) {
+                by_step.insert(u.1.as_str(), (u.2.as_str(), u.3));
+            }
+            by_step
+        };
+        let made_in = |m: &HashMap<&str, (&str, bool)>| -> HashSet<String> {
+            m.iter()
+                .filter(|(_, (v, kept))| *v != "mismatch" || *kept)
+                .map(|(k, _)| k.to_string())
+                .collect()
+        };
+        let now = latest(i64::MAX);
+        let made = made_in(&now);
+        let checked = now
+            .values()
+            .filter(|(v, kept)| *v == "match" || *kept)
+            .count();
+        let before = made_in(&latest(week_ago));
         let mut programs: Vec<(String, usize)> = Vec::new();
         for u in &mine {
             let Some(label) = Step::parse(&u.1).map(|s| s.app.label()) else {
@@ -212,9 +228,10 @@ async fn bot_leaderboard(State(st): St) -> R {
             "discord_user_id": user_id,
             "portal_login": handle,
             "shown": shown,
-            "done": done.len(),
+            "made": made.len(),
+            "checked": checked,
             "files": mine.len(),
-            "week": done.difference(&before).count(),
+            "week": made.difference(&before).count(),
             "programs": programs.into_iter().map(|p| p.0).collect::<Vec<_>>(),
             "is_test": tests.contains(&handle),
         }));
@@ -10804,6 +10821,10 @@ mod tests {
                 [],
             )
             .unwrap();
+            // Checked by hand: made, not checked.
+            fake_upload(&c, v.id, "inventor-2027:P03a");
+            c.execute("UPDATE uploads SET verdict = 'unchecked' WHERE id = 5", [])
+                .unwrap();
             fake_upload(&c, quiet.id, "fusion:F01a");
         }
         let json =
@@ -10813,9 +10834,11 @@ mod tests {
         let maker = &rows[0];
         assert_eq!(maker["discord_username"], "maker");
         assert_eq!(maker["shown"], false);
-        assert_eq!(maker["done"], 2);
-        assert_eq!(maker["files"], 4);
-        assert_eq!(maker["week"], 1);
+        // P02a's latest try is a mismatch, so it isn't made yet.
+        assert_eq!(maker["made"], 3);
+        assert_eq!(maker["checked"], 2);
+        assert_eq!(maker["files"], 5);
+        assert_eq!(maker["week"], 2);
         assert_eq!(
             maker["programs"],
             serde_json::json!(["Inventor 2027", "Inventor 2025"])
