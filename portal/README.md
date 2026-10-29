@@ -173,6 +173,14 @@ Opening their link alone does not count.
   (at most 1 KB). The username matches without case. The id must be a string of 17 to 20 digits.
   It returns 204 for a new or identical match, 404 for an unknown username, 409 if a different id
   is already stored, and 400 for an invalid id or malformed body. It never overwrites an id.
+- `GET /api/bot/uploads?after=&before=&limit=` lists volunteer uploads for the team dashboard,
+  newest first, with `Cache-Control: no-store`: ids above `after` and below `before`, `limit`
+  1 to 100 (default 50). Each row has `id`, `uploaded_at`, `portal_login`, `discord_username`,
+  `program` ("Inventor 2027"), `version` ("Inventor 2027.1" from the release typed in brackets,
+  otherwise the text as typed), `recipe`, `booklet`, `file_name`, `size`, `check` (`match`,
+  `mismatch`, or `pending`), `accepted`, `admin_path` (`v/<login>`, relative to the admin root,
+  which is never returned), and `is_test` (the built-in test logins and `test_accounts`). No file
+  bytes, paths, checksums, notes, tokens, or emails.
 
 Scoreboard: `GET /api/bot/scoreboard` uses the same token and 404 guard and returns
 `Cache-Control: no-store`. Its shape is:
