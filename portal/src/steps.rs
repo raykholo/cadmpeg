@@ -548,6 +548,10 @@ mod tests {
         };
         assert_eq!(keys("inventor:P01b"), ["inventor:P01a"]);
         assert_eq!(keys("inventor:P04c"), ["inventor:P04a"]);
+        assert_eq!(keys("inventor:P04d"), ["inventor:P04a"]);
+        assert_eq!(keys("inventor:P04e"), ["inventor:P04d"]);
+        assert_eq!(keys("fusion:F03c"), ["fusion:F03a"]);
+        assert_eq!(keys("fusion:F03d"), ["fusion:F03c"]);
         assert!(keys("inventor:P01a").is_empty());
         assert!(keys("inventor:P02a").is_empty());
         assert_eq!(keys("inventor:P03a"), ["inventor:P01a"]);
