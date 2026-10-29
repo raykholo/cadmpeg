@@ -300,6 +300,8 @@ pub fn open(path: &Path) -> Res<Connection> {
         ("step_conflict", "TEXT"),
         ("source_program", "TEXT"),
         ("preview_source", "TEXT"),
+        ("preview_reader", "TEXT"),
+        ("preview_renderer", "TEXT"),
         ("checked_at", "INTEGER"),
         ("discord_username", "TEXT"),
         ("discord_display_name", "TEXT"),

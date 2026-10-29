@@ -667,7 +667,7 @@ The full card row, shared by POST intake, GET, list, and attach-STEP, contains a
 `id`, `program`, `source_program`, `version`, `has_step`, `native_name`, `native_size`, `step_name`,
 `step_size`, `step_schema`, `note`, `consent`, `source`, `status`, `reason`,
 `discord_user_id`, `portal_login`, `github_username`, `created_at`, `checked_at`,
-`cadmpeg_rev`, `preview_ready`, `preview_source`, `metrics`, `drawing` (true when the row has DXF sheets),
+`cadmpeg_rev`, `preview_ready`, `preview_source`, `preview_reader`, `preview_renderer`, `metrics`, `drawing` (true when the row has DXF sheets),
 `models`, `sheets` (counts), and `has_pdf`. Sizes are bytes. Names are multipart
 filenames reduced to their basename, stripped of control characters, and limited to
 200 characters; existing rows keep null names. Optional fields are present as null.
@@ -781,7 +781,7 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
 - `GET /api/check/pairs/<id>/native` and `/step`: stream the stored file as
   `application/octet-stream`, with an attachment filename and `Cache-Control: no-store`.
   Unknown rows and absent STEP files return 404.
-- `POST /api/check/pairs/<id>/preview?source=native|step` (default `native`; other values return 400): raw PNG body with `Content-Type: image/png`,
+- `POST /api/check/pairs/<id>/preview?source=native|step` (default `native`; other values return 400), optionally with `reader` and `renderer`, the tools' own `--version` lines (one short plain line each, else 400), stored as `preview_reader` and `preview_renderer` so the card can say how the picture was made: raw PNG body with `Content-Type: image/png`,
   limited to 2 MiB (413 when exceeded). The PNG signature and IHDR must declare
   1200 by 800 pixels (400 otherwise). Uses the same check-token guard as all checker
   routes. Stores `pairs/<id>/preview.png` with mode 600 using atomic rename, replacing

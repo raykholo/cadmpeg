@@ -9655,6 +9655,29 @@ mod tests {
                     .await;
             assert_eq!(list["pairs"][0]["preview_source"], expected);
         }
+        // How the picture was made: the tools' own version lines, checked and kept.
+        for (query, status) in [
+            (
+                "?source=native&reader=cadmpeg%200.6.7&renderer=solidcraft-cli%200.22.0",
+                StatusCode::NO_CONTENT,
+            ),
+            ("?source=native&reader=%3Cb%3E", StatusCode::BAD_REQUEST),
+        ] {
+            let response = pair_call(
+                &st,
+                "POST",
+                &format!("/api/check/pairs/1/preview{query}"),
+                Some("check-secret"),
+                "image/png",
+                png.clone().into(),
+            )
+            .await;
+            assert_eq!(response.status(), status);
+        }
+        let card =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(card["preview_reader"], "cadmpeg 0.6.7");
+        assert_eq!(card["preview_renderer"], "solidcraft-cli 0.22.0");
         let preview = bot_call(&st, "/api/bot/pairs/1/preview", Some("bot-secret"), None).await;
         assert_eq!(preview.status(), StatusCode::OK);
         assert_eq!(preview.headers()[header::CONTENT_TYPE], "image/png");
@@ -9956,6 +9979,8 @@ mod tests {
             "cadmpeg_rev",
             "preview_ready",
             "preview_source",
+            "preview_reader",
+            "preview_renderer",
             "view_url",
             "metrics",
             "drawing",
