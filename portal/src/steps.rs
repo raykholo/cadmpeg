@@ -396,6 +396,7 @@ pub fn title(recipe: &str) -> &'static str {
         "F12" => "Joint motion and limits",
         "F13" => "Coil handedness",
         "F14" => "Box and cylinder primitives",
+        "F27" => "Fillet tangency weight",
         "D01" => "Block drawing",
         "D02" => "Two sheets",
         "D03" => "Section view",

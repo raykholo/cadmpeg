@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.34 — 2026-10-29
+- New, Fusion only: F27, the F03a fillet (R2 on the same vertical edge) with Curvature (G2) continuity: a with Tangency Weight 0.5, b with 1.5, and c with the default weight.
+
 ## v1.33 — 2026-10-29
 - New, Fusion only: F26, a sketch in each of three places: the root, a component Bracket (a 40 × 20 × 5 block), and a component Pin (a cylinder Ø6 × 15). Each component's block comes from its own sketch.
 

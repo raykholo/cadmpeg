@@ -4580,6 +4580,54 @@
      "text": "Only Pin's cylinder (Ø6 × 15) is there. Bracket's extrude is missing or didn't make a New Body: check Bracket has its own body, then save again."
     }
    ]
+  },
+  "F27a": {
+   "volume": null,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "A Curvature (G2) fillet's shape depends on the app, so we compare the volume by hand (a little under the R2 fillet of F03a, 5991.42 mm³)."
+  },
+  "F27b": {
+   "volume": null,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "A Curvature (G2) fillet's shape depends on the app, so we compare the volume by hand (a little under the R2 fillet of F03a, 5991.42 mm³)."
+  },
+  "F27c": {
+   "volume": null,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "A Curvature (G2) fillet's shape depends on the app, so we compare the volume by hand (a little under the R2 fillet of F03a, 5991.42 mm³)."
   }
  },
  "revisions": {
