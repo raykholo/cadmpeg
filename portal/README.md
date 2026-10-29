@@ -674,6 +674,54 @@ budgeted at 64 MiB per container. PNG headers must decode with dimensions at mos
 4096 by 4096, and saved previews must fit the portal's existing 2 MiB cap. DIBs
 with compression or bitfields are skipped. Images are never downscaled.
 
+## Share links
+
+The bot can fetch files from links pasted in a Discord DM. It supports personal
+OneDrive file shares (including `1drv.ms` short links), Google Drive file links,
+Dropbox `/s/` and `/scl/fi/` links, and direct HTTPS file downloads. The file must
+be available without signing in. For Google Drive, choose “Anyone with the link”.
+OneDrive folders must be zipped or shared as individual files.
+
+Google Docs, WeTransfer, iCloud, Box, Mega, and links that return an HTML page
+cannot be fetched automatically. The bot reports that a person will fetch these.
+Google Docs files should be downloaded and sent through `/upload`. HTTP links,
+private network addresses (including the tailnet), programs, and scripts are refused.
+Every redirect is checked too, with at most five redirects.
+
+Downloads have the same limits as uploads: 300 MiB per file, 1536 MiB per ZIP,
+and 5 GiB of stored data per Discord user across DM files, fetched files, and
+personal upload links. ZIPs also use the existing bundle extraction limits and
+charge unpacked bytes. Files stream into private temporary storage. Connections
+have a 15-second connect timeout, a 60-second idle read timeout, and a 30-minute
+overall deadline. Network failures and server errors get up to three retries;
+permission errors do not. Native files use the ordinary pair intake without a STEP;
+ZIPs use bundle intake. Consent defaults to private, or the bot can supply `cc0`.
+Notes start with “From a shared link”. Existing native duplicates retain their
+original consent and note, as with bot uploads.
+
+These endpoints require the same bot token and empty 404 authentication guard as
+`/api/bot/pairs`, and return `Cache-Control: no-store`:
+
+- `POST /api/bot/fetches`, JSON `{"url":"https://…","discord_user_id":"123456789012345678","discord_username":"helper","consent":"private","note":"Optional note"}`.
+  The note may contain at most 200 characters. Returns 202 `{"id":1}`. The same
+  exact URL and Discord user return 200 with the existing ID while queued or fetching.
+- `GET /api/bot/fetches/1` returns `id`, `status` (`queued`, `fetching`, `done`, or
+  `failed`), `reason`, `kind` (`onedrive`, `google-drive`, `dropbox`, `direct`, or
+  `unsupported`), `name`, `size`, `pair_id`, `bundle_id`, `created_at`, and `finished_at`.
+  Unknown values are null; timestamps are UTC ISO 8601 strings and sizes are bytes.
+  Failure reasons are plain sentences suitable for the submitter.
+- `GET /api/bot/fetches?after=0&limit=50` returns `{"fetches":[…]}`, ordered by
+  increasing ID after the cursor, with a default limit of 50 and a maximum of 100.
+  Discover new IDs with this list, then poll their individual endpoints for completion.
+
+Jobs are durable. Each portal copy processes one fetch at a time, claims a
+10-minute database lease, renews it every 30 seconds, and holds a file lock on
+the shared data directory. Queued jobs and expired claims resume after a restart.
+Intake and the resulting pair or bundle ID commit together, so a restart cannot
+create another submission after a successful handoff. ZIP processing continues in
+the existing bundle worker; a fetch marked done means the ZIP was received.
+URLs and service tokens are never included in fetch logs or API responses.
+
 ## Checker pairs API
 
 `fixture-check` is the separate one-shot worker for this API. It checks 20 new rows per run;

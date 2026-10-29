@@ -101,7 +101,7 @@ impl<'a> Budget<'a> {
             .map_err(sql)?;
         let link = lookup(&tx, token)?;
         let now = db::now();
-        let changed = tx.execute("INSERT INTO upload_link_uploads(link_id,discord_user_id,created) SELECT ?1,?2,?3 WHERE (SELECT COALESCE(SUM(bytes_used),0) FROM upload_links WHERE discord_user_id=?2)<?4 AND (SELECT COUNT(*) FROM upload_link_uploads WHERE discord_user_id=?2 AND created>?5)<?6",params![link.id,link.discord,now,MAX_BYTES_PER_VOLUNTEER,now-86400,MAX_UPLOADS]).map_err(sql)?;
+        let changed = tx.execute("INSERT INTO upload_link_uploads(link_id,discord_user_id,created) SELECT ?1,?2,?3 WHERE (SELECT COALESCE(SUM(bytes_used),0) FROM discord_storage WHERE discord_user_id=?2)<?4 AND (SELECT COUNT(*) FROM upload_link_uploads WHERE discord_user_id=?2 AND created>?5)<?6",params![link.id,link.discord,now,MAX_BYTES_PER_VOLUNTEER,now-86400,MAX_UPLOADS]).map_err(sql)?;
         if changed != 1 {
             return Err(quota());
         }
@@ -122,7 +122,7 @@ impl<'a> Budget<'a> {
     }
     pub(super) fn charge(&mut self, bytes: i64) -> Result<(), Error> {
         let c = self.st.conn()?;
-        let changed = c.execute("UPDATE upload_links SET bytes_used=bytes_used+?1 WHERE id=?2 AND revoked IS NULL AND (SELECT COALESCE(SUM(bytes_used),0) FROM upload_links WHERE discord_user_id=?3)+?1<=?4",params![bytes,self.link.id,self.link.discord,MAX_BYTES_PER_VOLUNTEER]).map_err(sql)?;
+        let changed = c.execute("UPDATE upload_links SET bytes_used=bytes_used+?1 WHERE id=?2 AND revoked IS NULL AND (SELECT COALESCE(SUM(bytes_used),0) FROM discord_storage WHERE discord_user_id=?3)+?1<=?4",params![bytes,self.link.id,self.link.discord,MAX_BYTES_PER_VOLUNTEER]).map_err(sql)?;
         if changed != 1 {
             let revoked = c
                 .query_row(

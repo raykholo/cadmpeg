@@ -1,5 +1,6 @@
 //! Private, single-design submissions shared by the portal and the bot.
 mod bundles;
+pub(crate) mod fetches;
 mod links;
 mod owner;
 mod send_page;
@@ -94,7 +95,8 @@ pub fn authorized(token: Option<&str>, headers: &HeaderMap) -> bool {
         .into()
 }
 pub fn resume_bundles(st: Arc<AppState>) {
-    bundles::resume(st);
+    bundles::resume(st.clone());
+    fetches::resume(st);
 }
 
 #[cfg(test)]
@@ -121,6 +123,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/admin/{token}/pairs/{id}/{file}", get(admin_file))
         .route_layer(axum::middleware::from_fn(bundles::pace_upload))
         .layer(DefaultBodyLimit::max(2 * MAX_PAIR_BYTES + 16384))
+        .merge(fetches::routes())
         .merge(bundles::routes())
         .merge(links::routes())
         .merge(owner::routes())
@@ -929,6 +932,15 @@ async fn save_input(
     volunteer: Option<i64>,
     link: Option<&links::Link>,
 ) -> Result<(Value, bool), Error> {
+    save_fetched_input(st, input, volunteer, link, None).await
+}
+async fn save_fetched_input(
+    st: &Arc<AppState>,
+    input: Intake,
+    volunteer: Option<i64>,
+    link: Option<&links::Link>,
+    fetch_id: Option<i64>,
+) -> Result<(Value, bool), Error> {
     let existing = rows(&*st.conn()?)?.into_iter().find(|p| {
         owns(p, volunteer, input.discord.as_deref()) && p["native_sha256"] == input.native.hash
     });
@@ -945,9 +957,13 @@ async fn save_input(
         } else if !input.sheets.is_empty() {
             inspect_file(st, native).await?
         } else {
-            inspect_file(st, native)
-                .await
-                .unwrap_or_else(|_| ("unknown format".into(), None))
+            inspect_file(st, native).await.unwrap_or_else(|_| {
+                (
+                    crate::formats::program_for(&native.ext)
+                        .unwrap_or_else(|| "unknown format".into()),
+                    None,
+                )
+            })
         })
     } else {
         None
@@ -985,6 +1001,14 @@ async fn save_input(
                 p["consent"].as_str().unwrap_or("private"),
             )?;
         }
+        if let Some(fetch_id) = fetch_id {
+            fetches::complete(
+                &tx,
+                fetch_id,
+                Some(p["id"].as_i64().ok_or_else(missing)?),
+                None,
+            )?;
+        }
         return Ok((
             duplicate(st, tx, p, input.step.as_ref(), link.is_some())?,
             false,
@@ -1010,6 +1034,18 @@ async fn save_input(
         + extras().map(|f| f.size).sum::<i64>();
     if let Some(id) = volunteer {
         if db::bytes_for(&tx, id)? + size > MAX_BYTES_PER_VOLUNTEER {
+            return Err(bad("Your stored files would exceed the 5 GB limit."));
+        }
+    }
+    if volunteer.is_none() && link.is_none() && fetch_id.is_none() {
+        let used: i64 = tx
+            .query_row(
+                "SELECT COALESCE(SUM(bytes_used),0) FROM discord_storage WHERE discord_user_id=?1",
+                [input.discord.as_deref()],
+                |r| r.get(0),
+            )
+            .map_err(sql)?;
+        if used + size > MAX_BYTES_PER_VOLUNTEER {
             return Err(bad("Your stored files would exceed the 5 GB limit."));
         }
     }
@@ -1041,6 +1077,7 @@ async fn save_input(
         links::receipt(&tx, link, &native.name, size, "file", &input.consent)?;
     }
     let dest = Temporary(st.data_dir.join("pairs").join(id.to_string()));
+    std::fs::create_dir_all(st.data_dir.join("pairs"))?;
     std::fs::create_dir(&dest.0)?;
     std::fs::rename(&native.path, dest.0.join(format!("native.{}", native.ext)))?;
     if let Some(step) = &input.step {
@@ -1063,6 +1100,11 @@ async fn save_input(
         add_file(&tx, id, "pdf", 0, &f.name, f)?;
     }
     let result = row(&tx, id)?;
+    if let Some(fetch_id) = fetch_id {
+        tx.execute("UPDATE fetches SET owns_pair=1 WHERE id=?1", [fetch_id])
+            .map_err(sql)?;
+        fetches::complete(&tx, fetch_id, Some(id), None)?;
+    }
     tx.commit().map_err(sql)?;
     // Committed files are retained; the incoming directory is still removed by its guard.
     // Disarm the guard without leaking the path allocation.
@@ -1286,6 +1328,12 @@ fn attach_step(
         }
     }
     if !prepaid {
+        if let Some(discord) = p["discord_user_id"].as_str() {
+            let used: i64 = tx.query_row("SELECT COALESCE(SUM(bytes_used),0) FROM discord_storage WHERE discord_user_id=?1",[discord],|r| r.get(0)).map_err(sql)?;
+            if used + step.size > MAX_BYTES_PER_VOLUNTEER {
+                return Err(bad("Your stored files would exceed the 5 GB limit."));
+            }
+        }
         let link: Option<i64> = tx
             .query_row("SELECT link_id FROM pairs WHERE id=?1", [id], |r| r.get(0))
             .map_err(sql)?;

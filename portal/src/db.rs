@@ -319,6 +319,31 @@ pub fn open(path: &Path) -> Res<Connection> {
         }
     }
     migrate_pair_unknown(&c)?;
+    c.execute_batch("CREATE TABLE IF NOT EXISTS fetches(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL,
+        discord_user_id TEXT NOT NULL, discord_username TEXT NOT NULL,
+        consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), note TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','fetching','done','failed')),
+        kind TEXT NOT NULL, name TEXT, size INTEGER, reason TEXT,
+        owns_pair INTEGER NOT NULL DEFAULT 0,
+        pair_id INTEGER REFERENCES pairs(id), bundle_id INTEGER REFERENCES bundles(id),
+        storage_link_id INTEGER NOT NULL REFERENCES upload_links(id),
+        created_at INTEGER NOT NULL, finished_at INTEGER, claimed_at INTEGER);
+        CREATE UNIQUE INDEX IF NOT EXISTS fetches_active ON fetches(url,discord_user_id)
+          WHERE status IN ('queued','fetching');
+        CREATE INDEX IF NOT EXISTS fetches_pending ON fetches(status,claimed_at);
+        -- Rebuilt on every open so its definition follows the code. A migration that rebuilds
+        -- pairs, upload_links, fetches, or pair_files drops this view first.
+        DROP VIEW IF EXISTS discord_storage;
+        CREATE VIEW discord_storage AS
+          SELECT discord_user_id,SUM(bytes_used) AS bytes_used FROM (
+            SELECT discord_user_id,bytes_used FROM upload_links
+            UNION ALL
+            SELECT discord_user_id,CASE WHEN EXISTS(SELECT 1 FROM fetches WHERE pair_id=pairs.id AND owns_pair=1) THEN 0 ELSE native_size END+COALESCE(step_size,0)+COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
+              FROM pairs WHERE source='discord' AND link_id IS NULL AND bundle_id IS NULL
+          ) GROUP BY discord_user_id;
+").map_err(e)?;
+
     // Added after the first release: the booklet version each file was made with.
     let has_booklet: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='booklet'")
