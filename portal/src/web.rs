@@ -5945,6 +5945,67 @@ pub fn recheck(
     Ok(changed)
 }
 
+/// Reads stored files again that our reader couldn't open, with today's cadmpeg (after a reader
+/// fix), and records the new result: a measured file is judged like a new upload. Files that
+/// still don't open keep their result. One line per file whose result changed.
+pub fn redecode(st: &AppState, only: Option<i64>) -> Result<Vec<String>, AppError> {
+    let content = st.content();
+    let c = st.conn()?;
+    let mut changed = Vec::new();
+    for v in db::volunteers(&c)? {
+        if only.is_some_and(|id| id != v.id) {
+            continue;
+        }
+        for u in db::uploads_for(&c, v.id)? {
+            let Some(s) = Step::parse(&u.step) else {
+                continue;
+            };
+            if u.verdict != "unreadable" || s.app.kind.mapped() || s.is_drawing() {
+                continue;
+            }
+            let stored = st.data_dir.join(&u.stored_path);
+            let ext = ext_of(&u.original_name);
+            let work = st
+                .data_dir
+                .join("work")
+                .join(format!("redecode-{}-{}", db::now(), u.id));
+            let decoded = check::decode(&st.tools, &stored, &ext, &work);
+            let _ = std::fs::remove_dir_all(&work);
+            let Ok((m, log)) = decoded else {
+                continue;
+            };
+            let made = made_rev(&content, &s, &u);
+            let (verdict, summary, notes) = if s.is_assembly() {
+                (
+                    Verdict::Unchecked,
+                    "Got it. We check assemblies by hand for now.".to_string(),
+                    vec![],
+                )
+            } else {
+                judge_upload(&c, &content, &v, &s, &m, made)?
+            };
+            let o = Outcome {
+                verdict,
+                summary,
+                notes,
+                measured: Some(m),
+                internal: log,
+            };
+            let name = serde_json::to_value(o.verdict)
+                .ok()
+                .and_then(|x| x.as_str().map(str::to_string))
+                .unwrap_or_else(|| "unchecked".into());
+            let json = serde_json::to_string(&o).map_err(|e| format!("outcome: {e}"))?;
+            db::set_outcome(&c, u.id, &name, &json)?;
+            changed.push(format!(
+                "{} {} (upload {}): unreadable -> {name}",
+                v.handle, u.step, u.id
+            ));
+        }
+    }
+    Ok(changed)
+}
+
 /// When the answer key (expect.json, with the recipes' revisions) or the booklet changed since
 /// the last re-check, judge every stored file again. Both copies of the portal may run it; it
 /// gives the same result twice.
@@ -10847,6 +10908,32 @@ mod tests {
                 ]
             })
         );
+    }
+
+    #[test]
+    fn redecode_leaves_files_that_still_fail_and_every_other_result_alone() {
+        let st = bot_state(None);
+        let v = bot_volunteer(&st, "private-maker", None, "fusion,creo-7");
+        {
+            let c = st.conn().unwrap();
+            fake_upload(&c, v.id, "fusion:F01a");
+            fake_upload(&c, v.id, "fusion:F01b");
+            fake_upload(&c, v.id, "creo-7:P01a");
+            c.execute(
+                "UPDATE uploads SET verdict = 'unreadable' WHERE id IN (2, 3)",
+                [],
+            )
+            .unwrap();
+        }
+        // No reader is installed here, so F01b still doesn't open; the Creo file is never read.
+        assert!(redecode(&st, None).unwrap().is_empty());
+        let c = st.conn().unwrap();
+        let verdicts: Vec<String> = db::uploads_for(&c, v.id)
+            .unwrap()
+            .into_iter()
+            .map(|u| u.verdict)
+            .collect();
+        assert_eq!(verdicts, ["match", "unreadable", "unreadable"]);
     }
 
     #[tokio::test]

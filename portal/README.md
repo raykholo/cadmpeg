@@ -73,7 +73,9 @@ stays a data point and a change to one recipe never dates the others. Its page l
 since. When the answer key changes, stored files are judged again from their measurements. Files
 made before a revision that asks for a new file, and that don't meet today's recipe either, show up
 as redo suggestions on the admin page's Recipe revisions (or `fixture-portal changes`).
-`fixture-portal dataset` lists every stored file with its path, revision, and result.
+`fixture-portal dataset` lists every stored file with its path, revision, and result. After a reader fix, `fixture-portal redecode [HANDLE]` reads the stored files our reader
+couldn't open again with today's cadmpeg and judges the ones that open now, like a new upload;
+files that still don't open keep their result.
 
 ## Run it locally
 

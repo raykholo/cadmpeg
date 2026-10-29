@@ -68,6 +68,8 @@ const USAGE: &str = "usage: fixture-portal <command>
   changes                 files made from an earlier recipe revision that asks for a new file,
                           which don't meet today's recipe either: the redo each would get
   changes ask HANDLE FILE ask for one of them (FILE like P04c or inventor-2025:P04c)
+  redecode [HANDLE]       read stored files our reader couldn't open again, with today's
+                          cadmpeg (after a reader fix), and judge the ones that open now
   recheck [HANDLE]        judge stored files again from their measurements, by the recipe
                           revision each was made from (also runs by itself when expect.json changes)
   dataset [HANDLE]        every stored file as a JSON line: path, step, revision, result
@@ -512,6 +514,26 @@ async fn run() -> Result<(), String> {
                         );
                     }
                 }
+            }
+            Ok(())
+        }
+        "redecode" => {
+            let only = match args.get(1) {
+                Some(h) => Some(
+                    db::volunteer_by_handle(&conn, h)?
+                        .ok_or_else(|| format!("no volunteer {h}"))?
+                        .id,
+                ),
+                None => None,
+            };
+            let admin = admin_token(&conn)?;
+            let st = app_state(conn, data.clone(), admin)?;
+            let lines = web::redecode(&st, only).map_err(|e| e.1)?;
+            if lines.is_empty() {
+                println!("no results changed");
+            }
+            for l in lines {
+                println!("{l}");
             }
             Ok(())
         }
