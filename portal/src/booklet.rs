@@ -281,7 +281,10 @@ mod tests {
         assert!(b.recipe("P01").is_some());
         assert!(b.recipe("F11").is_some());
         let p04 = b.recipe("P04").expect("P04");
-        assert_eq!(p04.twins.iter().map(|t| t.letter).collect::<String>(), "bc");
+        assert_eq!(
+            p04.twins.iter().map(|t| t.letter).collect::<String>(),
+            "bcde"
+        );
         assert!(p04.figs.contains(&1));
         let s02 = b.recipe("S02").expect("S02");
         assert_eq!(s02.twins.len(), 7);
@@ -296,8 +299,8 @@ mod tests {
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.31");
-        assert_eq!(b.date, "2026-10-28");
+        assert_eq!(b.version, "1.32");
+        assert_eq!(b.date, "2026-10-29");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
         assert!(table.contains("Part Design") && table.contains("Wall On Edge"));

@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.32 — 2026-10-29
+- P05: four new twins that show which face a chamfer measures from. c: two distances, 1 and 2, as Inventor places them; d: the same, flipped. e: distance 2 and angle 30°, as it comes; f: the same, flipped. Each card says which face got the 2.
+- F03: new twins, c: a variable-radius fillet on the same vertical edge, R1 at its bottom end (z = 0) and R3 at its top end (z = 10); d: the same fillet flipped, R3 at the bottom and R1 at the top.
+- P04: the same variable-radius fillet in Inventor, as d; e: the same fillet flipped, R3 at the bottom and R1 at the top.
+- New, Fusion only: F25, the same four chamfers in Fusion, on the same edge of F01a: a and b two distances (1 and 2), as it comes and flipped; c and d distance 2 and angle 30°, as it comes and flipped.
+
 ## v1.31 — 2026-10-28
 - Solid Edge and Alibre Design: make the part, sheet-metal, and assembly recipes in either, with a table of the matching tools. Solid Edge sets are per year (2019 to 2026, `.par`, `.psm`, and `.asm`, in ordered modeling); Alibre Design sets are per release (23 to 28, `.AD_PRT`, `.AD_SMP`, and `.AD_ASM`). Alibre Design omits A09. Both are checked by hand.
 

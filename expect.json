@@ -4302,6 +4302,258 @@
    ],
    "solids": 1,
    "visible_bodies": 1
+  },
+  "P04d": {
+   "volume": null,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "How the radius changes between the two ends is up to the app, so we compare the volume by hand (about 5990.7 mm³ if the radius grows evenly from R1 at the bottom to R3 at the top)."
+  },
+  "P05c": {
+   "volume": 5980,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 5960,
+     "text": "Both distances look like 2. Distance 1 is 1, Distance 2 is 2."
+    }
+   ]
+  },
+  "P05d": {
+   "volume": 5980,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "Flip swaps the 1 and the 2 between the faces, so its numbers match your P05c on purpose; we check by hand that the 2 is on the other face. P05d must not be the same as P05c.",
+   "hints": [
+    {
+     "volume": 5960,
+     "text": "Both distances look like 2. Distance 1 is 1, Distance 2 is 2."
+    }
+   ]
+  },
+  "P05e": {
+   "volume": 5976.91,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 5930.72,
+     "text": "The cut is 2 × 3.46, not 2 × 1.15: the angle looks like 60°, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."
+    },
+    {
+     "volume": 5960,
+     "text": "Both sides of the cut look like 2: the angle may still be 45°. Set the Angle to 30."
+    }
+   ]
+  },
+  "P05f": {
+   "volume": 5976.91,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "Flip moves the 2 to the other face, so its numbers match your P05e on purpose; we check by hand that the 2 runs along the other face. P05f must not be the same as P05e.",
+   "hints": [
+    {
+     "volume": 5930.72,
+     "text": "The cut is 2 × 3.46, not 2 × 1.15: the angle looks like 60°, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."
+    },
+    {
+     "volume": 5960,
+     "text": "Both sides of the cut look like 2: the angle may still be 45°. Set the Angle to 30."
+    }
+   ]
+  },
+  "F03c": {
+   "volume": null,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "How the radius changes between the two ends is up to the app, so we compare the volume by hand (about 5990.7 mm³ if the radius grows evenly from R1 at the bottom to R3 at the top)."
+  },
+  "F25a": {
+   "volume": 5980,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 5960,
+     "text": "Both distances look like 2. Distance 1 is 1, Distance 2 is 2."
+    }
+   ]
+  },
+  "F25b": {
+   "volume": 5980,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "Flip swaps the 1 and the 2 between the faces, so its numbers match your F25a on purpose; we check by hand that the 2 is on the other face. F25b must not be the same as F25a.",
+   "hints": [
+    {
+     "volume": 5960,
+     "text": "Both distances look like 2. Distance 1 is 1, Distance 2 is 2."
+    }
+   ]
+  },
+  "F25c": {
+   "volume": 5976.91,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 5930.72,
+     "text": "The cut is 2 × 3.46, not 2 × 1.15: the angle looks like 60°, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."
+    },
+    {
+     "volume": 5960,
+     "text": "Both sides of the cut look like 2: the angle may still be 45°. Set the Angle to 30."
+    }
+   ]
+  },
+  "F25d": {
+   "volume": 5976.91,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "Flip moves the 2 to the other face, so its numbers match your F25c on purpose; we check by hand that the 2 runs along the other face. F25d must not be the same as F25c.",
+   "hints": [
+    {
+     "volume": 5930.72,
+     "text": "The cut is 2 × 3.46, not 2 × 1.15: the angle looks like 60°, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."
+    },
+    {
+     "volume": 5960,
+     "text": "Both sides of the cut look like 2: the angle may still be 45°. Set the Angle to 30."
+    }
+   ]
+  },
+  "P04e": {
+   "volume": null,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm³), so we compare the volume by hand."
+  },
+  "F03d": {
+   "volume": null,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "manual": "By symmetry, the evenly varying fillet has the same volume as F03c (about 5990.7 mm³), so we compare the volume by hand."
   }
  },
  "revisions": {
@@ -4361,6 +4613,12 @@
     "booklet": "1.6",
     "kind": "wording",
     "what": "Fig. 1 shows the block's orientation."
+   },
+   {
+    "rev": 4,
+    "booklet": "1.32",
+    "kind": "added",
+    "what": "d: a variable-radius fillet, R1 at the bottom end of the edge and R3 at the top. e: the same fillet flipped, R3 at the bottom end and R1 at the top."
    }
   ],
   "P05": [
@@ -4369,6 +4627,12 @@
     "booklet": "1.6",
     "kind": "wording",
     "what": "Fig. 1 shows the block's orientation."
+   },
+   {
+    "rev": 3,
+    "booklet": "1.32",
+    "kind": "added",
+    "what": "c and d: a chamfer with two distances (1 and 2), as it comes and flipped; e and f: distance 2 and angle 30°, as it comes and flipped."
    }
   ],
   "P09": [
@@ -4496,6 +4760,12 @@
     "booklet": "1.6",
     "kind": "wording",
     "what": "The fillet edge is the vertical corner edge."
+   },
+   {
+    "rev": 3,
+    "booklet": "1.32",
+    "kind": "added",
+    "what": "c: a variable-radius fillet, R1 at the bottom end of the edge and R3 at the top. d: the same fillet flipped, R3 at the bottom end and R1 at the top."
    }
   ],
   "F06": [
