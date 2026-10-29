@@ -170,6 +170,93 @@ async fn bot_scoreboard(State(st): St) -> R {
 }
 
 #[derive(Deserialize)]
+struct UploadsQuery {
+    after: Option<i64>,
+    before: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// Volunteer uploads for the team dashboard, newest first: display fields only, no file bytes,
+/// paths, tokens, or notes. `admin_path` is relative to the admin root, which stays secret.
+async fn bot_uploads(State(st): St, Query(q): Query<UploadsQuery>) -> R {
+    let c = st.conn()?;
+    let tests = format!(
+        "demo,newbie-preview,ray-test,{}",
+        db::setting(&c, "test_accounts")?.unwrap_or_default()
+    );
+    let mut s = c
+        .prepare(
+            "SELECT u.id, strftime('%Y-%m-%dT%H:%M:%SZ', u.created, 'unixepoch'), v.handle,
+                    v.discord_username, u.step, u.original_name, u.size, u.verdict, u.kept,
+                    u.booklet, u.app_version,
+                    instr(',' || ?4 || ',', ',' || v.handle || ',') > 0
+             FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
+             WHERE u.id > ?1 AND u.id < ?2 ORDER BY u.id DESC LIMIT ?3",
+        )
+        .map_err(|x| x.to_string())?;
+    let limit = q.limit.unwrap_or(50).clamp(1, 100);
+    let rows = s
+        .query_map(
+            rusqlite::params![
+                q.after.unwrap_or(0),
+                q.before.unwrap_or(i64::MAX),
+                limit,
+                tests
+            ],
+            |r| {
+                let handle: String = r.get(2)?;
+                let step: String = r.get(4)?;
+                let verdict: String = r.get(7)?;
+                let stated: Option<String> = r.get(10)?;
+                let parsed = Step::parse(&step);
+                let program = parsed.as_ref().map(|s| s.app.label());
+                Ok(serde_json::json!({
+                    "id": r.get::<_, i64>(0)?,
+                    "uploaded_at": r.get::<_, String>(1)?,
+                    "portal_login": handle,
+                    "discord_username": r.get::<_, Option<String>>(3)?,
+                    "program": program,
+                    "version": upload_version(parsed.as_ref(), stated.as_deref()),
+                    "recipe": parsed.as_ref().map(Step::file_id),
+                    "booklet": r.get::<_, Option<String>>(9)?,
+                    "file_name": r.get::<_, String>(5)?,
+                    "size": r.get::<_, i64>(6)?,
+                    "check": match verdict.as_str() {
+                        "match" | "mismatch" => verdict.as_str(),
+                        _ => "pending",
+                    },
+                    "accepted": r.get::<_, bool>(8)?,
+                    "admin_path": format!("v/{handle}"),
+                    "is_test": r.get::<_, bool>(11)?,
+                }))
+            },
+        )
+        .map_err(|x| x.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|x| x.to_string())?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({"uploads": rows})),
+    )
+        .into_response())
+}
+
+/// "Inventor 2027.1" from the flow and the version the volunteer typed ("Inventor 2027
+/// (2027.1)"); the typed text as given when it has no release in brackets.
+fn upload_version(step: Option<&Step>, stated: Option<&str>) -> Option<String> {
+    let release = stated
+        .and_then(|t| t.rsplit_once('(')?.1.strip_suffix(')'))
+        .map(str::trim)
+        .filter(|r| r.starts_with(|ch: char| ch.is_ascii_digit()));
+    match (step, release, stated) {
+        (Some(s), Some(r), _) => Some(format!("{} {r}", s.app.kind.label())),
+        (_, _, Some(t)) if !t.trim().is_empty() => Some(t.trim().to_string()),
+        (Some(s), _, _) => Some(s.app.label()),
+        _ => None,
+    }
+}
+
+#[derive(Deserialize)]
 struct DiscordMatch {
     discord_username: String,
     discord_user_id: String,
@@ -356,6 +443,7 @@ fn routes(state: Arc<AppState>) -> Router {
         )
         .route("/api/bot/roster", get(bot_roster))
         .route("/api/bot/scoreboard", get(bot_scoreboard))
+        .route("/api/bot/uploads", get(bot_uploads))
         .route("/api/bot/roster/match", post(bot_match))
         .route("/healthz", get(healthz))
         .route("/booklet.pdf", get(booklet_pdf))
@@ -10605,6 +10693,83 @@ mod tests {
                 ]
             })
         );
+    }
+
+    #[tokio::test]
+    async fn bot_uploads_lists_display_fields_newest_first() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(
+            &st,
+            "private-helper",
+            Some("private-discord"),
+            "inventor-2027",
+        );
+        let t = bot_volunteer(&st, "demo", None, "fusion");
+        {
+            let c = st.conn().unwrap();
+            fake_upload(&c, v.id, "inventor-2027:P01a");
+            c.execute(
+                "UPDATE uploads SET app_version = 'Inventor 2027 (2027.1)', original_name = 'P01a.ipt'",
+                [],
+            )
+            .unwrap();
+            fake_upload(&c, v.id, "inventor-2027:P04c");
+            c.execute(
+                "UPDATE uploads SET verdict = 'unchecked' WHERE id = (SELECT MAX(id) FROM uploads)",
+                [],
+            )
+            .unwrap();
+            fake_upload(&c, t.id, "fusion:F01a");
+        }
+        let r = bot_call(&st, "/api/bot/uploads", Some("wrong"), None).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        let r = bot_call(&st, "/api/bot/uploads", Some("secret"), None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        let json = pair_json(r).await;
+        let rows = json["uploads"].as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|r| r["id"].as_i64().unwrap())
+                .collect::<Vec<_>>(),
+            [3, 2, 1]
+        );
+        assert_eq!(rows[0]["program"], "Fusion");
+        assert_eq!(rows[0]["is_test"], true);
+        assert_eq!(rows[1]["recipe"], "P04c");
+        assert_eq!(rows[1]["check"], "pending");
+        assert_eq!(rows[1]["version"], "Inventor 2027");
+        let first = &rows[2];
+        assert_eq!(first["portal_login"], "private-helper");
+        assert_eq!(first["discord_username"], "private-discord");
+        assert_eq!(first["program"], "Inventor 2027");
+        assert_eq!(first["version"], "Inventor 2027.1");
+        assert_eq!(first["recipe"], "P01a");
+        assert_eq!(first["booklet"], "v1.2");
+        assert_eq!(first["file_name"], "P01a.ipt");
+        assert_eq!(first["size"], 1);
+        assert_eq!(first["check"], "match");
+        assert_eq!(first["admin_path"], "v/private-helper");
+        assert_eq!(first["is_test"], false);
+        let text = json.to_string();
+        assert!(!text.contains(&st.admin_token));
+        assert!(!text.contains("stored_path") && !text.contains("sha256"));
+        let page = pair_json(
+            bot_call(
+                &st,
+                "/api/bot/uploads?after=1&limit=1",
+                Some("secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(page["uploads"][0]["id"], 3);
+        assert_eq!(page["uploads"].as_array().unwrap().len(), 1);
+        let older =
+            pair_json(bot_call(&st, "/api/bot/uploads?before=2", Some("secret"), None).await).await;
+        assert_eq!(older["uploads"].as_array().unwrap().len(), 1);
+        assert_eq!(older["uploads"][0]["id"], 1);
     }
 
     #[tokio::test]
