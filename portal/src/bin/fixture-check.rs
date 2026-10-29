@@ -223,12 +223,21 @@ async fn preview(config: &Config, cwd: &Path, native: &str, geometry: bool) -> R
     if !ok {
         return Err(Error::Retry("conversion failed"));
     }
+    snapshot(config, cwd, "preview.step").await
+}
+async fn snapshot(config: &Config, cwd: &Path, step: &str) -> Result<Vec<u8>> {
+    // A failed native attempt must not leave an image for the STEP attempt to reuse.
+    match fs::remove_file(cwd.join("preview.png")) {
+        Ok(()) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+        Err(e) => return Err(e.into()),
+    }
     let (ok, _) = child(
         &config.renderer,
         cwd,
         &[
             "snapshot",
-            "preview.step",
+            step,
             "--out",
             "preview.png",
             "--width",
@@ -259,6 +268,26 @@ async fn preview(config: &Config, cwd: &Path, native: &str, geometry: bool) -> R
         return Err(Error::Retry("invalid PNG"));
     }
     Ok(bytes)
+}
+async fn pair_preview(
+    config: &Config,
+    cwd: &Path,
+    native: &str,
+    geometry: bool,
+    report: &Report,
+) -> Result<(Vec<u8>, &'static str)> {
+    let native_error = if matches!(report.status.as_str(), "pass" | "partial") {
+        match preview(config, cwd, native, geometry).await {
+            Ok(png) => return Ok((png, "native")),
+            Err(e) => e,
+        }
+    } else {
+        Error::Retry("verdict fail")
+    };
+    if report.metrics.get("step_bodies").is_some_and(|n| *n > 0.) {
+        return Ok((snapshot(config, cwd, "reference.step").await?, "step"));
+    }
+    Err(native_error)
 }
 fn log_preview(error: Error) -> &'static str {
     // All classes originate here or in the sandbox runner; never log child output or paths.
@@ -626,6 +655,8 @@ struct Pair {
     _step_schema: Option<String>,
     #[serde(default)]
     program: String,
+    #[serde(default)]
+    is_test: bool,
 }
 // Intake accepts formats beyond the readers registered in the shared catalogue.
 /// A known format with no reader yet: kept for the team, not checked automatically.
@@ -791,12 +822,17 @@ async fn row(
         } else {
             "unknown format"
         };
-        return Ok((
-            Report::new("unknown", reason, rev),
-            scratch,
-            String::new(),
-            false,
-        ));
+        // No reader for the CAD file, but its STEP export can still be measured and previewed.
+        let mut report = Report::new("unknown", reason, rev);
+        if pair.has_step {
+            portal
+                .download(pair, "step", &scratch.0.join("reference.step"))
+                .await?;
+            if let Ok(a) = analyze(config, &scratch.0, "reference.step").await {
+                report.add("step", &a);
+            }
+        }
+        return Ok((report, scratch, String::new(), false));
     }
     let native_name = format!("native.{}", pair.native_ext);
     portal
@@ -807,6 +843,16 @@ async fn row(
             .download(pair, "step", &scratch.0.join("reference.step"))
             .await?;
     }
+    analyze_pair(config, pair, scratch, native_name, rev).await
+}
+// Separate downloaded-file processing so refusal paths can be tested with synthetic readers.
+async fn analyze_pair(
+    config: &Config,
+    pair: &Pair,
+    scratch: Scratch,
+    native_name: String,
+    rev: &str,
+) -> Result<(Report, Scratch, String, bool)> {
     let not_checkable = |scratch, name| {
         Ok((
             Report::new("partial", NOT_CHECKABLE_REASON, rev),
@@ -825,6 +871,17 @@ async fn row(
         {
             return not_checkable(scratch, native_name)
         }
+        Err(Error::File(reason))
+            if pair.has_step && reason != "too large to check here" && reason != "output limit" =>
+        {
+            let step = analyze(config, &scratch.0, "reference.step").await;
+            return Ok((
+                failed_native_report(&reason, step, rev),
+                scratch,
+                native_name,
+                false,
+            ));
+        }
         Err(e) => return Err(e),
     };
     let step = if pair.has_step {
@@ -834,6 +891,14 @@ async fn row(
     };
     let report = pair_report(&native, step, &scratch.0.join("reference.step"), rev)?;
     Ok((report, scratch, native_name, native.bodies > 0.))
+}
+// Native failure remains the verdict even if the reference also cannot be analyzed.
+fn failed_native_report(reason: &str, step: Result<Analysis>, rev: &str) -> Report {
+    let mut report = Report::new("fail", reason, rev);
+    if let Ok(a) = step {
+        report.add("step", &a);
+    }
+    report
 }
 fn pair_report(
     native: &Analysis,
@@ -914,9 +979,24 @@ async fn run() -> Result<()> {
         let native_name = format!("native.{extension}");
         fs::copy(&args[2], scratch.0.join(&native_name))?;
         fs::copy(&args[3], scratch.0.join("reference.step"))?;
-        let a = analyze(&config, &scratch.0, &native_name).await?;
-        let b = analyze(&config, &scratch.0, "reference.step").await;
-        let r = pair_report(&a, Some(b), &scratch.0.join("reference.step"), rev)?;
+        let a = analyze(&config, &scratch.0, &native_name).await;
+        let geometry = a.as_ref().is_ok_and(|a| a.bodies > 0.);
+        let r = match a {
+            Ok(a) => {
+                let b = analyze(&config, &scratch.0, "reference.step").await;
+                pair_report(&a, Some(b), &scratch.0.join("reference.step"), rev)?
+            }
+            Err(Error::File(reason))
+                if reason != "too large to check here" && reason != "output limit" =>
+            {
+                failed_native_report(
+                    &reason,
+                    analyze(&config, &scratch.0, "reference.step").await,
+                    rev,
+                )
+            }
+            Err(e) => return Err(e),
+        };
         println!(
             "{}",
             serde_json::to_string(&r).map_err(|_| Error::Retry("json"))?
@@ -927,19 +1007,15 @@ async fn run() -> Result<()> {
                 Path::new(out_dir).join("result.json"),
                 serde_json::to_vec(&r).map_err(|_| Error::Retry("json"))?,
             )?;
-            if matches!(r.status.as_str(), "pass" | "partial") {
-                match preview(&config, &scratch.0, &native_name, a.bodies > 0.).await {
-                    Ok(png) => {
-                        if let Err(e) = fs::write(Path::new(out_dir).join("preview.png"), png) {
-                            log_preview(e.into());
-                        }
-                    }
-                    Err(e) => {
-                        log_preview(e);
+            match pair_preview(&config, &scratch.0, &native_name, geometry, &r).await {
+                Ok((png, _)) => {
+                    if let Err(e) = fs::write(Path::new(out_dir).join("preview.png"), png) {
+                        log_preview(e.into());
                     }
                 }
-            } else {
-                eprintln!("fixture-check: preview skipped: verdict fail");
+                Err(e) => {
+                    log_preview(e);
+                }
             }
         } else {
             eprintln!("fixture-check: preview skipped: no output directory");
@@ -1094,14 +1170,15 @@ async fn run() -> Result<()> {
                 return Err(Error::Retry("status delivery"));
             }
             let mut preview_status = "skipped".to_owned();
-            if matches!(report.status.as_str(), "pass" | "partial") {
+            if !pair.is_test {
                 if let Some((scratch, name, geometry)) = preview_source {
                     let result = async {
-                        let png = preview(&config, &scratch.0, &name, geometry).await?;
+                        let (png, source) =
+                            pair_preview(&config, &scratch.0, &name, geometry, &report).await?;
                         let response = portal
                             .client
                             .post(format!(
-                                "{}/api/check/pairs/{}/preview",
+                                "{}/api/check/pairs/{}/preview?source={source}",
                                 portal.base, pair.id
                             ))
                             .bearer_auth(&portal.token)

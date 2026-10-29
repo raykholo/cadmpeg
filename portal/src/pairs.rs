@@ -813,7 +813,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        ,source_program FROM pairs ORDER BY id DESC").map_err(sql)?;
+        ,source_program,preview_source FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
@@ -821,7 +821,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
         "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
-        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?, "preview_source":r.get::<_,Option<String>>(35)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -860,6 +860,7 @@ fn public(st: &AppState, p: &Value) -> Value {
             "created_at",
             "checked_at",
             "cadmpeg_rev",
+            "preview_source",
             "metrics",
             "drawing",
             "models",
@@ -1198,7 +1199,20 @@ async fn bot_list(State(st): St, Query(q): Query<ListQuery>) -> R {
         .into_response())
 }
 const MAX_PREVIEW_BYTES: usize = 2 * 1024 * 1024;
-async fn check_preview(State(st): St, Path(id): Path<i64>, req: axum::extract::Request) -> R {
+#[derive(Deserialize, Default)]
+struct PreviewQuery {
+    source: Option<String>,
+}
+async fn check_preview(
+    State(st): St,
+    Path(id): Path<i64>,
+    Query(q): Query<PreviewQuery>,
+    req: axum::extract::Request,
+) -> R {
+    let source = q.source.as_deref().unwrap_or("native");
+    if !matches!(source, "native" | "step") {
+        return Err(bad("Choose native or step as the preview source."));
+    }
     row(&*st.conn()?, id)?;
     let png_type = req
         .headers()
@@ -1240,6 +1254,12 @@ async fn check_preview(State(st): St, Path(id): Path<i64>, req: axum::extract::R
     out.write_all(&bytes).await?;
     out.flush().await?;
     tokio::fs::rename(&path, &dest).await?;
+    st.conn()?
+        .execute(
+            "UPDATE pairs SET preview_source=?1 WHERE id=?2",
+            params![source, id],
+        )
+        .map_err(sql)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 async fn preview(st: &AppState, id: i64) -> R {
@@ -1343,7 +1363,7 @@ fn attach_step(
             }
         }
     }
-    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
+    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,preview_source=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
     let result = row(&tx, id)?;
     let dest = st
         .data_dir
@@ -1385,6 +1405,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>) -> R {
                     "id",
                     "program",
                     "version",
+                    "is_test",
                     "native_ext",
                     "native_sha256",
                     "native_size",

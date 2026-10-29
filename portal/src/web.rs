@@ -9619,6 +9619,42 @@ mod tests {
                 StatusCode::NOT_FOUND
             );
         }
+        let card =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(card["preview_source"], "native");
+        for (query, status, expected) in [
+            ("?source=step", StatusCode::NO_CONTENT, "step"),
+            ("?source=invalid", StatusCode::BAD_REQUEST, "step"),
+            ("?source=", StatusCode::BAD_REQUEST, "step"),
+            ("?source=native", StatusCode::NO_CONTENT, "native"),
+            ("?source=step", StatusCode::NO_CONTENT, "step"),
+        ] {
+            let response = pair_call(
+                &st,
+                "POST",
+                &format!("/api/check/pairs/1/preview{query}"),
+                Some("check-secret"),
+                "image/png",
+                png.clone().into(),
+            )
+            .await;
+            assert_eq!(response.status(), status);
+            let stored: Option<String> = st
+                .conn()
+                .unwrap()
+                .query_row("SELECT preview_source FROM pairs WHERE id=1", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            assert_eq!(stored.as_deref(), Some(expected));
+            let card =
+                pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+            assert_eq!(card["preview_source"], expected);
+            let list =
+                pair_json(bot_call(&st, "/api/bot/pairs?limit=1", Some("bot-secret"), None).await)
+                    .await;
+            assert_eq!(list["pairs"][0]["preview_source"], expected);
+        }
         let preview = bot_call(&st, "/api/bot/pairs/1/preview", Some("bot-secret"), None).await;
         assert_eq!(preview.status(), StatusCode::OK);
         assert_eq!(preview.headers()[header::CONTENT_TYPE], "image/png");
@@ -9919,6 +9955,7 @@ mod tests {
             "checked_at",
             "cadmpeg_rev",
             "preview_ready",
+            "preview_source",
             "view_url",
             "metrics",
             "drawing",
@@ -9938,6 +9975,7 @@ mod tests {
         assert_eq!(p["note"], "ab<c>");
         assert_eq!(p["source"], "discord");
         assert_eq!(p["preview_ready"], false);
+        assert_eq!(p.get("preview_source"), Some(&serde_json::Value::Null));
         assert!(p["created_at"].as_str().unwrap().ends_with('Z'));
         assert!(p["checked_at"].is_null());
         let r = pair_upload(&st, &files, &fields).await;
@@ -9986,7 +10024,7 @@ mod tests {
         .await;
         assert_eq!(list["pairs"].as_array().unwrap().len(), 1);
         let keys = list["pairs"][0].as_object().unwrap();
-        assert_eq!(keys.len(), 10);
+        assert_eq!(keys.len(), 11);
         assert_eq!(keys["step_schema"], serde_json::Value::Null);
         assert!(!keys.contains_key("note"));
         assert!(!keys.contains_key("discord_user_id"));
