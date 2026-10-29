@@ -4554,6 +4554,32 @@
     ]
    ],
    "manual": "By symmetry, the evenly varying fillet has the same volume as F03c (about 5990.7 mm³), so we compare the volume by hand."
+  },
+  "F26a": {
+   "volume": 4424.12,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     63,
+     20,
+     15
+    ]
+   ],
+   "manual": "The two bodies match. Which component each sketch belongs to (the root, Bracket, or Pin) we check by hand.",
+   "hints": [
+    {
+     "volume": 4000,
+     "text": "Only Bracket's block (40 × 20 × 5 = 4000) is there. Pin's extrude is missing or didn't make a New Body: check Pin has its own body, then save again."
+    },
+    {
+     "volume": 424.12,
+     "text": "Only Pin's cylinder (Ø6 × 15) is there. Bracket's extrude is missing or didn't make a New Body: check Bracket has its own body, then save again."
+    }
+   ]
   }
  },
  "revisions": {

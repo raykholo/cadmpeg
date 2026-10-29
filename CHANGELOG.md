@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.33 — 2026-10-29
+- New, Fusion only: F26, a sketch in each of three places: the root, a component Bracket (a 40 × 20 × 5 block), and a component Pin (a cylinder Ø6 × 15). Each component's block comes from its own sketch.
+
 ## v1.32 — 2026-10-29
 - P05: four new twins that show which face a chamfer measures from. c: two distances, 1 and 2, as Inventor places them; d: the same, flipped. e: distance 2 and angle 30°, as it comes; f: the same, flipped. Each card says which face got the 2.
 - F03: new twins, c: a variable-radius fillet on the same vertical edge, R1 at its bottom end (z = 0) and R3 at its top end (z = 10); d: the same fillet flipped, R3 at the bottom and R1 at the top.
