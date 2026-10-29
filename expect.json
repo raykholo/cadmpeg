@@ -2600,15 +2600,15 @@
   },
   "S04f": {
    "volume": 16970.8,
-   "differs_from": "a"
+   "manual": "Folding the hem the other way keeps the same size and volume, so we check the direction in the file by hand."
   },
   "S06c": {
    "volume": 15428.32,
-   "differs_from": "a"
+   "manual": "The relief width doesn't change this part's size or volume, so we check the setting in the file by hand."
   },
   "S06d": {
    "volume": 15428.32,
-   "differs_from": "a"
+   "manual": "The relief shape doesn't change this part's size or volume, so we check the setting in the file by hand."
   },
   "S03f": {
    "bbox": [
@@ -2723,7 +2723,7 @@
      10
     ]
    ],
-   "differs_from": "a"
+   "manual": "Splitting with a surface gives the same bodies as the work plane, so we check the method in the file by hand."
   },
   "E03e": {
    "volume": 60000,
