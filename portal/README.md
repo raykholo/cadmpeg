@@ -667,7 +667,7 @@ The full card row, shared by POST intake, GET, list, and attach-STEP, contains a
 `id`, `program`, `source_program`, `version`, `has_step`, `native_name`, `native_size`, `step_name`,
 `step_size`, `step_schema`, `note`, `consent`, `source`, `status`, `reason`,
 `discord_user_id`, `portal_login`, `github_username`, `created_at`, `checked_at`,
-`cadmpeg_rev`, `preview_ready`, `metrics`, `drawing` (true when the row has DXF sheets),
+`cadmpeg_rev`, `preview_ready`, `preview_source`, `metrics`, `drawing` (true when the row has DXF sheets),
 `models`, `sheets` (counts), and `has_pdf`. Sizes are bytes. Names are multipart
 filenames reduced to their basename, stripped of control characters, and limited to
 200 characters; existing rows keep null names. Optional fields are present as null.
@@ -753,6 +753,9 @@ loopback, verifies hashes, runs bounded cadmpeg checks and measurements, and pos
 numeric results without opening the portal store. See [Pair intake and checking](DEPLOY.md#pair-intake-and-checking)
 for one-time setup, the owner-created token, timers, and public synthetic analysis.
 
+Previews come from the CAD file, or from the STEP export when the CAD file cannot be read or rendered, or has no reader yet (its STEP is then measured too).
+The bot pair JSON identifies the source in `preview_source` (`native`, `step`, or null).
+
 An extension with no registered reader is reported as status `unknown`, reason `unknown format`,
 without downloading it or invoking a reader.
 
@@ -773,12 +776,12 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
 
 - `GET /api/check/pairs?status=new`: returns `{"pairs":[...]}` with only `id`,
   `program`, `version`, `native_ext`, `native_sha256`, `native_size`, `has_step`,
-  `step_sha256`, `step_schema`, and `created` per row. Status may be `new`, `checked`, `pass`, `partial`,
+  `step_sha256`, `step_schema`, `is_test`, and `created` per row. Status may be `new`, `checked`, `pass`, `partial`,
   `fail`, or `unknown`; default `new`. No submitter or note is included.
 - `GET /api/check/pairs/<id>/native` and `/step`: stream the stored file as
   `application/octet-stream`, with an attachment filename and `Cache-Control: no-store`.
   Unknown rows and absent STEP files return 404.
-- `POST /api/check/pairs/<id>/preview`: raw PNG body with `Content-Type: image/png`,
+- `POST /api/check/pairs/<id>/preview?source=native|step` (default `native`; other values return 400): raw PNG body with `Content-Type: image/png`,
   limited to 2 MiB (413 when exceeded). The PNG signature and IHDR must declare
   1200 by 800 pixels (400 otherwise). Uses the same check-token guard as all checker
   routes. Stores `pairs/<id>/preview.png` with mode 600 using atomic rename, replacing

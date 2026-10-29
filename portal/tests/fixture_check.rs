@@ -104,15 +104,23 @@ fi
     let png = preview_png();
     fs::write(root.join("valid.png"), &png).unwrap();
     let renderer = root.join("renderer");
-    fs::write(&renderer, format!(r#"#!/bin/sh
-[ "$*" = 'snapshot preview.step --out preview.png --width 1200 --height 800 --view iso --no-grid' ] || exit 1
+    fs::write(
+        &renderer,
+        format!(
+            r#"#!/bin/sh
+case "$2" in preview.step|reference.step) ;; *) exit 1;; esac
+[ "$*" = "snapshot $2 --out preview.png --width 1200 --height 800 --view iso --no-grid" ] || exit 1
 [ "$SOLIDCRAFT_GPU" = cpu ] || exit 1
 [ "$HOME" = "$PWD" ] && [ "$TMPDIR" = "$PWD" ] || exit 1
 [ "$(ulimit -v)" = 2097152 ] || exit 1
 [ "$(ps -o ni= -p $$ | tr -d ' ')" = 10 ] || exit 1
-if [ "$(cat preview.step)" = render_fail ]; then echo SECRET/PATH >&2; exit 1; fi
+if [ "$(cat "$2")" = render_fail ]; then echo SECRET/PATH >&2; exit 1; fi
 cp '{}/valid.png' preview.png
-"#, root.display())).unwrap();
+"#,
+            root.display()
+        ),
+    )
+    .unwrap();
     fs::set_permissions(&renderer, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(root.join("token"), "test-only-token\n").unwrap();
     let modes = [
@@ -130,6 +138,7 @@ cp '{}/valid.png' preview.png
         "step_memory",
         "step_tessellated",
         "render_fail",
+        "internal",
     ];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -194,14 +203,15 @@ cp '{}/valid.png' preview.png
                 .nth(1)
                 .unwrap();
             let mut status = "200 OK";
-            let body = if path.contains('?') {
+            let (route, query) = path.split_once('?').unwrap_or((path, ""));
+            let body = if route == "/api/check/pairs" {
                 if path.ends_with("status=new") {
-                    serde_json::to_vec(&json!({"pairs":modes.iter().enumerate().map(|(i,mode)|json!({"id":i+1,"native_ext":"prt","native_size":mode.len(),"native_sha256":if *mode=="mismatch" { "0".repeat(64) } else {format!("{:x}",Sha256::digest(mode.as_bytes()))},"has_step":*mode!="no_step","step_sha256":format!("{:x}",Sha256::digest(reference(mode))),"step_size":reference(mode).len(),"step_schema":"AP242"})).collect::<Vec<_>>()})).unwrap()
+                    serde_json::to_vec(&json!({"pairs":modes.iter().enumerate().map(|(i,mode)|json!({"id":i+1,"native_ext":"prt","native_size":mode.len(),"native_sha256":if *mode=="mismatch" { "0".repeat(64) } else {format!("{:x}",Sha256::digest(mode.as_bytes()))},"has_step":*mode!="no_step","step_sha256":format!("{:x}",Sha256::digest(reference(mode))),"step_size":reference(mode).len(),"step_schema":"AP242","is_test":*mode=="internal"})).collect::<Vec<_>>()})).unwrap()
                 } else {
                     b"{\"pairs\":[]}".to_vec()
                 }
             } else {
-                let parts: Vec<_> = path.split('/').collect();
+                let parts: Vec<_> = route.split('/').collect();
                 let id: usize = parts[4].parse().unwrap();
                 match parts[5] {
                     "status" => {
@@ -213,6 +223,14 @@ cp '{}/valid.png' preview.png
                         Vec::new()
                     }
                     "preview" => {
+                        assert_eq!(
+                            query,
+                            if matches!(id, 3 | 14) {
+                                "source=step"
+                            } else {
+                                "source=native"
+                            }
+                        );
                         assert!(headers
                             .to_ascii_lowercase()
                             .contains("content-type: image/png"));
@@ -221,7 +239,7 @@ cp '{}/valid.png' preview.png
                         let last = posts.iter().rev().find(|(row, _)| *row == id).unwrap();
                         assert!(matches!(
                             last.1["status"].as_str(),
-                            Some("pass" | "partial")
+                            Some("pass" | "partial" | "fail")
                         ));
                         uploaded.lock().unwrap().push(id);
                         // Exercise a rejected upload without changing the posted verdict.
@@ -243,7 +261,7 @@ cp '{}/valid.png' preview.png
                     _ => panic!("unknown path"),
                 }
             };
-            if path.contains('?') {
+            if route == "/api/check/pairs" {
                 listed_lengths.lock().unwrap().push(body.len());
             }
             write!(
@@ -272,7 +290,7 @@ cp '{}/valid.png' preview.png
         assert!(!stderr.contains("test-only-token"));
         assert!(!stderr.contains(root.to_str().unwrap()));
         let lengths = list_lengths.lock().unwrap();
-        for (offset, status) in ["new", "partial", "fail"].iter().enumerate() {
+        for (offset, status) in ["new", "partial", "fail", "unknown"].iter().enumerate() {
             let counts = if offset == 0 {
                 format!("seen={} checked={}", modes.len(), modes.len())
             } else {
@@ -282,7 +300,7 @@ cp '{}/valid.png' preview.png
                 stderr.lines().any(|line| line
                     == format!(
                         "fixture-check: list http=200 bytes={} run status={status} {counts}",
-                        lengths[run * 3 + offset]
+                        lengths[run * 4 + offset]
                     )),
                 "{stderr}"
             );
@@ -302,15 +320,15 @@ cp '{}/valid.png' preview.png
             let (seconds, preview) = line.split_once("s, preview ").unwrap();
             assert!(seconds.parse::<f64>().unwrap() >= 0.0);
             assert_eq!(seconds.split_once('.').unwrap().1.len(), 1);
-            let expected_preview = if report["status"] == "fail" || report["status"] == "new" {
-                "skipped"
-            } else if id == 2 {
-                "failed (upload failed)"
-            } else if id == 14 {
-                "failed (render failed)"
-            } else {
-                "ok"
-            };
+            let expected_preview =
+                if id == 15 || (report["status"] == "fail" && id != 3) || report["status"] == "new"
+                {
+                    "skipped"
+                } else if id == 2 {
+                    "failed (upload failed)"
+                } else {
+                    "ok"
+                };
             assert_eq!(preview, expected_preview);
         }
         assert_eq!(
@@ -344,6 +362,7 @@ cp '{}/valid.png' preview.png
         ("fail", "too large to check here"),
         ("partial", "tessellated STEP: no exact geometry to compare"),
         ("pass", "matches STEP reference"),
+        ("pass", "matches STEP reference"),
     ];
     for (i, (status, reason)) in expected.iter().enumerate() {
         let row: Vec<_> = posts
@@ -366,6 +385,10 @@ cp '{}/valid.png' preview.png
             .all(Value::is_number));
         assert!(!row[1].to_string().contains("SECRET"));
         assert!(row[1].get("step_schema").is_none());
+        if i + 1 == 3 {
+            assert_eq!(row[1]["metrics"]["step_bodies"], 1.0);
+            assert!(row[1]["metrics"].get("native_bodies").is_none());
+        }
         if i + 1 == 13 {
             assert_eq!(
                 row[1]["reason"],
@@ -376,11 +399,11 @@ cp '{}/valid.png' preview.png
         }
     }
     let previews = previews.lock().unwrap();
-    for id in [1, 2, 4, 7, 13] {
+    for id in [1, 2, 3, 4, 7, 13, 14] {
         assert_eq!(previews.iter().filter(|row| **row == id).count(), 3);
     }
     assert_eq!(previews.iter().filter(|row| **row == 8).count(), 2);
-    assert_eq!(previews.len(), 17); // Includes rejected uploads; excludes failed renderer row 14.
+    assert_eq!(previews.len(), 23); // Includes rejected uploads and STEP fallbacks; excludes Internal pairs.
     let timeout: Vec<_> = posts
         .iter()
         .filter(|(id, _)| *id == 6)

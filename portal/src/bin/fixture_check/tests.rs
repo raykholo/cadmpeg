@@ -426,6 +426,37 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
         preview(&config, &scratch.0, "native.prt", false).await,
         Err(Error::Retry("empty geometry"))
     ));
+    let mut report = Report::new("partial", "test", "test");
+    report.add("step", &sample());
+    assert_eq!(
+        pair_preview(&config, &scratch.0, "native.prt", true, &report)
+            .await
+            .unwrap()
+            .1,
+        "native"
+    );
+    // Fail conversion, then require the renderer to receive reference.step directly.
+    config.cadmpeg = "/bin/false".into();
+    fs::write(
+        &config.renderer,
+        "#!/bin/sh\n[ \"$2\" = reference.step ] || exit 1\ncp fixture.png preview.png\n",
+    )
+    .unwrap();
+    for status in ["partial", "fail"] {
+        report.status = status.into();
+        let (image, source) = pair_preview(&config, &scratch.0, "native.prt", true, &report)
+            .await
+            .unwrap();
+        assert_eq!(source, "step");
+        assert_eq!(image, png);
+    }
+    report.metrics.insert("step_bodies".into(), 0.);
+    assert!(
+        pair_preview(&config, &scratch.0, "native.prt", false, &report)
+            .await
+            .is_err()
+    );
+    config.cadmpeg = scratch.0.join("converter");
     config.renderer = "/bin/false".into();
     assert!(matches!(
         preview(&config, &scratch.0, "native.prt", true).await,
@@ -483,8 +514,9 @@ async fn unknown_formats_never_download_or_invoke_a_reader() {
         "par",
         "ad_prt",
     ] {
+        // Without a STEP nothing is fetched; with one, only the STEP is (it can be previewed).
         let pair: Pair = serde_json::from_value(json!({"id":1,"native_ext":ext,
-            "native_sha256":"abc","native_size":3,"has_step":true}))
+            "native_sha256":"abc","native_size":3,"has_step":false}))
         .unwrap();
         let (report, scratch, _, preview) = row(&portal, &config, &pair, "test").await.unwrap();
         assert_eq!(report.status, "unknown");
@@ -495,5 +527,75 @@ async fn unknown_formats_never_download_or_invoke_a_reader() {
         );
         assert!(!preview);
         assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
+    }
+}
+
+#[tokio::test]
+async fn native_decode_failure_keeps_step_metrics_and_scratch() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Scratch::new(&env::temp_dir()).unwrap();
+    let reader = root.0.join("reader");
+    fs::write(
+        &reader,
+        r#"#!/bin/sh
+if [ "$3" = native.ipt ]; then
+    cat refusal.json
+    exit 1
+fi
+cat "$1.json"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&reader, fs::Permissions::from_mode(0o700)).unwrap();
+    let config = Config {
+        cadmpeg: reader,
+        renderer: root.0.join("unused"),
+        scratch: root.0.clone(),
+        state: root.0.clone(),
+        timeout: Duration::from_secs(2),
+        memory: 1200 * 1024 * 1024,
+        cap: 20,
+        recheck: false,
+    };
+    for (has_step, program, code) in [
+        (true, "Inventor", "decode_failed"),
+        (false, "Inventor", "decode_failed"),
+        (true, "Creo", "decode_failed"),
+    ] {
+        let scratch = Scratch::new(&root.0).unwrap();
+        let path = scratch.0.clone();
+        let (check, measure) = reports();
+        fs::write(path.join("check.json"), check.to_string()).unwrap();
+        fs::write(path.join("measure.json"), measure.to_string()).unwrap();
+        fs::write(
+            path.join("refusal.json"),
+            json!({"status":"refused", "refusal":{"stage":"decode","code":code}}).to_string(),
+        )
+        .unwrap();
+        fs::write(path.join("reference.step"), "synthetic STEP").unwrap();
+        let pair: Pair = serde_json::from_value(json!({"id":1,"native_ext":"ipt",
+            "native_sha256":"abc","native_size":3,"has_step":has_step,"program":program}))
+        .unwrap();
+        let result = analyze_pair(&config, &pair, scratch, "native.ipt".into(), "test").await;
+        if !has_step {
+            assert!(matches!(result, Err(Error::File(s)) if s == "decode decode_failed"));
+            assert!(!path.exists());
+        } else {
+            let (report, scratch, name, geometry) = result.unwrap();
+            assert_eq!(name, "native.ipt");
+            assert!(!geometry);
+            assert!(scratch.0.join("reference.step").exists());
+            if program == "Creo" {
+                assert_eq!(report.status, "partial");
+                assert_eq!(report.reason, NOT_CHECKABLE_REASON);
+                assert!(report.metrics.is_empty());
+            } else {
+                assert_eq!(report.status, "fail");
+                assert_eq!(report.reason, "decode decode_failed");
+                assert_eq!(report.metrics["step_bodies"], 1.);
+                assert_eq!(report.metrics["step_volume_mm3"], 1000.);
+                assert!(!report.metrics.contains_key("native_bodies"));
+            }
+        }
     }
 }
