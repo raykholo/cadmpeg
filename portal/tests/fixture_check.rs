@@ -223,13 +223,21 @@ cp '{}/valid.png' preview.png
                         Vec::new()
                     }
                     "preview" => {
+                        // The source, then how the picture was made: the reader's version line
+                        // only for a render from the CAD file (the fake cadmpeg reports one).
+                        let want = if matches!(id, 3 | 14) {
+                            "source=step"
+                        } else {
+                            "source=native"
+                        };
+                        assert!(
+                            query == want || query.starts_with(&format!("{want}&")),
+                            "{query}"
+                        );
                         assert_eq!(
-                            query,
-                            if matches!(id, 3 | 14) {
-                                "source=step"
-                            } else {
-                                "source=native"
-                            }
+                            query.contains("reader=cadmpeg"),
+                            want == "source=native",
+                            "{query}"
                         );
                         assert!(headers
                             .to_ascii_lowercase()

@@ -289,6 +289,32 @@ async fn pair_preview(
     }
     Err(native_error)
 }
+/// A tool's own `--version` line ("cadmpeg 0.6.7", "solidcraft-cli 0.22.0"), for the record of how
+/// a preview was made; None when the tool won't say. Never anything but a short plain line.
+async fn tool_version(executable: &Path, cwd: &Path, renderer: bool) -> Option<String> {
+    let (ok, out) = child(
+        executable,
+        cwd,
+        &["--version"],
+        512 * 1024 * 1024,
+        Duration::from_secs(10),
+        renderer,
+    )
+    .await
+    .ok()?;
+    let line = String::from_utf8_lossy(&out)
+        .lines()
+        .next()?
+        .trim()
+        .to_owned();
+    (ok && version_line(&line)).then_some(line)
+}
+fn version_line(s: &str) -> bool {
+    (1..=80).contains(&s.len())
+        && s.starts_with(|c: char| c.is_ascii_alphabetic())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || " .+-_()".contains(c))
+}
 fn log_preview(error: Error) -> &'static str {
     // All classes originate here or in the sandbox runner; never log child output or paths.
     let class = match error {
@@ -1175,12 +1201,24 @@ async fn run() -> Result<()> {
                     let result = async {
                         let (png, source) =
                             pair_preview(&config, &scratch.0, &name, geometry, &report).await?;
+                        // Record how the picture was made: the reader only for a native render.
+                        let mut query = vec![("source", source.to_owned())];
+                        if source == "native" {
+                            if let Some(v) = tool_version(&config.cadmpeg, &scratch.0, false).await
+                            {
+                                query.push(("reader", v));
+                            }
+                        }
+                        if let Some(v) = tool_version(&config.renderer, &scratch.0, true).await {
+                            query.push(("renderer", v));
+                        }
                         let response = portal
                             .client
                             .post(format!(
-                                "{}/api/check/pairs/{}/preview?source={source}",
+                                "{}/api/check/pairs/{}/preview",
                                 portal.base, pair.id
                             ))
+                            .query(&query)
                             .bearer_auth(&portal.token)
                             .header(reqwest::header::CONTENT_TYPE, "image/png")
                             .body(png)
