@@ -380,6 +380,9 @@ pub fn open(path: &Path) -> Res<Connection> {
         ("github_username", "TEXT"),
         ("contributed", "INTEGER NOT NULL DEFAULT 0"),
         ("started_ping_sent", "INTEGER NOT NULL DEFAULT 0"),
+        // Leaderboard consent: shown by Discord name only after they say so (default hidden).
+        ("leaderboard", "INTEGER NOT NULL DEFAULT 0"),
+        ("leaderboard_at", "INTEGER"),
     ] {
         let has: bool = c
             .prepare(&format!(
@@ -547,6 +550,46 @@ pub fn match_discord(c: &Connection, username: &str, user_id: &str) -> Res<Optio
         .map_err(e)?
         .is_some();
     Ok(exists.then_some(false))
+}
+
+/// Records a volunteer's leaderboard choice by Discord id; the portal handle, or None when no
+/// volunteer has that id.
+pub fn set_leaderboard(c: &Connection, discord_user_id: &str, show: bool) -> Res<Option<String>> {
+    c.execute(
+        "UPDATE volunteers SET leaderboard=?1, leaderboard_at=?2 WHERE discord_user_id=?3",
+        params![show, now(), discord_user_id],
+    )
+    .map_err(e)?;
+    c.query_row(
+        "SELECT handle FROM volunteers WHERE discord_user_id=?1",
+        [discord_user_id],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(e)
+}
+
+/// One volunteer's row for the leaderboard: id, handle, Discord name and id, consent.
+pub type BoardVolunteer = (i64, String, Option<String>, Option<String>, bool);
+/// One upload for the leaderboard: volunteer id, step key, done (match or accepted), time.
+pub type BoardUpload = (i64, String, bool, i64);
+
+pub fn leaderboard_rows(c: &Connection) -> Res<(Vec<BoardVolunteer>, Vec<BoardUpload>)> {
+    let vols = c
+        .prepare("SELECT id, handle, discord_username, discord_user_id, leaderboard FROM volunteers ORDER BY id")
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+                .collect()
+        })
+        .map_err(e)?;
+    let ups = c
+        .prepare("SELECT volunteer_id, step, (verdict = 'match' OR kept = 1), created FROM uploads ORDER BY id")
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect()
+        })
+        .map_err(e)?;
+    Ok((vols, ups))
 }
 
 pub fn set_contributed(c: &Connection, id: i64, contributed: bool) -> Res<()> {
