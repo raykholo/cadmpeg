@@ -108,6 +108,16 @@ fi
         &renderer,
         format!(
             r#"#!/bin/sh
+if [ "$1" = --version ]; then echo 'solidcraft-cli 1'; exit; fi
+if [ "$1" = eval ]; then
+ [ "$*" = 'eval measure.step --json-out eval.json' ] || exit 1
+ mode=$(cat "$2")
+ if [ "$mode" != "${{mode#ISO-10303-21;}}" ]; then echo '{{"bodies":[]}}' > "$4"; exit; fi
+ volume=1000
+ [ "$mode" = partial ] && volume=1002
+ echo '{{"bodies":[{{"volume_mm3":'"$volume"',"faces":6,"bbox":{{"min":[0,0,0],"max":[10,10,10]}}}}]}}' > "$4"
+ exit
+fi
 case "$2" in preview.step|reference.step) ;; *) exit 1;; esac
 [ "$*" = "snapshot $2 --out preview.png --width 1200 --height 800 --view iso --no-grid" ] || exit 1
 [ "$SOLIDCRAFT_GPU" = cpu ] || exit 1
@@ -328,15 +338,17 @@ cp '{}/valid.png' preview.png
             let (seconds, preview) = line.split_once("s, preview ").unwrap();
             assert!(seconds.parse::<f64>().unwrap() >= 0.0);
             assert_eq!(seconds.split_once('.').unwrap().1.len(), 1);
-            let expected_preview =
-                if id == 15 || (report["status"] == "fail" && id != 3) || report["status"] == "new"
-                {
-                    "skipped"
-                } else if id == 2 {
-                    "failed (upload failed)"
-                } else {
-                    "ok"
-                };
+            let expected_preview = if id == 15
+                || (report["status"] == "fail" && id != 3)
+                || report["status"] == "new"
+                || report["status"] == "large"
+            {
+                "skipped"
+            } else if id == 2 {
+                "failed (upload failed)"
+            } else {
+                "ok"
+            };
             assert_eq!(preview, expected_preview);
         }
         assert_eq!(
@@ -365,9 +377,9 @@ cp '{}/valid.png' preview.png
         ("partial", "STEP unreadable"),
         ("new", "requeued 1/3: http"),
         ("fail", "output limit"),
-        ("fail", "too large to check here"),
-        ("fail", "too large to check here"),
-        ("fail", "too large to check here"),
+        ("large", "too large to check here"),
+        ("large", "too large to check here"),
+        ("large", "too large to check here"),
         ("partial", "tessellated STEP: no exact geometry to compare"),
         ("pass", "matches STEP reference"),
         ("pass", "matches STEP reference"),
@@ -421,7 +433,7 @@ cp '{}/valid.png' preview.png
     assert_eq!(timeout[3]["status"], "new");
     assert_eq!(timeout[3]["reason"], "requeued 2/3: timeout");
     assert_eq!(timeout[3]["metrics"]["requeues"].as_f64(), Some(2.0));
-    assert_eq!(timeout[5]["status"], "fail");
+    assert_eq!(timeout[5]["status"], "large");
     assert_eq!(timeout[5]["reason"], "timed out 3 times");
     assert_eq!(timeout[5]["metrics"]["requeues"].as_f64(), Some(3.0));
     assert!(!fs::read_dir(&root).unwrap().any(|e| e
@@ -430,4 +442,261 @@ cp '{}/valid.png' preview.png
         .to_string_lossy()
         .starts_with("fixture-check-")));
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn large_checker_claims_before_download_and_requires_matching_versions() {
+    let root = std::env::temp_dir().join(format!("large-checker-{:032x}", rand::random::<u128>()));
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("token"), "large-test-token\n").unwrap();
+    fs::write(root.join("valid.png"), preview_png()).unwrap();
+    let cadmpeg = root.join("cadmpeg");
+    let cadmpeg_script = r#"#!/bin/sh
+if [ "$1" = --version ]; then echo 'cadmpeg 1'; exit; fi
+if [ "$1" = convert ]; then cp "$2" "$4"; exit; fi
+case "$(cat "$3")" in
+ signal) kill -KILL $$;;
+ timeout) sleep 30;;
+esac
+echo '{"status":"ok","check_report":{"findings":[]}}'
+"#;
+    let renderer = root.join("solidcraft-cli");
+    let renderer_script = format!(
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo 'solidcraft-cli 1'; exit; fi
+if [ "$1" = eval ]; then
+ echo '{{"bodies":[{{"volume_mm3":1000,"faces":6,"bbox":{{"min":[0,0,0],"max":[10,10,10]}}}}]}}' > "$4"
+else
+ cp '{}/valid.png' preview.png
+fi
+"#,
+        root.display()
+    );
+    fs::write(&cadmpeg, cadmpeg_script).unwrap();
+    fs::write(&renderer, &renderer_script).unwrap();
+    for script in [&cadmpeg, &renderer] {
+        fs::set_permissions(script, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap();
+    let done = Arc::new(AtomicBool::new(false));
+    let stop = done.clone();
+    let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+    let received = requests.clone();
+    let results = Arc::new(Mutex::new(Vec::<(usize, Value)>::new()));
+    let reports = results.clone();
+    let server = thread::spawn(move || {
+        let modes = ["signal", "timeout", "pass", "claimed"];
+        while !stop.load(Ordering::Relaxed) {
+            let (mut stream, _) = match listener.accept() {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                    continue;
+                }
+                Err(e) => panic!("{e}"),
+            };
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = Vec::new();
+            let end = loop {
+                let mut buf = [0; 1024];
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+                if let Some(i) = request.windows(4).position(|b| b == b"\r\n\r\n") {
+                    break i + 4;
+                }
+            };
+            let headers = String::from_utf8(request[..end].to_vec()).unwrap();
+            assert!(headers
+                .to_ascii_lowercase()
+                .contains("authorization: bearer large-test-token"));
+            let length = headers
+                .lines()
+                .find_map(|s| {
+                    s.to_ascii_lowercase()
+                        .strip_prefix("content-length: ")
+                        .and_then(|v| v.parse::<usize>().ok())
+                })
+                .unwrap_or(0);
+            while request.len() < end + length {
+                let mut buf = [0; 1024];
+                let n = stream.read(&mut buf).unwrap();
+                assert!(n > 0);
+                request.extend_from_slice(&buf[..n]);
+            }
+            let line = headers.lines().next().unwrap();
+            let parts: Vec<_> = line.split_whitespace().collect();
+            let mut status = "200 OK";
+            received.lock().unwrap().push(format!(
+                "{} {}",
+                parts[0],
+                parts[1].split('?').next().unwrap()
+            ));
+            let body = if parts[1] == "/api/check/pairs?status=large" {
+                assert_eq!(parts[0], "GET");
+                serde_json::to_vec(&json!({
+                    "versions":{"cadmpeg":"cadmpeg 1","solidcraft_cli":"solidcraft-cli 1"},
+                    "pairs":modes.iter().enumerate().map(|(i,mode)|json!({"id":i+7,"native_ext":"prt","native_size":mode.len(),"native_sha256":format!("{:x}",Sha256::digest(mode.as_bytes())),"has_step":false})).collect::<Vec<_>>()
+                })).unwrap()
+            } else {
+                let route: Vec<_> = parts[1].split('?').next().unwrap().split('/').collect();
+                let id: usize = route[4].parse().unwrap();
+                match (parts[0], route[5]) {
+                    ("POST", "claim") => {
+                        status = if id == 10 {
+                            "409 Conflict"
+                        } else {
+                            "204 No Content"
+                        };
+                        Vec::new()
+                    }
+                    ("GET", "native") => modes[id - 7].as_bytes().to_vec(),
+                    ("POST", "preview") => {
+                        assert_eq!(id, 9);
+                        assert_eq!(&request[end..end + length], preview_png().as_slice());
+                        status = "204 No Content";
+                        Vec::new()
+                    }
+                    ("POST", "status") => {
+                        reports.lock().unwrap().push((
+                            id,
+                            serde_json::from_slice(&request[end..end + length]).unwrap(),
+                        ));
+                        status = "204 No Content";
+                        Vec::new()
+                    }
+                    _ => panic!("unexpected request {line}"),
+                }
+            };
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+            stream.write_all(&body).unwrap();
+        }
+    });
+    for mismatch in ["", "cadmpeg", "solidcraft-cli"] {
+        fs::write(
+            &cadmpeg,
+            cadmpeg_script.replace(
+                "cadmpeg 1",
+                if mismatch == "cadmpeg" {
+                    "cadmpeg 2"
+                } else {
+                    "cadmpeg 1"
+                },
+            ),
+        )
+        .unwrap();
+        fs::write(
+            &renderer,
+            renderer_script.replace(
+                "solidcraft-cli 1",
+                if mismatch == "solidcraft-cli" {
+                    "solidcraft-cli 2"
+                } else {
+                    "solidcraft-cli 1"
+                },
+            ),
+        )
+        .unwrap();
+        requests.lock().unwrap().clear();
+        let output = Command::new(env!("CARGO_BIN_EXE_fixture-check"))
+            .args(["--large", "--recheck"])
+            // Containers (CI) can't create bubblewrap's namespaces; aurora can, and runs it sandboxed.
+            .env(
+                "FIXTURE_CHECK_SANDBOX",
+                if bwrap_works() { "on" } else { "off" },
+            )
+            .env("FIXTURE_CADMPEG", &cadmpeg)
+            .env("FIXTURE_SOLIDCRAFT_CLI", &renderer)
+            .env("FIXTURE_CHECK_URL", format!("http://{addr}"))
+            .env("FIXTURE_LARGE_CHECK_TOKEN_FILE", root.join("token"))
+            .env("FIXTURE_CHECK_TOKEN_FILE", root.join("absent"))
+            .env("FIXTURE_CHECK_SCRATCH", &root)
+            .env("FIXTURE_CHECK_STATE", root.join("state"))
+            .env("FIXTURE_CHECK_TIMEOUT_SECS", "1")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), mismatch.is_empty(), "{stderr}");
+        let paths = requests.lock().unwrap();
+        if !mismatch.is_empty() {
+            assert_eq!(*paths, ["GET /api/check/pairs"]);
+            assert!(
+                stderr.contains(&format!("{mismatch} version mismatch")),
+                "{stderr}"
+            );
+            assert!(stderr.contains(&format!("local={mismatch} 2 VM={mismatch} 1")));
+        } else {
+            assert_eq!(
+                *paths,
+                [
+                    "GET /api/check/pairs",
+                    "POST /api/check/pairs/7/claim",
+                    "GET /api/check/pairs/7/native",
+                    "POST /api/check/pairs/7/status",
+                    "POST /api/check/pairs/8/claim",
+                    "GET /api/check/pairs/8/native",
+                    "POST /api/check/pairs/8/status",
+                    "POST /api/check/pairs/9/claim",
+                    "GET /api/check/pairs/9/native",
+                    "POST /api/check/pairs/9/preview",
+                    "POST /api/check/pairs/9/status",
+                    "POST /api/check/pairs/10/claim"
+                ]
+            );
+            let reports = results.lock().unwrap();
+            assert_eq!(reports.len(), 3);
+            for ((id, report), (expected_id, status, reason)) in reports.iter().zip([
+                (7, "fail", "large-file worker resource limit exceeded"),
+                (8, "fail", "large-file worker timed out"),
+                (9, "pass", "no STEP reference"),
+            ]) {
+                assert_eq!(*id, expected_id);
+                assert_eq!(report["status"], status);
+                assert_eq!(report["reason"], reason);
+                assert_eq!(report["reader"], "cadmpeg 1");
+                assert_eq!(report["renderer"], "solidcraft-cli 1");
+            }
+        }
+    }
+    done.store(true, Ordering::Relaxed);
+    server.join().unwrap();
+    assert!(!fs::read_dir(&root).unwrap().any(|e| e
+        .unwrap()
+        .file_name()
+        .to_string_lossy()
+        .starts_with("fixture-check-")));
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn bwrap_works() -> bool {
+    let works = std::process::Command::new("bwrap")
+        .args([
+            "--unshare-net",
+            "--unshare-pid",
+            "--ro-bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "true",
+        ])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !works && std::env::var("FIXTURE_CHECK_REQUIRE_BWRAP").as_deref() == Ok("1") {
+        panic!("bubblewrap can't create namespaces here, and FIXTURE_CHECK_REQUIRE_BWRAP=1");
+    }
+    if !works {
+        eprintln!("SKIP sandbox: bwrap cannot create namespaces here; running --large unsandboxed");
+    }
+    works
 }

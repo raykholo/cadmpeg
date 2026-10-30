@@ -118,6 +118,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/bot/pairs/{id}", get(bot_get))
         .route("/api/bot/pairs/{id}/step", post(bot_step))
         .route("/api/check/pairs", get(check_list))
+        .route("/api/check/pairs/{id}/claim", post(check_claim))
         .route("/api/check/pairs/{id}/{file}", get(check_file))
         .route("/api/check/pairs/{id}/status", post(check_status))
         .route("/admin/{token}/pairs/{id}/{file}", get(admin_file))
@@ -813,7 +814,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        ,source_program,preview_source,preview_reader,preview_renderer FROM pairs ORDER BY id DESC").map_err(sql)?;
+        ,source_program,preview_source,preview_reader,preview_renderer,checked_on FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
@@ -821,7 +822,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
         "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
-        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?, "preview_source":r.get::<_,Option<String>>(35)?, "preview_reader":r.get::<_,Option<String>>(36)?, "preview_renderer":r.get::<_,Option<String>>(37)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?, "preview_source":r.get::<_,Option<String>>(35)?, "preview_reader":r.get::<_,Option<String>>(36)?, "preview_renderer":r.get::<_,Option<String>>(37)?, "checked_on":r.get::<_,Option<String>>(38)?.filter(|s| s == "large").map(|_| "large-file worker")}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -859,6 +860,7 @@ fn public(st: &AppState, p: &Value) -> Value {
             "github_username",
             "created_at",
             "checked_at",
+            "checked_on",
             "cadmpeg_rev",
             "preview_source",
             "preview_reader",
@@ -1383,7 +1385,7 @@ fn attach_step(
             }
         }
     }
-    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,preview_source=NULL,preview_reader=NULL,preview_renderer=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
+    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,checked_on=NULL,large_claimed_until=NULL,preview_source=NULL,preview_reader=NULL,preview_renderer=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
     let result = row(&tx, id)?;
     let dest = st
         .data_dir
@@ -1406,11 +1408,59 @@ fn attach_step(
 struct StatusQuery {
     status: Option<String>,
 }
-async fn check_list(State(st): St, Query(q): Query<StatusQuery>) -> R {
-    let status = q.status.as_deref().unwrap_or("new");
+pub(crate) fn large_allowed(st: &AppState, req: &axum::extract::Request) -> bool {
+    let path = req.uri().path();
+    if path == "/api/check/pairs" {
+        return req.method() == axum::http::Method::GET;
+    }
+    let Some((id, action)) = path
+        .strip_prefix("/api/check/pairs/")
+        .and_then(|p| p.split_once('/'))
+    else {
+        return false;
+    };
+    let Ok(id) = id.parse::<i64>() else {
+        return false;
+    };
+    let allowed = match req.method().as_str() {
+        "POST" => matches!(action, "claim" | "status" | "preview"),
+        "GET" => matches!(action, "native" | "step"),
+        _ => false,
+    };
+    allowed
+        && st
+            .conn()
+            .ok()
+            .and_then(|c| {
+                c.query_row("SELECT status='large' FROM pairs WHERE id=?1", [id], |r| {
+                    r.get::<_, bool>(0)
+                })
+                .ok()
+            })
+            .unwrap_or(false)
+}
+async fn check_claim(State(st): St, Path(id): Path<i64>, headers: HeaderMap) -> R {
+    if !authorized(st.large_check_token.as_deref(), &headers) {
+        return Err(missing());
+    }
+    let n = st.conn()?.execute("UPDATE pairs SET large_claimed_until=?1 WHERE id=?2 AND status='large' AND COALESCE(large_claimed_until,0)<=?3", params![db::now()+7200,id,db::now()]).map_err(sql)?;
+    if n == 0 {
+        return Ok(StatusCode::CONFLICT.into_response());
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: HeaderMap) -> R {
+    let large = authorized(st.large_check_token.as_deref(), &headers);
+    if large && q.status.as_deref().is_some_and(|s| s != "large") {
+        return Err(missing());
+    }
+    let status = q
+        .status
+        .as_deref()
+        .unwrap_or(if large { "large" } else { "new" });
     if !matches!(
         status,
-        "new" | "checked" | "pass" | "partial" | "fail" | "unknown"
+        "new" | "checked" | "pass" | "partial" | "fail" | "unknown" | "large"
     ) {
         return Err(bad("Choose a valid status."));
     }
@@ -1438,9 +1488,10 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>) -> R {
             v
         })
         .collect();
+    let c = st.conn()?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"pairs":pairs})),
+        Json(json!({"pairs":pairs, "versions": {"cadmpeg":db::setting(&c, "checker_cadmpeg")?, "solidcraft_cli":db::setting(&c, "checker_solidcraft_cli")?}})),
     )
         .into_response())
 }
@@ -1526,11 +1577,13 @@ struct Update {
     cadmpeg_rev: String,
     metrics: serde_json::Map<String, Value>,
     losses: Vec<String>,
+    reader: Option<String>,
+    renderer: Option<String>,
 }
 fn validate(u: &Update) -> Result<(), Error> {
     if !matches!(
         u.status.as_str(),
-        "new" | "checked" | "pass" | "partial" | "fail" | "unknown"
+        "new" | "checked" | "pass" | "partial" | "fail" | "unknown" | "large"
     ) || u.reason.chars().count() > 300
         || u.reason
             .chars()
@@ -1552,12 +1605,27 @@ fn validate(u: &Update) -> Result<(), Error> {
     Ok(())
 }
 async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Request) -> R {
+    let large = authorized(st.large_check_token.as_deref(), req.headers());
     let bytes = axum::body::to_bytes(req.into_body(), 32768)
         .await
         .map_err(|_| bad("The status body is too large."))?;
     let u: Update = serde_json::from_slice(&bytes).map_err(|_| bad("Invalid status body."))?;
     validate(&u)?;
-    let n = st.conn()?.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END WHERE id=?7",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id]).map_err(sql)?;
+    let reader = tool_line(&u.reader)?;
+    let renderer = tool_line(&u.renderer)?;
+    if large && matches!(u.status.as_str(), "large" | "new" | "checked") {
+        return Err(bad("Post a final result."));
+    }
+    let c = st.conn()?;
+    if !large {
+        if let Some(reader) = reader {
+            db::set_setting(&c, "checker_cadmpeg", reader)?;
+        }
+        if let Some(renderer) = renderer {
+            db::set_setting(&c, "checker_solidcraft_cli", renderer)?;
+        }
+    }
+    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=?8,large_claimed_until=NULL WHERE id=?7 AND (?8 IS NULL OR status='large')",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large.then_some("large")]).map_err(sql)?;
     if n == 0 {
         return Err(missing());
     }

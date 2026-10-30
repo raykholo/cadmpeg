@@ -305,10 +305,12 @@ fn dashboard_html(q: &Filters, all: &[Value], previews: &[i64]) -> String {
         ("Route", "route", &q.route),
     ] {
         let mut options: std::collections::BTreeSet<String> = match key {
-            "status" => ["new", "checked", "pass", "partial", "fail", "unknown"]
-                .into_iter()
-                .map(String::from)
-                .collect(),
+            "status" => [
+                "new", "checked", "pass", "partial", "fail", "unknown", "large",
+            ]
+            .into_iter()
+            .map(String::from)
+            .collect(),
             "consent" => ["private", "cc0"].into_iter().map(String::from).collect(),
             "route" => ["discord", "link", "portal", "bundle"]
                 .into_iter()

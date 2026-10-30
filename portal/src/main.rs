@@ -84,6 +84,7 @@ Environment (defaults in brackets):
   FH_WAKE_CMD (run with the line 'intercom: HANDLE sent a message (thread N)' on a new intercom message;
     on failure the line goes to FH_DATA/intercom-wake.queue)
   FIXTURE_BOT_TOKEN (enables the Discord bot API), FIXTURE_BOT_PING_URL (optional https started ping)
+  FIXTURE_LARGE_CHECK_TOKEN (separate secret enabling only the large pair checker API)
   FIXTURE_CHECK_TOKEN (separate secret enabling the private pair checker API)
   ANTHROPIC_API_KEY (turns on the AI helper), FH_MODEL [claude-opus-5-5], FH_EFFORT [medium]";
 
@@ -220,6 +221,9 @@ fn app_state(
         bot: web::Bot::from_env()?,
         #[cfg(test)]
         pair_inspector: None,
+        large_check_token: std::env::var("FIXTURE_LARGE_CHECK_TOKEN")
+            .ok()
+            .filter(|s| !s.is_empty()),
         check_token: std::env::var("FIXTURE_CHECK_TOKEN")
             .ok()
             .filter(|s| !s.is_empty()),

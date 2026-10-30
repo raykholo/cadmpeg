@@ -84,6 +84,11 @@ pub(super) fn received(
 }
 
 pub(super) fn status_pill(status: &str) -> String {
+    let status = if status == "large" {
+        "checking"
+    } else {
+        status
+    };
     let tone = match status {
         "pass" | "checked" | "done" | "Done" => "success",
         "fail" | "failed" | "Failed" => "danger",
@@ -125,7 +130,7 @@ fn received_html(items: &[Received]) -> String {
         let status = match item.status.as_str() {
             // "unknown": kept for the team, with no automatic check for its format.
             "new" | "received" | "unknown" => "received",
-            "unpacking" | "queued" | "checking" | "processing" => "checking",
+            "large" | "unpacking" | "queued" | "checking" | "processing" => "checking",
             "failed" | "fail" => "failed",
             _ => "checked",
         };
