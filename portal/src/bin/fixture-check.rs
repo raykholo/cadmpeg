@@ -10,7 +10,6 @@ use std::{
     os::unix::{fs::DirBuilderExt, process::ExitStatusExt},
     path::{Path, PathBuf},
     process::Stdio,
-    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -23,10 +22,6 @@ use tokio::{
 mod formats;
 
 const OUTPUT_CAP: usize = 4 * 1024 * 1024;
-// The large-file worker runs as a user unit on a shared host, without the VM unit's systemd
-// hardening, so its tools run inside bubblewrap (no network, own PID namespace, read-only root).
-// FIXTURE_CHECK_SANDBOX=off turns that off where namespaces can't be made (CI containers).
-static SANDBOX: AtomicBool = AtomicBool::new(false);
 const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
 const NOT_CHECKABLE_REASON: &str = "not checkable yet: no geometry reader for this format";
 const PNG_CAP: usize = 2 * 1024 * 1024;
@@ -58,6 +53,10 @@ struct Config {
     cap: usize,
     recheck: bool,
     large: bool,
+    // The large-file worker runs as a user unit on a shared host, without the VM unit's systemd
+    // hardening, so its tools run inside bubblewrap (no network, own PID namespace, read-only
+    // root). FIXTURE_CHECK_SANDBOX=off turns that off where namespaces can't be made (containers).
+    sandbox: bool,
 }
 fn number(name: &str, default: u64) -> Result<u64> {
     match env::var(name) {
@@ -72,12 +71,9 @@ fn number(name: &str, default: u64) -> Result<u64> {
 impl Config {
     fn load() -> Result<Self> {
         let large = env::args().any(|s| s == "--large");
-        SANDBOX.store(
-            large && env::var("FIXTURE_CHECK_SANDBOX").as_deref() != Ok("off"),
-            Ordering::Relaxed,
-        );
         Ok(Self {
             large,
+            sandbox: large && env::var("FIXTURE_CHECK_SANDBOX").as_deref() != Ok("off"),
             cadmpeg: env::var_os("FIXTURE_CADMPEG")
                 .unwrap_or_else(|| "/opt/fixture-portal/bin/cadmpeg".into())
                 .into(),
@@ -143,6 +139,7 @@ async fn bounded<R: AsyncRead + Unpin>(reader: R) -> Result<Vec<u8>> {
 }
 async fn invoke(config: &Config, cwd: &Path, args: &[&str]) -> Result<(bool, Vec<u8>)> {
     child(
+        config.sandbox,
         &config.cadmpeg,
         cwd,
         args,
@@ -153,6 +150,7 @@ async fn invoke(config: &Config, cwd: &Path, args: &[&str]) -> Result<(bool, Vec
     .await
 }
 async fn child(
+    sandbox: bool,
     executable: &Path,
     cwd: &Path,
     args: &[&str],
@@ -160,7 +158,7 @@ async fn child(
     timeout: Duration,
     renderer: bool,
 ) -> Result<(bool, Vec<u8>)> {
-    let mut cmd = if SANDBOX.load(Ordering::Relaxed) {
+    let mut cmd = if sandbox {
         let mut cmd = Command::new("bwrap");
         cmd.args([
             "--die-with-parent",
@@ -279,6 +277,7 @@ async fn snapshot(config: &Config, cwd: &Path, step: &str) -> Result<Vec<u8>> {
         Err(e) => return Err(e.into()),
     }
     let (ok, _) = child(
+        config.sandbox,
         &config.renderer,
         cwd,
         &[
@@ -345,8 +344,14 @@ async fn pair_preview(
 }
 /// A tool's own `--version` line ("cadmpeg 0.6.7", "solidcraft-cli 0.22.0"), for the record of how
 /// checks and previews were made; None when the tool won't say. Only a short plain line.
-async fn tool_version(executable: &Path, cwd: &Path, renderer: bool) -> Option<String> {
+async fn tool_version(
+    sandbox: bool,
+    executable: &Path,
+    cwd: &Path,
+    renderer: bool,
+) -> Option<String> {
     let (ok, out) = child(
+        sandbox,
         executable,
         cwd,
         &["--version"],
@@ -549,6 +554,7 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
         return Err(Error::File("convert failed".into()));
     }
     let (ok, _) = child(
+        config.sandbox,
         &config.renderer,
         cwd,
         &["eval", "measure.step", "--json-out", "eval.json"],
@@ -1245,7 +1251,7 @@ async fn run() -> Result<()> {
             DOWNLOAD_CAP
         },
     };
-    let renderer_version = tool_version(&config.renderer, &scratch.0, true).await;
+    let renderer_version = tool_version(config.sandbox, &config.renderer, &scratch.0, true).await;
     let statuses = if config.large {
         vec!["large"]
     } else if config.recheck {
@@ -1416,12 +1422,16 @@ async fn run() -> Result<()> {
                         // Record how the picture was made: the reader only for a native render.
                         let mut query = vec![("source", source.to_owned())];
                         if source == "native" {
-                            if let Some(v) = tool_version(&config.cadmpeg, &scratch.0, false).await
+                            if let Some(v) =
+                                tool_version(config.sandbox, &config.cadmpeg, &scratch.0, false)
+                                    .await
                             {
                                 query.push(("reader", v));
                             }
                         }
-                        if let Some(v) = tool_version(&config.renderer, &scratch.0, true).await {
+                        if let Some(v) =
+                            tool_version(config.sandbox, &config.renderer, &scratch.0, true).await
+                        {
                             query.push(("renderer", v));
                         }
                         let response = portal

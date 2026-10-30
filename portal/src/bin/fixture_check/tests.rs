@@ -155,31 +155,39 @@ async fn child_limits_output_and_deadlines() {
         cap: 20,
         recheck: false,
         large: false,
+        sandbox: false,
     };
     let (ok, out) = invoke(&config, &scratch.0, &["-c", "ulimit -v; ps -o ni= -p $$; test \"$PWD\" = \"$HOME\"; test \"$PWD\" = \"$TMPDIR\"; test -z \"$FIXTURE_CHECK_TOKEN_FILE\""]).await.unwrap();
     assert!(ok);
     let text = String::from_utf8(out).unwrap();
     let nums: Vec<_> = text.split_whitespace().collect();
     assert_eq!(nums, ["1228800", "10"]);
-    let (ok, net) = invoke(
-        &config,
-        &scratch.0,
-        &[
-            "-c",
-            "touch writable && ! touch ../must-not-write; readlink /proc/self/ns/net",
-        ],
-    )
-    .await
-    .unwrap();
-    assert!(ok);
-    assert!(scratch.0.join("writable").is_file());
-    assert_ne!(
-        String::from_utf8(net).unwrap().trim(),
-        fs::read_link("/proc/self/ns/net")
-            .unwrap()
-            .to_str()
-            .unwrap()
-    );
+    // The large-file worker's sandbox: the tool can write only its scratch folder and has its own
+    // network namespace. Only where bubblewrap can make namespaces (not in CI containers).
+    if bwrap_works() {
+        config.sandbox = true;
+        let (ok, net) = invoke(
+            &config,
+            &scratch.0,
+            &[
+                "-c",
+                "touch writable && ! touch ../must-not-write; readlink /proc/self/ns/net",
+            ],
+        )
+        .await
+        .unwrap();
+        assert!(ok);
+        assert!(scratch.0.join("writable").is_file());
+        assert!(!scratch.0.parent().unwrap().join("must-not-write").exists());
+        assert_ne!(
+            String::from_utf8(net).unwrap().trim(),
+            fs::read_link("/proc/self/ns/net")
+                .unwrap()
+                .to_str()
+                .unwrap()
+        );
+        config.sandbox = false;
+    }
     assert!(matches!(
         invoke(&config, &scratch.0, &["-c", "head -c 5000000 /dev/zero"]).await,
         Err(Error::File(s)) if s == "output limit"
@@ -241,6 +249,7 @@ async fn memory_failures_are_terminal() {
         cap: 20,
         recheck: false,
         large: false,
+        sandbox: false,
     };
     for script in [
         "kill -KILL $$",
@@ -465,6 +474,7 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
         cap: 20,
         recheck: false,
         large: false,
+        sandbox: false,
     };
     assert_eq!(
         preview(&config, &scratch.0, "native.prt", true)
@@ -551,6 +561,7 @@ async fn unknown_formats_never_download_or_invoke_a_reader() {
         cap: 20,
         recheck: false,
         large: false,
+        sandbox: false,
     };
     let portal = Portal {
         download_cap: DOWNLOAD_CAP,
@@ -616,6 +627,7 @@ cat "$1.json"
         cap: 20,
         recheck: false,
         large: false,
+        sandbox: false,
     };
     for (has_step, program, code) in [
         (true, "Inventor", "decode_failed"),
@@ -659,4 +671,29 @@ cat "$1.json"
             }
         }
     }
+}
+
+fn bwrap_works() -> bool {
+    let works = std::process::Command::new("bwrap")
+        .args([
+            "--unshare-net",
+            "--unshare-pid",
+            "--ro-bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "true",
+        ])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    assert!(
+        works || env::var("FIXTURE_CHECK_REQUIRE_BWRAP").as_deref() != Ok("1"),
+        "bubblewrap can't create namespaces here, and FIXTURE_CHECK_REQUIRE_BWRAP=1"
+    );
+    if !works {
+        eprintln!("SKIP sandbox: bwrap cannot create namespaces here");
+    }
+    works
 }
