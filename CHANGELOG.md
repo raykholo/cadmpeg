@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.35 — 2026-10-30
+- New, Fusion only: F29, two overlapping circles in one sketch (Ø40 at the origin and Ø12 at (0, −20)), with one region extruded 10: a the part of A outside B, b the lens, c the part of B outside A, and d all of A.
+
 ## v1.34 — 2026-10-29
 - New, Fusion only: F27, the F03a fillet (R2 on the same vertical edge) with Curvature (G2) continuity: a with Tangency Weight 0.5, b with 1.5, and c with the default weight.
 
