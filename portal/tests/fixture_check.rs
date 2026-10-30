@@ -609,6 +609,11 @@ fi
         requests.lock().unwrap().clear();
         let output = Command::new(env!("CARGO_BIN_EXE_fixture-check"))
             .args(["--large", "--recheck"])
+            // Containers (CI) can't create bubblewrap's namespaces; aurora can, and runs it sandboxed.
+            .env(
+                "FIXTURE_CHECK_SANDBOX",
+                if bwrap_works() { "on" } else { "off" },
+            )
             .env("FIXTURE_CADMPEG", &cadmpeg)
             .env("FIXTURE_SOLIDCRAFT_CLI", &renderer)
             .env("FIXTURE_CHECK_URL", format!("http://{addr}"))
@@ -670,4 +675,28 @@ fi
         .to_string_lossy()
         .starts_with("fixture-check-")));
     fs::remove_dir_all(root).unwrap();
+}
+
+fn bwrap_works() -> bool {
+    let works = std::process::Command::new("bwrap")
+        .args([
+            "--unshare-net",
+            "--unshare-pid",
+            "--ro-bind",
+            "/",
+            "/",
+            "--proc",
+            "/proc",
+            "true",
+        ])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !works && std::env::var("FIXTURE_CHECK_REQUIRE_BWRAP").as_deref() == Ok("1") {
+        panic!("bubblewrap can't create namespaces here, and FIXTURE_CHECK_REQUIRE_BWRAP=1");
+    }
+    if !works {
+        eprintln!("SKIP sandbox: bwrap cannot create namespaces here; running --large unsandboxed");
+    }
+    works
 }

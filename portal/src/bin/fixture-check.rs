@@ -10,6 +10,7 @@ use std::{
     os::unix::{fs::DirBuilderExt, process::ExitStatusExt},
     path::{Path, PathBuf},
     process::Stdio,
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 use tokio::{
@@ -22,6 +23,10 @@ use tokio::{
 mod formats;
 
 const OUTPUT_CAP: usize = 4 * 1024 * 1024;
+// The large-file worker runs as a user unit on a shared host, without the VM unit's systemd
+// hardening, so its tools run inside bubblewrap (no network, own PID namespace, read-only root).
+// FIXTURE_CHECK_SANDBOX=off turns that off where namespaces can't be made (CI containers).
+static SANDBOX: AtomicBool = AtomicBool::new(false);
 const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
 const NOT_CHECKABLE_REASON: &str = "not checkable yet: no geometry reader for this format";
 const PNG_CAP: usize = 2 * 1024 * 1024;
@@ -67,6 +72,10 @@ fn number(name: &str, default: u64) -> Result<u64> {
 impl Config {
     fn load() -> Result<Self> {
         let large = env::args().any(|s| s == "--large");
+        SANDBOX.store(
+            large && env::var("FIXTURE_CHECK_SANDBOX").as_deref() != Ok("off"),
+            Ordering::Relaxed,
+        );
         Ok(Self {
             large,
             cadmpeg: env::var_os("FIXTURE_CADMPEG")
@@ -151,36 +160,41 @@ async fn child(
     timeout: Duration,
     renderer: bool,
 ) -> Result<(bool, Vec<u8>)> {
-    let mut cmd = Command::new("bwrap");
-    cmd.args([
-        "--die-with-parent",
-        "--unshare-net",
-        "--unshare-pid",
-        "--ro-bind",
-        "/",
-        "/",
-        "--dev",
-        "/dev",
-        "--proc",
-        "/proc",
-        "--bind",
-    ])
-    .arg(cwd)
-    .arg(cwd)
-    .arg("--chdir")
-    .arg(cwd)
-    .arg("--")
-    .arg(executable)
-    .args(args)
-    .current_dir(cwd)
-    .env_clear()
-    .env("PATH", "/usr/bin:/bin")
-    .env("HOME", cwd)
-    .env("TMPDIR", cwd)
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .kill_on_drop(true);
+    let mut cmd = if SANDBOX.load(Ordering::Relaxed) {
+        let mut cmd = Command::new("bwrap");
+        cmd.args([
+            "--die-with-parent",
+            "--unshare-net",
+            "--unshare-pid",
+            "--ro-bind",
+            "/",
+            "/",
+            "--dev",
+            "/dev",
+            "--proc",
+            "/proc",
+            "--bind",
+        ])
+        .arg(cwd)
+        .arg(cwd)
+        .arg("--chdir")
+        .arg(cwd)
+        .arg("--")
+        .arg(executable);
+        cmd
+    } else {
+        Command::new(executable)
+    };
+    cmd.args(args)
+        .current_dir(cwd)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", cwd)
+        .env("TMPDIR", cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     if renderer {
         cmd.env("SOLIDCRAFT_GPU", "cpu");
     }
