@@ -101,6 +101,32 @@ pub(crate) fn run_sandboxed(
     prog: &Path,
     args: &[&str],
 ) -> (bool, String) {
+    match sandboxed_output(work, timeout, prog, args) {
+        Ok(o) => {
+            let mut text = String::from_utf8_lossy(&o.stdout).to_string();
+            text.push_str(&String::from_utf8_lossy(&o.stderr));
+            if text.len() > 20_000 {
+                let mut cut = 20_000;
+                while !text.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                text.truncate(cut);
+                text.push_str("\n…(cut)");
+            }
+            (o.status.success(), text)
+        }
+        Err(e) => (false, format!("could not start {}: {e}", prog.display())),
+    }
+}
+
+/// Runs `prog` in the same sandbox and returns its stdout and stderr apart and whole, for a
+/// caller that parses stdout (a log line on stderr, or a long report, must not break it).
+pub(crate) fn sandboxed_output(
+    work: &Path,
+    timeout: u32,
+    prog: &Path,
+    args: &[&str],
+) -> std::io::Result<std::process::Output> {
     let w = work.to_string_lossy().to_string();
     let mut cmd = Command::new("timeout");
     cmd.arg("--kill-after=5")
@@ -133,22 +159,7 @@ pub(crate) fn run_sandboxed(
         .args(["--unshare-all", "--die-with-parent", "--new-session"])
         .arg(prog)
         .args(args);
-    match cmd.output() {
-        Ok(o) => {
-            let mut text = String::from_utf8_lossy(&o.stdout).to_string();
-            text.push_str(&String::from_utf8_lossy(&o.stderr));
-            if text.len() > 20_000 {
-                let mut cut = 20_000;
-                while !text.is_char_boundary(cut) {
-                    cut -= 1;
-                }
-                text.truncate(cut);
-                text.push_str("\n…(cut)");
-            }
-            (o.status.success(), text)
-        }
-        Err(e) => (false, format!("could not start {}: {e}", prog.display())),
-    }
+    cmd.output()
 }
 
 fn measure(eval: &Value) -> Option<Measured> {
@@ -435,6 +446,42 @@ fn bbox_same(a: &Measured, b: &Measured) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The upload check parses `cadmpeg inspect --json` from stdout: a report far past the log
+    /// cap (a 264 KB one refused a real STEP) and a line on stderr must both leave it whole.
+    #[test]
+    fn sandboxed_output_keeps_long_stdout_whole_and_apart_from_stderr() {
+        let probe = Command::new("bwrap")
+            .args(["--ro-bind", "/", "/", "--unshare-all", "true"])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !probe {
+            assert!(
+                std::env::var("FIXTURE_CHECK_REQUIRE_BWRAP").as_deref() != Ok("1"),
+                "bubblewrap can't create namespaces here, and FIXTURE_CHECK_REQUIRE_BWRAP=1"
+            );
+            eprintln!("SKIP sandbox: bwrap cannot create namespaces here");
+            return;
+        }
+        let work = std::env::temp_dir().join(format!("sandboxed-output-{}", std::process::id()));
+        std::fs::create_dir_all(&work).unwrap();
+        let o = sandboxed_output(
+            &work,
+            30,
+            Path::new("/bin/sh"),
+            &[
+                "-c",
+                "head -c 300000 /dev/zero | tr '\\0' x; echo warning >&2",
+            ],
+        )
+        .unwrap();
+        std::fs::remove_dir_all(&work).unwrap();
+        assert!(o.status.success());
+        assert_eq!(o.stdout.len(), 300_000);
+        assert!(o.stdout.iter().all(|b| *b == b'x'));
+        assert_eq!(o.stderr, b"warning\n");
+    }
 
     /// A twin that must differ from its base file can't be told apart when the recipe expects
     /// the same volume and box for both; a correct file would read as "identical to your …a".

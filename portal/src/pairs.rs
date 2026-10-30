@@ -731,17 +731,20 @@ pub(crate) fn inspect(
         };
     }
     let work = path.parent().ok_or_else(|| bad(RULE))?;
-    let (ok, text) = check::run_sandboxed(
+    // stdout alone and whole: a large STEP's report runs to hundreds of KB.
+    let out = check::sandboxed_output(
         work,
         60,
         &prog,
         &["inspect", "--json", path.to_str().ok_or_else(|| bad(RULE))?],
-    );
-    if !ok {
+    )
+    .map_err(|_| bad("The CAD format could not be verified."))?;
+    if !out.status.success() {
         return Err(bad("The CAD format could not be verified."));
     }
     reported(
-        &serde_json::from_str(&text).map_err(|_| bad("The CAD format could not be verified."))?,
+        &serde_json::from_slice(&out.stdout)
+            .map_err(|_| bad("The CAD format could not be verified."))?,
         &ext,
     )
 }
