@@ -1,0 +1,26 @@
+# Tests on every pull request push and every push to main, on the Dutchman org's runner
+# (dutchman-omv; server-setup forge-ci/runners/omv/). Push first, let this test it.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: dutchman-rust   # rust:1-bookworm (stable Rust + gcc for rusqlite's bundled SQLite)
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: "2"    # a cold compile under the runner's 3 GB cap
+      CARGO_TERM_COLOR: never
+    steps:
+      # The image has no Node, so actions/checkout cannot run in it: plain git, the event's own ref.
+      - name: checkout
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" \
+            fetch -q --depth 50 "${{ github.server_url }}/${{ github.repository }}.git" "+${{ github.ref }}:refs/remotes/ci/head"
+          git checkout -q --detach "${{ github.sha }}"
+          git log --oneline -1
+      # From the root: the tests read recipes.html and expect.json there.
+      - name: cargo test
+        run: cargo test --manifest-path portal/Cargo.toml
