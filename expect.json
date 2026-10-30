@@ -4628,6 +4628,122 @@
     ]
    ],
    "manual": "A Curvature (G2) fillet's shape depends on the app, so we compare the volume by hand (a little under the R2 fillet of F03a, 5991.42 mm³)."
+  },
+  "F29a": {
+   "volume": 12036.97,
+   "bbox": [
+    [
+     -20,
+     -19.1,
+     0
+    ],
+    [
+     20,
+     20,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 529.41,
+     "text": "This is the lens where the circles overlap, the region(s) for F29b. Edit the Extrude, select only the region(s) F29a asks for, and save again."
+    },
+    {
+     "volume": 601.57,
+     "text": "This is the part of circle B outside circle A (a small crescent), the region(s) for F29c. Edit the Extrude, select only the region(s) F29a asks for, and save again."
+    },
+    {
+     "volume": 12566.37,
+     "text": "This is the whole of circle A (the notch region and the lens), the region(s) for F29d. Edit the Extrude, select only the region(s) F29a asks for, and save again."
+    }
+   ]
+  },
+  "F29b": {
+   "volume": 529.41,
+   "bbox": [
+    [
+     -5.932,
+     -20,
+     0
+    ],
+    [
+     5.932,
+     -14,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 12036.97,
+     "text": "This is the part of circle A outside circle B (a 40 mm disk with a notch), the region(s) for F29a. Edit the Extrude, select only the region(s) F29b asks for, and save again."
+    },
+    {
+     "volume": 601.57,
+     "text": "This is the part of circle B outside circle A (a small crescent), the region(s) for F29c. Edit the Extrude, select only the region(s) F29b asks for, and save again."
+    },
+    {
+     "volume": 12566.37,
+     "text": "This is the whole of circle A (the notch region and the lens), the region(s) for F29d. Edit the Extrude, select only the region(s) F29b asks for, and save again."
+    }
+   ]
+  },
+  "F29c": {
+   "volume": 601.57,
+   "bbox": [
+    [
+     -6,
+     -26,
+     0
+    ],
+    [
+     6,
+     -19.1,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 12036.97,
+     "text": "This is the part of circle A outside circle B (a 40 mm disk with a notch), the region(s) for F29a. Edit the Extrude, select only the region(s) F29c asks for, and save again."
+    },
+    {
+     "volume": 529.41,
+     "text": "This is the lens where the circles overlap, the region(s) for F29b. Edit the Extrude, select only the region(s) F29c asks for, and save again."
+    },
+    {
+     "volume": 12566.37,
+     "text": "This is the whole of circle A (the notch region and the lens), the region(s) for F29d. Edit the Extrude, select only the region(s) F29c asks for, and save again."
+    }
+   ]
+  },
+  "F29d": {
+   "volume": 12566.37,
+   "bbox": [
+    [
+     -20,
+     -20,
+     0
+    ],
+    [
+     20,
+     20,
+     10
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 12036.97,
+     "text": "This is the part of circle A outside circle B (a 40 mm disk with a notch), the region(s) for F29a. Edit the Extrude, select only the region(s) F29d asks for, and save again."
+    },
+    {
+     "volume": 529.41,
+     "text": "This is the lens where the circles overlap, the region(s) for F29b. Edit the Extrude, select only the region(s) F29d asks for, and save again."
+    },
+    {
+     "volume": 601.57,
+     "text": "This is the part of circle B outside circle A (a small crescent), the region(s) for F29c. Edit the Extrude, select only the region(s) F29d asks for, and save again."
+    }
+   ]
   }
  },
  "revisions": {
