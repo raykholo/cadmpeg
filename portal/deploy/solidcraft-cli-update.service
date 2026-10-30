@@ -1,0 +1,26 @@
+[Unit]
+Description=Move the checker's solidcraft-cli to SolidCraft's latest release
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# The owner of /opt/fixture-portal/bin.
+User=ray
+StateDirectory=solidcraft-cli-update
+StateDirectoryMode=0755
+ExecStart=/opt/fixture-portal/portal/deploy/solidcraft-cli-update.sh
+# A new CLI: check the failed and partial pairs again with it.
+ExecStartPost=+/bin/sh -c 'if [ -e /var/lib/solidcraft-cli-update/recheck ]; then rm -f /var/lib/solidcraft-cli-update/recheck; systemctl start --no-block fixture-check-recheck.service; fi'
+TimeoutStartSec=30min
+Nice=10
+CPUQuota=50%
+MemoryHigh=1G
+MemoryMax=1500M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/opt/fixture-portal/bin
+UMask=0022

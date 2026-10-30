@@ -1,0 +1,99 @@
+#!/bin/bash
+# Keeps the checker's solidcraft-cli on SolidCraft's latest release (solidcraft-cli-update.timer).
+# A release is installed only if its tarball matches the release's SHA256SUMS.txt and it measures
+# the reference files in cli-smoke/ exactly as baseline.json says (bodies, faces, volume, box: what
+# the checker reads). Otherwise the current CLI stays and the reason is in $STATE/status. The
+# previous CLI is kept beside it as solidcraft-cli.<version>. A new install leaves $STATE/recheck
+# for the unit to start fixture-check-recheck.
+set -euo pipefail
+
+BIN=${SC_BIN_DIR:-/opt/fixture-portal/bin}
+SMOKE=${SC_SMOKE_DIR:-/opt/fixture-portal/portal/deploy/cli-smoke}
+STATE=${STATE_DIRECTORY:-/var/lib/solidcraft-cli-update}
+API=${SC_RELEASES_API:-https://api.github.com/repos/tangency-labs/solidcraft/releases/latest}
+KEEP=3
+
+say() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >"$STATE/status"; echo "$*"; }
+
+work=$(mktemp -d "$STATE/work.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+etag=$(cat "$STATE/etag" 2>/dev/null || true)
+code=$(curl -sS -m 60 -o "$work/latest.json" -D "$work/headers" -w '%{http_code}' \
+	-H 'Accept: application/vnd.github+json' ${etag:+-H "If-None-Match: $etag"} "$API") || code=000
+case $code in
+304) exit 0 ;;
+200) ;;
+*) say "error: the releases API answered $code"; exit 1 ;;
+esac
+new_etag=$(sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' "$work/headers" | tr -d '\r')
+done_with_release() { [[ -n $new_etag ]] && printf '%s\n' "$new_etag" >"$STATE/etag"; return 0; }
+
+tag=$(jq -r '.tag_name // ""' "$work/latest.json")
+if [[ $(jq -r '.draft or .prerelease' "$work/latest.json") != false || ! $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+	say "skipped ${tag:-a release without a tag}: not a plain release"
+	done_with_release
+	exit 0
+fi
+ver=${BASH_REMATCH[1]}
+cur=$("$BIN/solidcraft-cli" --version 2>/dev/null | awk 'NR == 1 { print $2 }') || cur=""
+if [[ -n $cur && $(printf '%s\n%s\n' "$cur" "$ver" | sort -V | tail -1) == "$cur" ]]; then
+	say "up to date: $cur (latest release $ver)"
+	done_with_release
+	exit 0
+fi
+
+# A release that failed the reference check is tried again only when the baseline changes.
+key="$tag $(sha256sum "$SMOKE/baseline.json" | cut -d' ' -f1)"
+if [[ $(cat "$STATE/rejected" 2>/dev/null || true) == "$key" ]]; then
+	done_with_release
+	exit 0
+fi
+
+asset() { jq -r --arg n "$1" '.assets[] | select(.name == $n) | .browser_download_url' "$work/latest.json"; }
+tarball=solidcraft-$ver-linux-x86_64.tar.gz
+url=$(asset "$tarball")
+sums=$(asset SHA256SUMS.txt)
+if [[ -z $url || -z $sums ]]; then
+	say "skipped $ver: the release has no $tarball or SHA256SUMS.txt"
+	done_with_release
+	exit 0
+fi
+curl -fsSL -m 600 -o "$work/$tarball" "$url"
+curl -fsSL -m 60 -o "$work/SHA256SUMS.txt" "$sums"
+if ! (cd "$work" && grep -E "^[0-9a-f]{64} [ *]$tarball\$" SHA256SUMS.txt | sha256sum -c --status -); then
+	say "kept ${cur:-none}: $tarball doesn't match the release's SHA256SUMS.txt"
+	exit 1
+fi
+tar -xzf "$work/$tarball" -C "$work" "solidcraft-$ver-linux-x86_64/bin/solidcraft-cli"
+cli=$work/solidcraft-$ver-linux-x86_64/bin/solidcraft-cli
+if [[ $("$cli" --version 2>/dev/null | head -1) != "solidcraft-cli $ver" ]]; then
+	say "kept ${cur:-none}: the $ver CLI doesn't start or reports another version"
+	exit 1
+fi
+
+mkdir "$work/eval"
+for f in "$SMOKE"/*.step; do
+	name=$(basename "$f" .step)
+	(cd "$work" && timeout 300 "$cli" eval "$f" --json-out "$work/eval/$name.json" >/dev/null 2>&1) || true
+done
+if ! diff=$(python3 "$SMOKE/compare.py" "$SMOKE/baseline.json" "$work/eval"); then
+	printf '%s\n' "$key" >"$STATE/rejected"
+	say "kept ${cur:-none}: $ver measures the reference files differently: $(echo "$diff" | head -5 | paste -sd ';' -)"
+	done_with_release
+	exit 1
+fi
+
+install -m 755 "$cli" "$BIN/solidcraft-cli.new"
+if [[ -n $cur && ! -e $BIN/solidcraft-cli.$cur ]]; then
+	cp -p "$BIN/solidcraft-cli" "$BIN/solidcraft-cli.$cur"
+fi
+mv -f "$BIN/solidcraft-cli.new" "$BIN/solidcraft-cli"
+echo "solidcraft v$ver release (GitHub, SHA256SUMS checked, reference files match; installed by solidcraft-cli-update)${cur:+; previous $cur kept as solidcraft-cli.$cur}" >"$BIN/solidcraft-cli.VERSION"
+# Keep the newest few previous versions.
+find "$BIN" -maxdepth 1 -name 'solidcraft-cli.[0-9]*' -printf '%f\n' | sort -V | head -n -$KEEP |
+	while read -r old; do rm -f -- "$BIN/$old"; done
+rm -f "$STATE/rejected"
+touch "$STATE/recheck"
+say "installed $ver${cur:+ (was $cur)}"
+done_with_release
