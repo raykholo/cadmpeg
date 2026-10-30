@@ -13,9 +13,15 @@ server runs from a checkout of this repo.
   `bwrap --ro-bind / / true`; it must print nothing.
 - The decoders the automatic check runs, in `/opt/fixture-portal/bin/`, each with a `.VERSION` note
   saying where it came from. A binary must match the VM's glibc (2.41 on Debian 13) or be older:
-  - `solidcraft-cli`: install version **0.22.0** at `/opt/fixture-portal/bin/solidcraft-cli`
-    for checker previews, from SolidCraft's GitHub release tarball (`solidcraft-X-linux-x86_64.tar.gz`,
-    built for glibc 2.35); check it against the release's `SHA256SUMS.txt`.
+  - `solidcraft-cli`: kept on SolidCraft's latest release by `solidcraft-cli-update.timer`
+    (hourly; `portal/deploy/solidcraft-cli-update.sh`). It takes the release tarball
+    (`solidcraft-X-linux-x86_64.tar.gz`, built for glibc 2.35), checks it against the release's
+    `SHA256SUMS.txt`, and installs it only if it measures the reference files in
+    `portal/deploy/cli-smoke/` exactly as `baseline.json` says (bodies, faces, volume, box). The
+    previous CLI stays beside it as `solidcraft-cli.<version>` (the newest three are kept), and a
+    new install starts `fixture-check-recheck`. The last outcome is in
+    `/var/lib/solidcraft-cli-update/status`; a release that measures differently is not installed
+    until `baseline.json` changes (update it in a PR, then `deploy.sh --assets` syncs it).
   - `cadmpeg`: the VM currently has 0.6.6 at `66550bbc598e`, with STEP, IGES, ACIS, and Creo View support.
     For updates, use its GitHub release binary (`cadmpeg-x86_64-unknown-linux-gnu.tar.xz`) when the
     fixes we need are released; otherwise main, built on aurora in a Debian 13 container
