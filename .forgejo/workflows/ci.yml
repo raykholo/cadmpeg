@@ -1,5 +1,5 @@
-# Tests on every pull request push and every push to main, on the SolidCraft org's runner
-# (solidcraft-omv; server-setup forge-ci/runners/omv/). Push first, let this test it.
+# Tests on every pull request push and every push to main, on the Dutchman org's runner
+# (dutchman-omv; server-setup forge-ci/runners/omv/). Push first, let this test it.
 name: ci
 on:
   push:
@@ -7,7 +7,7 @@ on:
   pull_request:
 jobs:
   test:
-    runs-on: solidcraft-rust   # rust:1-bookworm (stable Rust + gcc for rusqlite's bundled SQLite)
+    runs-on: dutchman-rust   # rust:1-bookworm (stable Rust + gcc for rusqlite's bundled SQLite)
     timeout-minutes: 30
     env:
       CARGO_BUILD_JOBS: "2"    # a cold compile under the runner's 3 GB cap
