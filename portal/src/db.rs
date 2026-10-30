@@ -17,7 +17,7 @@ pub fn now() -> i64 {
 }
 
 // Rebuild without renaming the old table, so pair_files keeps its foreign key to pairs.
-fn migrate_pair_unknown(c: &Connection) -> Res<()> {
+fn migrate_pair_statuses(c: &Connection) -> Res<()> {
     let schema = |c: &Connection| {
         c.query_row(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='pairs'",
@@ -26,7 +26,7 @@ fn migrate_pair_unknown(c: &Connection) -> Res<()> {
         )
         .map_err(e)
     };
-    if schema(c)?.contains("'unknown'") {
+    if schema(c)?.contains("'large'") {
         return Ok(());
     }
     c.execute_batch("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE;")
@@ -34,19 +34,25 @@ fn migrate_pair_unknown(c: &Connection) -> Res<()> {
     let result = (|| {
         // Another portal copy may have migrated while this connection waited for the lock.
         let old = schema(c)?;
-        if !old.contains("'unknown'") {
+        if !old.contains("'large'") {
+            c.execute_batch("DROP VIEW IF EXISTS discord_storage;")
+                .map_err(e)?;
             let indexes = c.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='pairs' AND sql IS NOT NULL")
                 .map_err(e)?.query_map([], |r| r.get::<_, String>(0)).map_err(e)?
                 .collect::<Result<Vec<_>, _>>().map_err(e)?;
-            let new = old.replacen("pairs", "pairs_unknown_migration", 1).replace(
-                "'new','checked','pass','partial','fail'",
-                "'new','checked','pass','partial','fail','unknown'",
-            );
+            let old = if old.contains("'unknown'") {
+                old
+            } else {
+                old.replace("'fail'", "'fail','unknown'")
+            };
+            let new = old
+                .replacen("pairs", "pairs_status_migration", 1)
+                .replace("'fail'", "'fail','large'");
             c.execute_batch(&new).map_err(e)?;
             c.execute_batch(
-                "INSERT INTO pairs_unknown_migration SELECT * FROM pairs;
+                "INSERT INTO pairs_status_migration SELECT * FROM pairs;
                 DROP TABLE pairs;
-                ALTER TABLE pairs_unknown_migration RENAME TO pairs;",
+                ALTER TABLE pairs_status_migration RENAME TO pairs;",
             )
             .map_err(e)?;
             for index in indexes {
@@ -122,7 +128,7 @@ pub fn open(path: &Path) -> Res<Connection> {
           step_sha256 TEXT, step_size INTEGER,
           consent TEXT NOT NULL DEFAULT 'private' CHECK(consent IN ('private','cc0')),
           note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new'
-            CHECK(status IN ('new','checked','pass','partial','fail','unknown')),
+            CHECK(status IN ('new','checked','pass','partial','fail','unknown','large')),
           reason TEXT, cadmpeg_rev TEXT, metrics TEXT, losses TEXT,
           created INTEGER NOT NULL, updated INTEGER NOT NULL,
           CHECK((source='portal' AND volunteer_id IS NOT NULL AND discord_user_id IS NULL)
@@ -303,6 +309,8 @@ pub fn open(path: &Path) -> Res<Connection> {
         ("preview_reader", "TEXT"),
         ("preview_renderer", "TEXT"),
         ("checked_at", "INTEGER"),
+        ("checked_on", "TEXT"),
+        ("large_claimed_until", "INTEGER"),
         ("discord_username", "TEXT"),
         ("discord_display_name", "TEXT"),
     ] {
@@ -321,7 +329,17 @@ pub fn open(path: &Path) -> Res<Connection> {
             }
         }
     }
-    migrate_pair_unknown(&c)?;
+    migrate_pair_statuses(&c)?;
+    if setting(&c, "large_pairs_migrated")?.is_none() {
+        c.execute_batch(
+            "BEGIN IMMEDIATE;
+            UPDATE pairs SET status='large',reason='waiting for the large-file worker'
+            WHERE status='fail' AND reason IN ('timed out 3 times','too large to check here');
+            INSERT OR REPLACE INTO settings(key,value) VALUES('large_pairs_migrated','1');
+            COMMIT;",
+        )
+        .map_err(e)?;
+    }
     c.execute_batch("CREATE TABLE IF NOT EXISTS fetches(
         id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL,
         discord_user_id TEXT NOT NULL, discord_username TEXT NOT NULL,
@@ -1606,8 +1624,8 @@ mod pair_format_tests {
             CREATE TABLE pair_files(pair_id INTEGER REFERENCES pairs(id));
             INSERT INTO pairs VALUES(7,'pass','Future CAD');
             INSERT INTO pair_files VALUES(7);").unwrap();
-        migrate_pair_unknown(&c).unwrap();
-        migrate_pair_unknown(&c).unwrap();
+        migrate_pair_statuses(&c).unwrap();
+        migrate_pair_statuses(&c).unwrap();
         c.execute("UPDATE pairs SET status='unknown' WHERE id=7", [])
             .unwrap();
         assert_eq!(

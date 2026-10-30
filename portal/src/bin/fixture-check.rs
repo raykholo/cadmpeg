@@ -52,6 +52,7 @@ struct Config {
     memory: u64,
     cap: usize,
     recheck: bool,
+    large: bool,
 }
 fn number(name: &str, default: u64) -> Result<u64> {
     match env::var(name) {
@@ -65,7 +66,9 @@ fn number(name: &str, default: u64) -> Result<u64> {
 }
 impl Config {
     fn load() -> Result<Self> {
+        let large = env::args().any(|s| s == "--large");
         Ok(Self {
+            large,
             cadmpeg: env::var_os("FIXTURE_CADMPEG")
                 .unwrap_or_else(|| "/opt/fixture-portal/bin/cadmpeg".into())
                 .into(),
@@ -78,8 +81,18 @@ impl Config {
             state: env::var_os("FIXTURE_CHECK_STATE")
                 .unwrap_or_else(|| "/var/lib/fixture-check".into())
                 .into(),
-            timeout: Duration::from_secs(number("FIXTURE_CHECK_TIMEOUT_SECS", 300)?),
-            memory: number("FIXTURE_CHECK_MEMORY_BYTES", 1200 * 1024 * 1024)?,
+            timeout: Duration::from_secs(number(
+                "FIXTURE_CHECK_TIMEOUT_SECS",
+                if large { 3600 } else { 300 },
+            )?),
+            memory: number(
+                "FIXTURE_CHECK_MEMORY_BYTES",
+                if large {
+                    16 * 1024 * 1024 * 1024
+                } else {
+                    1200 * 1024 * 1024
+                },
+            )?,
             cap: number("FIXTURE_CHECK_CAP", 20)?.min(1000) as usize,
             recheck: env::args().any(|s| s == "--recheck"),
         })
@@ -138,17 +151,36 @@ async fn child(
     timeout: Duration,
     renderer: bool,
 ) -> Result<(bool, Vec<u8>)> {
-    let mut cmd = Command::new(executable);
-    cmd.args(args)
-        .current_dir(cwd)
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .env("HOME", cwd)
-        .env("TMPDIR", cwd)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    let mut cmd = Command::new("bwrap");
+    cmd.args([
+        "--die-with-parent",
+        "--unshare-net",
+        "--unshare-pid",
+        "--ro-bind",
+        "/",
+        "/",
+        "--dev",
+        "/dev",
+        "--proc",
+        "/proc",
+        "--bind",
+    ])
+    .arg(cwd)
+    .arg(cwd)
+    .arg("--chdir")
+    .arg(cwd)
+    .arg("--")
+    .arg(executable)
+    .args(args)
+    .current_dir(cwd)
+    .env_clear()
+    .env("PATH", "/usr/bin:/bin")
+    .env("HOME", cwd)
+    .env("TMPDIR", cwd)
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
     if renderer {
         cmd.env("SOLIDCRAFT_GPU", "cpu");
     }
@@ -194,10 +226,10 @@ async fn child(
     }
     let _ = child.wait().await;
     let (status, out, err) = result.map_err(|_| Error::Retry("timeout"))??;
-    if matches!(
-        status.signal(),
-        Some(libc::SIGKILL | libc::SIGXCPU | libc::SIGABRT | libc::SIGSEGV)
-    ) {
+    if [libc::SIGKILL, libc::SIGXCPU, libc::SIGABRT, libc::SIGSEGV]
+        .iter()
+        .any(|signal| status.signal() == Some(*signal) || status.code() == Some(128 + signal))
+    {
         return Err(Error::File("too large to check here".into()));
     }
     if !status.success() && allocation_failure(&out, &err) {
@@ -248,8 +280,16 @@ async fn snapshot(config: &Config, cwd: &Path, step: &str) -> Result<Vec<u8>> {
             "iso",
             "--no-grid",
         ],
-        2 * 1024 * 1024 * 1024,
-        Duration::from_secs(120),
+        if config.large {
+            config.memory
+        } else {
+            2 * 1024 * 1024 * 1024
+        },
+        if config.large {
+            config.timeout
+        } else {
+            Duration::from_secs(120)
+        },
         true,
     )
     .await?;
@@ -290,7 +330,7 @@ async fn pair_preview(
     Err(native_error)
 }
 /// A tool's own `--version` line ("cadmpeg 0.6.7", "solidcraft-cli 0.22.0"), for the record of how
-/// a preview was made; None when the tool won't say. Never anything but a short plain line.
+/// checks and previews were made; None when the tool won't say. Only a short plain line.
 async fn tool_version(executable: &Path, cwd: &Path, renderer: bool) -> Option<String> {
     let (ok, out) = child(
         executable,
@@ -478,15 +518,82 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
     {
         return Err(refusal(&check));
     }
-    let (ok, bytes) = invoke(config, cwd, &["measure", "--json", file]).await?;
-    let measure = json(&bytes)?;
-    if !ok || measure["status"] == "refused" {
-        return Err(refusal(&measure));
+    for name in ["measure.step", "eval.json"] {
+        match fs::remove_file(cwd.join(name)) {
+            Ok(()) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
     }
+    let (ok, _) = invoke(
+        config,
+        cwd,
+        &["convert", file, "-o", "measure.step", "--allow-errors"],
+    )
+    .await?;
+    if !ok {
+        return Err(Error::File("convert failed".into()));
+    }
+    let (ok, _) = child(
+        &config.renderer,
+        cwd,
+        &["eval", "measure.step", "--json-out", "eval.json"],
+        config.memory.max(2 * 1024 * 1024 * 1024),
+        config.timeout,
+        true,
+    )
+    .await?;
+    if !ok {
+        return Err(Error::File("eval failed".into()));
+    }
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(
+            fs::File::open(cwd.join("eval.json"))?,
+            (OUTPUT_CAP + 1) as u64,
+        ),
+        &mut bytes,
+    )?;
+    if bytes.len() > OUTPUT_CAP {
+        return Err(Error::File("output limit".into()));
+    }
+    let measure = eval_measure(&json(&bytes)?)?;
     let mut a = parse(&check, &measure)?;
     a.seconds = start.elapsed().as_secs_f64();
     Ok(a)
 }
+fn eval_measure(eval: &Value) -> Result<Value> {
+    let invalid = || Error::File("eval invalid_json".into());
+    let bodies = eval["bodies"].as_array().ok_or_else(invalid)?;
+    let mut faces = 0_u64;
+    let mut volume = Some(0.);
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    for body in bodies {
+        faces = faces
+            .checked_add(body["faces"].as_u64().ok_or_else(invalid)?)
+            .ok_or_else(invalid)?;
+        volume = volume
+            .zip(finite(&body["volume_mm3"]))
+            .map(|(a, b)| a + b)
+            .filter(|n| n.is_finite());
+        for i in 0..3 {
+            let lo = finite(&body["bbox"]["min"][i]).ok_or_else(invalid)?;
+            let hi = finite(&body["bbox"]["max"][i]).ok_or_else(invalid)?;
+            if hi < lo {
+                return Err(invalid());
+            }
+            min[i] = min[i].min(lo);
+            max[i] = max[i].max(hi);
+        }
+    }
+    Ok(serde_json::json!({"measure":{"document":{
+        "bodies":bodies.len(),"faces":faces,
+        "closed_volume":volume.map(|v| serde_json::json!({"status":"measured","value":v})),
+        "bbox":if bodies.is_empty() { Value::Null } else { serde_json::json!({"status":"measured","min":min,"max":max}) }
+    }}}))
+}
+
 // cadmpeg counts exact topology separately from tessellations. FACETED_BREP is
 // decoded as an ordinary Solid, without a distinguishing loss or measurement kind.
 // Only for that missing distinction (or a refusal without counts), inspect names.
@@ -630,10 +737,14 @@ struct Report {
     cadmpeg_rev: String,
     metrics: BTreeMap<String, f64>,
     losses: BTreeSet<String>,
+    reader: Option<String>,
+    renderer: Option<String>,
 }
 impl Report {
     fn new(status: &str, reason: &str, rev: &str) -> Self {
         Self {
+            reader: None,
+            renderer: None,
             status: status.into(),
             reason: reason.chars().take(300).collect(),
             cadmpeg_rev: rev.into(),
@@ -765,7 +876,17 @@ impl RetryState {
         } else {
             format!("requeued {count}/3: {class}")
         };
-        let mut report = Report::new(if count == 3 { "fail" } else { "new" }, &reason, rev);
+        let mut report = Report::new(
+            if count == 3 && class == "timeout" {
+                "large"
+            } else if count == 3 {
+                "fail"
+            } else {
+                "new"
+            },
+            &reason,
+            rev,
+        );
         report.metrics.insert("requeues".into(), count.into());
         Ok(report)
     }
@@ -773,11 +894,19 @@ impl RetryState {
 #[derive(Deserialize)]
 struct Pairs {
     pairs: Vec<Pair>,
+    #[serde(default)]
+    versions: Versions,
+}
+#[derive(Default, Deserialize)]
+struct Versions {
+    cadmpeg: Option<String>,
+    solidcraft_cli: Option<String>,
 }
 struct Portal {
     client: Client,
     base: String,
     token: String,
+    download_cap: u64,
 }
 impl Portal {
     async fn get(&self, path: &str) -> Result<Response> {
@@ -820,7 +949,7 @@ impl Portal {
         let mut size = 0;
         while let Some(chunk) = response.chunk().await? {
             size += chunk.len() as u64;
-            if size > DOWNLOAD_CAP || expected_size.is_some_and(|n| size > n) {
+            if size > self.download_cap || expected_size.is_some_and(|n| size > n) {
                 return Err(Error::File("download mismatch".into()));
             }
             sha.update(&chunk);
@@ -975,6 +1104,14 @@ fn pair_line(id: u64, report: &Report, elapsed: Duration, preview: &str) -> Stri
         elapsed.as_secs_f64()
     )
 }
+async fn deliver(portal: &Portal, id: u64, report: &Report) -> Result<()> {
+    for _ in 0..3 {
+        if portal.post(id, report).await.is_ok() {
+            return Ok(());
+        }
+    }
+    Err(Error::Retry("status delivery"))
+}
 async fn run() -> Result<()> {
     let config = Config::load()?;
     // A local-only analysis mode for public synthetic fixtures; never contacts the portal.
@@ -1048,17 +1185,31 @@ async fn run() -> Result<()> {
         }
         return Ok(());
     }
-    if args.iter().skip(1).any(|s| s != "--recheck") {
+    if args
+        .iter()
+        .skip(1)
+        .any(|s| s != "--recheck" && s != "--large")
+    {
         return Err(Error::Retry("arguments"));
     }
     let token = fs::read_to_string(
-        env::var_os("FIXTURE_CHECK_TOKEN_FILE")
-            .unwrap_or_else(|| "/etc/fixture-check.token".into()),
+        env::var_os(if config.large {
+            "FIXTURE_LARGE_CHECK_TOKEN_FILE"
+        } else {
+            "FIXTURE_CHECK_TOKEN_FILE"
+        })
+        .unwrap_or_else(|| {
+            if config.large {
+                "/etc/fixtures-large-check.token".into()
+            } else {
+                "/etc/fixture-check.token".into()
+            }
+        }),
     )?;
     let base = env::var("FIXTURE_CHECK_URL").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
     let url = reqwest::Url::parse(&base).map_err(|_| Error::Retry("configuration"))?;
-    if url.scheme() != "http"
-        || url.host_str() != Some("127.0.0.1")
+    if !(url.scheme() == "http" && url.host_str() == Some("127.0.0.1")
+        || config.large && url.scheme() == "https" && url.host_str().is_some())
         || url.path() != "/"
         || url.query().is_some()
         || !url.username().is_empty()
@@ -1074,8 +1225,16 @@ async fn run() -> Result<()> {
             .build()?,
         base: base.trim_end_matches('/').into(),
         token: token.trim().into(),
+        download_cap: if config.large {
+            5 * 1024 * 1024 * 1024
+        } else {
+            DOWNLOAD_CAP
+        },
     };
-    let statuses = if config.recheck {
+    let renderer_version = tool_version(&config.renderer, &scratch.0, true).await;
+    let statuses = if config.large {
+        vec!["large"]
+    } else if config.recheck {
         vec!["new", "partial", "fail", "unknown"]
     } else {
         vec!["new"]
@@ -1133,6 +1292,21 @@ async fn run() -> Result<()> {
             );
             Error::Retry("portal json")
         })?;
+        if config.large {
+            for (tool, local, remote) in [
+                ("cadmpeg", Some(rev), pairs.versions.cadmpeg.as_deref()),
+                (
+                    "solidcraft-cli",
+                    renderer_version.as_deref(),
+                    pairs.versions.solidcraft_cli.as_deref(),
+                ),
+            ] {
+                if local.is_none() || remote.is_none() || local != remote {
+                    eprintln!("fixture-check: {tool} version mismatch: local={} VM={}; refusing large checks", local.unwrap_or("unavailable"), remote.unwrap_or("unavailable"));
+                    return Err(Error::Retry("version mismatch"));
+                }
+            }
+        }
         let listed = pairs.pairs.len();
         let mut checked = 0;
         for pair in pairs.pairs {
@@ -1146,19 +1320,31 @@ async fn run() -> Result<()> {
             if !seen.insert(pair.id) {
                 continue;
             }
+            let start = Instant::now();
+            if config.large {
+                let claim = portal
+                    .client
+                    .post(format!("{}/api/check/pairs/{}/claim", portal.base, pair.id))
+                    .bearer_auth(&portal.token)
+                    .send()
+                    .await?;
+                if matches!(claim.status().as_u16(), 404 | 409) {
+                    continue;
+                }
+                claim.error_for_status()?;
+            }
             count += 1;
             checked += 1;
-            let start = Instant::now();
             let result = async {
-                portal
-                    .post(pair.id, &{
-                        let mut claim = Report::new("checked", "", rev);
-                        claim
-                            .metrics
-                            .insert("requeues".into(), state.count(&pair).into());
-                        claim
-                    })
-                    .await?;
+                if !config.large {
+                    let mut claim = Report::new("checked", "", rev);
+                    claim.reader = Some(rev.into());
+                    claim.renderer = renderer_version.clone();
+                    claim
+                        .metrics
+                        .insert("requeues".into(), state.count(&pair).into());
+                    portal.post(pair.id, &claim).await?;
+                }
                 row(&portal, &config, &pair, rev).await
             }
             .await;
@@ -1168,7 +1354,26 @@ async fn run() -> Result<()> {
                     preview_source = Some((scratch, name, geometry));
                     r
                 }
-                Err(Error::File(s)) => Report::new("fail", &s, rev),
+                Err(Error::File(s)) if s == "too large to check here" && !config.large => {
+                    Report::new(
+                        "large",
+                        "too large to check here; waiting for the large-file worker",
+                        rev,
+                    )
+                }
+                Err(Error::File(s)) => Report::new(
+                    "fail",
+                    if s == "too large to check here" {
+                        "large-file worker resource limit exceeded"
+                    } else {
+                        &s
+                    },
+                    rev,
+                ),
+                Err(Error::Retry("timeout")) if config.large => {
+                    Report::new("fail", "large-file worker timed out", rev)
+                }
+                Err(Error::Retry(s)) if config.large => return Err(Error::Retry(s)),
                 Err(Error::Retry(s)) => state.retry(
                     &pair,
                     match s {
@@ -1179,21 +1384,14 @@ async fn run() -> Result<()> {
                     rev,
                 )?,
             };
+            report.reader = Some(rev.into());
+            report.renderer = renderer_version.clone();
             report
                 .metrics
                 .entry("requeues".into())
                 .or_insert(state.count(&pair).into());
-            // Re-send the identical result: a lost response may follow a successful update.
-            // Delivery retries do not consume another per-row processing attempt.
-            let mut delivered = false;
-            for _ in 0..3 {
-                if portal.post(pair.id, &report).await.is_ok() {
-                    delivered = true;
-                    break;
-                }
-            }
-            if !delivered {
-                return Err(Error::Retry("status delivery"));
+            if !config.large {
+                deliver(&portal, pair.id, &report).await?;
             }
             let mut preview_status = "skipped".to_owned();
             if !pair.is_test {
@@ -1242,6 +1440,9 @@ async fn run() -> Result<()> {
                         }
                     };
                 }
+            }
+            if config.large {
+                deliver(&portal, pair.id, &report).await?;
             }
             eprintln!(
                 "{}",

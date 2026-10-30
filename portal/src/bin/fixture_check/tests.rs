@@ -42,6 +42,34 @@ fn cli_shapes_and_privacy() {
     assert!(parse(&json!({}), &m).is_err());
 }
 #[test]
+fn eval_geometry_aggregates_bodies_and_rejects_invalid_boxes() {
+    let (check, _) = reports();
+    let mut eval = json!({"bodies":[
+        {"volume_mm3":100,"faces":6,"bbox":{"min":[0,0,0],"max":[1,2,3]}},
+        {"volume_mm3":200,"faces":8,"bbox":{"min":[-1,1,1],"max":[4,5,6]}}
+    ]});
+    let measured = parse(&check, &eval_measure(&eval).unwrap()).unwrap();
+    assert_eq!(measured.bodies, 2.);
+    assert_eq!(measured.faces, 14.);
+    assert_eq!(measured.volume, Some(300.));
+    assert_eq!(measured.bbox, Some([5., 5., 6.]));
+    eval["bodies"][0]["volume_mm3"] = Value::Null;
+    assert!(parse(&check, &eval_measure(&eval).unwrap())
+        .unwrap()
+        .volume
+        .is_none());
+    eval["bodies"][0]["bbox"]["max"][0] = json!(-1);
+    assert!(eval_measure(&eval).is_err());
+    assert_eq!(
+        parse(&check, &eval_measure(&json!({"bodies":[]})).unwrap())
+            .unwrap()
+            .bodies,
+        0.
+    );
+    assert!(eval_measure(&json!({})).is_err());
+}
+
+#[test]
 fn verdict_rules() {
     let a = sample();
     assert_eq!(verdict(&a, Some(&a)).0, "pass");
@@ -126,12 +154,32 @@ async fn child_limits_output_and_deadlines() {
         memory: 1200 * 1024 * 1024,
         cap: 20,
         recheck: false,
+        large: false,
     };
     let (ok, out) = invoke(&config, &scratch.0, &["-c", "ulimit -v; ps -o ni= -p $$; test \"$PWD\" = \"$HOME\"; test \"$PWD\" = \"$TMPDIR\"; test -z \"$FIXTURE_CHECK_TOKEN_FILE\""]).await.unwrap();
     assert!(ok);
     let text = String::from_utf8(out).unwrap();
     let nums: Vec<_> = text.split_whitespace().collect();
     assert_eq!(nums, ["1228800", "10"]);
+    let (ok, net) = invoke(
+        &config,
+        &scratch.0,
+        &[
+            "-c",
+            "touch writable && ! touch ../must-not-write; readlink /proc/self/ns/net",
+        ],
+    )
+    .await
+    .unwrap();
+    assert!(ok);
+    assert!(scratch.0.join("writable").is_file());
+    assert_ne!(
+        String::from_utf8(net).unwrap().trim(),
+        fs::read_link("/proc/self/ns/net")
+            .unwrap()
+            .to_str()
+            .unwrap()
+    );
     assert!(matches!(
         invoke(&config, &scratch.0, &["-c", "head -c 5000000 /dev/zero"]).await,
         Err(Error::File(s)) if s == "output limit"
@@ -155,7 +203,7 @@ fn retries_persist_and_stop_at_three() {
         let mut state = RetryState::load(&scratch.0).unwrap();
         let report = state.retry(&pair, "timeout", "test").unwrap();
         assert_eq!(report.metrics["requeues"], f64::from(count));
-        assert_eq!(report.status, if count == 3 { "fail" } else { "new" });
+        assert_eq!(report.status, if count == 3 { "large" } else { "new" });
         assert_eq!(
             report.reason,
             if count == 3 {
@@ -168,7 +216,7 @@ fn retries_persist_and_stop_at_three() {
     let mut state = RetryState::load(&scratch.0).unwrap();
     assert_eq!(
         state.retry(&pair, "timeout", "test").unwrap().status,
-        "fail"
+        "large"
     );
     pair.native_sha256 = "changed".into();
     assert_eq!(state.count(&pair), 0);
@@ -192,6 +240,7 @@ async fn memory_failures_are_terminal() {
         memory: 1200 * 1024 * 1024,
         cap: 20,
         recheck: false,
+        large: false,
     };
     for script in [
         "kill -KILL $$",
@@ -415,6 +464,7 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
         memory: 1200 * 1024 * 1024,
         cap: 20,
         recheck: false,
+        large: false,
     };
     assert_eq!(
         preview(&config, &scratch.0, "native.prt", true)
@@ -500,8 +550,10 @@ async fn unknown_formats_never_download_or_invoke_a_reader() {
         memory: 1200 * 1024 * 1024,
         cap: 20,
         recheck: false,
+        large: false,
     };
     let portal = Portal {
+        download_cap: DOWNLOAD_CAP,
         client: Client::new(),
         base: "http://127.0.0.1:0".into(),
         token: "test".into(),
@@ -538,6 +590,7 @@ async fn native_decode_failure_keeps_step_metrics_and_scratch() {
     fs::write(
         &reader,
         r#"#!/bin/sh
+if [ "$1" = convert ]; then cp "$2" "$4"; exit; fi
 if [ "$3" = native.ipt ]; then
     cat refusal.json
     exit 1
@@ -547,15 +600,22 @@ cat "$1.json"
     )
     .unwrap();
     fs::set_permissions(&reader, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(
+        root.0.join("evaluator"),
+        "#!/bin/sh\ncp eval_fixture.json \"$4\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(root.0.join("evaluator"), fs::Permissions::from_mode(0o700)).unwrap();
     let config = Config {
         cadmpeg: reader,
-        renderer: root.0.join("unused"),
+        renderer: root.0.join("evaluator"),
         scratch: root.0.clone(),
         state: root.0.clone(),
         timeout: Duration::from_secs(2),
         memory: 1200 * 1024 * 1024,
         cap: 20,
         recheck: false,
+        large: false,
     };
     for (has_step, program, code) in [
         (true, "Inventor", "decode_failed"),
@@ -567,6 +627,7 @@ cat "$1.json"
         let (check, measure) = reports();
         fs::write(path.join("check.json"), check.to_string()).unwrap();
         fs::write(path.join("measure.json"), measure.to_string()).unwrap();
+        fs::write(path.join("eval_fixture.json"), json!({"bodies":[{"volume_mm3":1000,"faces":6,"bbox":{"min":[0,0,0],"max":[10,10,10]}}]}).to_string()).unwrap();
         fs::write(
             path.join("refusal.json"),
             json!({"status":"refused", "refusal":{"stage":"decode","code":code}}).to_string(),

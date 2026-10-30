@@ -304,8 +304,9 @@ Each download goes into a fresh mode 0700 directory under `/run/fixture-check`, 
 completion or any handled error. A locked `ExecStopPost` cleanup also removes abandoned scratch
 after forced service termination. Native size and SHA-256 and STEP SHA-256 are verified; optional
 `step_size` is verified if present (the contract does not provide it). Downloads are capped at
-300 MiB and HTTP responses at 4 MiB. The client disables proxies and redirects. Every cadmpeg
-child has no stdin, its cwd/HOME/TMPDIR in scratch, nice 10, a 300-second deadline, a 1200 MiB address
+300 MiB and HTTP responses at 4 MiB. The client disables proxies and redirects. Every tool
+runs inside bubblewrap with a read-only system, no network, and only its scratch directory
+writable. Every cadmpeg child has no stdin, its cwd/HOME/TMPDIR in scratch, nice 10, a 300-second deadline, a 1200 MiB address
 space limit, disabled core dumps, and separate 4 MiB stdout/stderr caps. All child process groups are killed/reaped
 on deadlines or output overflow. Decoder output is captured, never logged. The service runs as
 `fixture-check` with a read-only system, hidden homes, private devices/tmp, loopback-only IP
@@ -321,7 +322,10 @@ revision when available). Losses alone do not lower a verdict. Check findings lo
 `max(0.01 mm, 1e-5 * STEP diagonal)` pass. Unavailable comparison quantities are partial.
 A STEP with zero decoded exact bodies, or only tessellated/mesh geometry (including
 `FACETED_BREP`), is `partial` with `tessellated STEP: no exact geometry to compare`;
-native metrics are retained. Detection uses cadmpeg's exact body count. Where cadmpeg
+native metrics are retained. Measurements come from
+`cadmpeg convert INPUT -o measure.step --allow-errors` followed by
+`solidcraft-cli eval measure.step --json-out eval.json`; cadmpeg JSON check findings supply
+errors, warnings and loss codes. Both native and reference use this same path. Where evaluation
 provides no distinguishing signal (notably faceted solids), a scan of DATA entity names
 is limited to 4 MiB; strings/comments and schema hints do not determine the verdict.
 Optional list field `step_schema` is accepted and never posted back.
@@ -330,9 +334,9 @@ is `partial` with `STEP unreadable`. Formats with no geometry reader yet are `pa
 and get no preview: SolidWorks, Creo, and CATIA assemblies always, and Creo or NX parts when cadmpeg
 refuses them or decodes no body (a decoded body is checked as usual, so a decoder update needs no
 code change; the recheck timer picks these rows up again). Other native detection/decode errors, hash mismatches, and output limits fail. Memory kills,
-resource-limit refusals, and allocation failures fail with `too large to check here`, including
+resource-limit refusals, and allocation failures post `large` with `too large to check here; waiting for the large-file worker`, including
 when analyzing STEP. Only timeouts and transient host load / portal HTTP errors requeue with
-`new`: `requeued 1/3: timeout`, then `requeued 2/3: timeout`; the third timeout fails with
+`new`: `requeued 1/3: timeout`, then `requeued 2/3: timeout`; the third timeout posts `large` with
 `timed out 3 times`. The numeric `metrics.requeues` count is retained across runs in
 `/var/lib/fixture-check/requeues.json`, because the list API omits prior results. Other transient
 errors also fail on the third attempt. The bounded state holds at most 10,000 row/hash keys;
@@ -347,7 +351,7 @@ native with `cadmpeg convert NATIVE -o preview.step` in the row's scratch direct
 `solidcraft-cli snapshot preview.step --out preview.png --width 1200 --height 800 --view iso --no-grid`.
 The renderer uses `SOLIDCRAFT_GPU=cpu`, cleared environment, scratch cwd/HOME/TMPDIR, no stdin,
 nice 10, disabled core dumps, bounded captured output, process-group cleanup and a 120-second
-deadline. Only this child gets a **2 GiB RLIMIT_AS**: its address reservations exceed 1200 MiB,
+deadline. Eval and snapshot children get a **2 GiB RLIMIT_AS**: its address reservations exceed 1200 MiB,
 while the unit's `MemoryMax=1500M` still caps real memory. Conversion retains normal cadmpeg limits.
 The PNG must have the PNG signature and a 1200×800 IHDR and be at most 2 MiB. It is posted as
 raw `image/png` to `/api/check/pairs/<id>/preview` (204 success; 400 invalid PNG; 413 oversized).
@@ -378,6 +382,86 @@ This mode copies both inputs into private scratch and prints the same sanitized 
 With `--out-dir DIR` it also writes `result.json` and attempts `preview.png` beside it. Without
 an output directory it logs that the preview is skipped. Preview failures remain nonfatal.
 Never use private submissions for local analysis outside the server.
+
+## Large-file worker on aurora
+
+The VM runs the portal, the ordinary checker (300 seconds per tool, 1500 MB service memory
+cap), and weekly rechecks. Its memory refusals and third timeout move a pair to `large`.
+The startup migration also moves old failures with exactly `timed out 3 times` or
+`too large to check here` into that queue once. Volunteer pages and the owner dashboard
+show these rows as checking. Aurora's `fixture-check --large` drains this queue serially,
+using the same bubblewrap, check, convert, eval, comparison and preview path as the VM.
+
+Set `FIXTURE_LARGE_CHECK_TOKEN` in the portal's `/etc/fixture-portal.env` to a new secret,
+different from `FIXTURE_CHECK_TOKEN` and `FIXTURE_BOT_TOKEN`, then restart both portal copies.
+The large token grants only the check list (default/required status `large`), downloads,
+claims, status and preview posts for `large` rows. Other rows and all other routes return 404.
+The ordinary token retains its existing access and cannot claim large leases.
+
+`POST /api/check/pairs/<id>/claim` returns 204 when its atomic two-hour lease succeeds,
+409 while a lease is active, and allows another claim after expiry. Crashed workers leave
+the row `large` until the lease expires. A large worker posts the preview before the final
+status, because the final status removes its access to the row. Its results store
+`checked_on=large`; bot pair JSON exposes `checked_on: "large-file worker"` (otherwise null).
+Recipe uploads on `/api/bot/uploads` also include `checked_on`, currently null.
+
+The list includes `versions.cadmpeg` and `versions.solidcraft_cli`: the last version lines
+reported by the ordinary VM checker in status posts (`reader` and `renderer`). Deploy the
+updated VM worker and run it on a queued pair to seed these before starting aurora. The large
+worker checks both tools' own `--version` lines before claiming anything and refuses if either
+is missing or differs. Keep aurora's tools pinned to these versions; after a VM tool update,
+update aurora's matching tools as well. The version check does not install tools.
+
+`--large` reads `FIXTURE_LARGE_CHECK_TOKEN_FILE`, never the ordinary token file. Its defaults
+are 3600 seconds per tool, 16 GiB address space and a 5 GiB download cap (the portal still
+caps each uploaded file at 300 MiB). Override the deadline with `FIXTURE_CHECK_TIMEOUT_SECS`
+and address space with `FIXTURE_CHECK_MEMORY_BYTES`; the existing cap, scratch, state, tool
+path and URL settings also apply. It never posts `large`: an actual timeout fails with
+`large-file worker timed out`, and a resource refusal fails with
+`large-file worker resource limit exceeded`. Transient HTTP/host errors stop the run and
+leave the lease for expiry. It accepts an HTTPS portal URL on the tailnet; plain HTTP is
+restricted to literal 127.0.0.1 as on the VM. Proxies and redirects remain disabled.
+
+On aurora, install bubblewrap and matching tools, and build the same `fixture-check` release
+from this checkout through buildq:
+
+```sh
+buildq run fixtures "$PWD" -- cargo build --release --manifest-path portal/Cargo.toml --bin fixture-check
+```
+
+The user unit expects the binary at
+`~/Documents/cad-fixture-recipes/portal/target/release/fixture-check`; adjust `ExecStart` with
+a user-unit override if your installed binary is elsewhere. Create its private configuration:
+
+```sh
+mkdir -p ~/.config/fixture-portal ~/.config/systemd/user
+chmod 700 ~/.config/fixture-portal
+install -m 600 /dev/null ~/.config/fixture-portal/large-check.token
+read -rsp 'Large checker token (same as portal FIXTURE_LARGE_CHECK_TOKEN): ' large_check_secret; printf '\n'
+printf '%s\n' "$large_check_secret" > ~/.config/fixture-portal/large-check.token
+unset large_check_secret
+cat > ~/.config/fixture-portal/large-check.env <<'ENV'
+FIXTURE_CHECK_URL=https://fixtures.<tailnet>.ts.net:8443
+FIXTURE_CADMPEG=/absolute/path/to/matching/cadmpeg
+FIXTURE_SOLIDCRAFT_CLI=/absolute/path/to/matching/solidcraft-cli
+FIXTURE_CHECK_TIMEOUT_SECS=3600
+ENV
+chmod 600 ~/.config/fixture-portal/large-check.env
+cp portal/deploy/fixtures-large-check.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now fixtures-large-check.timer
+systemctl --user start fixtures-large-check.service
+journalctl --user -u fixtures-large-check.service -n 30
+```
+
+These are systemd **user** units on aurora, separate from the VM's system units; no deploy
+script installs or enables them. The timer runs every 30 minutes. `Nice=10` and
+`MemoryMax=16G` keep work bounded. A shared flock prevents overlapping local runs; portal
+leases arbitrate workers on different machines. Each pair gets a fresh mode 0700 scratch
+directory under `%t/fixtures-large-check`, removed after the pair, including handled errors.
+The locked `ExecStopPost` removes scratch abandoned by forced termination. Retry state lives
+under `%S/fixtures-large-check` (mode 0700); neither private uploads nor tool output belongs
+in logs. Enable user lingering if the timer must run while logged out.
 
 ## Owner submission pages
 

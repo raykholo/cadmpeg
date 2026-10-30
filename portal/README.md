@@ -667,7 +667,7 @@ The full card row, shared by POST intake, GET, list, and attach-STEP, contains a
 `id`, `program`, `source_program`, `version`, `has_step`, `native_name`, `native_size`, `step_name`,
 `step_size`, `step_schema`, `note`, `consent`, `source`, `status`, `reason`,
 `discord_user_id`, `portal_login`, `github_username`, `created_at`, `checked_at`,
-`cadmpeg_rev`, `preview_ready`, `preview_source`, `preview_reader`, `preview_renderer`, `metrics`, `drawing` (true when the row has DXF sheets),
+`cadmpeg_rev`, `checked_on` (`"large-file worker"` or null), `preview_ready`, `preview_source`, `preview_reader`, `preview_renderer`, `metrics`, `drawing` (true when the row has DXF sheets),
 `models`, `sheets` (counts), and `has_pdf`. Sizes are bytes. Names are multipart
 filenames reduced to their basename, stripped of control characters, and limited to
 200 characters; existing rows keep null names. Optional fields are present as null.
@@ -770,14 +770,16 @@ fails with `timed out 3 times`. Retry counts persist by row ID and native hash i
 `/var/lib/fixture-check` state directory because the list API omits previous results.
 
 Set `FIXTURE_CHECK_TOKEN` to a separate secret, different from `FIXTURE_BOT_TOKEN`.
-All `/api/check/` routes require `Authorization: Bearer <FIXTURE_CHECK_TOKEN>`.
+The ordinary checker uses `Authorization: Bearer <FIXTURE_CHECK_TOKEN>` for `/api/check/`.
 Unset, empty, missing, and wrong tokens return an empty 404 before reading the body.
 The bot token does not authorize these routes. Keep them on the tailnet address on :8443.
 
 - `GET /api/check/pairs?status=new`: returns `{"pairs":[...]}` with only `id`,
   `program`, `version`, `native_ext`, `native_sha256`, `native_size`, `has_step`,
   `step_sha256`, `step_schema`, `is_test`, and `created` per row. Status may be `new`, `checked`, `pass`, `partial`,
-  `fail`, or `unknown`; default `new`. No submitter or note is included.
+  `fail`, `unknown`, or `large`; default `new`. No submitter or note is included.
+  The response also has `versions: {"cadmpeg": string|null, "solidcraft_cli": string|null}`,
+  the last tool version lines reported by the ordinary checker.
 - `GET /api/check/pairs/<id>/native` and `/step`: stream the stored file as
   `application/octet-stream`, with an attachment filename and `Cache-Control: no-store`.
   Unknown rows and absent STEP files return 404.
@@ -789,12 +791,24 @@ The bot token does not authorize these routes. Keep them on the tailnet address 
   show both submitted filenames and an admin-only preview link when one is present.
 - `POST /api/check/pairs/<id>/status`: JSON such as
   `{"status":"pass","reason":"Opens correctly.","cadmpeg_rev":"0.6.3","metrics":{"volume":123.4},"losses":["color"]}`.
-  Status must be `new` (requeue), `checked`, `pass`, `partial`, `fail`, or `unknown`. Reason is one line, at most
+  Status must be `new` (requeue), `checked`, `pass`, `partial`, `fail`, `unknown`, or `large`. Reason is one line, at most
   300 characters. `cadmpeg_rev` is a nonempty one-line revision or version, at most 200
   characters. Metrics is an object of at most 50 numeric values, with key lengths at most
   100 characters; strings, nulls, and objects as values are rejected. Losses is at most
   50 one-line strings of at most 200 characters each. Returns 204, 400 for invalid input,
-  or 404 for an unknown row. These updates never publish files.
+  or 404 for an unknown row. Optional `reader` and `renderer` are short tool `--version`
+  lines; ordinary checker posts record these as the VM versions. These updates never publish files.
+
+`FIXTURE_LARGE_CHECK_TOKEN` is a separate Bearer secret for the large-file worker.
+It can list only `large` rows (`GET /api/check/pairs?status=large`, also the default for
+this token), download their native/STEP, and post their status/preview. It gets 404
+for non-large rows and every other route. `POST /api/check/pairs/<id>/claim` is available
+only to this token: 204 grants a two-hour lease, 409 means a live lease already exists.
+An expired lease can be claimed again. Large-worker status posts must be final
+(`pass`, `partial`, `fail`, or `unknown`), record `checked_on: "large-file worker"`
+in bot pair JSON, and remove large-token access to the pair. Upload previews first.
+`large` displays as checking on volunteer and owner pages. See [deployment](DEPLOY.md#large-file-worker-on-aurora)
+for the aurora user timer, tokens, limits and version matching.
 
 ## Owner submissions
 

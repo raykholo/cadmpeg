@@ -44,6 +44,7 @@ pub struct AppState {
     pub ai: Option<Ai>,
     pub bot: Option<Bot>,
     pub check_token: Option<String>,
+    pub large_check_token: Option<String>,
     pub owner_logins: Vec<String>,
     #[cfg(test)]
     pub pair_inspector: Option<crate::pairs::Inspector>,
@@ -374,6 +375,7 @@ async fn bot_uploads(State(st): St, Query(q): Query<UploadsQuery>) -> R {
                         "match" | "mismatch" => verdict.as_str(),
                         _ => "pending",
                     },
+                    "checked_on": null,
                     "accepted": r.get::<_, bool>(8)?,
                     "admin_path": format!("v/{handle}"),
                     "is_test": r.get::<_, bool>(11)?,
@@ -829,11 +831,19 @@ async fn signin(
     next: axum::middleware::Next,
 ) -> Response {
     let path = req.uri().path().to_string();
+    let large = crate::pairs::authorized(st.large_check_token.as_deref(), req.headers());
+    if large && !path.starts_with("/api/check/") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     if path == "/owner" || path.starts_with("/owner/") {
         return crate::pairs::owner_gate(State(st), req, next).await;
     }
     if path.starts_with("/api/check/") {
-        if !crate::pairs::authorized(st.check_token.as_deref(), req.headers()) {
+        if large {
+            if !crate::pairs::large_allowed(&st, &req) {
+                return StatusCode::NOT_FOUND.into_response();
+            }
+        } else if !crate::pairs::authorized(st.check_token.as_deref(), req.headers()) {
             return StatusCode::NOT_FOUND.into_response();
         }
         return next.run(req).await;
@@ -9976,6 +9986,7 @@ mod tests {
             "github_username",
             "created_at",
             "checked_at",
+            "checked_on",
             "cadmpeg_rev",
             "preview_ready",
             "preview_source",
@@ -10670,6 +10681,201 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn large_checker_scope_claims_and_provenance() {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().large_check_token = Some("large-secret".into());
+        pair_upload(
+            &st,
+            &[("native", "one.prt", r#"{"format":"creo"}"#)],
+            &[("discord_user_id", "12345678901234567")],
+        )
+        .await;
+        let token = Some("large-secret");
+        for path in [
+            "/",
+            "/healthz",
+            "/api/bot/pairs",
+            "/api/bot/uploads",
+            "/owner/pairs",
+            "/api/check/pairs/1/native",
+            "/api/check/pairs/1/step",
+        ] {
+            assert_eq!(
+                bot_call(&st, path, token, None).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        let report = serde_json::json!({"status":"pass","reason":"matches STEP reference","cadmpeg_rev":"cadmpeg 1","reader":"cadmpeg 1","renderer":"solidcraft-cli 1","metrics":{},"losses":[]}).to_string();
+        for (action, body) in [
+            ("claim", ""),
+            ("status", report.as_str()),
+            ("preview", "bad"),
+        ] {
+            assert_eq!(
+                bot_call(
+                    &st,
+                    &format!("/api/check/pairs/1/{action}"),
+                    token,
+                    Some(body)
+                )
+                .await
+                .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        st.conn()
+            .unwrap()
+            .execute("UPDATE pairs SET status='large'", [])
+            .unwrap();
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs?status=new", token, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let listed = pair_json(bot_call(&st, "/api/check/pairs", token, None).await).await;
+        assert_eq!(listed["pairs"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/native", token, None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/pairs/1/claim",
+                Some("check-secret"),
+                Some("")
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        for expected in [StatusCode::NO_CONTENT, StatusCode::CONFLICT] {
+            assert_eq!(
+                bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                    .await
+                    .status(),
+                expected
+            );
+        }
+        st.conn()
+            .unwrap()
+            .execute("UPDATE pairs SET large_claimed_until=?1", [db::now() - 1])
+            .unwrap();
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend(13u32.to_be_bytes());
+        png.extend(b"IHDR");
+        png.extend(1200u32.to_be_bytes());
+        png.extend(800u32.to_be_bytes());
+        png.resize(33, 0);
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                "/api/check/pairs/1/preview",
+                token,
+                "image/png",
+                png.into()
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/status", token, Some(&report))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT checked_on FROM pairs WHERE id=1", [], |r| r
+                    .get::<_, String>(0))
+                .unwrap(),
+            "large"
+        );
+        let pairs =
+            pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
+        assert_eq!(pairs["pairs"][0]["checked_on"], "large-file worker");
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/native", token, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/pairs/1/status",
+                Some("check-secret"),
+                Some(&report)
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        let pairs =
+            pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
+        assert!(pairs["pairs"][0]["checked_on"].is_null());
+        let listed = pair_json(bot_call(&st, "/api/check/pairs", token, None).await).await;
+        assert_eq!(listed["versions"]["cadmpeg"], "cadmpeg 1");
+        assert_eq!(listed["versions"]["solidcraft_cli"], "solidcraft-cli 1");
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn large_checker_migration_requeues_old_resource_failures_once() {
+        let path =
+            std::env::temp_dir().join(format!("fx-large-{:032x}.db", rand::random::<u128>()));
+        let c = db::open(&path).unwrap();
+        c.execute_batch("DELETE FROM settings WHERE key='large_pairs_migrated';
+            ALTER TABLE pairs DROP COLUMN checked_on;
+            ALTER TABLE pairs DROP COLUMN large_claimed_until;
+            INSERT INTO pairs(discord_user_id,source,program,native_ext,native_sha256,native_size,created,updated,status,reason)
+            VALUES('12345678901234567','discord','Synthetic CAD','prt','a',1,0,0,'fail','timed out 3 times'),
+                  ('12345678901234567','discord','Synthetic CAD','prt','b',1,0,0,'fail','too large to check here'),
+                  ('12345678901234567','discord','Synthetic CAD','prt','c',1,0,0,'fail','decode decode_failed');").unwrap();
+        c.execute_batch("PRAGMA writable_schema=ON;
+            UPDATE sqlite_master SET sql=replace(sql,',''large''','') WHERE type='table' AND name='pairs';
+            PRAGMA writable_schema=OFF;").unwrap();
+        drop(c);
+        let c = db::open(&path).unwrap();
+        let statuses: Vec<String> = c
+            .prepare("SELECT status FROM pairs ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(statuses, ["large", "large", "fail"]);
+        c.execute(
+            "UPDATE pairs SET status='fail',reason='timed out 3 times' WHERE id=1",
+            [],
+        )
+        .unwrap();
+        drop(c);
+        let c = db::open(&path).unwrap();
+        assert_eq!(
+            c.query_row("SELECT status FROM pairs WHERE id=1", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "fail"
+        );
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
     async fn pairs_checker_guard_and_status_validation() {
         let mut st = pair_state();
         for configured in [false, true] {
@@ -11167,6 +11373,8 @@ mod tests {
         assert_eq!(first["file_name"], "P01a.ipt");
         assert_eq!(first["size"], 1);
         assert_eq!(first["check"], "match");
+        assert!(first.as_object().unwrap().contains_key("checked_on"));
+        assert!(first["checked_on"].is_null());
         assert_eq!(first["admin_path"], "v/private-helper");
         assert_eq!(first["is_test"], false);
         let text = json.to_string();
