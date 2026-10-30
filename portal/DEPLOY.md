@@ -409,8 +409,17 @@ The list includes `versions.cadmpeg` and `versions.solidcraft_cli`: the last ver
 reported by the ordinary VM checker in status posts (`reader` and `renderer`). Deploy the
 updated VM worker and run it on a queued pair to seed these before starting aurora. The large
 worker checks both tools' own `--version` lines before claiming anything and refuses if either
-is missing or differs. Keep aurora's tools pinned to these versions; after a VM tool update,
-update aurora's matching tools as well. The version check does not install tools.
+is missing or differs. The version check does not install tools. aurora's `solidcraft-cli`
+follows releases the same way the VM's does: `fixtures-large-cli-update.timer` (a user unit,
+hourly) runs `solidcraft-cli-update.sh` against `~/.local/lib/fixtures-large`, with the same
+checksum and reference-file checks, so both hosts move to a release within the hour. cadmpeg
+changes by hand on both hosts (copy the VM's binary, same sha).
+
+```sh
+cp portal/deploy/fixtures-large-cli-update.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now fixtures-large-cli-update.timer
+```
 
 `--large` reads `FIXTURE_LARGE_CHECK_TOKEN_FILE`, never the ordinary token file. Its defaults
 are 3600 seconds per tool, 16 GiB address space and a 5 GiB download cap (the portal still
