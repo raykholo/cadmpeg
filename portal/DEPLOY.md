@@ -479,8 +479,10 @@ in logs. Enable user lingering if the timer must run while logged out.
 ## Public-pair worker on aurora
 
 Public pairs (consent `cc0`, not test pairs) are checked on GitHub's free runners, not on our
-machines. Once `FIXTURE_CHECK_PUBLIC_HANDOFF=1` is in `/etc/fixture-portal.env` (set it only after
-the worker below runs), the VM checker no longer checks them: when it picks one it posts status
+machines. Once `FIXTURE_CHECK_PUBLIC_HANDOFF=1` is set for the VM checker (a drop-in
+`/etc/systemd/system/fixture-check.service.d/public-handoff.conf`, and the same for
+`fixture-check-recheck.service`, with `[Service]` and `Environment=FIXTURE_CHECK_PUBLIC_HANDOFF=1`;
+the checker does not read `/etc/fixture-portal.env`; set it only after the worker below runs), the VM checker no longer checks them: when it picks one it posts status
 `public` (`waiting for the public runner`), the way it hands pairs to `large`. Without the switch
 it checks them itself, so nothing waits on a worker that isn't running. Volunteer pages and the
 owner dashboard show `public` rows as checking.
