@@ -697,3 +697,13 @@ fn bwrap_works() -> bool {
     }
     works
 }
+
+#[test]
+fn version_probe_reads_the_first_non_empty_stdout_line() {
+    assert_eq!(
+        first_version_line(b"\n  cadmpeg 0.6.7 \nmore\n").as_deref(),
+        Some("cadmpeg 0.6.7")
+    );
+    assert_eq!(first_version_line(b""), None);
+    assert_eq!(first_version_line(b" \n\t\n"), None);
+}

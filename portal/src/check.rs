@@ -95,6 +95,34 @@ impl Tools {
     }
 }
 
+/// Most of a combined log that is shown to people.
+const LOG_CAP: usize = 20_000;
+/// How much of the start of a cut log is kept; the rest of the cap is its end.
+const LOG_HEAD: usize = 8_000;
+
+/// Cuts a long log to the head and the tail (cadmpeg and solidcraft-cli print the failure last),
+/// on char boundaries, with a line saying how much was left out. For showing people only: never
+/// parse the result.
+pub(crate) fn shorten_log(text: String) -> String {
+    let total = text.len();
+    if total <= LOG_CAP {
+        return text;
+    }
+    let mut head = LOG_HEAD;
+    while !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = total - (LOG_CAP - LOG_HEAD);
+    while !text.is_char_boundary(tail) {
+        tail += 1;
+    }
+    format!(
+        "{}\n… (log shortened: {total} bytes total)\n{}",
+        &text[..head],
+        &text[tail..]
+    )
+}
+
 pub(crate) fn run_sandboxed(
     work: &Path,
     timeout: u32,
@@ -105,14 +133,7 @@ pub(crate) fn run_sandboxed(
         Ok(o) => {
             let mut text = String::from_utf8_lossy(&o.stdout).to_string();
             text.push_str(&String::from_utf8_lossy(&o.stderr));
-            if text.len() > 20_000 {
-                let mut cut = 20_000;
-                while !text.is_char_boundary(cut) {
-                    cut -= 1;
-                }
-                text.truncate(cut);
-                text.push_str("\n…(cut)");
-            }
+            let text = shorten_log(text);
             (o.status.success(), text)
         }
         Err(e) => (false, format!("could not start {}: {e}", prog.display())),
@@ -481,6 +502,23 @@ mod tests {
         assert_eq!(o.stdout.len(), 300_000);
         assert!(o.stdout.iter().all(|b| *b == b'x'));
         assert_eq!(o.stderr, b"warning\n");
+    }
+
+    /// A cut log keeps its start and its end (where the failure is), says it was cut, and cuts
+    /// on char boundaries.
+    #[test]
+    fn shorten_log_keeps_head_and_tail_with_a_marker() {
+        let short = "fine\n".repeat(100);
+        assert_eq!(shorten_log(short.clone()), short);
+        // Three-byte chars, so both cut points land inside one unless moved.
+        let long = format!("START{}ERROR: the end", "€".repeat(20_000));
+        let total = long.len();
+        let cut = shorten_log(long);
+        assert!(cut.starts_with("START"));
+        assert!(cut.ends_with("ERROR: the end"));
+        assert!(cut.contains(&format!("… (log shortened: {total} bytes total)")));
+        assert!(cut.len() < 20_200);
+        assert!(std::str::from_utf8(cut.as_bytes()).is_ok());
     }
 
     /// A twin that must differ from its base file can't be told apart when the recipe expects
