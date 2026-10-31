@@ -310,10 +310,10 @@ async fn files(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp:
     .await?;
     input.discord = Some(budget.link.discord.clone());
     let (name, size) = send_page::summary(&input);
-    save_input(&st, input, None, Some(&budget.link)).await?;
+    let (p, _) = save_input(&st, input, None, Some(&budget.link)).await?;
     budget.accepted = true;
     if send_page::wants_json(&headers) {
-        return Ok(send_page::success(&name, size));
+        return Ok(send_page::success(&name, size, p["step_note"].as_str()));
     }
     render(&st, &token, &budget.link)
 }

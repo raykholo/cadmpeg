@@ -1769,7 +1769,7 @@ async fn portal_post(
     let (name, size) = send_page::summary(&input);
     let (p, _) = save_input(&st, input, Some(v.id), None).await?;
     if send_page::wants_json(&headers) {
-        return Ok(send_page::success(&name, size));
+        return Ok(send_page::success(&name, size, p["step_note"].as_str()));
     }
     let dest = p["duplicate"]
         .as_str()

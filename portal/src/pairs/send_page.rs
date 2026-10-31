@@ -11,8 +11,13 @@ pub(super) fn wants_json(headers: &HeaderMap) -> bool {
         })
 }
 
-pub(super) fn success(name: &str, size: i64) -> Response {
-    Json(json!({"ok":true,"name":name,"size":size})).into_response()
+/// `note` is what the person should know about a saved upload (a STEP that wasn't kept).
+pub(super) fn success(name: &str, size: i64, note: Option<&str>) -> Response {
+    let mut body = json!({"ok":true,"name":name,"size":size});
+    if let Some(note) = note {
+        body["note"] = json!(note);
+    }
+    Json(body).into_response()
 }
 
 pub(super) fn summary(input: &Intake) -> (String, i64) {
@@ -32,7 +37,7 @@ pub(super) fn bundle_success(c: &Connection, id: i64) -> Result<Response, Error>
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(sql)?;
-    Ok(success(&name, size))
+    Ok(success(&name, size, None))
 }
 
 pub(super) struct Received {

@@ -9284,6 +9284,43 @@ mod tests {
         // A CAD file the reader refuses keeps its own reason, with no step_problem.
         let r = pair_upload(&st, &[native, ("step", "part.step", "invalid")], &user).await;
         assert!(pair_json(r).await.get("step_problem").is_none());
+        // The send page hears the same note, so a person sees that the STEP wasn't kept.
+        let path = upload_link_path(&st).await;
+        let r = {
+            use tower::ServiceExt;
+            router(st.clone())
+                .oneshot(
+                    axum::http::Request::builder()
+                        .method("POST")
+                        .uri(format!("{path}/files"))
+                        .header(header::ACCEPT, "application/json")
+                        .header(
+                            header::CONTENT_TYPE,
+                            "multipart/form-data; boundary=pairs-boundary",
+                        )
+                        .body(axum::body::Body::from(pair_body(
+                            &[
+                                (
+                                    "native",
+                                    "link.prt",
+                                    r#"{"format":"creo","version":"link"}"#,
+                                ),
+                                ("step", "link.step", "no_solids"),
+                            ],
+                            &[],
+                        )))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+        };
+        assert_eq!(r.status(), StatusCode::OK);
+        let sent = pair_json(r).await;
+        assert_eq!(sent["ok"], true);
+        assert_eq!(
+            sent["note"],
+            format!("Saved without the STEP: {STEP_NO_SOLIDS}")
+        );
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
