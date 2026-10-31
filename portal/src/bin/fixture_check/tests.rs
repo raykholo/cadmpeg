@@ -888,7 +888,7 @@ mod public_worker {
                     json!([{"id": 7, "tag_name": "check-inputs", "draft": true, "assets": []}]),
                 );
             }
-            if line.contains("--method POST https://uploads.github.com") {
+            if line.contains("--method POST") && line.contains("https://uploads.github.com") {
                 let n = self
                     .calls
                     .borrow()
