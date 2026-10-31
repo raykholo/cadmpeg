@@ -10968,6 +10968,36 @@ mod tests {
                 .status(),
             StatusCode::NO_CONTENT
         );
+        // A pair claimed three times without a result is given up on, not claimed forever.
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET large_claimed_until=?1,large_claims=3",
+                [db::now() - 1],
+            )
+            .unwrap();
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let (status, reason): (String, String) = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT status,reason FROM pairs WHERE id=1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(status, "fail");
+        assert!(reason.contains("three times"));
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET status='large',reason=NULL,large_claims=1,large_claimed_until=?1",
+                [db::now() + 3600],
+            )
+            .unwrap();
         let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
         png.extend(13u32.to_be_bytes());
         png.extend(b"IHDR");
@@ -11024,6 +11054,92 @@ mod tests {
         let pairs =
             pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
         assert!(pairs["pairs"][0]["checked_on"].is_null());
+        // An ordinary result carries no stopped step, and older rows show none.
+        assert!(pairs["pairs"][0].get("stopped_step").is_none());
+        // A large pair a tool step could not finish says which step and why.
+        st.conn()
+            .unwrap()
+            .execute("UPDATE pairs SET status='large'", [])
+            .unwrap();
+        let stopped = |step: serde_json::Value, why: serde_json::Value| {
+            let mut v = serde_json::json!({"status":"fail","reason":"Too big to check for now: SolidCraft ran out of memory reading the 263 MB STEP.","cadmpeg_rev":"cadmpeg 1","metrics":{},"losses":[]});
+            if !step.is_null() {
+                v["stopped_step"] = step;
+            }
+            if !why.is_null() {
+                v["stopped_why"] = why;
+            }
+            v.to_string()
+        };
+        for bad in [
+            stopped("solidcraft-cli eval".into(), serde_json::Value::Null),
+            stopped(serde_json::Value::Null, "memory_limit".into()),
+            stopped("rm -rf".into(), "memory_limit".into()),
+            stopped("solidcraft-cli eval".into(), "because".into()),
+        ] {
+            assert_eq!(
+                bot_call(&st, "/api/check/pairs/1/status", token, Some(&bad))
+                    .await
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/pairs/1/status",
+                token,
+                Some(&stopped(
+                    "solidcraft-cli eval".into(),
+                    "memory_limit".into()
+                ))
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row(
+                    "SELECT status,stopped_step,stopped_why FROM pairs WHERE id=1",
+                    [],
+                    |r| Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?
+                    ))
+                )
+                .unwrap(),
+            (
+                "fail".into(),
+                "solidcraft-cli eval".into(),
+                "memory_limit".into()
+            )
+        );
+        let pairs =
+            pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
+        assert_eq!(pairs["pairs"][0]["stopped_step"], "solidcraft-cli eval");
+        assert_eq!(pairs["pairs"][0]["stopped_why"], "memory_limit");
+        assert!(pairs["pairs"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("Too big to check for now: SolidCraft ran out of memory"));
+        // A later ordinary result clears them.
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/pairs/1/status",
+                Some("check-secret"),
+                Some(&report)
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        let pairs =
+            pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
+        assert!(pairs["pairs"][0].get("stopped_why").is_none());
         let listed = pair_json(bot_call(&st, "/api/check/pairs", token, None).await).await;
         assert_eq!(listed["versions"]["cadmpeg"], "cadmpeg 1");
         assert_eq!(listed["versions"]["solidcraft_cli"], "solidcraft-cli 1");

@@ -655,13 +655,23 @@ fi
             let reports = results.lock().unwrap();
             assert_eq!(reports.len(), 3);
             for ((id, report), (expected_id, status, reason)) in reports.iter().zip([
-                (7, "fail", "large-file worker resource limit exceeded"),
-                (8, "fail", "large-file worker timed out"),
+                // A stopped step names itself and why, in a sentence that starts the same way.
+                (
+                    7,
+                    "fail",
+                    "Too big to check for now: cadmpeg ran out of memory",
+                ),
+                (
+                    8,
+                    "fail",
+                    "Too big to check for now: cadmpeg did not finish",
+                ),
                 (9, "pass", "no STEP reference"),
             ]) {
                 assert_eq!(*id, expected_id);
                 assert_eq!(report["status"], status);
-                assert_eq!(report["reason"], reason);
+                let text = report["reason"].as_str().unwrap();
+                assert!(text.starts_with(reason), "{text}");
                 assert_eq!(report["reader"], "cadmpeg 1");
                 assert_eq!(report["renderer"], "solidcraft-cli 1");
             }
