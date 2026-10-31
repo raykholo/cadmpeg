@@ -8,6 +8,7 @@ const MAX_UPLOADS: i64 = 50;
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/bot/upload-links", post(create))
+        .route("/api/bot/report-links", post(create_report))
         .route("/api/bot/upload-receipts", get(receipts))
         .route("/api/bot/volunteer-requests", get(volunteer_requests))
         .layer(DefaultBodyLimit::max(2048))
@@ -41,6 +42,7 @@ fn inactive() -> Error {
 pub(super) struct Link {
     pub(super) id: i64,
     pub(super) discord: String,
+    pub(super) report_expires: Option<i64>,
 }
 /// Indexed lookup by SHA-256, followed by a fixed-size constant-time comparison, also
 /// performed on misses. Retained tokens are used only to return the URL to the bot.
@@ -49,7 +51,7 @@ fn lookup(c: &Connection, token: &str) -> Result<Link, Error> {
     let hash = Sha256::digest(token.as_bytes());
     let found = c
         .query_row(
-            "SELECT id,discord_user_id,token_hash,revoked FROM upload_links WHERE token_hash=?1",
+            "SELECT id,discord_user_id,token_hash,revoked,report_expires,uploads_used FROM upload_links WHERE token_hash=?1",
             params![hash.as_slice()],
             |r| {
                 Ok((
@@ -57,6 +59,8 @@ fn lookup(c: &Connection, token: &str) -> Result<Link, Error> {
                     r.get::<_, String>(1)?,
                     r.get::<_, Vec<u8>>(2)?,
                     r.get::<_, Option<i64>>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
+                    r.get::<_, i64>(5)?,
                 ))
             },
         )
@@ -68,10 +72,16 @@ fn lookup(c: &Connection, token: &str) -> Result<Link, Error> {
         .unwrap_or([0; 32]);
     let equal: bool = hash.as_slice().ct_eq(&stored).into();
     match found {
-        Some((id, discord, _, None)) if equal => {
+        Some((id, discord, _, None, report_expires, used))
+            if equal && report_expires.is_none_or(|expires| expires > db::now() && used == 0) =>
+        {
             // Old rows have only a digest. Retain their token once its owner uses it.
-            c.execute("UPDATE upload_links SET token=?1 WHERE id=?2 AND token IS NULL AND revoked IS NULL AND NOT EXISTS (SELECT 1 FROM upload_links WHERE discord_user_id=?3 AND revoked IS NULL AND token IS NOT NULL)", params![token,id,discord]).map_err(sql)?;
-            Ok(Link { id, discord })
+            c.execute("UPDATE upload_links SET token=?1 WHERE id=?2 AND token IS NULL AND report_id IS NULL AND revoked IS NULL AND NOT EXISTS (SELECT 1 FROM upload_links WHERE discord_user_id=?3 AND revoked IS NULL AND token IS NOT NULL)", params![token,id,discord]).map_err(sql)?;
+            Ok(Link {
+                id,
+                discord,
+                report_expires,
+            })
         }
         _ => Err(inactive()),
     }
@@ -99,6 +109,7 @@ impl<'a> Budget<'a> {
         let tx = c
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
             .map_err(sql)?;
+        // The immediate transaction serializes lookup and slot claim across connections.
         let link = lookup(&tx, token)?;
         let now = db::now();
         let changed = tx.execute("INSERT INTO upload_link_uploads(link_id,discord_user_id,created) SELECT ?1,?2,?3 WHERE (SELECT COALESCE(SUM(bytes_used),0) FROM discord_storage WHERE discord_user_id=?2)<?4 AND (SELECT COUNT(*) FROM upload_link_uploads WHERE discord_user_id=?2 AND created>?5)<?6",params![link.id,link.discord,now,MAX_BYTES_PER_VOLUNTEER,now-86400,MAX_UPLOADS]).map_err(sql)?;
@@ -164,7 +175,7 @@ pub(super) fn receipt(
     kind: &str,
     consent: &str,
 ) -> Result<(), Error> {
-    if c.execute("INSERT INTO upload_receipts(link_id,discord_user_id,file_name,size,kind,consent,created) SELECT ?1,?2,?3,?4,?5,?6,?7 FROM upload_links WHERE id=?1 AND revoked IS NULL",params![link.id,link.discord,name,size,kind,consent,db::now()]).map_err(sql)? != 1 {
+    if c.execute("INSERT INTO upload_receipts(link_id,discord_user_id,file_name,size,kind,consent,created,report_id) SELECT ?1,?2,?3,?4,?5,?6,?7,report_id FROM upload_links WHERE id=?1 AND revoked IS NULL",params![link.id,link.discord,name,size,kind,if link.report_expires.is_some() { "private" } else { consent },db::now()]).map_err(sql)? != 1 {
         return Err(inactive());
     }
     Ok(())
@@ -239,7 +250,7 @@ async fn create(State(st): St, req: axum::extract::Request) -> R {
         )
         .map_err(sql)?;
         tx.execute(
-            "UPDATE upload_links SET revoked=?1 WHERE discord_user_id=?2 AND revoked IS NULL",
+            "UPDATE upload_links SET revoked=?1 WHERE discord_user_id=?2 AND report_id IS NULL AND revoked IS NULL",
             params![now, input.discord_user_id],
         )
         .map_err(sql)?;
@@ -255,6 +266,70 @@ async fn create(State(st): St, req: axum::extract::Request) -> R {
         .into_response())
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateReport {
+    discord_user_id: String,
+    username: String,
+    report_id: String,
+}
+async fn create_report(State(st): St, req: axum::extract::Request) -> R {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    use rand::RngCore;
+    let bytes = axum::body::to_bytes(req.into_body(), 2048)
+        .await
+        .map_err(|_| bad("Invalid link request."))?;
+    let input: CreateReport =
+        serde_json::from_slice(&bytes).map_err(|_| bad("Invalid link request."))?;
+    discord_id(Some(&input.discord_user_id))?;
+    let username = input.username.trim();
+    if username.is_empty()
+        || username.chars().count() > 100
+        || username.chars().any(char::is_control)
+    {
+        return Err(bad("Invalid Discord username."));
+    }
+    if input.report_id.is_empty()
+        || input.report_id.len() > 64
+        || !input
+            .report_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err(bad("Invalid report ID."));
+    }
+    let mut random = [0; 32];
+    rand::rngs::OsRng.fill_bytes(&mut random);
+    let token = URL_SAFE_NO_PAD.encode(random);
+    let hash = Sha256::digest(token.as_bytes());
+    let now = db::now();
+    let expires = now + 72 * 3600;
+    let mut c = st.conn()?;
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    let count: i64 = tx.query_row("SELECT COUNT(*) FROM upload_links WHERE discord_user_id=?1 AND report_id IS NOT NULL AND created>?2", params![input.discord_user_id, now-86400], |r| r.get(0)).map_err(sql)?;
+    if count >= 3 {
+        return Err(Error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "You can request at most 3 report links in 24 hours.".into(),
+        ));
+    }
+    tx.execute(
+        "UPDATE upload_links SET revoked=?1 WHERE report_id=?2 AND discord_user_id=?3 AND revoked IS NULL",
+        params![now, input.report_id, input.discord_user_id],
+    )
+    .map_err(sql)?;
+    tx.execute("INSERT INTO upload_links(token_hash,discord_user_id,username,created,expires,report_id,report_expires) VALUES(?1,?2,?3,?4,0,?5,?6)", params![hash.as_slice(),input.discord_user_id,username,now,input.report_id,expires]).map_err(sql)?;
+    tx.commit().map_err(sql)?;
+    Ok((
+        StatusCode::CREATED,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"url":format!("{}/u/{token}",crate::base_url()),"expires":expires})),
+    )
+        .into_response())
+}
+
 async fn receipts(
     State(st): St,
     query: Result<Query<ListQuery>, axum::extract::rejection::QueryRejection>,
@@ -266,8 +341,8 @@ async fn receipts(
         return Err(bad("Use after >= 0 and limit 1 to 100."));
     }
     let c = st.conn()?;
-    let mut stmt = c.prepare("SELECT id,discord_user_id,file_name,size,kind,consent,created FROM upload_receipts WHERE id>?1 ORDER BY id LIMIT ?2").map_err(sql)?;
-    let receipts = stmt.query_map(params![after,limit as i64],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"discord_user_id":r.get::<_,String>(1)?,"file_name":r.get::<_,String>(2)?,"size":r.get::<_,i64>(3)?,"kind":r.get::<_,String>(4)?,"consent":r.get::<_,String>(5)?,"created":r.get::<_,i64>(6)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql)?;
+    let mut stmt = c.prepare("SELECT id,discord_user_id,file_name,size,kind,consent,created,report_id FROM upload_receipts WHERE id>?1 ORDER BY id LIMIT ?2").map_err(sql)?;
+    let receipts = stmt.query_map(params![after,limit as i64],|r|Ok(json!({"id":r.get::<_,i64>(0)?,"discord_user_id":r.get::<_,String>(1)?,"file_name":r.get::<_,String>(2)?,"size":r.get::<_,i64>(3)?,"kind":r.get::<_,String>(4)?,"consent":r.get::<_,String>(5)?,"created":r.get::<_,i64>(6)?,"report_id":r.get::<_,Option<String>>(7)?}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql)?;
     let next = receipts
         .last()
         .and_then(|r| r["id"].as_i64())
@@ -281,6 +356,14 @@ async fn receipts(
 fn render(st: &AppState, token: &str, link: &Link) -> R {
     let action = format!("/u/{token}");
     let c = st.conn()?;
+    if let Some(expires) = link.report_expires {
+        return Ok(Html(send_page::render_report(
+            &format!("{action}/files"),
+            &format!("{action}/bundle"),
+            expires,
+        ))
+        .into_response());
+    }
     let received = send_page::received(&c, None, Some(link.id))?;
     let offer = send_page::offer_html(&format!("{action}/volunteer"), offer_state(&c, link)?);
     Ok(Html(send_page::render(
@@ -315,6 +398,12 @@ async fn files(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp:
     if send_page::wants_json(&headers) {
         return Ok(send_page::success(&name, size, p["step_note"].as_str()));
     }
+    if budget.link.report_expires.is_some() {
+        return Ok(Html(send_page::inactive(
+            "Thank you. Your file has been received. This link has now closed.",
+        ))
+        .into_response());
+    }
     render(&st, &token, &budget.link)
 }
 async fn bundle(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp: Upload) -> R {
@@ -330,6 +419,12 @@ async fn bundle(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp
     bundles::start(st.clone(), id);
     if send_page::wants_json(&headers) {
         return Ok(response);
+    }
+    if budget.link.report_expires.is_some() {
+        return Ok(Html(send_page::inactive(
+            "Thank you. Your file has been received. This link has now closed.",
+        ))
+        .into_response());
     }
     render(&st, &token, &budget.link)
 }
@@ -361,6 +456,9 @@ fn offer_state(c: &Connection, link: &Link) -> Result<send_page::OfferState, Err
 async fn volunteer(State(st): St, Path(token): Path<String>, headers: HeaderMap) -> R {
     let c = st.conn()?;
     let link = lookup(&c, &token)?;
+    if link.report_expires.is_some() {
+        return Err(inactive());
+    }
     let mut state = offer_state(&c, &link)?;
     if !matches!(state, send_page::OfferState::Member) {
         c.execute(

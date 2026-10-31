@@ -593,6 +593,9 @@ async fn read_budget(
     cap: usize,
     budget: Option<&mut links::Budget<'_>>,
 ) -> Result<Intake, Error> {
+    let private_only = budget
+        .as_ref()
+        .is_some_and(|b| b.link.report_expires.is_some());
     let UploadParts {
         temp,
         mut files,
@@ -651,7 +654,11 @@ async fn read_budget(
             return Err(bad("Two of the files have the same name."));
         }
     }
-    let consent = fields.remove("consent").unwrap_or_else(|| "private".into());
+    let consent = if private_only {
+        "private".into()
+    } else {
+        fields.remove("consent").unwrap_or_else(|| "private".into())
+    };
     if !matches!(consent.as_str(), "private" | "cc0") {
         return Err(bad("Choose private or CC0 consent."));
     }

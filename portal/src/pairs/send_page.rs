@@ -242,6 +242,37 @@ pub(super) fn render(
     message: Option<&str>,
     offer: &str,
 ) -> String {
+    render_inner(files, bundle, volunteer, received, message, offer, None)
+}
+pub(super) fn render_report(files: &str, bundle: &str, expires: i64) -> String {
+    render_inner(files, bundle, false, &[], None, "", Some(expires))
+}
+#[allow(clippy::too_many_arguments)]
+fn render_inner(
+    files: &str,
+    bundle: &str,
+    volunteer: bool,
+    received: &[Received],
+    message: Option<&str>,
+    offer: &str,
+    report_expires: Option<i64>,
+) -> String {
+    let private_only = report_expires.is_some();
+    let choice = if private_only {
+        r#"<input type="hidden" name="consent" value="private"><label class="note">Anything we should know?<textarea name="note" maxlength="200" rows="3"></textarea></label>"#
+    } else {
+        CHOICE
+    };
+    let lead = if let Some(expires) = report_expires {
+        format!(
+            "This link works once, for one design with its STEP export, or one .zip. Only our team sees the file. It expires {} at {:02}:{:02} UTC.",
+            date(expires),
+            expires.rem_euclid(86400) / 3600,
+            expires.rem_euclid(3600) / 60
+        )
+    } else {
+        "A design file that won’t convert, a design to test, or a whole collection. Send it privately, or share it with everyone.".into()
+    };
     let known = esc(&crate::formats::known_line());
     let formats = esc(&serde_json::to_string(crate::formats::FORMATS).unwrap_or_default());
     let files = esc(files);
@@ -263,11 +294,19 @@ pub(super) fn render(
     } else {
         ""
     };
-    let footer = if volunteer {
+    let footer = if volunteer || private_only {
         String::new()
     } else {
         format!(
             r#"<footer>This link is yours; keep it private. If it leaks, type /upload new in Discord to replace it.</footer>{offer}"#
+        )
+    };
+    let received = if private_only {
+        String::new()
+    } else {
+        format!(
+            "<section id=\"received\"><h2>Received</h2>{}</section>",
+            received_html(received)
         )
     };
     let message = message
@@ -275,16 +314,15 @@ pub(super) fn render(
         .unwrap_or_default();
     shell(
         &format!(
-            r#"{message}<h2 class="intro">{heading}</h2><p class="lead">A design file that won’t convert, a design to test, or a whole collection. Send it privately, or share it with everyone.</p>
-<section id="uploader" data-files="{files}" data-bundle="{bundle}" data-drawings="{volunteer}" data-formats="{formats}" hidden>
+            r#"{message}<h2 class="intro">{heading}</h2><p class="lead">{lead}</p>
+<section id="uploader" data-files="{files}" data-bundle="{bundle}" data-drawings="{volunteer}" data-private-only="{private_only}" data-formats="{formats}" hidden>
 <button type="button" id="drop-zone"><span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M24 31V9m-8 8 8-8 8 8M10 29v9a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3v-9"/></svg></span><strong>Drop any design file or a .zip here, or click to choose</strong><span class="quiet">We’ll match each design file with its STEP export.</span></button><input id="file-picker" type="file" multiple hidden>
 <p class="quiet known-formats">{known}</p>
 <p class="limits">Up to 300 MB per file, 1.5 GB per .zip, 5 GB in total.</p>
-<ul id="pending" aria-label="Files to send"></ul><form id="send-form">{CHOICE}<button id="send" type="submit">Send</button><span id="queue-status" role="status"></span></form></section>
-<noscript><section class="fallback"><h2>Choose files to send</h2><p>{RULE}</p><form method="post" enctype="multipart/form-data" action="{files}"><label>Design file <input type="file" name="native" required></label><label>Which program made it, and which version? <input type="text" name="source_program" maxlength="120"></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label>{drawing_inputs}{CHOICE}<button>Send files</button></form><h2>Send a .zip</h2><form method="post" enctype="multipart/form-data" action="{bundle}"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label>{CHOICE}<button>Send bundle</button></form><p class="limits">Up to 300 MB per file, 1.5 GB per .zip, 5 GB in total.</p></section></noscript>
+<ul id="pending" aria-label="Files to send"></ul><form id="send-form">{choice}<button id="send" type="submit">Send</button><span id="queue-status" role="status"></span></form></section>
+<noscript><section class="fallback"><h2>Choose files to send</h2><p>{RULE}</p><form method="post" enctype="multipart/form-data" action="{files}"><label>Design file <input type="file" name="native" required></label><label>Which program made it, and which version? <input type="text" name="source_program" maxlength="120"></label><label>STEP export (optional) <input type="file" name="step" accept=".step,.stp"></label>{drawing_inputs}{choice}<button>Send files</button></form><h2>Send a .zip</h2><form method="post" enctype="multipart/form-data" action="{bundle}"><label>Bundle <input type="file" name="bundle" accept=".zip" required></label>{choice}<button>Send bundle</button></form><p class="limits">Up to 300 MB per file, 1.5 GB per .zip, 5 GB in total.</p></section></noscript>
 <details><summary>File formats and export tips</summary><p>{known}</p><p>STEP: AP242 if available, otherwise AP214; solid (B-rep), same units as the design. A STEP can also be sent on its own as a design. For a .zip, put each design in its own folder; we unpack and check it in the background. Total storage includes the zip and unpacked files.</p>{drawing}<p>You must have permission to share these files. Upload allowances still apply.</p></details>
-<section id="received"><h2>Received</h2>{}</section>{footer}"#,
-            received_html(received),
+{received}{footer}"#,
         ),
         volunteer,
     )

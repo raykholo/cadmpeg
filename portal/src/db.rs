@@ -177,7 +177,12 @@ pub fn open(path: &Path) -> Res<Connection> {
         discord_user_id TEXT NOT NULL, file_name TEXT NOT NULL, size INTEGER NOT NULL,
         kind TEXT NOT NULL CHECK(kind IN ('file','bundle')),
         consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), created INTEGER NOT NULL);").map_err(e)?;
-    for (col, def) in [("token", "TEXT"), ("revoked", "INTEGER")] {
+    for (col, def) in [
+        ("token", "TEXT"),
+        ("revoked", "INTEGER"),
+        ("report_id", "TEXT"),
+        ("report_expires", "INTEGER"),
+    ] {
         let exists = c
             .prepare(&format!(
                 "SELECT 1 FROM pragma_table_info('upload_links') WHERE name='{col}'"
@@ -189,6 +194,16 @@ pub fn open(path: &Path) -> Res<Connection> {
                 .map_err(e)?;
         }
     }
+    let has_report = c
+        .prepare("SELECT 1 FROM pragma_table_info('upload_receipts') WHERE name='report_id'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_report {
+        c.execute_batch("ALTER TABLE upload_receipts ADD COLUMN report_id TEXT")
+            .map_err(e)?;
+    }
+    c.execute_batch("CREATE INDEX IF NOT EXISTS upload_links_report ON upload_links(report_id)")
+        .map_err(e)?;
     c.execute_batch(
         "CREATE TABLE IF NOT EXISTS volunteer_requests(
         id INTEGER PRIMARY KEY AUTOINCREMENT,

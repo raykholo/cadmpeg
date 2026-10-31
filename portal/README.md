@@ -573,21 +573,44 @@ as Your own files. Bot endpoints remain on the private side. All upload-link pag
 `Referrer-Policy: no-referrer`, and `X-Robots-Tag: noindex`. There is no public listing or
 public download route.
 
-Both bot endpoints use the existing `Authorization: Bearer <FIXTURE_BOT_TOKEN>` guard:
+The bot endpoints use the existing `Authorization: Bearer <FIXTURE_BOT_TOKEN>` guard:
 
 - `POST /api/bot/upload-links`, JSON
   `{"discord_user_id":"123456789012345678","username":"helper_account","new":false}`.
   The ID must be 17–20 digits and the username nonempty, at most 100 characters, with no
   control characters. With `new` false or absent, returns the current URL (200,
   `created:false`), or creates one if none exists (201, `created:true`). With `new:true`,
-  revokes the user's existing links and creates a new one (201, `created:true`).
+  revokes the user's existing permanent links and creates a new one (201, `created:true`).
   The response is `{"url":"https://<public origin>/u/<token>","created":true|false}`,
   without an expiry field. The origin is `FH_BASE_URL`, exactly as for volunteer links.
   At most three replacements per Discord user per rolling 24 hours are allowed;
   further replacements return 429 `{"error":"..."}` without revoking the current link.
   Invalid input returns 400 `{"error":"..."}`.
+- `POST /api/bot/report-links`, JSON
+  `{"discord_user_id":"123456789012345678","username":"helper_account","report_id":"desktop.failure-1"}`.
+  Discord ID and username validation match `upload-links`. The report ID is an opaque,
+  case-sensitive string of 1–64 ASCII characters from `[A-Za-z0-9._-]`; it can be a DM
+  message ID or a desktop failure card ID. Returns 201
+  `{"url":"https://<public origin>/u/<token>","expires":<unix seconds>}`.
+  A report link expires after 72 hours and works for one accepted design with optional
+  STEP, or one ZIP. It uses the same `/u/<token>` page and upload routes, with the same
+  size limits, per-person storage allowance, and rolling upload limit. Only the token
+  hash is stored; the token is never retained. An immediate reservation transaction
+  prevents parallel uploads from both claiming the link. Failed or cancelled intake
+  refunds the claim; an accepted ZIP still uses the link if background processing fails.
+  Expired, used, revoked, and unknown links return the same 410 page.
+  Report uploads always store private consent, regardless of the submitted choice.
+  The page explains single use and expiry, offers no public sharing or volunteer choice,
+  and shows no upload history. The same person requesting the same report ID again
+  revokes their earlier link; report IDs come from user text, so one person's request
+  never touches another person's link. At most three report links per Discord user per rolling 24 hours are allowed,
+  counting revoked rows; further requests return 429 `{"error":"..."}` without revoking
+  anything. Invalid input returns 400. Report links and permanent links do not replace
+  each other. This bot endpoint stays private; no public route or Caddy rule is added.
 - `GET /api/bot/upload-receipts?after=0&limit=50` returns 200
-  `{"receipts":[{"id":1,"discord_user_id":"123456789012345678","file_name":"Bracket.prt","size":1234,"kind":"file","consent":"private","created":<unix seconds>}],"next":1}`.
+  `{"receipts":[{"id":1,"discord_user_id":"123456789012345678","file_name":"Bracket.prt","size":1234,"kind":"file","consent":"private","created":<unix seconds>,"report_id":null}],"next":1}`.
+  Each receipt includes `report_id`, the unchanged opaque string for report uploads,
+  or null for other uploads.
   `after` defaults to 0; `limit` defaults to 50 and must be 1–100. Receipts are ordered by
   increasing ID, strictly after the cursor; `next` is the last returned ID or the supplied
   `after` for an empty page. The bot persists its own cursor. One receipt is written per
@@ -596,7 +619,8 @@ Both bot endpoints use the existing `Authorization: Bearer <FIXTURE_BOT_TOKEN>` 
   if background processing later fails. Rejected uploads and extracted pairs add none.
 
 The automatic SQLite migration adds retained `token` and nullable `revoked` timestamp
-columns to `upload_links`, plus indexed timestamped upload reservations and replacement
+columns to `upload_links`, nullable `report_id` and `report_expires` columns, an index
+on report ID, and a nullable `report_id` on `upload_receipts`, plus indexed timestamped upload reservations and replacement
 records. Recent receipts seed the rolling upload count once. Existing rows keep working;
 their old expiry timestamps are ignored and their bytes remain charged. Legacy tokens
 cannot be recovered from hashes: the first legacy URL used is retained if the user has no

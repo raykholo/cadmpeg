@@ -7107,6 +7107,277 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
+    async fn report_link_create(st: &Arc<AppState>, report: &str) -> Response {
+        bot_call(st, "/api/bot/report-links", Some("bot-secret"), Some(&serde_json::json!({
+            "discord_user_id":"12345678901234567", "username":"report-user", "report_id":report
+        }).to_string())).await
+    }
+    async fn report_link_path(st: &Arc<AppState>, report: &str) -> String {
+        let r = report_link_create(st, report).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let v = pair_json(r).await;
+        assert!((db::now() + 72 * 3600 - 5..=db::now() + 72 * 3600)
+            .contains(&v["expires"].as_i64().unwrap()));
+        let url = v["url"].as_str().unwrap();
+        let token = url.rsplit('/').next().unwrap();
+        use base64::Engine;
+        assert_eq!(
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(token)
+                .unwrap()
+                .len(),
+            32
+        );
+        use sha2::Digest;
+        let hash = sha2::Sha256::digest(token.as_bytes());
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row(
+                    "SELECT token_hash FROM upload_links WHERE report_id=?1 AND revoked IS NULL",
+                    [report],
+                    |r| r.get::<_, Vec<u8>>(0)
+                )
+                .unwrap(),
+            hash.as_slice()
+        );
+        url[url.find("/u/").unwrap()..].to_string()
+    }
+    #[tokio::test]
+    async fn upload_links_report_mint_auth_validation_replacement_and_limit() {
+        let st = pair_state();
+        for token in [None, Some("wrong")] {
+            assert_eq!(
+                bot_call(&st, "/api/bot/report-links", token, Some("{}"))
+                    .await
+                    .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        for report in ["".to_string(), "x".repeat(65), "bad/id".into(), "é".into()] {
+            assert_eq!(
+                report_link_create(&st, &report).await.status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        for (id, username) in [
+            ("bad", "report-user"),
+            ("12345678901234567", " "),
+            ("12345678901234567", "bad\nname"),
+        ] {
+            let body =
+                serde_json::json!({"discord_user_id":id,"username":username,"report_id":"valid"})
+                    .to_string();
+            assert_eq!(
+                bot_call(
+                    &st,
+                    "/api/bot/report-links",
+                    Some("bot-secret"),
+                    Some(&body)
+                )
+                .await
+                .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let permanent = upload_link_path(&st).await;
+        let first = report_link_path(&st, "desktop.Report_1-abc").await;
+        let second = report_link_path(&st, "desktop.Report_1-abc").await;
+        assert_eq!(
+            bot_call(&st, &first, None, None).await.status(),
+            StatusCode::GONE
+        );
+        // Report ids come from user text: nobody can close another person's link with one.
+        let other = serde_json::json!({
+            "discord_user_id":"12345678901234568", "username":"other-user",
+            "report_id":"desktop.Report_1-abc"
+        })
+        .to_string();
+        let minted = bot_call(
+            &st,
+            "/api/bot/report-links",
+            Some("bot-secret"),
+            Some(&other),
+        )
+        .await;
+        assert_eq!(minted.status(), StatusCode::CREATED);
+        assert_eq!(
+            bot_call(&st, &second, None, None).await.status(),
+            StatusCode::OK
+        );
+        let third = report_link_path(&st, &"a".repeat(64)).await;
+        let limited = report_link_create(&st, "desktop.Report_1-abc").await;
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert!(pair_json(limited).await["error"].is_string());
+        for path in [&permanent, &second, &third] {
+            assert_eq!(
+                bot_call(&st, path, None, None).await.status(),
+                StatusCode::OK
+            );
+        }
+        {
+            let c = st.conn().unwrap();
+            assert_eq!(c.query_row("SELECT COUNT(*) FROM upload_links WHERE report_id IS NOT NULL AND token IS NOT NULL", [], |r| r.get::<_,i64>(0)).unwrap(), 0);
+            c.execute(
+                "UPDATE upload_links SET created=?1 WHERE report_id IS NOT NULL",
+                [db::now() - 86401],
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            report_link_create(&st, "rolled").await.status(),
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            upload_link_replace(&st, "12345678901234567").await.status(),
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            bot_call(&st, &third, None, None).await.status(),
+            StatusCode::OK
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+    #[tokio::test]
+    async fn upload_links_report_expiry_private_page_refund_and_parallel_claim() {
+        let st = pair_state();
+        let path = report_link_path(&st, "failure.card-1").await;
+        let page = upload_link_html(bot_call(&st, &path, None, None).await).await;
+        assert!(page.contains("This link works once, for one design with its STEP export, or one .zip. Only our team sees the file. It expires"));
+        assert!(!page.contains("value=\"cc0\""));
+        assert!(!page.contains("Become a volunteer"));
+        assert!(!page.contains("/volunteer"));
+        assert!(!page.contains("id=\"received\""));
+        assert!(page.contains("data-private-only=\"true\""));
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT token IS NULL FROM upload_links", [], |r| r
+                    .get::<_, bool>(0))
+                .unwrap(),
+            true
+        );
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                &format!("{path}/volunteer"),
+                None,
+                "application/json",
+                axum::body::Body::empty()
+            )
+            .await
+            .status(),
+            StatusCode::GONE
+        );
+        let failed = upload_link_files(&st, &path, &[], &[]).await;
+        assert_eq!(failed.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            bot_call(&st, &path, None, None).await.status(),
+            StatusCode::OK
+        );
+        let native = r#"{"format":"creo","version":"report"}"#;
+        let files = [("native", "synthetic.prt", native)];
+        let fields = [("consent", "cc0")];
+        let (a, b) = tokio::join!(
+            upload_link_files(&st, &path, &files, &fields),
+            upload_link_files(&st, &path, &files, &fields)
+        );
+        assert!(
+            (a.status() == StatusCode::OK && b.status() == StatusCode::GONE)
+                || (b.status() == StatusCode::OK && a.status() == StatusCode::GONE)
+        );
+        assert_eq!(
+            upload_link_files(&st, &path, &files, &fields)
+                .await
+                .status(),
+            StatusCode::GONE
+        );
+        let unknown = upload_link_html(bot_call(&st, "/u/unknown", None, None).await).await;
+        assert_eq!(
+            upload_link_html(bot_call(&st, &path, None, None).await).await,
+            unknown
+        );
+        let receipts =
+            pair_json(bot_call(&st, "/api/bot/upload-receipts", Some("bot-secret"), None).await)
+                .await;
+        assert_eq!(receipts["receipts"].as_array().unwrap().len(), 1);
+        assert_eq!(receipts["receipts"][0]["report_id"], "failure.card-1");
+        assert_eq!(receipts["receipts"][0]["consent"], "private");
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT consent FROM pairs", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "private"
+        );
+        let expired = report_link_path(&st, "expired").await;
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE upload_links SET report_expires=?1 WHERE report_id='expired'",
+                [db::now()],
+            )
+            .unwrap();
+        for response in [
+            bot_call(&st, &expired, None, None).await,
+            upload_link_files(&st, &expired, &files, &fields).await,
+        ] {
+            assert_eq!(response.status(), StatusCode::GONE);
+            assert_eq!(upload_link_html(response).await, unknown);
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+    #[tokio::test]
+    async fn upload_links_report_bundle_acceptance_closes_before_background_failure() {
+        let st = pair_state();
+        let path = report_link_path(&st, "bundle.failure").await;
+        // Unpacking goes over the storage allowance, so the accepted ZIP fails in the background.
+        let zip = bundle_zip(&[("too-big.txt", &[b'x'; 4096])]);
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE upload_links SET bytes_used=?1",
+                [MAX_BYTES_PER_VOLUNTEER - zip.len() as i64 - 100],
+            )
+            .unwrap();
+        let mut body = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"synthetic.zip\"\r\n\r\n".to_vec();
+        body.extend(zip);
+        body.extend(b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\ncc0\r\n--pairs-boundary--\r\n");
+        let response = pair_call(
+            &st,
+            "POST",
+            &format!("{path}/bundle"),
+            None,
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(body),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            bot_call(&st, &path, None, None).await.status(),
+            StatusCode::GONE
+        );
+        assert_eq!(bundle_finished(&st, 1).await.0, "failed");
+        assert_eq!(
+            bot_call(&st, &path, None, None).await.status(),
+            StatusCode::GONE
+        );
+        let c = st.conn().unwrap();
+        assert_eq!(
+            c.query_row("SELECT consent FROM bundles", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "private"
+        );
+        assert_eq!(
+            c.query_row("SELECT report_id FROM upload_receipts", [], |r| r
+                .get::<_, String>(0))
+                .unwrap(),
+            "bundle.failure"
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn upload_links_creation_auth_hash_reuse_and_replacement_limit() {
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -7410,6 +7681,7 @@ mod tests {
         assert_eq!(first["receipts"][0]["file_name"], "<model>.prt");
         assert_eq!(first["receipts"][0]["kind"], "file");
         assert_eq!(first["receipts"][0]["consent"], "private");
+        assert!(first["receipts"][0]["report_id"].is_null());
         let second = pair_json(
             bot_call(
                 &st,
