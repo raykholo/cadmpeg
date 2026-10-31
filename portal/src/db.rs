@@ -311,6 +311,8 @@ pub fn open(path: &Path) -> Res<Connection> {
         ("checked_at", "INTEGER"),
         ("checked_on", "TEXT"),
         ("large_claimed_until", "INTEGER"),
+        ("stopped_step", "TEXT"),
+        ("stopped_why", "TEXT"),
         ("discord_username", "TEXT"),
         ("discord_display_name", "TEXT"),
     ] {

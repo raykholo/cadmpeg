@@ -9,7 +9,8 @@ use std::{
     env, fs,
     os::unix::{fs::DirBuilderExt, process::ExitStatusExt},
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{ExitStatus, Stdio},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 use tokio::{
@@ -57,6 +58,9 @@ struct Config {
     // hardening, so its tools run inside bubblewrap (no network, own PID namespace, read-only
     // root). FIXTURE_CHECK_SANDBOX=off turns that off where namespaces can't be made (containers).
     sandbox: bool,
+    // The tool step now running and the size of the file it reads, so a failure can say which
+    // step stopped. Pairs are checked one at a time, so the last one set is the one that failed.
+    running: Mutex<Option<(Step, Option<u64>)>>,
 }
 fn number(name: &str, default: u64) -> Result<u64> {
     match env::var(name) {
@@ -100,7 +104,156 @@ impl Config {
             )?,
             cap: number("FIXTURE_CHECK_CAP", 20)?.min(1000) as usize,
             recheck: env::args().any(|s| s == "--recheck"),
+            running: Mutex::new(None),
         })
+    }
+}
+/// The tool step of a pair check that can stop a large pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Check,
+    Convert,
+    Eval,
+}
+impl Step {
+    /// The machine value posted as `stopped_step`.
+    fn code(self) -> &'static str {
+        match self {
+            Self::Check => "cadmpeg check",
+            Self::Convert => "cadmpeg convert",
+            Self::Eval => "solidcraft-cli eval",
+        }
+    }
+    fn who(self) -> &'static str {
+        match self {
+            Self::Check | Self::Convert => "cadmpeg",
+            Self::Eval => "SolidCraft",
+        }
+    }
+}
+/// Why a tool step did not finish. The machine value is posted as `stopped_why`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Why {
+    TimeLimit,
+    MemoryLimit,
+    ToolError,
+    OutputLimit,
+}
+impl Why {
+    fn code(self) -> &'static str {
+        match self {
+            Self::TimeLimit => "time_limit",
+            Self::MemoryLimit => "memory_limit",
+            Self::ToolError => "tool_error",
+            Self::OutputLimit => "output_limit",
+        }
+    }
+}
+/// How a finished (or timed-out) tool process ended. `allocation` is whether its bounded output
+/// carried an allocation diagnostic.
+fn exit_why(status: &ExitStatus, allocation: bool, timed_out: bool) -> Option<Why> {
+    if timed_out {
+        return Some(Why::TimeLimit);
+    }
+    if [libc::SIGKILL, libc::SIGXCPU, libc::SIGABRT, libc::SIGSEGV]
+        .iter()
+        .any(|signal| status.signal() == Some(*signal) || status.code() == Some(128 + signal))
+    {
+        return Some(Why::MemoryLimit);
+    }
+    if status.success() {
+        None
+    } else if allocation {
+        Some(Why::MemoryLimit)
+    } else {
+        Some(Why::ToolError)
+    }
+}
+/// The `Why` an error from a tool step stands for, when it is one of the step-stopped errors.
+fn why_of(error: &Error) -> Option<Why> {
+    match error {
+        Error::Retry("timeout") => Some(Why::TimeLimit),
+        Error::File(s) => match s.as_str() {
+            "too large to check here" => Some(Why::MemoryLimit),
+            "convert failed" | "eval failed" => Some(Why::ToolError),
+            "output limit" => Some(Why::OutputLimit),
+            _ => None,
+        },
+        Error::Retry(_) => None,
+    }
+}
+/// Which step stopped, why, and how big its input was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stop {
+    step: Step,
+    why: Why,
+    size: Option<u64>,
+}
+impl Stop {
+    /// The step that was running when `error` came back, if the error says a step stopped.
+    fn of(config: &Config, error: &Error) -> Option<Self> {
+        let why = why_of(error)?;
+        let (step, size) = (*config.running.lock().ok()?)?;
+        Some(Self { step, why, size })
+    }
+    fn object(&self) -> String {
+        let what = if self.step == Step::Eval {
+            "STEP"
+        } else {
+            "design file"
+        };
+        match self.size {
+            Some(n) => format!(
+                "the {} MB {what}",
+                (n.saturating_add(500_000) / 1_000_000).max(1)
+            ),
+            None => format!("the {what}"),
+        }
+    }
+    fn action(&self) -> String {
+        match self.step {
+            Step::Convert => format!("converting {} to STEP", self.object()),
+            _ => format!("reading {}", self.object()),
+        }
+    }
+    /// The sentence a person reads as the pair's reason.
+    fn reason(&self, limit: Duration) -> String {
+        let who = self.step.who();
+        let action = self.action();
+        match self.why {
+            Why::MemoryLimit => {
+                format!("Too big to check for now: {who} ran out of memory {action}.")
+            }
+            Why::TimeLimit => {
+                let secs = limit.as_secs();
+                let span = if secs >= 3600 && secs % 3600 == 0 {
+                    format!(
+                        "{} hour{}",
+                        secs / 3600,
+                        if secs == 3600 { "" } else { "s" }
+                    )
+                } else if secs >= 60 && secs % 60 == 0 {
+                    format!("{} minutes", secs / 60)
+                } else {
+                    format!("{secs} seconds")
+                };
+                format!("Too big to check for now: {who} did not finish {action} within {span}.")
+            }
+            Why::OutputLimit => format!(
+                "Too big to check for now: the result of {who} {action} is larger than we can keep."
+            ),
+            Why::ToolError => format!("Could not check: {who} stopped with an error {action}."),
+        }
+    }
+    /// Memory, time, and output limits replace the generic reason; a tool error keeps its own.
+    fn replaces_reason(&self) -> bool {
+        self.why != Why::ToolError
+    }
+}
+fn set_running(config: &Config, step: Step, file: &Path) {
+    let size = fs::metadata(file).ok().map(|m| m.len());
+    if let Ok(mut running) = config.running.lock() {
+        *running = Some((step, size));
     }
 }
 struct Scratch(PathBuf);
@@ -238,13 +391,12 @@ async fn child(
     }
     let _ = child.wait().await;
     let (status, out, err) = result.map_err(|_| Error::Retry("timeout"))??;
-    if [libc::SIGKILL, libc::SIGXCPU, libc::SIGABRT, libc::SIGSEGV]
-        .iter()
-        .any(|signal| status.signal() == Some(*signal) || status.code() == Some(128 + signal))
+    if exit_why(
+        &status,
+        !status.success() && allocation_failure(&out, &err),
+        false,
+    ) == Some(Why::MemoryLimit)
     {
-        return Err(Error::File("too large to check here".into()));
-    }
-    if !status.success() && allocation_failure(&out, &err) {
         return Err(Error::File("too large to check here".into()));
     }
     Ok((status.success(), out))
@@ -533,6 +685,7 @@ fn refusal(v: &Value) -> Error {
 }
 async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
     let start = Instant::now();
+    set_running(config, Step::Check, &cwd.join(file));
     let (ok, bytes) = invoke(config, cwd, &["check", "--json", file]).await?;
     let check = json(&bytes)?;
     if (!ok || check["status"] == "refused")
@@ -548,6 +701,7 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
             Err(e) => return Err(e.into()),
         }
     }
+    set_running(config, Step::Convert, &cwd.join(file));
     let (ok, _) = invoke(
         config,
         cwd,
@@ -557,6 +711,7 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
     if !ok {
         return Err(Error::File("convert failed".into()));
     }
+    set_running(config, Step::Eval, &cwd.join("measure.step"));
     let (ok, _) = child(
         config.sandbox,
         &config.renderer,
@@ -763,18 +918,41 @@ struct Report {
     losses: BTreeSet<String>,
     reader: Option<String>,
     renderer: Option<String>,
+    // Set only when a tool step stopped: which step and why, as machine values.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stopped_step: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stopped_why: Option<&'static str>,
 }
 impl Report {
     fn new(status: &str, reason: &str, rev: &str) -> Self {
         Self {
             reader: None,
             renderer: None,
+            stopped_step: None,
+            stopped_why: None,
             status: status.into(),
             reason: reason.chars().take(300).collect(),
             cadmpeg_rev: rev.into(),
             metrics: BTreeMap::new(),
             losses: BTreeSet::new(),
         }
+    }
+    /// A failed result that says which tool step stopped and why. Memory, time, and output limits
+    /// also give the reason a person reads; `limit` is the per-tool time limit.
+    fn stopped(stop: &Stop, limit: Duration, fallback: &str, rev: &str) -> Self {
+        let mut report = Self::new(
+            "fail",
+            &if stop.replaces_reason() {
+                stop.reason(limit)
+            } else {
+                fallback.to_owned()
+            },
+            rev,
+        );
+        report.stopped_step = Some(stop.step.code());
+        report.stopped_why = Some(stop.why.code());
+        report
     }
     fn add(&mut self, prefix: &str, a: &Analysis) {
         if prefix == "native" {
@@ -1053,13 +1231,15 @@ async fn analyze_pair(
         Err(Error::File(reason))
             if pair.has_step && reason != "too large to check here" && reason != "output limit" =>
         {
+            // The reference check below moves the running step on; note this one first.
+            let stop = Stop::of(config, &Error::File(reason.clone()));
             let step = analyze(config, &scratch.0, "reference.step").await;
-            return Ok((
-                failed_native_report(&reason, step, rev),
-                scratch,
-                native_name,
-                false,
-            ));
+            let mut report = failed_native_report(&reason, step, rev);
+            if let Some(stop) = stop {
+                report.stopped_step = Some(stop.step.code());
+                report.stopped_why = Some(stop.why.code());
+            }
+            return Ok((report, scratch, native_name, false));
         }
         Err(e) => return Err(e),
     };
@@ -1385,6 +1565,18 @@ async fn run() -> Result<()> {
                         "too large to check here; waiting for the large-file worker",
                         rev,
                     )
+                }
+                Err(e @ (Error::File(_) | Error::Retry("timeout")))
+                    if config.large && Stop::of(&config, &e).is_some() =>
+                {
+                    let reason = match &e {
+                        Error::File(s) => s.as_str(),
+                        Error::Retry(_) => "large-file worker timed out",
+                    };
+                    match Stop::of(&config, &e) {
+                        Some(stop) => Report::stopped(&stop, config.timeout, reason, rev),
+                        None => Report::new("fail", reason, rev),
+                    }
                 }
                 Err(Error::File(s)) => Report::new(
                     "fail",

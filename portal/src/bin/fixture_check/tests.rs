@@ -130,6 +130,103 @@ fn error_classes_are_fixed() {
     ));
 }
 #[test]
+fn exit_statuses_are_classified_by_why_a_step_stopped() {
+    // Raw wait statuses: a signal is the low bits, an exit code is shifted left by 8.
+    let killed = ExitStatus::from_raw(libc::SIGKILL);
+    let exit_3 = ExitStatus::from_raw(3 << 8);
+    let exit_137 = ExitStatus::from_raw(137 << 8);
+    let fine = ExitStatus::from_raw(0);
+    assert_eq!(exit_why(&killed, false, false), Some(Why::MemoryLimit));
+    assert_eq!(exit_why(&exit_137, false, false), Some(Why::MemoryLimit));
+    assert_eq!(exit_why(&exit_3, true, false), Some(Why::MemoryLimit));
+    assert_eq!(exit_why(&exit_3, false, false), Some(Why::ToolError));
+    // The deadline fired first: killed by us, so time, not memory.
+    assert_eq!(exit_why(&killed, false, true), Some(Why::TimeLimit));
+    assert_eq!(exit_why(&fine, false, false), None);
+    assert_eq!(why_of(&Error::Retry("timeout")), Some(Why::TimeLimit));
+    assert_eq!(why_of(&Error::Retry("http")), None);
+    assert_eq!(
+        why_of(&Error::File("too large to check here".into())),
+        Some(Why::MemoryLimit)
+    );
+    assert_eq!(
+        why_of(&Error::File("eval failed".into())),
+        Some(Why::ToolError)
+    );
+    assert_eq!(
+        why_of(&Error::File("output limit".into())),
+        Some(Why::OutputLimit)
+    );
+    assert_eq!(why_of(&Error::File("decode decode_failed".into())), None);
+}
+#[test]
+fn a_stopped_large_pair_names_the_step_and_the_reason() {
+    let stop = Stop {
+        step: Step::Eval,
+        why: Why::MemoryLimit,
+        size: Some(263_000_000),
+    };
+    let report = Report::stopped(&stop, Duration::from_secs(3600), "x", "rev");
+    assert_eq!(report.status, "fail");
+    assert_eq!(
+        report.reason,
+        "Too big to check for now: SolidCraft ran out of memory reading the 263 MB STEP."
+    );
+    assert_eq!(report.stopped_step, Some("solidcraft-cli eval"));
+    assert_eq!(report.stopped_why, Some("memory_limit"));
+    let json = serde_json::to_value(&report).unwrap();
+    assert_eq!(json["stopped_why"], "memory_limit");
+    // A result with no stopped step does not carry the fields, so an older portal accepts it.
+    let plain = serde_json::to_value(Report::new("pass", "ok", "rev")).unwrap();
+    assert!(plain.get("stopped_step").is_none() && plain.get("stopped_why").is_none());
+    let timed = Stop {
+        step: Step::Convert,
+        why: Why::TimeLimit,
+        size: Some(68_000_000),
+    };
+    assert_eq!(
+        timed.reason(Duration::from_secs(3600)),
+        "Too big to check for now: cadmpeg did not finish converting the 68 MB design file to STEP within 1 hour."
+    );
+    // A tool error keeps the reason the worker already had.
+    let error = Stop {
+        step: Step::Check,
+        why: Why::ToolError,
+        size: None,
+    };
+    let report = Report::stopped(&error, Duration::from_secs(60), "convert failed", "rev");
+    assert_eq!(report.reason, "convert failed");
+    assert_eq!(report.stopped_step, Some("cadmpeg check"));
+    assert_eq!(report.stopped_why, Some("tool_error"));
+}
+#[tokio::test]
+async fn a_killed_tool_is_recorded_against_the_step_that_was_running() {
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let config = Config {
+        cadmpeg: "/bin/sh".into(),
+        renderer: "/bin/sh".into(),
+        scratch: scratch.0.clone(),
+        state: scratch.0.clone(),
+        timeout: Duration::from_secs(2),
+        memory: 1200 * 1024 * 1024,
+        cap: 20,
+        recheck: false,
+        large: true,
+        sandbox: false,
+        running: Default::default(),
+    };
+    fs::write(scratch.0.join("measure.step"), vec![0u8; 3_000_000]).unwrap();
+    set_running(&config, Step::Eval, &scratch.0.join("measure.step"));
+    let error = invoke(&config, &scratch.0, &["-c", "kill -KILL $$"])
+        .await
+        .unwrap_err();
+    let stop = Stop::of(&config, &error).unwrap();
+    assert_eq!(
+        (stop.step, stop.why, stop.size),
+        (Step::Eval, Why::MemoryLimit, Some(3_000_000))
+    );
+}
+#[test]
 fn scratch_is_private_and_removed() {
     use std::os::unix::fs::PermissionsExt;
     let s = Scratch::new(&env::temp_dir()).unwrap();
@@ -156,6 +253,7 @@ async fn child_limits_output_and_deadlines() {
         recheck: false,
         large: false,
         sandbox: false,
+        running: Default::default(),
     };
     let (ok, out) = invoke(&config, &scratch.0, &["-c", "ulimit -v; ps -o ni= -p $$; test \"$PWD\" = \"$HOME\"; test \"$PWD\" = \"$TMPDIR\"; test -z \"$FIXTURE_CHECK_TOKEN_FILE\""]).await.unwrap();
     assert!(ok);
@@ -250,6 +348,7 @@ async fn memory_failures_are_terminal() {
         recheck: false,
         large: false,
         sandbox: false,
+        running: Default::default(),
     };
     for script in [
         "kill -KILL $$",
@@ -475,6 +574,7 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
         recheck: false,
         large: false,
         sandbox: false,
+        running: Default::default(),
     };
     assert_eq!(
         preview(&config, &scratch.0, "native.prt", true)
@@ -562,6 +662,7 @@ async fn unknown_formats_never_download_or_invoke_a_reader() {
         recheck: false,
         large: false,
         sandbox: false,
+        running: Default::default(),
     };
     let portal = Portal {
         download_cap: DOWNLOAD_CAP,
@@ -628,6 +729,7 @@ cat "$1.json"
         recheck: false,
         large: false,
         sandbox: false,
+        running: Default::default(),
     };
     for (has_step, program, code) in [
         (true, "Inventor", "decode_failed"),

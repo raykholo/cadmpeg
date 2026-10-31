@@ -940,15 +940,22 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        ,source_program,preview_source,preview_reader,preview_renderer,checked_on FROM pairs ORDER BY id DESC").map_err(sql)?;
-    let result = q.query_map([], |r| Ok(json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
+        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why FROM pairs ORDER BY id DESC").map_err(sql)?;
+    let result = q.query_map([], |r| { let mut v = json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
         "metrics":r.get::<_,Option<String>>(20)?.and_then(|s| serde_json::from_str::<Value>(&s).ok()),
         "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
         "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
-        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?, "preview_source":r.get::<_,Option<String>>(35)?, "preview_reader":r.get::<_,Option<String>>(36)?, "preview_renderer":r.get::<_,Option<String>>(37)?, "checked_on":r.get::<_,Option<String>>(38)?.filter(|s| s == "large").map(|_| "large-file worker")}))).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
+        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?, "preview_source":r.get::<_,Option<String>>(35)?, "preview_reader":r.get::<_,Option<String>>(36)?, "preview_renderer":r.get::<_,Option<String>>(37)?, "checked_on":r.get::<_,Option<String>>(38)?.filter(|s| s == "large").map(|_| "large-file worker")});
+        // Only a pair a tool step stopped carries these; older rows and ordinary results do not.
+        for (i, key) in [(39, "stopped_step"), (40, "stopped_why")] {
+            if let Some(value) = r.get::<_, Option<String>>(i)? {
+                v[key] = json!(value);
+            }
+        }
+        Ok(v) }).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
     result
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
@@ -1001,7 +1008,7 @@ fn public(st: &AppState, p: &Value) -> Value {
     if let Some(kind) = p.get("duplicate") {
         v["duplicate"] = kind.clone();
     }
-    for key in ["step_problem", "step_note"] {
+    for key in ["step_problem", "step_note", "stopped_step", "stopped_why"] {
         if let Some(value) = p.get(key) {
             v[key] = value.clone();
         }
@@ -1544,7 +1551,7 @@ fn attach_step(
             }
         }
     }
-    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,checked_on=NULL,large_claimed_until=NULL,preview_source=NULL,preview_reader=NULL,preview_renderer=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
+    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,checked_on=NULL,large_claimed_until=NULL,stopped_step=NULL,stopped_why=NULL,preview_source=NULL,preview_reader=NULL,preview_renderer=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
     let result = row(&tx, id)?;
     let dest = st
         .data_dir
@@ -1738,7 +1745,14 @@ struct Update {
     losses: Vec<String>,
     reader: Option<String>,
     renderer: Option<String>,
+    // Set by the large-file worker when a tool step could not finish: which step, and why.
+    #[serde(default)]
+    stopped_step: Option<String>,
+    #[serde(default)]
+    stopped_why: Option<String>,
 }
+const STOPPED_STEPS: [&str; 3] = ["cadmpeg check", "cadmpeg convert", "solidcraft-cli eval"];
+const STOPPED_WHYS: [&str; 4] = ["time_limit", "memory_limit", "tool_error", "output_limit"];
 fn validate(u: &Update) -> Result<(), Error> {
     if !matches!(
         u.status.as_str(),
@@ -1758,6 +1772,13 @@ fn validate(u: &Update) -> Result<(), Error> {
         || u.losses
             .iter()
             .any(|s| s.chars().count() > 200 || s.chars().any(char::is_control))
+        || match (&u.stopped_step, &u.stopped_why) {
+            (None, None) => false,
+            (Some(step), Some(why)) => {
+                !STOPPED_STEPS.contains(&step.as_str()) || !STOPPED_WHYS.contains(&why.as_str())
+            }
+            _ => true,
+        }
     {
         return Err(bad("Use a valid status, a one-line reason of at most 300 characters, numeric metrics, and at most 50 short losses."));
     }
@@ -1784,7 +1805,7 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
             db::set_setting(&c, "checker_solidcraft_cli", renderer)?;
         }
     }
-    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=?8,large_claimed_until=NULL WHERE id=?7 AND (?8 IS NULL OR status='large')",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large.then_some("large")]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=?8,large_claimed_until=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (?8 IS NULL OR status='large')",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large.then_some("large"),u.stopped_step,u.stopped_why]).map_err(sql)?;
     if n == 0 {
         return Err(missing());
     }
