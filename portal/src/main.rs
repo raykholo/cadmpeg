@@ -259,7 +259,7 @@ async fn run() -> Result<(), String> {
     db::relabel_preview_signins(&conn)?;
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
-        "reports" => reports::command(&conn, &data, &args[1..]).await?,
+        "reports" => reports::command(&conn, &data, &args[1..]).await,
         "serve" => {
             let addr = args
                 .get(1)

@@ -713,10 +713,12 @@ struct Cursor {
     limit: Option<i64>,
 }
 async fn bot_list(State(st): State<Arc<AppState>>, Query(q): Query<Cursor>) -> R {
-    let rows = groups(&*st.conn()?, q.after.unwrap_or(0), q.limit.unwrap_or(50))?;
+    let after = q.after.unwrap_or(0);
+    let rows = groups(&*st.conn()?, after, q.limit.unwrap_or(50))?;
+    let next = rows.last().and_then(|r| r["seq"].as_i64()).unwrap_or(after);
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"reports":rows})),
+        Json(json!({"reports":rows,"next":next})),
     )
         .into_response())
 }
@@ -724,10 +726,12 @@ fn notices(c: &Connection, after: i64, limit: i64) -> Res<Vec<Value>> {
     c.prepare("SELECT seq,discord_user_id,report_id,kind,status,fixed_in,text FROM report_notices WHERE seq>?1 ORDER BY seq LIMIT ?2").map_err(err)?.query_map(params![after,limit.clamp(1,100)],|r|Ok(json!({"seq":r.get::<_,i64>(0)?,"discord_user_id":r.get::<_,String>(1)?,"report_id":r.get::<_,String>(2)?,"kind":r.get::<_,String>(3)?,"status":r.get::<_,String>(4)?,"fixed_in":r.get::<_,Option<String>>(5)?,"text":r.get::<_,Option<String>>(6)?}))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)
 }
 async fn bot_notices(State(st): State<Arc<AppState>>, Query(q): Query<Cursor>) -> R {
-    let rows = notices(&*st.conn()?, q.after.unwrap_or(0), q.limit.unwrap_or(50))?;
+    let after = q.after.unwrap_or(0);
+    let rows = notices(&*st.conn()?, after, q.limit.unwrap_or(50))?;
+    let next = rows.last().and_then(|r| r["seq"].as_i64()).unwrap_or(after);
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"notices":rows})),
+        Json(json!({"notices":rows,"next":next})),
     )
         .into_response())
 }
