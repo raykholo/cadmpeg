@@ -636,10 +636,11 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   `{"error":"plain sentence"}`. No files are retained on rejection.
   A STEP that can't be accepted gets its own reason, apart from the CAD file's, in a
   `step_problem` field next to `error` (or, on a saved row, next to `step_note`):
-  `too_large` (over the 300 MB limit; 413, nothing is saved), `timeout` (the check took
+  `too_large` (over the 300 MB limit; on `/step` that is a 413, and on a pair upload the CAD file is saved without it), `timeout` (the check took
   over 60 seconds), `unreadable` (not readable as a STEP file), or `no_solids` (only
   surfaces, curves, or a mesh; no solid body). When only the STEP fails on `POST
-  /api/bot/pairs` and the CAD file is fine, the pair is saved without the STEP: the
+  /api/bot/pairs`, the send page, or the signed-in upload (an oversized STEP is read through and
+  dropped, and its bytes are not charged to a link) and the CAD file is fine, the pair is saved without the STEP: the
   response is 201 (or 200 for a duplicate) with `has_step` false, `step_problem`, and
   `step_note` ("Saved without the STEP: <reason>"). The STEP can be attached later.
 - `GET /api/bot/formats`: returns `{"formats":[...]}` from the shared table, with each entry
