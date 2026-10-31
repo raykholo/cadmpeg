@@ -9220,10 +9220,9 @@ mod tests {
         )
         .await;
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
-        assert_eq!(
-            pair_json(r).await["error"],
-            "big.step exceeds the 300 MB file limit."
-        );
+        let too_large = pair_json(r).await;
+        assert_eq!(too_large["error"], crate::pairs::STEP_TOO_LARGE);
+        assert_eq!(too_large["step_problem"], "too_large");
         assert!(!st.data_dir.join("pairs/1/step.step").exists());
         assert_eq!(
             std::fs::read_dir(st.data_dir.join("pairs"))
@@ -9231,6 +9230,60 @@ mod tests {
                 .count(),
             1
         );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn step_problems_are_named_when_attaching_and_leave_the_cad_file_saved_on_submit() {
+        use crate::pairs::{STEP_NO_SOLIDS, STEP_TIMEOUT, STEP_UNREADABLE};
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().pair_inspector = Some(|prog, path, ext| {
+            if ext == "step" {
+                match std::fs::read_to_string(&path)?.as_str() {
+                    "timeout" => Err(crate::pairs::step_error(STEP_TIMEOUT)),
+                    "unreadable" => Err(crate::pairs::step_error(STEP_UNREADABLE)),
+                    "no_solids" => Err(crate::pairs::step_error(STEP_NO_SOLIDS)),
+                    _ => Ok(("STEP".into(), None)),
+                }
+            } else {
+                crate::pairs::fixture_inspect(prog, path, ext)
+            }
+        });
+        let user = [("discord_user_id", "12345678901234567")];
+        let native = ("native", "part.prt", r#"{"format":"creo"}"#);
+        for (i, code) in ["timeout", "unreadable", "no_solids"]
+            .into_iter()
+            .enumerate()
+        {
+            // Submitting: the CAD file is kept, the STEP is not.
+            let note = format!("note {i}");
+            let fields = [user[0], ("note", note.as_str())];
+            let cad = format!(r#"{{"format":"creo","version":"{i}"}}"#);
+            let r = pair_upload(
+                &st,
+                &[("native", "part.prt", &cad), ("step", "part.step", code)],
+                &fields,
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            let saved = pair_json(r).await;
+            assert_eq!(saved["has_step"], false);
+            assert_eq!(saved["step_problem"], code);
+            assert!(saved["step_note"]
+                .as_str()
+                .unwrap()
+                .starts_with("Saved without the STEP: "));
+            // Attaching later: refused with the same code, the pair stays without a STEP.
+            let id = saved["id"].as_i64().unwrap();
+            let r = pair_attach(&st, id, &[("step", "part.step", code)], &user).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+            let refused = pair_json(r).await;
+            assert_eq!(refused["step_problem"], code);
+            assert!(!refused["error"].as_str().unwrap().contains("CAD format"));
+        }
+        // A CAD file the reader refuses keeps its own reason, with no step_problem.
+        let r = pair_upload(&st, &[native, ("step", "part.step", "invalid")], &user).await;
+        assert!(pair_json(r).await.get("step_problem").is_none());
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 

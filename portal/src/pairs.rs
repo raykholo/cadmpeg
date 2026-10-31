@@ -46,7 +46,11 @@ type R = Result<Response, Error>;
 pub struct Error(StatusCode, String);
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({"error": self.1}))).into_response()
+        let mut body = json!({"error": self.1});
+        if let Some(code) = step_problem_code(&self.1) {
+            body["step_problem"] = json!(code);
+        }
+        (self.0, Json(body)).into_response()
     }
 }
 impl From<AppError> for Error {
@@ -69,6 +73,32 @@ impl From<std::io::Error> for Error {
             "Could not store the file.".into(),
         )
     }
+}
+/// Why a STEP export can't be accepted, apart from the CAD file's own reasons. The code goes in
+/// the JSON as `step_problem`; the text is the sentence a person reads.
+pub(crate) const STEP_TOO_LARGE: &str = "The STEP export is over the 300 MB limit. Nothing was saved; send the CAD file alone, or a smaller part.";
+pub(crate) const STEP_TIMEOUT: &str = "The STEP export took too long to check (over 60 seconds).";
+pub(crate) const STEP_UNREADABLE: &str = "The STEP export could not be read as a STEP file.";
+pub(crate) const STEP_NO_SOLIDS: &str =
+    "The STEP export has no solid bodies (it holds only surfaces or a mesh).";
+const STEP_PROBLEMS: [(&str, &str); 4] = [
+    ("too_large", STEP_TOO_LARGE),
+    ("timeout", STEP_TIMEOUT),
+    ("unreadable", STEP_UNREADABLE),
+    ("no_solids", STEP_NO_SOLIDS),
+];
+fn step_problem_code(message: &str) -> Option<&'static str> {
+    STEP_PROBLEMS
+        .iter()
+        .find(|(_, text)| *text == message)
+        .map(|(code, _)| *code)
+}
+#[cfg(test)]
+pub(crate) fn step_error(message: &str) -> Error {
+    bad(message)
+}
+fn is_step_ext(ext: &str) -> bool {
+    matches!(ext, "step" | "stp")
 }
 fn bad(s: &str) -> Error {
     Error(StatusCode::BAD_REQUEST, s.into())
@@ -400,7 +430,11 @@ async fn read_parts_budget(
                 if size > cap {
                     return Err(Error(
                         StatusCode::PAYLOAD_TOO_LARGE,
-                        format!("{} exceeds the 300 MB file limit.", saved_name),
+                        if name == "step" {
+                            STEP_TOO_LARGE.into()
+                        } else {
+                            format!("{} exceeds the 300 MB file limit.", saved_name)
+                        },
                     ));
                 }
                 if let Some(budget) = budget.as_deref_mut() {
@@ -731,22 +765,74 @@ pub(crate) fn inspect(
         };
     }
     let work = path.parent().ok_or_else(|| bad(RULE))?;
+    let step = is_step_ext(&ext);
+    // A STEP's own reasons are told apart from the CAD file's.
+    let unverified = |step_reason: &str| {
+        bad(if step {
+            step_reason
+        } else {
+            "The CAD format could not be verified."
+        })
+    };
     // stdout alone and whole: a large STEP's report runs to hundreds of KB.
     let out = check::sandboxed_output(
         work,
-        60,
+        INSPECT_SECONDS,
         &prog,
         &["inspect", "--json", path.to_str().ok_or_else(|| bad(RULE))?],
     )
     .map_err(|_| bad("The CAD format could not be verified."))?;
     if !out.status.success() {
-        return Err(bad("The CAD format could not be verified."));
+        // `timeout` exits 124, or 137 when it had to kill the process.
+        return Err(
+            if step && matches!(out.status.code(), Some(124 | 137) | None) {
+                bad(STEP_TIMEOUT)
+            } else {
+                unverified(STEP_UNREADABLE)
+            },
+        );
     }
-    reported(
-        &serde_json::from_slice(&out.stdout)
-            .map_err(|_| bad("The CAD format could not be verified."))?,
-        &ext,
-    )
+    let report = serde_json::from_slice(&out.stdout).map_err(|_| unverified(STEP_UNREADABLE))?;
+    let identity =
+        reported(&report, &ext).map_err(|e| if step { bad(STEP_UNREADABLE) } else { e })?;
+    if step && !step_has_solids(&path)? {
+        return Err(bad(STEP_NO_SOLIDS));
+    }
+    Ok(identity)
+}
+
+const INSPECT_SECONDS: u32 = 60;
+/// STEP entities that make a closed solid body. A file with none holds only surfaces, curves, or a
+/// mesh. Read whole (the upload is capped at 300 MB) in blocks, so the names that straddle two blocks are found.
+const SOLID_ENTITIES: [&[u8]; 5] = [
+    b"MANIFOLD_SOLID_BREP",
+    b"BREP_WITH_VOIDS",
+    b"FACETED_BREP",
+    b"CSG_SOLID",
+    b"ADVANCED_BREP_SHAPE_REPRESENTATION",
+];
+fn step_has_solids(path: &std::path::Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(path)?;
+    let overlap = SOLID_ENTITIES.iter().map(|n| n.len()).max().unwrap_or(0);
+    let mut buf = vec![0u8; 1 << 20];
+    let mut carry: Vec<u8> = Vec::new();
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            return Ok(false);
+        }
+        carry.extend_from_slice(&buf[..n]);
+        carry.make_ascii_uppercase();
+        if SOLID_ENTITIES
+            .iter()
+            .any(|name| carry.windows(name.len()).any(|w| w == *name))
+        {
+            return Ok(true);
+        }
+        let keep = carry.len().min(overlap);
+        carry.drain(..carry.len() - keep);
+    }
 }
 
 /// A drawing's program, from its container signature (nothing reads drawings yet). SolidWorks
@@ -796,9 +882,16 @@ async fn inspect_file(st: &AppState, file: &File) -> Result<(String, Option<Stri
     let prog = st.tools.cadmpeg_inventor.clone();
     let path = file.path.clone();
     let ext = file.ext.clone();
+    let step = is_step_ext(&file.ext);
     tokio::task::spawn_blocking(move || inspector(prog, path, ext))
         .await
-        .map_err(|_| bad("The CAD format could not be verified."))?
+        .map_err(|_| {
+            bad(if step {
+                STEP_UNREADABLE
+            } else {
+                "The CAD format could not be verified."
+            })
+        })?
 }
 
 fn rows(c: &Connection) -> Result<Vec<Value>, String> {
@@ -878,6 +971,11 @@ fn public(st: &AppState, p: &Value) -> Value {
     if let Some(kind) = p.get("duplicate") {
         v["duplicate"] = kind.clone();
     }
+    for key in ["step_problem", "step_note"] {
+        if let Some(value) = p.get(key) {
+            v[key] = value.clone();
+        }
+    }
     v["view_url"] = json!(format!(
         "{}/owner/pairs/{}",
         crate::admin_base_url(),
@@ -949,6 +1047,24 @@ async fn save_fetched_input(
     link: Option<&links::Link>,
     fetch_id: Option<i64>,
 ) -> Result<(Value, bool), Error> {
+    let mut problem = None;
+    let (mut result, new) =
+        save_checked_input(st, input, volunteer, link, fetch_id, &mut problem).await?;
+    // The CAD file is kept when only the STEP fails; the reply says so.
+    if let Some((code, text)) = problem {
+        result["step_problem"] = json!(code);
+        result["step_note"] = json!(format!("Saved without the STEP: {text}"));
+    }
+    Ok((result, new))
+}
+async fn save_checked_input(
+    st: &Arc<AppState>,
+    mut input: Intake,
+    volunteer: Option<i64>,
+    link: Option<&links::Link>,
+    fetch_id: Option<i64>,
+    problem: &mut Option<(&'static str, String)>,
+) -> Result<(Value, bool), Error> {
     let existing = rows(&*st.conn()?)?.into_iter().find(|p| {
         owns(p, volunteer, input.discord.as_deref()) && p["native_sha256"] == input.native.hash
     });
@@ -978,7 +1094,14 @@ async fn save_fetched_input(
     };
     if existing.as_ref().is_none_or(|p| p["step_sha256"].is_null()) {
         if let Some(step) = &input.step {
-            inspect_file(st, step).await?;
+            if let Err(e) = inspect_file(st, step).await {
+                let Some(code) = step_problem_code(&e.1) else {
+                    return Err(e);
+                };
+                *problem = Some((code, e.1));
+                // Without a STEP the pair is still a CAD file on its own.
+                input.step = None;
+            }
         }
     }
     let mut c = st.conn()?;
@@ -1744,6 +1867,21 @@ mod bundle_tests {
     use super::*;
     use bundles::{classify, copy_entry, groups, stem, unpack};
     use std::io::Write;
+
+    #[test]
+    fn step_solids_are_found_across_read_blocks_and_surface_only_files_have_none() {
+        let dir = std::env::temp_dir().join(format!("step-solids-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let solid = dir.join("solid.step");
+        let mut data = vec![b' '; (1 << 20) - 5];
+        data.extend_from_slice(b"#1=manifold_solid_brep('a',#2);");
+        std::fs::write(&solid, data).unwrap();
+        let surface = dir.join("surface.step");
+        std::fs::write(&surface, b"#1=SHELL_BASED_SURFACE_MODEL('a',(#2));").unwrap();
+        assert!(step_has_solids(&solid).unwrap());
+        assert!(!step_has_solids(&surface).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn write_send_page_samples() {
