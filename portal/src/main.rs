@@ -13,6 +13,7 @@ mod html;
 mod intercom;
 mod pairs;
 mod push;
+mod reports;
 mod steps;
 mod upload_policy;
 mod web;
@@ -21,6 +22,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
 
 const USAGE: &str = "usage: fixture-portal <command>
+  reports pull|list|show ID|status ID STATUS [VERSION]|delete ID|ask ID TEXT|fixes VERSION
+                          receive and manage private reports
   serve [ADDR]            run the site (default 127.0.0.1:8787)
   invite HANDLE [--discord USERNAME]
                           create a volunteer and print their link
@@ -256,6 +259,7 @@ async fn run() -> Result<(), String> {
     db::relabel_preview_signins(&conn)?;
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
+        "reports" => reports::command(&conn, &data, &args[1..]).await,
         "serve" => {
             let addr = args
                 .get(1)

@@ -454,6 +454,7 @@ pub fn open(path: &Path) -> Res<Connection> {
         )
         .map_err(e)?;
     }
+    crate::reports::migrate(&c)?;
     Ok(c)
 }
 
