@@ -479,8 +479,10 @@ in logs. Enable user lingering if the timer must run while logged out.
 ## Public-pair worker on aurora
 
 Public pairs (consent `cc0`, not test pairs) are checked on GitHub's free runners, not on our
-machines. The VM checker no longer checks them: when it picks one it posts status `public`
-(`waiting for the public runner`), the way it hands pairs to `large`. Volunteer pages and the
+machines. Once `FIXTURE_CHECK_PUBLIC_HANDOFF=1` is in `/etc/fixture-portal.env` (set it only after
+the worker below runs), the VM checker no longer checks them: when it picks one it posts status
+`public` (`waiting for the public runner`), the way it hands pairs to `large`. Without the switch
+it checks them itself, so nothing waits on a worker that isn't running. Volunteer pages and the
 owner dashboard show `public` rows as checking.
 
 `fixture-check --public` runs on aurora and runs no CAD tool. Per run it takes at most one pair
@@ -490,7 +492,8 @@ from the `public` queue and:
    times without a result fails with `Could not check on the public runner: the check stopped before
    it finished, three times.`);
 2. reads the VM checker's tool versions from the list (`versions`) and passes the cadmpeg commit
-   (the last 7 to 40 hex digit word of the cadmpeg version line) and the SolidCraft release
+   (`versions.cadmpeg_rev`, which the portal reads from the `cadmpeg.VERSION` note beside the
+   checker's cadmpeg) and the SolidCraft release
    (`vX.Y.Z` from the `solidcraft-cli` line) to the workflow;
 3. downloads the files, uploads them as `pair-<id>-<request>.<ext>` and
    `pair-<id>-<request>-step.step` to the **draft** release `check-inputs` of

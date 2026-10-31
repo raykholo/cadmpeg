@@ -58,6 +58,9 @@ struct Config {
     large: bool,
     // The public-pair worker: it runs no CAD tool here; GitHub's runners check the pair.
     public: bool,
+    // The VM checker hands CC0 pairs to the public runner only once that worker is set up
+    // (FIXTURE_CHECK_PUBLIC_HANDOFF=1 in the VM's env); until then it checks them itself.
+    handoff: bool,
     // The large-file worker runs as a user unit on a shared host, without the VM unit's systemd
     // hardening, so its tools run inside bubblewrap (no network, own PID namespace, read-only
     // root). FIXTURE_CHECK_SANDBOX=off turns that off where namespaces can't be made (containers).
@@ -86,6 +89,7 @@ impl Config {
         Ok(Self {
             large,
             public,
+            handoff: env::var("FIXTURE_CHECK_PUBLIC_HANDOFF").as_deref() == Ok("1"),
             sandbox: large && env::var("FIXTURE_CHECK_SANDBOX").as_deref() != Ok("off"),
             cadmpeg: env::var_os("FIXTURE_CADMPEG")
                 .unwrap_or_else(|| "/opt/fixture-portal/bin/cadmpeg".into())
@@ -1580,7 +1584,7 @@ async fn run() -> Result<()> {
                 continue;
             }
             // Public (CC0) pairs are checked on GitHub's runners, not here.
-            if !config.large && hands_to_public(&pair) {
+            if !config.large && config.handoff && hands_to_public(&pair) {
                 deliver(&portal, pair.id, &Report::new("public", PUBLIC_REASON, rev)).await?;
                 eprintln!(
                     "fixture-check: pair #{} -> public ({PUBLIC_REASON})",

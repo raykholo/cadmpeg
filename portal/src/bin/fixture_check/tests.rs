@@ -213,6 +213,7 @@ async fn a_killed_tool_is_recorded_against_the_step_that_was_running() {
         recheck: false,
         large: true,
         public: false,
+        handoff: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -254,6 +255,7 @@ async fn child_limits_output_and_deadlines() {
         recheck: false,
         large: false,
         public: false,
+        handoff: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -350,6 +352,7 @@ async fn memory_failures_are_terminal() {
         recheck: false,
         large: false,
         public: false,
+        handoff: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -577,6 +580,7 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
         recheck: false,
         large: false,
         public: false,
+        handoff: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -666,6 +670,7 @@ async fn unknown_formats_never_download_or_invoke_a_reader() {
         recheck: false,
         large: false,
         public: false,
+        handoff: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -734,6 +739,7 @@ cat "$1.json"
         recheck: false,
         large: false,
         public: false,
+        handoff: false,
         sandbox: false,
         running: Default::default(),
     };
