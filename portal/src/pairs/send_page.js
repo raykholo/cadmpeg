@@ -164,7 +164,7 @@
         progress.setAttribute('aria-label', 'Upload progress');
         row.append(progress, el('small', (i.total < MB / 10 ? mb(i.loaded) : (i.loaded / MB).toFixed(1)) + ' of ' + mb(i.total) + ' · ' + (i.total ? Math.floor(100 * i.loaded / i.total) : 100) + '%'));
       }
-      if (i.state === 'pending' || i.state === 'failed') {
+      if (root.dataset.privateOnly !== 'true' && (i.state === 'pending' || i.state === 'failed')) {
         const current = i.state === 'failed' ? i.consent : consentOf(i.parts);
         const toggle = el('div', undefined, 'item-sharing');
         toggle.setAttribute('role', 'group'); toggle.setAttribute('aria-label', 'Sharing for ' + i.parts[0][1].file.name);
@@ -231,7 +231,12 @@
     const finish = (error, notice) => {
       i.state = error ? 'failed' : 'done'; i.error = error || ''; i.notice = notice || '';
       if (!error) { i.loaded = i.total; refreshNeeded = true; }
-      active = null; i.xhr = null; render(); pump();
+      active = null; i.xhr = null;
+      if (!error && root.dataset.privateOnly === 'true') {
+        root.replaceChildren(el('p', 'Thank you. Your file has been received. This link has now closed.'));
+        return;
+      }
+      render(); pump();
     };
     xhr.onload = () => {
       let result;

@@ -716,7 +716,11 @@ pub(crate) async fn run_next(st: Arc<AppState>, network: Network) -> Result<bool
                 format!("From a shared link: {note}")
             };
             if file.ext == "zip" {
-                let link = links::Link { id: link, discord };
+                let link = links::Link {
+                    id: link,
+                    discord,
+                    report_expires: None,
+                };
                 let bundle = bundles::save_received(
                     &st,
                     temp,

@@ -208,6 +208,14 @@ async fn receive_budget(
         .get("consent")
         .map(String::as_str)
         .unwrap_or("private");
+    let consent = if budget
+        .as_ref()
+        .is_some_and(|b| b.link.report_expires.is_some())
+    {
+        "private"
+    } else {
+        consent
+    };
     if !matches!(consent, "private" | "cc0") {
         return Err(bad("Choose private or CC0 consent."));
     }
