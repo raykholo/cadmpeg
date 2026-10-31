@@ -528,9 +528,15 @@ pub(super) async fn run(config: &Config) -> Result<()> {
         );
         return Err(Error::Retry("version mismatch"));
     };
-    let (Some(cadmpeg_rev), Some(solidcraft_version)) =
-        (hex_rev(&vm_cadmpeg), solidcraft_tag(&vm_solidcraft))
-    else {
+    let (Some(cadmpeg_rev), Some(solidcraft_version)) = (
+        pairs
+            .versions
+            .cadmpeg_rev
+            .as_deref()
+            .and_then(hex_rev)
+            .or_else(|| hex_rev(&vm_cadmpeg)),
+        solidcraft_tag(&vm_solidcraft),
+    ) else {
         eprintln!("fixture-check: cannot read a cadmpeg commit and a SolidCraft release from the VM's version lines");
         return Err(Error::Retry("version mismatch"));
     };

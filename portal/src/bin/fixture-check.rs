@@ -1125,6 +1125,9 @@ struct Pairs {
 #[derive(Default, Deserialize)]
 struct Versions {
     cadmpeg: Option<String>,
+    /// The commit the VM's cadmpeg was built from, when the portal knows it.
+    #[serde(default)]
+    cadmpeg_rev: Option<String>,
     solidcraft_cli: Option<String>,
 }
 struct Portal {

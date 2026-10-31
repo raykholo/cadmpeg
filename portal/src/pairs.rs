@@ -1629,6 +1629,23 @@ async fn check_claim(State(st): St, Path(id): Path<i64>, headers: HeaderMap) -> 
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }
+/// The cadmpeg commit the checker runs, from the note installed beside it
+/// (`cadmpeg.VERSION`: "cadmpeg 0.6.7 at 65129d8f12e7 (…)"); `--version` alone names no commit.
+fn cadmpeg_build_rev(tool: &std::path::Path) -> Option<String> {
+    let note = std::fs::read_to_string(format!("{}.VERSION", tool.display())).ok()?;
+    build_rev(&note)
+}
+fn build_rev(note: &str) -> Option<String> {
+    let mut words = note.split_whitespace();
+    while let Some(w) = words.next() {
+        if w == "at" {
+            let rev = words.next()?;
+            return ((7..=40).contains(&rev.len()) && rev.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| rev.to_ascii_lowercase());
+        }
+    }
+    None
+}
 async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: HeaderMap) -> R {
     let large = authorized(st.large_check_token.as_deref(), &headers);
     // The worker token covers pairs waiting for the large-file worker and for the public runner.
@@ -1677,7 +1694,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
     let c = st.conn()?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"pairs":pairs, "versions": {"cadmpeg":db::setting(&c, "checker_cadmpeg")?, "solidcraft_cli":db::setting(&c, "checker_solidcraft_cli")?}})),
+        Json(json!({"pairs":pairs, "versions": {"cadmpeg":db::setting(&c, "checker_cadmpeg")?, "cadmpeg_rev":cadmpeg_build_rev(&st.tools.cadmpeg_inventor), "solidcraft_cli":db::setting(&c, "checker_solidcraft_cli")?}})),
     )
         .into_response())
 }
@@ -1941,6 +1958,19 @@ mod bundle_tests {
     use super::*;
     use bundles::{classify, copy_entry, groups, stem, unpack};
     use std::io::Write;
+
+    #[test]
+    fn cadmpeg_build_rev_is_read_from_the_installed_note() {
+        assert_eq!(
+            super::build_rev(
+                "cadmpeg 0.6.7 at 65129D8F12E7 (cadmpeg main), built from a fresh checkout"
+            )
+            .as_deref(),
+            Some("65129d8f12e7")
+        );
+        assert_eq!(super::build_rev("cadmpeg 0.6.7 release"), None);
+        assert_eq!(super::build_rev("cadmpeg 0.6.7 at main"), None);
+    }
 
     #[test]
     fn step_solids_are_found_across_read_blocks_and_surface_only_files_have_none() {
