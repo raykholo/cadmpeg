@@ -1551,7 +1551,7 @@ fn attach_step(
             }
         }
     }
-    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,checked_on=NULL,large_claimed_until=NULL,stopped_step=NULL,stopped_why=NULL,preview_source=NULL,preview_reader=NULL,preview_renderer=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
+    tx.execute("UPDATE pairs SET step_sha256=?1,step_size=?2,step_schema=?3,status='new',reason=NULL,metrics=NULL,losses=NULL,cadmpeg_rev=NULL,checked_at=NULL,checked_on=NULL,large_claimed_until=NULL,large_claims=NULL,stopped_step=NULL,stopped_why=NULL,preview_source=NULL,preview_reader=NULL,preview_renderer=NULL,updated=?4,step_name=?6 WHERE id=?5", params![step.hash,step.size,step.step_schema,db::now(),id,step.name]).map_err(sql)?;
     let result = row(&tx, id)?;
     let dest = st
         .data_dir
@@ -1605,11 +1605,21 @@ pub(crate) fn large_allowed(st: &AppState, req: &axum::extract::Request) -> bool
             })
             .unwrap_or(false)
 }
+/// How long a claim on a large pair lasts: three tools at the worker's one-hour limit, plus margin.
+const LARGE_LEASE_SECS: i64 = 4 * 3600;
+/// Claims that ended without a result before a large pair is marked as failed.
+const LARGE_MAX_CLAIMS: i64 = 3;
+const LARGE_GAVE_UP: &str =
+    "Too big to check for now: the large-file check stopped before it finished, three times.";
 async fn check_claim(State(st): St, Path(id): Path<i64>, headers: HeaderMap) -> R {
     if !authorized(st.large_check_token.as_deref(), &headers) {
         return Err(missing());
     }
-    let n = st.conn()?.execute("UPDATE pairs SET large_claimed_until=?1 WHERE id=?2 AND status='large' AND COALESCE(large_claimed_until,0)<=?3", params![db::now()+7200,id,db::now()]).map_err(sql)?;
+    let c = st.conn()?;
+    // A pair whose check never posted a result (the checker itself was stopped) is given up on
+    // after a few tries rather than claimed again forever.
+    c.execute("UPDATE pairs SET status='fail',reason=?1,large_claimed_until=NULL,large_claims=NULL,updated=?2,checked_at=?2,checked_on='large-file worker' WHERE id=?3 AND status='large' AND COALESCE(large_claimed_until,0)<=?2 AND COALESCE(large_claims,0)>=?4", params![LARGE_GAVE_UP,db::now(),id,LARGE_MAX_CLAIMS]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET large_claimed_until=?1,large_claims=COALESCE(large_claims,0)+1 WHERE id=?2 AND status='large' AND COALESCE(large_claimed_until,0)<=?3", params![db::now()+LARGE_LEASE_SECS,id,db::now()]).map_err(sql)?;
     if n == 0 {
         return Ok(StatusCode::CONFLICT.into_response());
     }
@@ -1805,7 +1815,7 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
             db::set_setting(&c, "checker_solidcraft_cli", renderer)?;
         }
     }
-    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=?8,large_claimed_until=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (?8 IS NULL OR status='large')",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large.then_some("large"),u.stopped_step,u.stopped_why]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=?8,large_claimed_until=NULL,large_claims=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (?8 IS NULL OR status='large')",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large.then_some("large"),u.stopped_step,u.stopped_why]).map_err(sql)?;
     if n == 0 {
         return Err(missing());
     }

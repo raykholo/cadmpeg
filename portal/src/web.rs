@@ -10968,6 +10968,36 @@ mod tests {
                 .status(),
             StatusCode::NO_CONTENT
         );
+        // A pair claimed three times without a result is given up on, not claimed forever.
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET large_claimed_until=?1,large_claims=3",
+                [db::now() - 1],
+            )
+            .unwrap();
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let (status, reason): (String, String) = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT status,reason FROM pairs WHERE id=1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(status, "fail");
+        assert!(reason.contains("three times"));
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET status='large',reason=NULL,large_claims=1,large_claimed_until=?1",
+                [db::now() + 3600],
+            )
+            .unwrap();
         let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
         png.extend(13u32.to_be_bytes());
         png.extend(b"IHDR");
