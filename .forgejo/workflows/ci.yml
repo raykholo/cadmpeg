@@ -24,3 +24,20 @@ jobs:
       # From the root: the tests read recipes.html and expect.json there.
       - name: cargo test
         run: cargo test --manifest-path portal/Cargo.toml
+  worker:
+    runs-on: dutchman-node
+    timeout-minutes: 10
+    steps:
+      - name: checkout
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" \
+            fetch -q --depth 50 "${{ github.server_url }}/${{ github.repository }}.git" "+${{ github.ref }}:refs/remotes/ci/head"
+          git checkout -q --detach "${{ github.sha }}"
+          git log --oneline -1
+      - name: npm ci
+        working-directory: reports-worker
+        run: npm ci
+      - name: npm test
+        working-directory: reports-worker
+        run: npm test

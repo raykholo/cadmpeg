@@ -1,0 +1,30 @@
+name = "dutchman-reports"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[vars]
+REPORTS_ENABLED = "1"
+STORAGE_LIMIT_BYTES = "9663676416"
+
+[[r2_buckets]]
+binding = "BUNDLES"
+bucket_name = "dutchman-reports"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dutchman-reports"
+database_id = ""
+
+[[ratelimits]]
+name = "RATE_LIMITER"
+namespace_id = ""
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "FILE_LIMITER"
+namespace_id = ""
+simple = { limit = 2, period = 60 }
+
+[triggers]
+crons = ["*/15 * * * *"]
