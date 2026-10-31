@@ -76,7 +76,8 @@ impl From<std::io::Error> for Error {
 }
 /// Why a STEP export can't be accepted, apart from the CAD file's own reasons. The code goes in
 /// the JSON as `step_problem`; the text is the sentence a person reads.
-pub(crate) const STEP_TOO_LARGE: &str = "The STEP export is over the 300 MB limit. Nothing was saved; send the CAD file alone, or a smaller part.";
+pub(crate) const STEP_TOO_LARGE: &str =
+    "The STEP export is over the 300 MB limit; send a smaller part's STEP, or the CAD file alone.";
 pub(crate) const STEP_TIMEOUT: &str = "The STEP export took too long to check (over 60 seconds).";
 pub(crate) const STEP_UNREADABLE: &str = "The STEP export could not be read as a STEP file.";
 pub(crate) const STEP_NO_SOLIDS: &str =
@@ -185,6 +186,8 @@ struct Intake {
     models: Vec<File>,
     sheets: Vec<File>,
     pdf: Option<File>,
+    /// The STEP part was over the file cap and was not kept.
+    step_dropped: bool,
     consent: String,
     note: String,
     source_program: Option<String>,
@@ -342,6 +345,8 @@ struct UploadParts {
     /// Repeatable file fields ("model", "dxf"), in the order sent.
     many: Vec<(String, File)>,
     fields: std::collections::HashMap<String, String>,
+    /// The STEP part was over the file cap and was read through and discarded.
+    step_dropped: bool,
 }
 async fn read_parts(
     st: &AppState,
@@ -368,6 +373,7 @@ async fn read_parts_budget(
     let mut many: Vec<(String, File)> = Vec::new();
     let mut seen_files = std::collections::HashSet::new();
     let mut fields = std::collections::HashMap::new();
+    let mut step_dropped = false;
     while let Some(mut f) = mp
         .next_field()
         .await
@@ -421,13 +427,27 @@ async fn read_parts_budget(
             let mut hash = Sha256::new();
             let mut size = 0usize;
             let mut prefix = Vec::new();
+            let mut charged = 0i64;
+            let mut dropped = false;
             while let Some(chunk) = f
                 .chunk()
                 .await
                 .map_err(|e| Error(e.status(), "Could not read the upload.".into()))?
             {
+                if dropped {
+                    continue;
+                }
                 size = size.saturating_add(chunk.len());
                 if size > cap {
+                    // An oversized STEP next to a CAD file is read through and discarded; the
+                    // CAD file is still saved. Anywhere else the upload is refused.
+                    if name == "step" && !step_only {
+                        dropped = true;
+                        if let Some(budget) = budget.as_deref_mut() {
+                            budget.charge(-charged)?;
+                        }
+                        continue;
+                    }
                     return Err(Error(
                         StatusCode::PAYLOAD_TOO_LARGE,
                         if name == "step" {
@@ -439,12 +459,19 @@ async fn read_parts_budget(
                 }
                 if let Some(budget) = budget.as_deref_mut() {
                     budget.charge(chunk.len() as i64)?;
+                    charged += chunk.len() as i64;
                 }
                 prefix.extend_from_slice(&chunk[..chunk.len().min(65536 - prefix.len())]);
                 hash.update(&chunk);
                 out.write_all(&chunk).await?;
             }
             out.flush().await?;
+            if dropped {
+                drop(out);
+                let _ = tokio::fs::remove_file(&path).await;
+                step_dropped = true;
+                continue;
+            }
             if size == 0 {
                 return Err(bad(&format!("{} is empty.", saved_name)));
             }
@@ -514,6 +541,7 @@ async fn read_parts_budget(
         files,
         many,
         fields,
+        step_dropped,
     })
 }
 fn discord_id(discord: Option<&str>) -> Result<(), Error> {
@@ -570,6 +598,7 @@ async fn read_budget(
         mut files,
         many,
         mut fields,
+        step_dropped,
     } = read_parts_budget(st, mp, bot, false, cap, budget).await?;
     let native = files.remove("native").ok_or_else(|| bad(RULE))?;
     let step = files.remove("step");
@@ -653,6 +682,7 @@ async fn read_budget(
         models,
         sheets,
         pdf,
+        step_dropped,
         consent,
         note,
         source_program,
@@ -1093,6 +1123,9 @@ async fn save_checked_input(
         None
     };
     if existing.as_ref().is_none_or(|p| p["step_sha256"].is_null()) {
+        if input.step_dropped {
+            *problem = Some(("too_large", STEP_TOO_LARGE.into()));
+        }
         if let Some(step) = &input.step {
             if let Err(e) = inspect_file(st, step).await {
                 let Some(code) = step_problem_code(&e.1) else {

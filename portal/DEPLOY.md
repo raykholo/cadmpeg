@@ -230,7 +230,7 @@ Caddy allowlist and are available through the tailnet address on :8443.
 Pair inspection reuses `FH_CADMPEG_INVENTOR=/opt/fixture-portal/bin/cadmpeg` (0.6.6 at `66550bbc598e`, including STEP, IGES, ACIS, and Creo View support),
 bubblewrap, and a 60-second timeout. Ensure `timeout`, `nice`, and `bwrap` are installed.
 A STEP that fails inspection is reported with its own `step_problem` code (`too_large`,
-`timeout`, `unreadable`, `no_solids`), and a good CAD file is still saved without it; the
+`timeout`, `unreadable`, `no_solids`; a STEP over the file cap is read through and dropped, not stored or charged to a link), and a good CAD file is still saved without it; the
 bot turns the code into its reply (see the README).
 The SQLite migration runs at startup. Files live under `FH_DATA/pairs/`, outside served
 paths, and the backup command includes them. Each file has a 300 MiB application cap;

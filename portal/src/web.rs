@@ -9234,6 +9234,113 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_oversized_step_is_dropped_and_the_cad_file_saved_in_either_part_order() {
+        use futures_util::StreamExt;
+        let st = pair_state();
+        let user = [("discord_user_id", "12345678901234567")];
+        let path = upload_link_path(&st).await;
+        let cad = r#"{"format":"creo","version":"1"}"#;
+        let part = |name: &str, file: &str, body: Vec<Vec<u8>>| {
+            let head = format!(
+                "--pairs-boundary\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{file}\"\r\n\r\n"
+            );
+            let mut v = vec![head.into_bytes()];
+            v.extend(body);
+            v.push(b"\r\n".to_vec());
+            v
+        };
+        let big = || {
+            (0..301)
+                .map(|_| vec![b'x'; 1024 * 1024])
+                .collect::<Vec<_>>()
+        };
+        let stream = |parts: Vec<Vec<Vec<u8>>>| {
+            let mut chunks: Vec<Vec<u8>> = parts.into_iter().flatten().collect();
+            chunks.push(b"--pairs-boundary--\r\n".to_vec());
+            axum::body::Body::from_stream(
+                futures_util::stream::iter(chunks.into_iter().map(Ok::<_, std::io::Error>)).boxed(),
+            )
+        };
+        for (i, step_first) in [false, true].into_iter().enumerate() {
+            let cad = cad.replace('1', &(i + 1).to_string());
+            let native = part("native", "part.prt", vec![cad.clone().into_bytes()]);
+            let step = part("step", "big.step", big());
+            let note = part("discord_user_id", "", vec![user[0].1.as_bytes().to_vec()]);
+            // A text field has no filename, so build it without one.
+            let note = {
+                let mut n = note;
+                n[0] = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"discord_user_id\"\r\n\r\n".to_vec();
+                n
+            };
+            let parts = if step_first {
+                vec![note, step, native]
+            } else {
+                vec![note, native, step]
+            };
+            let r = pair_call(
+                &st,
+                "POST",
+                "/api/bot/pairs",
+                Some("bot-secret"),
+                "multipart/form-data; boundary=pairs-boundary",
+                stream(parts),
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            let saved = pair_json(r).await;
+            assert_eq!(saved["has_step"], false);
+            assert_eq!(saved["step_problem"], "too_large");
+            assert_eq!(
+                saved["step_note"],
+                format!("Saved without the STEP: {}", crate::pairs::STEP_TOO_LARGE)
+            );
+            assert!(!crate::pairs::STEP_TOO_LARGE.contains("Nothing was saved"));
+        }
+        assert!(!st.data_dir.join("pairs/1/step.step").exists());
+        assert!(std::fs::read_dir(st.data_dir.join("pairs"))
+            .unwrap()
+            .all(|e| !e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".incoming-")));
+        // The send page: the dropped STEP's bytes are not charged to the link.
+        let native = part(
+            "native",
+            "link.prt",
+            vec![br#"{"format":"creo","version":"9"}"#.to_vec()],
+        );
+        let r = pair_call(
+            &st,
+            "POST",
+            &format!("{path}/files"),
+            None,
+            "multipart/form-data; boundary=pairs-boundary",
+            stream(vec![part("step", "big.step", big()), native]),
+        )
+        .await;
+        assert!(r.status().is_redirection() || r.status().is_success());
+        let used: i64 = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT bytes_used FROM upload_links", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(used, br#"{"format":"creo","version":"9"}"#.len() as i64);
+        // An oversized CAD file still refuses the whole upload.
+        let r = pair_call(
+            &st,
+            "POST",
+            "/api/bot/pairs",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            stream(vec![part("native", "big.prt", big())]),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn step_problems_are_named_when_attaching_and_leave_the_cad_file_saved_on_submit() {
         use crate::pairs::{STEP_NO_SOLIDS, STEP_TIMEOUT, STEP_UNREADABLE};
         let mut st = pair_state();
