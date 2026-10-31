@@ -180,10 +180,11 @@
       }
       const actions = el('div', undefined, 'actions');
       const failed = ['failed', 'rejected'].includes(i.state);
-      const state = i.state === 'failed' ? 'Failed' : i.state === 'rejected' ? 'Not accepted' : i.state === 'done' ? '✓ Done' : i.state === 'uploading' ? 'Sending' : i.state === 'queued' ? 'Queued' : 'Ready';
-      const tone = failed ? 'danger' : i.state === 'done' ? 'success' : i.state === 'uploading' ? 'accent' : 'neutral';
+      const state = i.state === 'failed' ? 'Failed' : i.state === 'rejected' ? 'Not accepted' : i.state === 'done' ? (i.notice ? '✓ Saved' : '✓ Done') : i.state === 'uploading' ? 'Sending' : i.state === 'queued' ? 'Queued' : 'Ready';
+      const tone = failed ? 'danger' : i.state === 'done' ? (i.notice ? 'warning' : 'success') : i.state === 'uploading' ? 'accent' : 'neutral';
       actions.append(el('span', state, 'pill ' + tone));
       if (failed) actions.append(el('small', i.error, 'error'));
+      else if (i.state === 'done' && i.notice) actions.append(el('small', i.notice, 'notice'));
       if (i.state === 'uploading' || i.state === 'failed') {
         const button = el('button', i.state === 'uploading' ? 'Cancel' : 'Retry'); button.type = 'button';
         button.onclick = () => {
@@ -227,15 +228,15 @@
     xhr.upload.onprogress = event => {
       if (event.lengthComputable) { i.loaded = event.loaded; i.total = event.total; render(); }
     };
-    const finish = error => {
-      i.state = error ? 'failed' : 'done'; i.error = error || '';
+    const finish = (error, notice) => {
+      i.state = error ? 'failed' : 'done'; i.error = error || ''; i.notice = notice || '';
       if (!error) { i.loaded = i.total; refreshNeeded = true; }
       active = null; i.xhr = null; render(); pump();
     };
     xhr.onload = () => {
       let result;
       try { result = JSON.parse(xhr.responseText); } catch (_) { /* Report non-JSON proxy errors too. */ }
-      if (xhr.status === 200 && result && result.ok) finish();
+      if (xhr.status === 200 && result && result.ok) finish('', result.note);
       else finish((result && result.error) || xhr.responseText || 'Upload failed (HTTP ' + xhr.status + ').');
     };
     xhr.onerror = () => finish('Network error. Check your connection and retry.');

@@ -634,6 +634,14 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   The own-files form uses the same handling and shows a sentence explaining the result.
   Rejection returns 400, 413 (file too large), or 429 (rate limit), with
   `{"error":"plain sentence"}`. No files are retained on rejection.
+  A STEP that can't be accepted gets its own reason, apart from the CAD file's, in a
+  `step_problem` field next to `error` (or, on a saved row, next to `step_note`):
+  `too_large` (over the 300 MB limit; 413, nothing is saved), `timeout` (the check took
+  over 60 seconds), `unreadable` (not readable as a STEP file), or `no_solids` (only
+  surfaces, curves, or a mesh; no solid body). When only the STEP fails on `POST
+  /api/bot/pairs` and the CAD file is fine, the pair is saved without the STEP: the
+  response is 201 (or 200 for a duplicate) with `has_step` false, `step_problem`, and
+  `step_note` ("Saved without the STEP: <reason>"). The STEP can be attached later.
 - `GET /api/bot/formats`: returns `{"formats":[...]}` from the shared table, with each entry
   containing `program`, `extensions`, `aliases`, and `readers`. Bot rows carry `source_program`,
   not this catalogue. An empty `readers` list means no automatic reader.
@@ -655,7 +663,8 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   Returns 404 for an unknown row or a different submitter, or 409 with
   `{"error":"This pair already has a STEP export."}` if a STEP is already stored (or
   `{"error":"A drawing comes with DXF sheets, not a STEP export."}` for a drawing).
-  Rows older than 24 hours return 409 with
+  A STEP that fails the check returns 400 with `{"error":"...","step_problem":"<code>"}`
+  (codes under `POST /api/bot/pairs`). Rows older than 24 hours return 409 with
   `{"error":"A STEP export can be added within 24 hours of sending the CAD file. Send the pair again with both files."}`.
   Success returns 200 with the same body as GET, resets status to `new`, clears the
   previous reason, check results, and `checked_at`, deletes any old preview, stores
