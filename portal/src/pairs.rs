@@ -948,7 +948,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         "created_at":r.get::<_,Option<String>>(21)?, "checked_at":r.get::<_,Option<String>>(22)?,
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
         "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
-        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?, "preview_source":r.get::<_,Option<String>>(35)?, "preview_reader":r.get::<_,Option<String>>(36)?, "preview_renderer":r.get::<_,Option<String>>(37)?, "checked_on":r.get::<_,Option<String>>(38)?.filter(|s| s == "large").map(|_| "large-file worker")});
+        "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?, "preview_source":r.get::<_,Option<String>>(35)?, "preview_reader":r.get::<_,Option<String>>(36)?, "preview_renderer":r.get::<_,Option<String>>(37)?, "checked_on":r.get::<_,Option<String>>(38)?.and_then(|s| match s.as_str() { "large" => Some("large-file worker"), "public" => Some("public runner"), _ => None })});
         // Only a pair a tool step stopped carries these; older rows and ordinary results do not.
         for (i, key) in [(39, "stopped_step"), (40, "stopped_why")] {
             if let Some(value) = r.get::<_, Option<String>>(i)? {
@@ -1598,19 +1598,23 @@ pub(crate) fn large_allowed(st: &AppState, req: &axum::extract::Request) -> bool
             .conn()
             .ok()
             .and_then(|c| {
-                c.query_row("SELECT status='large' FROM pairs WHERE id=?1", [id], |r| {
-                    r.get::<_, bool>(0)
-                })
+                c.query_row(
+                    "SELECT status IN ('large','public') FROM pairs WHERE id=?1",
+                    [id],
+                    |r| r.get::<_, bool>(0),
+                )
                 .ok()
             })
             .unwrap_or(false)
 }
-/// How long a claim on a large pair lasts: three tools at the worker's one-hour limit, plus margin.
+/// How long a claim on a large or public pair lasts: three tools at the worker's one-hour limit, plus margin.
 const LARGE_LEASE_SECS: i64 = 4 * 3600;
 /// Claims that ended without a result before a large pair is marked as failed.
 const LARGE_MAX_CLAIMS: i64 = 3;
 const LARGE_GAVE_UP: &str =
     "Too big to check for now: the large-file check stopped before it finished, three times.";
+const PUBLIC_GAVE_UP: &str =
+    "Could not check on the public runner: the check stopped before it finished, three times.";
 async fn check_claim(State(st): St, Path(id): Path<i64>, headers: HeaderMap) -> R {
     if !authorized(st.large_check_token.as_deref(), &headers) {
         return Err(missing());
@@ -1618,16 +1622,38 @@ async fn check_claim(State(st): St, Path(id): Path<i64>, headers: HeaderMap) -> 
     let c = st.conn()?;
     // A pair whose check never posted a result (the checker itself was stopped) is given up on
     // after a few tries rather than claimed again forever.
-    c.execute("UPDATE pairs SET status='fail',reason=?1,large_claimed_until=NULL,large_claims=NULL,updated=?2,checked_at=?2,checked_on='large-file worker' WHERE id=?3 AND status='large' AND COALESCE(large_claimed_until,0)<=?2 AND COALESCE(large_claims,0)>=?4", params![LARGE_GAVE_UP,db::now(),id,LARGE_MAX_CLAIMS]).map_err(sql)?;
-    let n = c.execute("UPDATE pairs SET large_claimed_until=?1,large_claims=COALESCE(large_claims,0)+1 WHERE id=?2 AND status='large' AND COALESCE(large_claimed_until,0)<=?3", params![db::now()+LARGE_LEASE_SECS,id,db::now()]).map_err(sql)?;
+    c.execute("UPDATE pairs SET status='fail',reason=CASE status WHEN 'public' THEN ?5 ELSE ?1 END,large_claimed_until=NULL,large_claims=NULL,updated=?2,checked_at=?2,checked_on=CASE status WHEN 'public' THEN 'public' ELSE 'large-file worker' END WHERE id=?3 AND status IN ('large','public') AND COALESCE(large_claimed_until,0)<=?2 AND COALESCE(large_claims,0)>=?4", params![LARGE_GAVE_UP,db::now(),id,LARGE_MAX_CLAIMS,PUBLIC_GAVE_UP]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET large_claimed_until=?1,large_claims=COALESCE(large_claims,0)+1 WHERE id=?2 AND status IN ('large','public') AND COALESCE(large_claimed_until,0)<=?3", params![db::now()+LARGE_LEASE_SECS,id,db::now()]).map_err(sql)?;
     if n == 0 {
         return Ok(StatusCode::CONFLICT.into_response());
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }
+/// The cadmpeg commit the checker runs, from the note installed beside it
+/// (`cadmpeg.VERSION`: "cadmpeg 0.6.7 at 65129d8f12e7 (…)"); `--version` alone names no commit.
+fn cadmpeg_build_rev(tool: &std::path::Path) -> Option<String> {
+    let note = std::fs::read_to_string(format!("{}.VERSION", tool.display())).ok()?;
+    build_rev(&note)
+}
+fn build_rev(note: &str) -> Option<String> {
+    let mut words = note.split_whitespace();
+    while let Some(w) = words.next() {
+        if w == "at" {
+            let rev = words.next()?;
+            return ((7..=40).contains(&rev.len()) && rev.bytes().all(|b| b.is_ascii_hexdigit()))
+                .then(|| rev.to_ascii_lowercase());
+        }
+    }
+    None
+}
 async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: HeaderMap) -> R {
     let large = authorized(st.large_check_token.as_deref(), &headers);
-    if large && q.status.as_deref().is_some_and(|s| s != "large") {
+    // The worker token covers pairs waiting for the large-file worker and for the public runner.
+    if large
+        && q.status
+            .as_deref()
+            .is_some_and(|s| !matches!(s, "large" | "public"))
+    {
         return Err(missing());
     }
     let status = q
@@ -1636,7 +1662,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
         .unwrap_or(if large { "large" } else { "new" });
     if !matches!(
         status,
-        "new" | "checked" | "pass" | "partial" | "fail" | "unknown" | "large"
+        "new" | "checked" | "pass" | "partial" | "fail" | "unknown" | "large" | "public"
     ) {
         return Err(bad("Choose a valid status."));
     }
@@ -1652,6 +1678,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
                     "program",
                     "version",
                     "is_test",
+                    "consent",
                     "native_ext",
                     "native_sha256",
                     "native_size",
@@ -1667,7 +1694,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
     let c = st.conn()?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"pairs":pairs, "versions": {"cadmpeg":db::setting(&c, "checker_cadmpeg")?, "solidcraft_cli":db::setting(&c, "checker_solidcraft_cli")?}})),
+        Json(json!({"pairs":pairs, "versions": {"cadmpeg":db::setting(&c, "checker_cadmpeg")?, "cadmpeg_rev":cadmpeg_build_rev(&st.tools.cadmpeg_inventor), "solidcraft_cli":db::setting(&c, "checker_solidcraft_cli")?}})),
     )
         .into_response())
 }
@@ -1755,7 +1782,7 @@ struct Update {
     losses: Vec<String>,
     reader: Option<String>,
     renderer: Option<String>,
-    // Set by the large-file worker when a tool step could not finish: which step, and why.
+    // Set by the large-file worker or the public runner when a tool step could not finish: which step, and why.
     #[serde(default)]
     stopped_step: Option<String>,
     #[serde(default)]
@@ -1766,7 +1793,7 @@ const STOPPED_WHYS: [&str; 4] = ["time_limit", "memory_limit", "tool_error", "ou
 fn validate(u: &Update) -> Result<(), Error> {
     if !matches!(
         u.status.as_str(),
-        "new" | "checked" | "pass" | "partial" | "fail" | "unknown" | "large"
+        "new" | "checked" | "pass" | "partial" | "fail" | "unknown" | "large" | "public"
     ) || u.reason.chars().count() > 300
         || u.reason
             .chars()
@@ -1803,7 +1830,7 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
     validate(&u)?;
     let reader = tool_line(&u.reader)?;
     let renderer = tool_line(&u.renderer)?;
-    if large && matches!(u.status.as_str(), "large" | "new" | "checked") {
+    if large && matches!(u.status.as_str(), "large" | "public" | "new" | "checked") {
         return Err(bad("Post a final result."));
     }
     let c = st.conn()?;
@@ -1815,7 +1842,7 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
             db::set_setting(&c, "checker_solidcraft_cli", renderer)?;
         }
     }
-    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=?8,large_claimed_until=NULL,large_claims=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (?8 IS NULL OR status='large')",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large.then_some("large"),u.stopped_step,u.stopped_why]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=CASE WHEN ?8 THEN status ELSE NULL END,large_claimed_until=NULL,large_claims=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (NOT ?8 OR status IN ('large','public'))",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large,u.stopped_step,u.stopped_why]).map_err(sql)?;
     if n == 0 {
         return Err(missing());
     }
@@ -1931,6 +1958,19 @@ mod bundle_tests {
     use super::*;
     use bundles::{classify, copy_entry, groups, stem, unpack};
     use std::io::Write;
+
+    #[test]
+    fn cadmpeg_build_rev_is_read_from_the_installed_note() {
+        assert_eq!(
+            super::build_rev(
+                "cadmpeg 0.6.7 at 65129D8F12E7 (cadmpeg main), built from a fresh checkout"
+            )
+            .as_deref(),
+            Some("65129d8f12e7")
+        );
+        assert_eq!(super::build_rev("cadmpeg 0.6.7 release"), None);
+        assert_eq!(super::build_rev("cadmpeg 0.6.7 at main"), None);
+    }
 
     #[test]
     fn step_solids_are_found_across_read_blocks_and_surface_only_files_have_none() {

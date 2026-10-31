@@ -10257,7 +10257,9 @@ mod tests {
         .await;
         assert_eq!(list["pairs"].as_array().unwrap().len(), 1);
         let keys = list["pairs"][0].as_object().unwrap();
-        assert_eq!(keys.len(), 11);
+        // Consent tells the VM checker which pairs go to the public runner.
+        assert_eq!(keys.len(), 12);
+        assert!(keys.contains_key("consent"));
         assert_eq!(keys["step_schema"], serde_json::Value::Null);
         assert!(!keys.contains_key("note"));
         assert!(!keys.contains_key("discord_user_id"));
@@ -11159,7 +11161,7 @@ mod tests {
                   ('12345678901234567','discord','Synthetic CAD','prt','b',1,0,0,'fail','too large to check here'),
                   ('12345678901234567','discord','Synthetic CAD','prt','c',1,0,0,'fail','decode decode_failed');").unwrap();
         c.execute_batch("PRAGMA writable_schema=ON;
-            UPDATE sqlite_master SET sql=replace(sql,',''large''','') WHERE type='table' AND name='pairs';
+            UPDATE sqlite_master SET sql=replace(sql,',''large'',''public''','') WHERE type='table' AND name='pairs';
             PRAGMA writable_schema=OFF;").unwrap();
         drop(c);
         let c = db::open(&path).unwrap();
@@ -11184,6 +11186,143 @@ mod tests {
                 .unwrap(),
             "fail"
         );
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[tokio::test]
+    async fn public_runner_scope_claims_and_provenance() {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().large_check_token = Some("large-secret".into());
+        pair_upload(
+            &st,
+            &[("native", "one.prt", r#"{"format":"creo"}"#)],
+            &[("discord_user_id", "12345678901234567")],
+        )
+        .await;
+        let token = Some("large-secret");
+        let report = serde_json::json!({"status":"pass","reason":"matches STEP reference","cadmpeg_rev":"cadmpeg 1","reader":"cadmpeg 1","renderer":"solidcraft-cli 1","metrics":{},"losses":[]}).to_string();
+        let handed = serde_json::json!({"status":"public","reason":"waiting for the public runner","cadmpeg_rev":"cadmpeg 1","metrics":{},"losses":[]}).to_string();
+        // A pair still waiting for the VM checker is out of the worker's reach.
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        // The VM checker hands a pair to "public".
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/pairs/1/status",
+                Some("check-secret"),
+                Some(&handed)
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        // The worker token lists "public" pairs, with their consent, and refuses other statuses.
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs?status=new", token, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let listed =
+            pair_json(bot_call(&st, "/api/check/pairs?status=public", token, None).await).await;
+        assert_eq!(listed["pairs"].as_array().unwrap().len(), 1);
+        assert!(listed["pairs"][0]["consent"].is_string());
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/native", token, None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        // The same lease and claim count apply as for large pairs.
+        for expected in [StatusCode::NO_CONTENT, StatusCode::CONFLICT] {
+            assert_eq!(
+                bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                    .await
+                    .status(),
+                expected
+            );
+        }
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET large_claimed_until=?1,large_claims=3",
+                [db::now() - 1],
+            )
+            .unwrap();
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        let (status, checked_on): (String, String) = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT status,checked_on FROM pairs WHERE id=1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((status.as_str(), checked_on.as_str()), ("fail", "public"));
+        // A public result posts, clears the claim, and records where it was checked.
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET status='public',reason=NULL,large_claims=1,large_claimed_until=?1",
+                [db::now() + 3600],
+            )
+            .unwrap();
+        // The worker cannot hand a pair back to the queue it took it from.
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/status", token, Some(&handed))
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/status", token, Some(&report))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        let (checked_on, until, claims): (String, Option<i64>, Option<i64>) = st
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT checked_on,large_claimed_until,large_claims FROM pairs WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((checked_on.as_str(), until, claims), ("public", None, None));
+        let pairs =
+            pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
+        assert_eq!(pairs["pairs"][0]["checked_on"], "public runner");
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/native", token, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn public_status_migration_adds_the_status_to_older_tables() {
+        let path =
+            std::env::temp_dir().join(format!("fx-public-{:032x}.db", rand::random::<u128>()));
+        let c = db::open(&path).unwrap();
+        c.execute_batch("PRAGMA writable_schema=ON;
+            UPDATE sqlite_master SET sql=replace(sql,',''public''','') WHERE type='table' AND name='pairs';
+            PRAGMA writable_schema=OFF;").unwrap();
+        drop(c);
+        let c = db::open(&path).unwrap();
+        c.execute("INSERT INTO pairs(discord_user_id,source,program,native_ext,native_sha256,native_size,created,updated,status) VALUES('12345678901234567','discord','Synthetic CAD','prt','a',1,0,0,'public')", []).unwrap();
         drop(c);
         std::fs::remove_file(path).unwrap();
     }

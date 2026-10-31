@@ -397,8 +397,9 @@ using the same bubblewrap, check, convert, eval, comparison and preview path as 
 
 Set `FIXTURE_LARGE_CHECK_TOKEN` in the portal's `/etc/fixture-portal.env` to a new secret,
 different from `FIXTURE_CHECK_TOKEN` and `FIXTURE_BOT_TOKEN`, then restart both portal copies.
-The large token grants only the check list (default/required status `large`), downloads,
-claims, status and preview posts for `large` rows. Other rows and all other routes return 404.
+The large token grants only the check list (default status `large`; `public` is also allowed), downloads,
+claims, status and preview posts for `large` and `public` rows (see the public-pair worker below).
+Other rows and all other routes return 404.
 The ordinary token retains its existing access and cannot claim large leases.
 
 `POST /api/check/pairs/<id>/claim` returns 204 when its atomic two-hour lease succeeds,
@@ -474,6 +475,75 @@ directory under `%t/fixtures-large-check`, removed after the pair, including han
 The locked `ExecStopPost` removes scratch abandoned by forced termination. Retry state lives
 under `%S/fixtures-large-check` (mode 0700); neither private uploads nor tool output belongs
 in logs. Enable user lingering if the timer must run while logged out.
+
+## Public-pair worker on aurora
+
+Public pairs (consent `cc0`, not test pairs) are checked on GitHub's free runners, not on our
+machines. Once `FIXTURE_CHECK_PUBLIC_HANDOFF=1` is in `/etc/fixture-portal.env` (set it only after
+the worker below runs), the VM checker no longer checks them: when it picks one it posts status
+`public` (`waiting for the public runner`), the way it hands pairs to `large`. Without the switch
+it checks them itself, so nothing waits on a worker that isn't running. Volunteer pages and the
+owner dashboard show `public` rows as checking.
+
+`fixture-check --public` runs on aurora and runs no CAD tool. Per run it takes at most one pair
+from the `public` queue and:
+
+1. claims it (the same four-hour lease and three-claim limit as `large` pairs; a pair claimed three
+   times without a result fails with `Could not check on the public runner: the check stopped before
+   it finished, three times.`);
+2. reads the VM checker's tool versions from the list (`versions`) and passes the cadmpeg commit
+   (`versions.cadmpeg_rev`, which the portal reads from the `cadmpeg.VERSION` note beside the
+   checker's cadmpeg) and the SolidCraft release
+   (`vX.Y.Z` from the `solidcraft-cli` line) to the workflow;
+3. downloads the files, uploads them as `pair-<id>-<request>.<ext>` and
+   `pair-<id>-<request>-step.step` to the **draft** release `check-inputs` of
+   dutchman-cad/fixtures (created as a draft when missing; a published release with that tag is
+   refused), with the signed-in `gh` command, so there is no extra secret;
+4. dispatches `pair-check.yml` with a fresh random `request_id`, finds the run by that id in its
+   name, and looks at it **no more often than every 120 seconds** (the GitHub API limit is shared),
+   for at most three tool limits plus an hour, never past 3 hours 45 minutes;
+5. downloads the run artifact `pair-<id>-result` and posts nothing unless `result.json` is for the
+   portal's files (`native_sha256` and `step_sha256` equal) and the run's `cadmpeg` and
+   `solidcraft_cli` version lines equal the VM's;
+6. posts the preview picture, then the report exactly as the large-file worker posts its own. A
+   tool step that hit a limit sets `stopped_step` and `stopped_why` from the run's step list, with
+   the same reason text; `checked_on` is stored as `public`, and bot pair JSON shows
+   `checked_on: "public runner"`;
+7. always deletes the uploaded assets afterwards, also after a failure. Assets left by a worker
+   that died are removed at the start of the next run.
+
+A run that fails before it produces a verified result (GitHub unreachable, no artifact, a timeout,
+a hash or version mismatch) posts nothing and leaves the lease to expire, like the large-file
+worker's retry path. A design of 2 GB or more is too big for a GitHub release asset: it fails with
+`Too big to check for now: the design is larger than the public runner accepts.`
+
+**One token covers both workers.** The portal's `FIXTURE_LARGE_CHECK_TOKEN` (and the aurora token
+file `~/.config/fixture-portal/large-check.token`) now grant the check list, downloads, claims,
+status and preview posts for rows in status `large` or `public`; the list defaults to `large`, and
+`?status=public` lists the other queue. A worker cannot post `large`, `public`, `new`, or
+`checked`. No setup script changes.
+
+The worker reads `FIXTURE_LARGE_CHECK_TOKEN_FILE`, `FIXTURE_CHECK_URL` (an HTTPS tailnet URL),
+`FIXTURE_CHECK_SCRATCH`, and `FIXTURE_CHECK_TIMEOUT_SECS` (per tool; 1800 by default, 10 to 6000,
+sent to the workflow). It needs the pinned `fixture-check` binary
+(`~/.local/lib/fixtures-large/fixture-check`, as the large-file worker's updater keeps it) and a
+`gh` signed in with push access to dutchman-cad/fixtures.
+
+```sh
+cat > ~/.config/fixture-portal/public-check.env <<'ENV'
+FIXTURE_CHECK_URL=https://fixtures.<tailnet>.ts.net:8443
+ENV
+chmod 600 ~/.config/fixture-portal/public-check.env
+cp portal/deploy/fixtures-public-check.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now fixtures-public-check.timer
+systemctl --user start fixtures-public-check.service
+journalctl --user -u fixtures-public-check.service -n 30
+```
+
+The unit runs every 15 minutes under `flock`, so a long wait for GitHub skips the timer ticks that
+come during it. `Nice=10` and `MemoryMax=1G` bound it; nothing private is on GitHub, because only
+CC0 pairs are handed over, and the assets exist only while a run is in flight.
 
 ## Owner submission pages
 

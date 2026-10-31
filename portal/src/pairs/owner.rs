@@ -306,7 +306,7 @@ fn dashboard_html(q: &Filters, all: &[Value], previews: &[i64]) -> String {
     ] {
         let mut options: std::collections::BTreeSet<String> = match key {
             "status" => [
-                "new", "checked", "pass", "partial", "fail", "unknown", "large",
+                "new", "checked", "pass", "partial", "fail", "unknown", "large", "public",
             ]
             .into_iter()
             .map(String::from)
