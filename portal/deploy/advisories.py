@@ -59,7 +59,15 @@ def label_ids():
 
 def main():
     with open(sys.argv[1]) as f:
-        report = json.load(f)
+        text = f.read()
+    if not text.strip():
+        # cargo-audit printed nothing on stdout: it broke before auditing (its database, its install).
+        try:
+            code = open("audit.exit").read().strip()
+        except OSError:
+            code = "?"
+        sys.exit(f"cargo-audit produced no report (exit {code})")
+    report = json.loads(text)
     # A failed audit (no advisory database, unreadable lock file) is not a clean result.
     if not isinstance(report.get("vulnerabilities"), dict):
         sys.exit("cargo audit gave no result")
