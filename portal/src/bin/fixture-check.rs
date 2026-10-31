@@ -21,6 +21,8 @@ use tokio::{
 #[allow(dead_code)]
 #[path = "../formats.rs"]
 mod formats;
+#[path = "fixture_check/public.rs"]
+mod public;
 
 const OUTPUT_CAP: usize = 4 * 1024 * 1024;
 const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
@@ -54,6 +56,8 @@ struct Config {
     cap: usize,
     recheck: bool,
     large: bool,
+    // The public-pair worker: it runs no CAD tool here; GitHub's runners check the pair.
+    public: bool,
     // The large-file worker runs as a user unit on a shared host, without the VM unit's systemd
     // hardening, so its tools run inside bubblewrap (no network, own PID namespace, read-only
     // root). FIXTURE_CHECK_SANDBOX=off turns that off where namespaces can't be made (containers).
@@ -75,8 +79,13 @@ fn number(name: &str, default: u64) -> Result<u64> {
 impl Config {
     fn load() -> Result<Self> {
         let large = env::args().any(|s| s == "--large");
+        let public = env::args().any(|s| s == "--public");
+        if large && public {
+            return Err(Error::Retry("arguments"));
+        }
         Ok(Self {
             large,
+            public,
             sandbox: large && env::var("FIXTURE_CHECK_SANDBOX").as_deref() != Ok("off"),
             cadmpeg: env::var_os("FIXTURE_CADMPEG")
                 .unwrap_or_else(|| "/opt/fixture-portal/bin/cadmpeg".into())
@@ -92,7 +101,13 @@ impl Config {
                 .into(),
             timeout: Duration::from_secs(number(
                 "FIXTURE_CHECK_TIMEOUT_SECS",
-                if large { 3600 } else { 300 },
+                if large {
+                    3600
+                } else if public {
+                    1800
+                } else {
+                    300
+                },
             )?),
             memory: number(
                 "FIXTURE_CHECK_MEMORY_BYTES",
@@ -996,10 +1011,18 @@ struct Pair {
     program: String,
     #[serde(default)]
     is_test: bool,
+    #[serde(default)]
+    consent: String,
 }
 // Intake accepts formats beyond the readers registered in the shared catalogue.
 /// A known format with no reader yet: kept for the team, not checked automatically.
 const NO_CHECK: &str = "no automatic check for this format yet";
+/// The reason a pair shows while it waits for the public runner.
+const PUBLIC_REASON: &str = "waiting for the public runner";
+/// A CC0 pair that is not a test pair is checked by the public worker.
+fn hands_to_public(pair: &Pair) -> bool {
+    pair.consent == "cc0" && !pair.is_test
+}
 fn no_reader(ext: &str) -> bool {
     !formats::has_reader(ext)
 }
@@ -1316,8 +1339,122 @@ async fn deliver(portal: &Portal, id: u64, report: &Report) -> Result<()> {
     }
     Err(Error::Retry("status delivery"))
 }
+fn connect(config: &Config) -> Result<Portal> {
+    // One token covers the large-file worker and the public-pair worker.
+    let worker = config.large || config.public;
+    let token = fs::read_to_string(
+        env::var_os(if worker {
+            "FIXTURE_LARGE_CHECK_TOKEN_FILE"
+        } else {
+            "FIXTURE_CHECK_TOKEN_FILE"
+        })
+        .unwrap_or_else(|| {
+            if worker {
+                "/etc/fixtures-large-check.token".into()
+            } else {
+                "/etc/fixture-check.token".into()
+            }
+        }),
+    )?;
+    let base = env::var("FIXTURE_CHECK_URL").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+    let url = reqwest::Url::parse(&base).map_err(|_| Error::Retry("configuration"))?;
+    if !(url.scheme() == "http" && url.host_str() == Some("127.0.0.1")
+        || worker && url.scheme() == "https" && url.host_str().is_some())
+        || url.path() != "/"
+        || url.query().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return Err(Error::Retry("configuration"));
+    }
+    let portal = Portal {
+        client: Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(60))
+            .build()?,
+        base: base.trim_end_matches('/').into(),
+        token: token.trim().into(),
+        download_cap: if worker {
+            5 * 1024 * 1024 * 1024
+        } else {
+            DOWNLOAD_CAP
+        },
+    };
+    Ok(portal)
+}
+/// One page of the checker's pair list, with its HTTP status and size for the log line.
+async fn fetch_list(portal: &Portal, status: &str) -> Result<(Pairs, u16, usize)> {
+    let mut response = portal
+        .client
+        .get(format!("{}/api/check/pairs?status={status}", portal.base))
+        .bearer_auth(&portal.token)
+        .send()
+        .await?;
+    let http = response.status();
+    if let Some(length) = response.content_length().filter(|n| *n > OUTPUT_CAP as u64) {
+        eprintln!(
+            "fixture-check: list http={} bytes={length} run status={status} response limit",
+            http.as_u16()
+        );
+        return Err(Error::Retry(
+            if http.is_client_error() || http.is_server_error() {
+                "http"
+            } else {
+                "response limit"
+            },
+        ));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if bytes.len() + chunk.len() > OUTPUT_CAP {
+            eprintln!(
+                "fixture-check: list http={} bytes={} run status={status} response limit",
+                http.as_u16(),
+                bytes.len() + chunk.len()
+            );
+            return Err(Error::Retry("response limit"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    // Log metadata even for an HTTP error or malformed JSON, without echoing the body.
+    if http.is_client_error() || http.is_server_error() {
+        eprintln!(
+            "fixture-check: list http={} bytes={} run status={status} http error",
+            http.as_u16(),
+            bytes.len()
+        );
+        return Err(Error::Retry("http"));
+    }
+    let pairs: Pairs = serde_json::from_slice(&bytes).map_err(|_| {
+        eprintln!(
+            "fixture-check: list http={} bytes={} run status={status} invalid list",
+            http.as_u16(),
+            bytes.len()
+        );
+        Error::Retry("portal json")
+    })?;
+    Ok((pairs, http.as_u16(), bytes.len()))
+}
+/// Take the lease on a listed pair. False when another worker holds it or it left the queue.
+async fn claim(portal: &Portal, id: u64) -> Result<bool> {
+    let claim = portal
+        .client
+        .post(format!("{}/api/check/pairs/{id}/claim", portal.base))
+        .bearer_auth(&portal.token)
+        .send()
+        .await?;
+    if matches!(claim.status().as_u16(), 404 | 409) {
+        return Ok(false);
+    }
+    claim.error_for_status()?;
+    Ok(true)
+}
 async fn run() -> Result<()> {
     let config = Config::load()?;
+    if config.public {
+        return public::run(&config).await;
+    }
     // A local-only analysis mode for public synthetic fixtures; never contacts the portal.
     let args: Vec<String> = env::args().collect();
     let scratch = Scratch::new(&config.scratch)?;
@@ -1397,45 +1534,7 @@ async fn run() -> Result<()> {
     {
         return Err(Error::Retry("arguments"));
     }
-    let token = fs::read_to_string(
-        env::var_os(if config.large {
-            "FIXTURE_LARGE_CHECK_TOKEN_FILE"
-        } else {
-            "FIXTURE_CHECK_TOKEN_FILE"
-        })
-        .unwrap_or_else(|| {
-            if config.large {
-                "/etc/fixtures-large-check.token".into()
-            } else {
-                "/etc/fixture-check.token".into()
-            }
-        }),
-    )?;
-    let base = env::var("FIXTURE_CHECK_URL").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
-    let url = reqwest::Url::parse(&base).map_err(|_| Error::Retry("configuration"))?;
-    if !(url.scheme() == "http" && url.host_str() == Some("127.0.0.1")
-        || config.large && url.scheme() == "https" && url.host_str().is_some())
-        || url.path() != "/"
-        || url.query().is_some()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return Err(Error::Retry("configuration"));
-    }
-    let portal = Portal {
-        client: Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(60))
-            .build()?,
-        base: base.trim_end_matches('/').into(),
-        token: token.trim().into(),
-        download_cap: if config.large {
-            5 * 1024 * 1024 * 1024
-        } else {
-            DOWNLOAD_CAP
-        },
-    };
+    let portal = connect(&config)?;
     let renderer_version = tool_version(config.sandbox, &config.renderer, &scratch.0, true).await;
     let statuses = if config.large {
         vec!["large"]
@@ -1448,55 +1547,7 @@ async fn run() -> Result<()> {
     let mut seen = BTreeSet::new();
     let mut count = 0;
     for status in statuses {
-        let mut response = portal
-            .client
-            .get(format!("{}/api/check/pairs?status={status}", portal.base))
-            .bearer_auth(&portal.token)
-            .send()
-            .await?;
-        let http = response.status();
-        if let Some(length) = response.content_length().filter(|n| *n > OUTPUT_CAP as u64) {
-            eprintln!(
-                "fixture-check: list http={} bytes={length} run status={status} response limit",
-                http.as_u16()
-            );
-            return Err(Error::Retry(
-                if http.is_client_error() || http.is_server_error() {
-                    "http"
-                } else {
-                    "response limit"
-                },
-            ));
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await? {
-            if bytes.len() + chunk.len() > OUTPUT_CAP {
-                eprintln!(
-                    "fixture-check: list http={} bytes={} run status={status} response limit",
-                    http.as_u16(),
-                    bytes.len() + chunk.len()
-                );
-                return Err(Error::Retry("response limit"));
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        // Log metadata even for an HTTP error or malformed JSON, without echoing the body.
-        if http.is_client_error() || http.is_server_error() {
-            eprintln!(
-                "fixture-check: list http={} bytes={} run status={status} http error",
-                http.as_u16(),
-                bytes.len()
-            );
-            return Err(Error::Retry("http"));
-        }
-        let pairs: Pairs = serde_json::from_slice(&bytes).map_err(|_| {
-            eprintln!(
-                "fixture-check: list http={} bytes={} run status={status} invalid list",
-                http.as_u16(),
-                bytes.len()
-            );
-            Error::Retry("portal json")
-        })?;
+        let (pairs, http, bytes_len) = fetch_list(&portal, status).await?;
         if config.large {
             for (tool, local, remote) in [
                 ("cadmpeg", Some(rev), pairs.versions.cadmpeg.as_deref()),
@@ -1518,25 +1569,25 @@ async fn run() -> Result<()> {
             if count >= config.cap {
                 eprintln!(
                     "{}; cap reached",
-                    run_line(status, http.as_u16(), bytes.len(), listed, checked)
+                    run_line(status, http, bytes_len, listed, checked)
                 );
                 return Ok(());
             }
             if !seen.insert(pair.id) {
                 continue;
             }
+            // Public (CC0) pairs are checked on GitHub's runners, not here.
+            if !config.large && hands_to_public(&pair) {
+                deliver(&portal, pair.id, &Report::new("public", PUBLIC_REASON, rev)).await?;
+                eprintln!(
+                    "fixture-check: pair #{} -> public ({PUBLIC_REASON})",
+                    pair.id
+                );
+                continue;
+            }
             let start = Instant::now();
-            if config.large {
-                let claim = portal
-                    .client
-                    .post(format!("{}/api/check/pairs/{}/claim", portal.base, pair.id))
-                    .bearer_auth(&portal.token)
-                    .send()
-                    .await?;
-                if matches!(claim.status().as_u16(), 404 | 409) {
-                    continue;
-                }
-                claim.error_for_status()?;
+            if config.large && !claim(&portal, pair.id).await? {
+                continue;
             }
             count += 1;
             checked += 1;
@@ -1670,10 +1721,7 @@ async fn run() -> Result<()> {
                 pair_line(pair.id, &report, start.elapsed(), &preview_status)
             );
         }
-        eprintln!(
-            "{}",
-            run_line(status, http.as_u16(), bytes.len(), listed, checked)
-        );
+        eprintln!("{}", run_line(status, http, bytes_len, listed, checked));
     }
     Ok(())
 }

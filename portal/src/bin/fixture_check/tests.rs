@@ -212,6 +212,7 @@ async fn a_killed_tool_is_recorded_against_the_step_that_was_running() {
         cap: 20,
         recheck: false,
         large: true,
+        public: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -252,6 +253,7 @@ async fn child_limits_output_and_deadlines() {
         cap: 20,
         recheck: false,
         large: false,
+        public: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -347,6 +349,7 @@ async fn memory_failures_are_terminal() {
         cap: 20,
         recheck: false,
         large: false,
+        public: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -573,6 +576,7 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
         cap: 20,
         recheck: false,
         large: false,
+        public: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -661,6 +665,7 @@ async fn unknown_formats_never_download_or_invoke_a_reader() {
         cap: 20,
         recheck: false,
         large: false,
+        public: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -728,6 +733,7 @@ cat "$1.json"
         cap: 20,
         recheck: false,
         large: false,
+        public: false,
         sandbox: false,
         running: Default::default(),
     };
@@ -808,4 +814,360 @@ fn version_probe_reads_the_first_non_empty_stdout_line() {
     );
     assert_eq!(first_version_line(b""), None);
     assert_eq!(first_version_line(b" \n\t\n"), None);
+}
+
+// The public-pair worker, with a fake `gh` and a fake clock.
+mod public_worker {
+    use super::*;
+    use crate::public::{check_pair, Checked, Clock, Gh, Request, POLL};
+    use std::cell::{Cell, RefCell};
+
+    struct FakeClock {
+        now: Cell<Duration>,
+        sleeps: RefCell<Vec<Duration>>,
+    }
+    impl FakeClock {
+        fn new() -> Self {
+            Self {
+                now: Cell::new(Duration::ZERO),
+                sleeps: RefCell::new(Vec::new()),
+            }
+        }
+    }
+    impl Clock for FakeClock {
+        fn elapsed(&self) -> Duration {
+            self.now.get()
+        }
+        async fn sleep(&self, duration: Duration) {
+            self.now.set(self.now.get() + duration);
+            self.sleeps.borrow_mut().push(duration);
+        }
+    }
+
+    /// GitHub as far as the worker sees it. The run finishes after `polls_until_done` run-list calls.
+    struct FakeGh {
+        calls: RefCell<Vec<Vec<String>>>,
+        request: RefCell<String>,
+        listed: Cell<u32>,
+        polls_until_done: u32,
+        result: RefCell<Value>,
+        fail_dispatch: bool,
+    }
+    impl FakeGh {
+        fn new(result: Value) -> Self {
+            Self {
+                calls: RefCell::new(Vec::new()),
+                request: RefCell::new(String::new()),
+                listed: Cell::new(0),
+                polls_until_done: 1,
+                result: RefCell::new(result),
+                fail_dispatch: false,
+            }
+        }
+        fn count(&self, first: &str) -> usize {
+            self.calls
+                .borrow()
+                .iter()
+                .filter(|c| c.join(" ").contains(first))
+                .count()
+        }
+    }
+    impl Gh for FakeGh {
+        async fn run(&self, args: &[String]) -> Result<Vec<u8>> {
+            self.calls.borrow_mut().push(args.to_vec());
+            let line = args.join(" ");
+            let ok = |v: Value| Ok(v.to_string().into_bytes());
+            if line.contains("--paginate") {
+                return ok(
+                    json!([{"id": 7, "tag_name": "check-inputs", "draft": true, "assets": []}]),
+                );
+            }
+            if line.contains("--method POST https://uploads.github.com") {
+                let n = self
+                    .calls
+                    .borrow()
+                    .iter()
+                    .filter(|c| c.join(" ").contains("uploads.github.com"))
+                    .count();
+                return ok(json!({"id": 100 + n}));
+            }
+            if line.contains("--method DELETE") {
+                return Ok(Vec::new());
+            }
+            if args.first().map(String::as_str) == Some("workflow") {
+                if self.fail_dispatch {
+                    return Err(Error::Retry("gh"));
+                }
+                let rid = args
+                    .iter()
+                    .find_map(|a| a.strip_prefix("request_id="))
+                    .unwrap_or_default();
+                *self.request.borrow_mut() = rid.to_owned();
+                return Ok(Vec::new());
+            }
+            if line.starts_with("run list") {
+                self.listed.set(self.listed.get() + 1);
+                let done = self.listed.get() >= self.polls_until_done;
+                return ok(json!([
+                    {"databaseId": 1, "displayTitle": "pair 5 other", "status": "completed", "conclusion": "success"},
+                    {"databaseId": 42, "displayTitle": format!("pair 5 {}", self.request.borrow()),
+                     "status": if done { "completed" } else { "in_progress" }, "conclusion": null}
+                ]));
+            }
+            if line.starts_with("run download") {
+                let dir = args.last().cloned().unwrap_or_default();
+                fs::write(
+                    Path::new(&dir).join("result.json"),
+                    self.result.borrow().to_string(),
+                )?;
+                let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+                png.extend(13u32.to_be_bytes());
+                png.extend(b"IHDR");
+                png.extend(1200u32.to_be_bytes());
+                png.extend(800u32.to_be_bytes());
+                png.resize(33, 0);
+                fs::write(Path::new(&dir).join("preview.png"), png)?;
+                return Ok(Vec::new());
+            }
+            Ok(Vec::new())
+        }
+    }
+
+    const VM_CADMPEG: &str = "cadmpeg 0.4.1 (3f9a1c2d)";
+    const VM_SOLIDCRAFT: &str = "solidcraft-cli 0.28.0";
+    fn pair() -> Pair {
+        Pair {
+            id: 5,
+            native_ext: "prt".into(),
+            native_sha256: "ab".repeat(32),
+            native_size: 4,
+            has_step: true,
+            step_sha256: Some("cd".repeat(32)),
+            step_size: Some(4),
+            _step_schema: None,
+            program: "Synthetic CAD".into(),
+            is_test: false,
+            consent: "cc0".into(),
+        }
+    }
+    fn result() -> Value {
+        json!({
+            "schema": 1, "pair_id": 5, "outcome": "ok", "stopped": null,
+            "native_sha256": "AB".repeat(32), "step_sha256": "cd".repeat(32),
+            "tools": {"cadmpeg": VM_CADMPEG, "solidcraft_cli": VM_SOLIDCRAFT},
+            "steps": [{"step": "native.check", "status": "ok"}],
+            "preview": {"file": "preview.png", "source": "native"},
+            "report": {"status": "pass", "reason": "matches STEP reference", "cadmpeg_rev": "cadmpeg 0.4.1",
+                       "metrics": {"native_bodies": 1, "native_volume_mm3": 1000.5}, "losses": ["a.b"],
+                       "reader": VM_CADMPEG, "renderer": VM_SOLIDCRAFT}
+        })
+    }
+    async fn check(gh: &FakeGh, clock: &FakeClock, limit: Duration) -> Result<Checked> {
+        let scratch = Scratch::new(&std::env::temp_dir()).unwrap();
+        let (native, step) = (
+            scratch.0.join("native.prt"),
+            scratch.0.join("reference.step"),
+        );
+        fs::write(&native, b"nat!").unwrap();
+        fs::write(&step, b"stp!").unwrap();
+        let pair = pair();
+        let req = Request {
+            pair: &pair,
+            request_id: "0123456789abcdef".into(),
+            native: &native,
+            step: Some(&step),
+            cadmpeg_rev: "3f9a1c2d".into(),
+            solidcraft_version: "v0.28.0".into(),
+            vm_cadmpeg: VM_CADMPEG.into(),
+            vm_solidcraft: VM_SOLIDCRAFT.into(),
+            timeout: Duration::from_secs(1800),
+            limit,
+        };
+        check_pair(gh, clock, &req, &scratch.0).await
+    }
+    const LIMIT: Duration = Duration::from_secs(3 * 3600);
+
+    #[test]
+    fn versions_are_read_from_the_vm_lines() {
+        assert_eq!(
+            crate::public::hex_rev(VM_CADMPEG).as_deref(),
+            Some("3f9a1c2d")
+        );
+        assert_eq!(crate::public::hex_rev("cadmpeg 0.4.1"), None);
+        assert_eq!(
+            crate::public::solidcraft_tag(VM_SOLIDCRAFT).as_deref(),
+            Some("v0.28.0")
+        );
+        assert_eq!(crate::public::solidcraft_tag("solidcraft-cli"), None);
+    }
+
+    #[tokio::test]
+    async fn a_verified_run_gives_the_report_and_removes_the_inputs() {
+        let (gh, clock) = (FakeGh::new(result()), FakeClock::new());
+        let checked = check(&gh, &clock, LIMIT).await.unwrap();
+        let r = &checked.report;
+        assert_eq!((r.status.as_str(), r.stopped_step), ("pass", None));
+        assert_eq!(r.metrics["native_volume_mm3"], 1000.5);
+        assert_eq!(r.reader.as_deref(), Some(VM_CADMPEG));
+        assert_eq!(r.renderer.as_deref(), Some(VM_SOLIDCRAFT));
+        assert_eq!(
+            checked.preview.as_ref().map(|p| p.1.as_str()),
+            Some("native")
+        );
+        let dispatch = gh
+            .calls
+            .borrow()
+            .iter()
+            .find(|c| c[0] == "workflow")
+            .cloned()
+            .unwrap();
+        for input in [
+            "cadmpeg_rev=3f9a1c2d",
+            "solidcraft_version=v0.28.0",
+            "timeout_secs=1800",
+            "request_id=0123456789abcdef",
+            "release_tag=check-inputs",
+        ] {
+            assert!(dispatch.contains(&input.to_owned()), "{input}");
+        }
+        assert_eq!(
+            (gh.count("uploads.github.com"), gh.count("--method DELETE")),
+            (2, 2)
+        );
+    }
+
+    #[tokio::test]
+    async fn polling_is_never_tighter_than_two_minutes() {
+        let mut gh = FakeGh::new(result());
+        gh.polls_until_done = 4;
+        let clock = FakeClock::new();
+        check(&gh, &clock, LIMIT).await.unwrap();
+        assert_eq!(gh.count("run list"), 4);
+        assert!(clock.sleeps.borrow().len() >= 4);
+        assert!(clock
+            .sleeps
+            .borrow()
+            .iter()
+            .all(|d| *d >= POLL && *d >= Duration::from_secs(120)));
+    }
+
+    #[tokio::test]
+    async fn a_run_that_outlasts_the_limit_is_cancelled_and_cleaned_up() {
+        let mut gh = FakeGh::new(result());
+        gh.polls_until_done = u32::MAX;
+        let clock = FakeClock::new();
+        let outcome = check(&gh, &clock, Duration::from_secs(600)).await;
+        assert!(matches!(outcome, Err(Error::Retry("timeout"))));
+        assert_eq!(
+            (gh.count("run cancel 42"), gh.count("--method DELETE")),
+            (1, 2)
+        );
+        assert!(clock.elapsed() <= Duration::from_secs(600) + POLL);
+    }
+
+    #[tokio::test]
+    async fn other_files_post_nothing() {
+        let mut other = result();
+        other["native_sha256"] = json!("00".repeat(32));
+        let (gh, clock) = (FakeGh::new(other), FakeClock::new());
+        assert!(matches!(
+            check(&gh, &clock, LIMIT).await,
+            Err(Error::Retry("hash mismatch"))
+        ));
+        assert_eq!(gh.count("--method DELETE"), 2);
+        let mut other = result();
+        other["step_sha256"] = Value::Null;
+        let gh = FakeGh::new(other);
+        assert!(matches!(
+            check(&gh, &clock, LIMIT).await,
+            Err(Error::Retry("hash mismatch"))
+        ));
+    }
+
+    #[tokio::test]
+    async fn tools_that_differ_from_the_vms_post_nothing() {
+        for (tool, line) in [
+            ("cadmpeg", "cadmpeg 0.4.1 (aaaaaaa)"),
+            ("solidcraft_cli", "solidcraft-cli 0.29.0"),
+        ] {
+            let mut other = result();
+            other["tools"][tool] = json!(line);
+            let (gh, clock) = (FakeGh::new(other), FakeClock::new());
+            assert!(
+                matches!(
+                    check(&gh, &clock, LIMIT).await,
+                    Err(Error::Retry("version mismatch"))
+                ),
+                "{tool}"
+            );
+            assert_eq!(gh.count("--method DELETE"), 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn inputs_are_deleted_when_the_run_cannot_start() {
+        let mut gh = FakeGh::new(result());
+        gh.fail_dispatch = true;
+        let clock = FakeClock::new();
+        assert!(matches!(
+            check(&gh, &clock, LIMIT).await,
+            Err(Error::Retry("gh"))
+        ));
+        assert_eq!(
+            (gh.count("uploads.github.com"), gh.count("--method DELETE")),
+            (2, 2)
+        );
+        assert_eq!(gh.count("run list"), 0);
+    }
+
+    #[tokio::test]
+    async fn a_step_that_hit_a_limit_is_reported_like_the_large_file_worker() {
+        let mut stopped = result();
+        stopped["outcome"] = json!("memory_limit");
+        stopped["stopped"] = json!("too large to check here");
+        stopped["steps"] = json!([
+            {"step": "version.cadmpeg", "status": "ok"},
+            {"step": "native.check", "status": "ok"},
+            {"step": "native.convert", "status": "memory_limit"},
+            {"step": "preview.convert", "status": "ok"}
+        ]);
+        stopped["report"]["status"] = json!("fail");
+        stopped["report"]["reason"] = json!("resource limit exceeded on the public runner");
+        let (gh, clock) = (FakeGh::new(stopped), FakeClock::new());
+        let checked = check(&gh, &clock, LIMIT).await.unwrap();
+        let r = &checked.report;
+        assert_eq!(
+            (r.stopped_step, r.stopped_why),
+            (Some("cadmpeg convert"), Some("memory_limit"))
+        );
+        assert_eq!(r.status, "fail");
+        assert!(
+            r.reason
+                .starts_with("Too big to check for now: cadmpeg ran out of memory converting the"),
+            "{}",
+            r.reason
+        );
+        assert_eq!(r.metrics["native_bodies"], 1.);
+    }
+}
+
+#[test]
+fn the_vm_checker_hands_cc0_pairs_to_the_public_runner_and_keeps_private_ones() {
+    let pair = |consent: &str, is_test: bool| Pair {
+        id: 1,
+        native_ext: "prt".into(),
+        native_sha256: "a".repeat(64),
+        native_size: 1,
+        has_step: false,
+        step_sha256: None,
+        step_size: None,
+        _step_schema: None,
+        program: "Synthetic CAD".into(),
+        is_test,
+        consent: consent.into(),
+    };
+    assert!(hands_to_public(&pair("cc0", false)));
+    assert!(!hands_to_public(&pair("private", false)));
+    assert!(!hands_to_public(&pair("cc0", true)));
+    assert!(!hands_to_public(&pair("", false)));
 }

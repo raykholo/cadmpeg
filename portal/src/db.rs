@@ -26,7 +26,7 @@ fn migrate_pair_statuses(c: &Connection) -> Res<()> {
         )
         .map_err(e)
     };
-    if schema(c)?.contains("'large'") {
+    if schema(c)?.contains("'public'") {
         return Ok(());
     }
     c.execute_batch("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE;")
@@ -34,7 +34,7 @@ fn migrate_pair_statuses(c: &Connection) -> Res<()> {
     let result = (|| {
         // Another portal copy may have migrated while this connection waited for the lock.
         let old = schema(c)?;
-        if !old.contains("'large'") {
+        if !old.contains("'public'") {
             c.execute_batch("DROP VIEW IF EXISTS discord_storage;")
                 .map_err(e)?;
             let indexes = c.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name='pairs' AND sql IS NOT NULL")
@@ -45,9 +45,15 @@ fn migrate_pair_statuses(c: &Connection) -> Res<()> {
             } else {
                 old.replace("'fail'", "'fail','unknown'")
             };
+            // Older tables lack 'large'; those from before the public runner lack 'public'.
+            let old = if old.contains("'large'") {
+                old
+            } else {
+                old.replace("'fail'", "'fail','large'")
+            };
             let new = old
                 .replacen("pairs", "pairs_status_migration", 1)
-                .replace("'fail'", "'fail','large'");
+                .replace("'large'", "'large','public'");
             c.execute_batch(&new).map_err(e)?;
             c.execute_batch(
                 "INSERT INTO pairs_status_migration SELECT * FROM pairs;
@@ -128,7 +134,7 @@ pub fn open(path: &Path) -> Res<Connection> {
           step_sha256 TEXT, step_size INTEGER,
           consent TEXT NOT NULL DEFAULT 'private' CHECK(consent IN ('private','cc0')),
           note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'new'
-            CHECK(status IN ('new','checked','pass','partial','fail','unknown','large')),
+            CHECK(status IN ('new','checked','pass','partial','fail','unknown','large','public')),
           reason TEXT, cadmpeg_rev TEXT, metrics TEXT, losses TEXT,
           created INTEGER NOT NULL, updated INTEGER NOT NULL,
           CHECK((source='portal' AND volunteer_id IS NOT NULL AND discord_user_id IS NULL)
