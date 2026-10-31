@@ -59,7 +59,11 @@ def label_ids():
 
 def main():
     with open(sys.argv[1]) as f:
-        rows = findings(json.load(f))
+        report = json.load(f)
+    # A failed audit (no advisory database, unreadable lock file) is not a clean result.
+    if not isinstance(report.get("vulnerabilities"), dict):
+        sys.exit("cargo audit gave no result")
+    rows = findings(report)
     today = datetime.date.today().isoformat()
     issue = open_issue()
     if rows:
