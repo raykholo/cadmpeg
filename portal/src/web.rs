@@ -7332,7 +7332,15 @@ mod tests {
     async fn upload_links_report_bundle_acceptance_closes_before_background_failure() {
         let st = pair_state();
         let path = report_link_path(&st, "bundle.failure").await;
-        let zip = bundle_zip(&[("synthetic.txt", b"no designs")]);
+        // Unpacking goes over the storage allowance, so the accepted ZIP fails in the background.
+        let zip = bundle_zip(&[("too-big.txt", &[b'x'; 4096])]);
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE upload_links SET bytes_used=?1",
+                [MAX_BYTES_PER_VOLUNTEER - zip.len() as i64 - 100],
+            )
+            .unwrap();
         let mut body = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"synthetic.zip\"\r\n\r\n".to_vec();
         body.extend(zip);
         body.extend(b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\ncc0\r\n--pairs-boundary--\r\n");
