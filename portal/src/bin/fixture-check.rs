@@ -361,12 +361,16 @@ async fn tool_version(
     )
     .await
     .ok()?;
-    let line = String::from_utf8_lossy(&out)
-        .lines()
-        .next()?
-        .trim()
-        .to_owned();
+    let line = first_version_line(&out)?;
     (ok && version_line(&line)).then_some(line)
+}
+/// The first non-empty, trimmed line of a tool's stdout alone (stderr never reaches it).
+fn first_version_line(stdout: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(stdout)
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_owned)
 }
 fn version_line(s: &str) -> bool {
     (1..=80).contains(&s.len())
@@ -1141,6 +1145,7 @@ async fn run() -> Result<()> {
     let version = String::from_utf8_lossy(&version);
     let rev = version.trim();
     if !ok
+        || rev.is_empty()
         || rev.len() > 150
         || !rev
             .bytes()
