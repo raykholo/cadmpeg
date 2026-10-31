@@ -28,12 +28,12 @@ jobs:
           git checkout -q --detach "${{ github.sha }}"
           git log --oneline -1
       - name: install cargo-audit
-        run: cargo install cargo-audit --locked --version 0.21.2
+        run: cargo install cargo-audit --locked --version 0.22.2
       - name: install python3 if the image lacks it
         run: command -v python3 >/dev/null || (apt-get update -qq && apt-get install -y -qq python3-minimal)
       # cargo audit exits non-zero on findings; the script below decides the verdict from the JSON.
       - name: cargo audit
-        run: cargo audit --file portal/Cargo.lock --json > audit.json || true
+        run: cargo audit --file portal/Cargo.lock --json > audit.json && echo 0 > audit.exit || echo $? > audit.exit
       - name: report
         env:
           FORGEJO_TOKEN: ${{ github.token }}
