@@ -1,0 +1,41 @@
+# Weekly dependency-advisory check on the Dutchman org's runner. Findings land in one open
+# issue titled "Dependency advisories"; the run goes red while there are any vulnerabilities.
+name: audit
+on:
+  schedule:
+    - cron: "17 6 * * 1"   # Mondays 06:17 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["portal/Cargo.lock"]
+permissions:
+  issues: write
+  contents: read
+jobs:
+  advisories:
+    runs-on: dutchman-rust   # rust:1-bookworm
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_TERM_COLOR: never
+    steps:
+      # The image has no Node, so actions/checkout cannot run in it: plain git, the event's own ref.
+      - name: checkout
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" \
+            fetch -q --depth 50 "${{ github.server_url }}/${{ github.repository }}.git" "+${{ github.ref }}:refs/remotes/ci/head"
+          git checkout -q --detach "${{ github.sha }}"
+          git log --oneline -1
+      - name: install cargo-audit
+        run: cargo install cargo-audit --locked --version 0.21.2
+      - name: install python3 if the image lacks it
+        run: command -v python3 >/dev/null || (apt-get update -qq && apt-get install -y -qq python3-minimal)
+      # cargo audit exits non-zero on findings; the script below decides the verdict from the JSON.
+      - name: cargo audit
+        run: cargo audit --file portal/Cargo.lock --json > audit.json || true
+      - name: report
+        env:
+          FORGEJO_TOKEN: ${{ github.token }}
+          FORGEJO_API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+        run: python3 portal/deploy/advisories.py audit.json

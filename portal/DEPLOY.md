@@ -500,3 +500,12 @@ would bypass this boundary. The public Caddy allowlist must never include `/owne
 Owner pages and downloads use `Cache-Control: no-store`. Downloads reuse the admin
 streaming handlers and send attachments. The preview slot only displays an existing
 `FH_DATA/pairs/<id>/preview.png`; these pages do not generate images.
+
+## Weekly advisory check
+
+`.forgejo/workflows/audit.yml` runs `cargo audit` against `portal/Cargo.lock` every Monday at
+06:17 UTC, on demand, and on any push to `main` that changes the lock file. When it finds a
+vulnerability, the run goes red and `portal/deploy/advisories.py` opens (or updates) a single
+issue titled "Dependency advisories" in this repository, with the package, installed version,
+advisory id, severity, and fixed-in version. Yanked and unmaintained warnings do not fail the
+run. When a later run finds nothing, the script comments and closes the issue.
