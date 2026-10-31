@@ -107,7 +107,7 @@ sync_checkout
 ssh "$host" bash -s <<'EOF'
 set -euo pipefail
 changed=0
-for name in fixture-check fixture-check-recheck solidcraft-cli-update; do
+for name in fixture-check fixture-check-recheck solidcraft-cli-update fixture-reports-pull; do
     for kind in service timer; do
         src="/opt/fixture-portal/portal/deploy/$name.$kind"
         dst="/etc/systemd/system/$name.$kind"

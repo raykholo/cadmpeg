@@ -658,6 +658,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}/file/{uid}/{ext}", get(admin_file_export))
         .merge(crate::intercom::routes())
         .merge(crate::pairs::routes())
+        .merge(crate::reports::routes())
         .layer(DefaultBodyLimit::max(MAX_CAD_BYTES + 1024 * 1024))
         .with_state(state)
 }
@@ -5163,6 +5164,10 @@ setInterval(function(){{if(document.hidden)return;fetch(location.href,{{cache:"n
         chg = aurl(&st, "/changes"),
         overview = overview_html(&st, &c, &content, &vols)?,
     );
+    body.push_str(&format!(
+        "<p><a href=\"/admin/{}/reports\">Reports</a></p>",
+        esc(&st.admin_token)
+    ));
     body.push_str(&crate::pairs::admin_html(&st, &c)?);
     for m in st.tools.missing() {
         body.push_str(&format!(
@@ -6296,6 +6301,119 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn reports_routes_are_private_and_claim_failures_are_identical() {
+        use tower::ServiceExt;
+        let st = bot_state(Some("bot-secret"));
+        for path in [
+            "/api/bot/reports",
+            "/api/bot/reports/notices",
+            "/api/bot/reports/claim",
+        ] {
+            let req = axum::http::Request::builder()
+                .method(if path.ends_with("claim") {
+                    "POST"
+                } else {
+                    "GET"
+                })
+                .uri(path)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(
+                router(st.clone()).oneshot(req).await.unwrap().status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        for path in ["/api/bot/reports", "/api/bot/reports/notices"] {
+            let req = axum::http::Request::get(path)
+                .header(header::AUTHORIZATION, "Bearer bot-secret")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let r = router(st.clone()).oneshot(req).await.unwrap();
+            assert_eq!(r.status(), StatusCode::OK);
+            assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+        }
+        let mut replies = vec![];
+        for body in [
+            "{}",
+            "not json",
+            r#"{"report_id":"../../bad","code":"bad","discord_user_id":"invalid"}"#,
+        ] {
+            let req = axum::http::Request::post("/api/bot/reports/claim")
+                .header(header::AUTHORIZATION, "Bearer bot-secret")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            let r = router(st.clone()).oneshot(req).await.unwrap();
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+            replies.push(axum::body::to_bytes(r.into_body(), 4096).await.unwrap());
+        }
+        assert!(replies.windows(2).all(|p| p[0] == p[1]));
+        for path in ["/api/reports", "/reports", "/admin/invalid/reports"] {
+            let req = axum::http::Request::get(path)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(
+                router(st.clone()).oneshot(req).await.unwrap().status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn reports_admin_escapes_text_and_serves_only_attachments() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let id = "0123456789abcdef";
+        st.conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO report_groups(signature,seq) VALUES('<script>synthetic</script>',1)",
+                [],
+            )
+            .unwrap();
+        st.conn().unwrap().execute("INSERT INTO reports(id,received,version,os,source_format,source_app,signature,consent,bundle_size,bundle_sha256,signature_group,kind,pulled) VALUES(?1,1,'0.2.7','linux','cad','<b>synthetic</b>','<script>synthetic</script>',?2,3,?3,1,'file',1)",rusqlite::params![id,r#"{"choice":"file","text_version":1,"public_test":true}"#,"0".repeat(64)]).unwrap();
+        let dir = st.data_dir.join("reports").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("bundle"), b"abc").unwrap();
+        let path = format!("/admin/{}/reports/{id}", st.admin_token);
+        let req = axum::http::Request::get(&path)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let r = router(st.clone()).oneshot(req).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(r.into_body(), 200_000).await.unwrap();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert!(text.contains("&lt;script&gt;synthetic&lt;/script&gt;"));
+        assert!(!text.contains("<script>synthetic"));
+        assert!(text.contains("Public test permission</dt><dd>Yes"));
+        let req = axum::http::Request::get(format!("{path}/bundle"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let r = router(st.clone()).oneshot(req).await.unwrap();
+        assert_eq!(
+            r.headers()[header::CONTENT_TYPE],
+            "application/octet-stream"
+        );
+        assert!(r.headers()[header::CONTENT_DISPOSITION]
+            .to_str()
+            .unwrap()
+            .starts_with("attachment;"));
+        assert_eq!(
+            axum::body::to_bytes(r.into_body(), 32).await.unwrap(),
+            "abc"
+        );
+        let req = axum::http::Request::post(format!("{path}/ask"))
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(axum::body::Body::from("text=Describe+the+shape"))
+            .unwrap();
+        assert_eq!(
+            router(st.clone()).oneshot(req).await.unwrap().status(),
+            StatusCode::BAD_REQUEST
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
 
     fn pair_state() -> Arc<AppState> {
         let mut st = bot_state(Some("bot-secret"));

@@ -581,3 +581,28 @@ vulnerability, the run goes red and `portal/deploy/advisories.py` opens (or upda
 issue titled "Dependency advisories" in this repository, with the package, installed version,
 advisory id, severity, and fixed-in version. Yanked and unmaintained warnings do not fail the
 run. When a later run finds nothing, the script comments and closes the issue.
+
+## Private report puller
+
+`fixture-reports-pull.timer` runs `fixture-portal reports pull` every five minutes as
+`fixtures`, using `FH_DATA=/var/lib/fixture-portal`. `deploy.sh` installs its service
+and timer alongside the checker units. The Worker deployment enables the timer after
+provisioning its credentials; installing these files alone does not enable it.
+
+Set `FIXTURE_REPORTS_URL=https://<worker-host>` in `/etc/fixture-reports.env` and put
+the Worker pull bearer in `/etc/fixture-reports.token`. Both must be readable by
+`fixtures`; keep the token mode 0640, owned by root and group `fixtures`. The URL file
+is also read by the portal for Discord claims, so both running copies use the same
+configuration. Missing URL or token causes a quiet successful skip with one log line.
+HTTPS is required except for literal loopback HTTP in tests. Redirects and proxies
+are disabled. The service uses a shared lock, private temporary storage, a 256 MiB
+memory limit, and mode 0077 for files it creates.
+
+Attachments live at `/var/lib/fixture-portal/reports/<id>/bundle`, including whole-file
+records. They are private and served only as admin attachments. Include this directory
+and `portal.db` in private backups. A checksum or size mismatch leaves `pull_error` on
+the entry and never removes the Worker copy. Each pull also removes attachments whose
+group has been fixed for 30 days. Deletion on request scrubs the local entry and queues
+`DELETE /internal/reports/<id>/all`; unsuccessful deliveries retry on later runs.
+No Worker status delivery is configured. Keep report admin and bot routes out of the
+public Caddy allowlist.

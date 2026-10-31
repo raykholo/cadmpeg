@@ -848,3 +848,50 @@ identity header from Funnel. Tailnet-only :8443 goes through Serve and Caddy to 
 whole portal, retaining Serve's identity header. Keep the portal and Caddy on
 loopback and :8443 excluded from Funnel; see [DEPLOY.md](DEPLOY.md#owner-submission-pages).
 Owner pages and attachment downloads send `Cache-Control: no-store`.
+
+## Private reports
+
+`fixture-portal reports pull` receives reports from the private Worker API. It validates
+metadata again, streams each attachment into a temporary file beside its destination,
+checks its size and SHA-256, syncs it to disk, and commits the database entry before
+removing the Worker copy. Bundles are capped at 25 MiB (with a 1 KiB read margin);
+whole-file records use their declared size, at most 1536 MiB. A failed transfer records
+`pull_error` and leaves the Worker copy for retry. Other reports continue. A repeated
+successful pull only retries removal at the Worker.
+
+Use the Reports link on the private admin page to list reports, read their details,
+download an attachment, change a group's status, ask a linked reporter a question, or
+delete a report. Attachments are streamed as downloads and are never unpacked. The
+public-test permission is shown on the detail page and retained in the consent JSON
+returned by `reports show`, for replay input.
+
+```sh
+fixture-portal reports list
+fixture-portal reports show <id>
+fixture-portal reports status <id> triaged
+fixture-portal reports status <id> fixed <version>
+fixture-portal reports ask <id> 'Describe the shape you expected.'
+fixture-portal reports delete <id>
+fixture-portal reports fixes <version>
+```
+
+Signatures are unverified and grouped by exact text. Status changes apply to every
+member. `fixed` requires a version; `new`, `triaged`, and `wontfix` accept none. The pull
+command removes attachments 30 days after a group is marked fixed. Deletion on request
+removes the attachment and report content, keeps a tombstone, and queues removal of the
+Worker's claim record through `/internal/reports/<id>/all`. The queue retries on later
+pulls. Status stays local; no status or question is sent to the Worker. The `fixes`
+command prints a JSON array of lower-case SHA-256 hashes of report IDs in groups fixed
+in the requested version, for release metadata's `fixes_reports` field.
+
+The existing bot bearer protects `GET /api/bot/reports?after=<seq>&limit=50`, which
+returns `{"reports":[...]}` with one row per signature group, ordered by `seq`.
+New members and status changes advance that sequence. Rows include only the card
+fields and a relative `admin_path`; the admin root stays private.
+`POST /api/bot/reports/claim` forwards only the claim code to the Worker and stores the
+Discord link on success, including when the report has not yet been pulled. All claim
+failures return the same response. Linked reports receive status and question notices
+from `GET /api/bot/reports/notices?after=<seq>&limit=50`, returning `{"notices":[...]}`
+in sequence order. Consumers persist the last sequence after delivery. Asking a
+question requires a Discord link; replies use the existing DM inbox. These routes
+remain private and are absent from the public Caddy allowlist.
