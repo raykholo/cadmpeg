@@ -48,7 +48,26 @@ pub fn migrate(c: &Connection) -> Res<()> {
         UPDATE report_clock SET n=n+1;
         UPDATE report_groups SET seq=(SELECT n FROM report_clock)
           WHERE id=(SELECT signature_group FROM reports WHERE id=NEW.report_id AND deleted=0);
-      END;").map_err(err)
+      END;").map_err(err)?;
+    for (column, definition) in [
+        ("confirmed", "INTEGER NOT NULL DEFAULT 0"),
+        ("confirmed_at", "INTEGER"),
+    ] {
+        let exists: bool = c
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('report_groups') WHERE name=?1)",
+                [column],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        if !exists {
+            c.execute_batch(&format!(
+                "ALTER TABLE report_groups ADD COLUMN {column} {definition}"
+            ))
+            .map_err(err)?;
+        }
+    }
+    Ok(())
 }
 fn bump(c: &Connection, group: i64) -> Res<()> {
     c.execute("UPDATE report_clock SET n=n+1", [])
@@ -267,6 +286,32 @@ pub fn set_status(c: &Connection, id: &str, status: &str, fixed: Option<&str>) -
     bump(&tx, group)?;
     tx.commit().map_err(err)
 }
+fn set_confirmed(c: &Connection, id: &str, confirmed: bool) -> Res<()> {
+    let tx = rusqlite::Transaction::new_unchecked(c, rusqlite::TransactionBehavior::Immediate)
+        .map_err(err)?;
+    let group: i64 = tx
+        .query_row(
+            "SELECT signature_group FROM reports WHERE id=?1 AND deleted=0",
+            [id],
+            |r| r.get(0),
+        )
+        .map_err(err)?;
+    let changed = tx
+        .execute(
+            "UPDATE report_groups SET confirmed=?2,confirmed_at=?3 WHERE id=?1 AND confirmed<>?2",
+            params![
+                group,
+                confirmed,
+                if confirmed { Some(db::now()) } else { None }
+            ],
+        )
+        .map_err(err)?;
+    if changed > 0 {
+        bump(&tx, group)?;
+    }
+    tx.commit().map_err(err)
+}
+
 pub fn ask(c: &Connection, id: &str, text: &str) -> Res<()> {
     if text.trim().is_empty() || !printable(text, 2000) {
         return Err("Use 1 to 2000 printable characters.".into());
@@ -645,9 +690,9 @@ fn group_pairs(c: &Connection, group: i64) -> Res<Vec<Value>> {
 }
 
 fn groups(c: &Connection, after: i64, limit: i64) -> Res<Vec<Value>> {
-    let mut rows = c.prepare("SELECT g.id,g.seq,r.id,r.source_format,r.source_app,r.version,r.os,g.signature,(SELECT MAX(COALESCE(b.bundle_size,0)) FROM reports b WHERE b.signature_group=g.id AND b.deleted=0),(SELECT COUNT(*) FROM reports m WHERE m.signature_group=g.id AND m.deleted=0),g.status,g.fixed_in FROM report_groups g JOIN reports r ON r.id=(SELECT MIN(id) FROM reports WHERE signature_group=g.id AND deleted=0) WHERE g.seq>?1 ORDER BY g.seq LIMIT ?2").map_err(err)?.query_map(params![after,limit.clamp(1,100)],|r| {
+    let mut rows = c.prepare("SELECT g.id,g.seq,r.id,r.source_format,r.source_app,r.version,r.os,g.signature,(SELECT MAX(COALESCE(b.bundle_size,0)) FROM reports b WHERE b.signature_group=g.id AND b.deleted=0),(SELECT COUNT(*) FROM reports m WHERE m.signature_group=g.id AND m.deleted=0),g.status,g.fixed_in,g.confirmed FROM report_groups g JOIN reports r ON r.id=(SELECT MIN(id) FROM reports WHERE signature_group=g.id AND deleted=0) WHERE g.seq>?1 ORDER BY g.seq LIMIT ?2").map_err(err)?.query_map(params![after,limit.clamp(1,100)],|r| {
         let id:String=r.get(2)?;
-        Ok(json!({"group":r.get::<_,i64>(0)?,"seq":r.get::<_,i64>(1)?,"report_id":id,"source_format":r.get::<_,String>(3)?,"source_app":r.get::<_,String>(4)?,"version":r.get::<_,String>(5)?,"os":r.get::<_,String>(6)?,"signature":r.get::<_,String>(7)?,"bundle_size":r.get::<_,u64>(8)?,"count":r.get::<_,i64>(9)?,"status":r.get::<_,String>(10)?,"fixed_in":r.get::<_,Option<String>>(11)?,"admin_path":format!("reports/{id}")}))
+        Ok(json!({"group":r.get::<_,i64>(0)?,"seq":r.get::<_,i64>(1)?,"report_id":id,"source_format":r.get::<_,String>(3)?,"source_app":r.get::<_,String>(4)?,"version":r.get::<_,String>(5)?,"os":r.get::<_,String>(6)?,"signature":r.get::<_,String>(7)?,"bundle_size":r.get::<_,u64>(8)?,"count":r.get::<_,i64>(9)?,"status":r.get::<_,String>(10)?,"fixed_in":r.get::<_,Option<String>>(11)?,"confirmed":r.get::<_,bool>(12)?,"admin_path":format!("reports/{id}")}))
     }).map_err(err)?.collect::<Result<Vec<Value>,_>>().map_err(err)?;
     for row in &mut rows {
         row["pairs"] = json!(group_pairs(c, row["group"].as_i64().unwrap_or(0))?);
@@ -655,9 +700,16 @@ fn groups(c: &Connection, after: i64, limit: i64) -> Res<Vec<Value>> {
     Ok(rows)
 }
 fn detail(c: &Connection, id: &str) -> Res<Value> {
-    c.query_row("SELECT id,received,version,os,source_format,source_app,signature,consent,bundle_size,bundle_sha256,status,fixed_in,signature_group,delete_after,deleted,pulled,pull_error FROM reports WHERE id=?1",[id],|r|Ok(json!({
-        "id":r.get::<_,String>(0)?,"received":r.get::<_,i64>(1)?,"version":r.get::<_,Option<String>>(2)?,"os":r.get::<_,Option<String>>(3)?,"source_format":r.get::<_,Option<String>>(4)?,"source_app":r.get::<_,Option<String>>(5)?,"signature":r.get::<_,Option<String>>(6)?,"consent":r.get::<_,Option<String>>(7)?,"bundle_size":r.get::<_,Option<u64>>(8)?,"bundle_sha256":r.get::<_,Option<String>>(9)?,"status":r.get::<_,String>(10)?,"fixed_in":r.get::<_,Option<String>>(11)?,"group":r.get::<_,Option<i64>>(12)?,"delete_after":r.get::<_,Option<i64>>(13)?,"deleted":r.get::<_,bool>(14)?,"pulled":r.get::<_,bool>(15)?,"pull_error":r.get::<_,Option<String>>(16)?
+    c.query_row("SELECT id,received,version,os,source_format,source_app,signature,consent,bundle_size,bundle_sha256,status,fixed_in,signature_group,delete_after,deleted,pulled,pull_error,COALESCE((SELECT confirmed FROM report_groups WHERE id=reports.signature_group),0) FROM reports WHERE id=?1",[id],|r|Ok(json!({
+        "id":r.get::<_,String>(0)?,"received":r.get::<_,i64>(1)?,"version":r.get::<_,Option<String>>(2)?,"os":r.get::<_,Option<String>>(3)?,"source_format":r.get::<_,Option<String>>(4)?,"source_app":r.get::<_,Option<String>>(5)?,"signature":r.get::<_,Option<String>>(6)?,"consent":r.get::<_,Option<String>>(7)?,"bundle_size":r.get::<_,Option<u64>>(8)?,"bundle_sha256":r.get::<_,Option<String>>(9)?,"status":r.get::<_,String>(10)?,"fixed_in":r.get::<_,Option<String>>(11)?,"group":r.get::<_,Option<i64>>(12)?,"delete_after":r.get::<_,Option<i64>>(13)?,"deleted":r.get::<_,bool>(14)?,"pulled":r.get::<_,bool>(15)?,"pull_error":r.get::<_,Option<String>>(16)?,"confirmed":r.get::<_,bool>(17)?
     }))).map_err(err)
+}
+fn known(c: &Connection) -> Res<Vec<Value>> {
+    c.prepare("SELECT g.signature,g.status,g.fixed_in,COUNT(r.id) FROM report_groups g JOIN reports r ON r.signature_group=g.id AND r.deleted=0 WHERE g.confirmed=1 GROUP BY g.id ORDER BY g.signature")
+        .map_err(err)?.query_map([], |r| Ok(json!({
+            "signature":r.get::<_,String>(0)?,"status":r.get::<_,String>(1)?,
+            "fixed_in":r.get::<_,Option<String>>(2)?,"count":r.get::<_,i64>(3)?
+        }))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)
 }
 fn fixes(c: &Connection, release: &str) -> Res<Vec<String>> {
     if !version(release) {
@@ -688,6 +740,13 @@ pub async fn command(c: &Connection, data: &FsPath, args: &[String]) -> Res<()> 
             println!("{}", serde_json::to_string_pretty(&detail(c, &args[1])?).map_err(err)?);
             Ok(())
         }
+        Some("confirm" | "unconfirm") if args.len() == 2 => {
+            set_confirmed(c, &args[1], args[0] == "confirm")
+        }
+        Some("known") if args.len() == 1 => {
+            println!("{}", serde_json::to_string(&known(c)?).map_err(err)?);
+            Ok(())
+        }
         Some("fixes") if args.len() == 2 => {
             println!("{}", serde_json::to_string(&fixes(c, &args[1])?).map_err(err)?);
             Ok(())
@@ -697,7 +756,7 @@ pub async fn command(c: &Connection, data: &FsPath, args: &[String]) -> Res<()> 
         }
         Some("delete") if args.len() == 2 => delete(c, data, &args[1]),
         Some("ask") if args.len() == 3 => ask(c, &args[1], &args[2]),
-        _ => Err("usage: fixture-portal reports pull|list|show ID|status ID STATUS [VERSION]|delete ID|ask ID TEXT|fixes VERSION".into()),
+        _ => Err("usage: fixture-portal reports pull|list|known|show ID|confirm ID|unconfirm ID|status ID STATUS [VERSION]|delete ID|ask ID TEXT|fixes VERSION".into()),
     }
 }
 
@@ -709,6 +768,11 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/admin/{atoken}/reports", get(admin_list))
         .route("/admin/{atoken}/reports/{id}", get(admin_detail))
         .route("/admin/{atoken}/reports/{id}/bundle", get(admin_bundle))
+        .route("/admin/{atoken}/reports/{id}/confirm", post(admin_confirm))
+        .route(
+            "/admin/{atoken}/reports/{id}/unconfirm",
+            post(admin_unconfirm),
+        )
         .route("/admin/{atoken}/reports/{id}/status", post(admin_status))
         .route("/admin/{atoken}/reports/{id}/ask", post(admin_ask))
         .route("/admin/{atoken}/reports/{id}/delete", post(admin_delete))
@@ -826,20 +890,31 @@ fn private_html(title: &str, body: &str) -> Response {
     )
         .into_response()
 }
+fn confirmation_label(confirmed: bool) -> &'static str {
+    if confirmed {
+        "confirmed by replay"
+    } else {
+        "unverified"
+    }
+}
 async fn admin_list(State(st): State<Arc<AppState>>, Path(token): Path<String>) -> R {
     st.admin(&token)?;
     let c = st.conn()?;
-    let rows=c.prepare("SELECT id,status,source_format,version,deleted,pull_error FROM reports ORDER BY received DESC,id").map_err(err)?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,Option<String>>(3)?,r.get::<_,bool>(4)?,r.get::<_,Option<String>>(5)?))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
-    let mut body=format!("<h1>Reports</h1><p><a href=\"/admin/{}\">Admin</a></p><p>Signatures are unverified.</p><ul>",esc(&token));
-    for (id, status, format, version, deleted, failure) in rows {
+    let rows=c.prepare("SELECT id,status,source_format,version,deleted,pull_error,COALESCE((SELECT confirmed FROM report_groups WHERE id=reports.signature_group),0) FROM reports ORDER BY received DESC,id").map_err(err)?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,Option<String>>(2)?,r.get::<_,Option<String>>(3)?,r.get::<_,bool>(4)?,r.get::<_,Option<String>>(5)?,r.get::<_,bool>(6)?))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
+    let mut body = format!(
+        "<h1>Reports</h1><p><a href=\"/admin/{}\">Admin</a></p><ul>",
+        esc(&token)
+    );
+    for (id, status, format, version, deleted, failure, confirmed) in rows {
         body.push_str(&format!(
-            "<li><a href=\"/admin/{}/reports/{}\">{}</a> · {} · {} · {}{}{}</li>",
+            "<li><a href=\"/admin/{}/reports/{}\">{}</a> · {} · {} · {} · Signature: {}{}{}</li>",
             esc(&token),
             esc(&id),
             esc(&id),
             esc(&status),
             esc(format.as_deref().unwrap_or("")),
             esc(version.as_deref().unwrap_or("")),
+            confirmation_label(confirmed),
             if deleted { " · deleted" } else { "" },
             if failure.is_some() {
                 " · could not receive file"
@@ -859,7 +934,7 @@ async fn admin_detail(
     let c = st.conn()?;
     let d = detail(&c, &id).map_err(|_| not_found())?;
     let root = format!("/admin/{}/reports/{}", esc(&token), esc(&id));
-    let mut body=format!("<h1>Report {}</h1><p><a href=\"/admin/{}/reports\">Reports</a></p><p>Signature: unverified</p><dl>",esc(&id),esc(&token));
+    let mut body=format!("<h1>Report {}</h1><p><a href=\"/admin/{}/reports\">Reports</a></p><p>Signature: {}</p><dl>",esc(&id),esc(&token),confirmation_label(d["confirmed"] == true));
     for key in [
         "received",
         "version",
@@ -887,7 +962,7 @@ async fn admin_detail(
             "os" => "Operating system",
             "source_format" => "Format",
             "source_app" => "App",
-            "signature" => "Signature (unverified)",
+            "signature" => "Signature",
             "bundle_size" => "Size in bytes",
             "bundle_sha256" => "SHA-256",
             "status" => "Status",
@@ -930,6 +1005,14 @@ async fn admin_detail(
             )
             .map_err(err)?;
         body.push_str(&format!("<p>Reports with this signature: {count}</p>"));
+        let (action, label) = if d["confirmed"] == true {
+            ("unconfirm", "Unconfirm")
+        } else {
+            ("confirm", "Confirm")
+        };
+        body.push_str(&format!(
+            r#"<form method="post" action="{root}/{action}"><button>{label}</button></form>"#
+        ));
         if bundle_path(&st.data_dir, &id)?.is_file() {
             body.push_str(&format!(
                 "<p><a href=\"{root}/bundle\">Download attachment</a></p>"
@@ -985,6 +1068,22 @@ struct StatusForm {
 #[derive(Deserialize)]
 struct AskForm {
     text: String,
+}
+async fn admin_confirm(
+    State(st): State<Arc<AppState>>,
+    Path((token, id)): Path<(String, String)>,
+) -> R {
+    st.admin(&token)?;
+    set_confirmed(&*st.conn()?, &id, true).map_err(|e| AppError(StatusCode::BAD_REQUEST, e))?;
+    Ok(Redirect::to(&format!("/admin/{token}/reports/{id}")).into_response())
+}
+async fn admin_unconfirm(
+    State(st): State<Arc<AppState>>,
+    Path((token, id)): Path<(String, String)>,
+) -> R {
+    st.admin(&token)?;
+    set_confirmed(&*st.conn()?, &id, false).map_err(|e| AppError(StatusCode::BAD_REQUEST, e))?;
+    Ok(Redirect::to(&format!("/admin/{token}/reports/{id}")).into_response())
 }
 async fn admin_status(
     State(st): State<Arc<AppState>>,
@@ -1300,6 +1399,154 @@ mod tests {
         assert_eq!(pairs.len(), 20);
         assert_eq!(pairs[0]["id"], 1);
         assert_eq!(pairs[19]["id"], 20);
+    }
+
+    #[test]
+    fn confirmation_migration_preserves_existing_groups_and_repeats() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("CREATE TABLE pairs(report_id TEXT, status TEXT);
+            CREATE TABLE report_groups(id INTEGER PRIMARY KEY, signature TEXT NOT NULL UNIQUE COLLATE BINARY, seq INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'new', fixed_in TEXT, delete_after INTEGER);
+            INSERT INTO report_groups(signature,seq) VALUES('synthetic signature',7);").unwrap();
+        migrate(&c).unwrap();
+        migrate(&c).unwrap();
+        let state: (bool, Option<i64>, i64) = c
+            .query_row(
+                "SELECT confirmed,confirmed_at,seq FROM report_groups",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(state, (false, None, 7));
+    }
+
+    #[tokio::test]
+    async fn confirmation_controls_known_groups_and_advances_sequence() {
+        let c = db::open(FsPath::new(":memory:")).unwrap();
+        let dir = Folder::new();
+        for id in [A, B] {
+            register(
+                &c,
+                &serde_json::from_value(record(id, b"abc")).unwrap(),
+                None,
+            )
+            .unwrap();
+        }
+        let mut other = record(C, b"abc");
+        other["signature"] = json!("different signature");
+        register(&c, &serde_json::from_value(other).unwrap(), None).unwrap();
+        set_status(&c, A, "fixed", Some("0.3.0")).unwrap();
+        assert!(known(&c).unwrap().is_empty());
+        assert_eq!(groups(&c, 0, 50).unwrap()[0]["confirmed"], false);
+        let seq = groups(&c, 0, 50).unwrap().last().unwrap()["seq"]
+            .as_i64()
+            .unwrap();
+        command(&c, &dir.0, &["confirm".into(), B.into()])
+            .await
+            .unwrap();
+        assert_eq!(
+            known(&c).unwrap(),
+            vec![
+                json!({"signature":"unverified <signature>","status":"fixed","fixed_in":"0.3.0","count":2})
+            ]
+        );
+        assert_eq!(detail(&c, A).unwrap()["confirmed"], true);
+        let changed = groups(&c, seq, 50).unwrap();
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0]["confirmed"], true);
+        let confirmed_seq = changed[0]["seq"].as_i64().unwrap();
+        let confirmed_at: Option<i64> = c
+            .query_row(
+                "SELECT confirmed_at FROM report_groups WHERE signature='unverified <signature>'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(confirmed_at.is_some());
+        set_confirmed(&c, A, true).unwrap();
+        assert!(groups(&c, confirmed_seq, 50).unwrap().is_empty());
+        command(&c, &dir.0, &["unconfirm".into(), A.into()])
+            .await
+            .unwrap();
+        assert!(known(&c).unwrap().is_empty());
+        let changed = groups(&c, confirmed_seq, 50).unwrap();
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0]["confirmed"], false);
+        let cleared: Option<i64> = c
+            .query_row(
+                "SELECT confirmed_at FROM report_groups WHERE signature='unverified <signature>'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(cleared, None);
+        assert!(set_confirmed(&c, "missing", true).is_err());
+        delete(&c, &dir.0, A).unwrap();
+        assert!(set_confirmed(&c, A, true).is_err());
+    }
+
+    #[tokio::test]
+    async fn admin_confirmation_updates_labels_and_requires_admin() {
+        let dir = Folder::new();
+        let st = Arc::new(
+            crate::app_state(
+                db::open(FsPath::new(":memory:")).unwrap(),
+                dir.0.clone(),
+                "a".repeat(64),
+            )
+            .unwrap(),
+        );
+        register(
+            &st.conn().unwrap(),
+            &serde_json::from_value(record(A, b"abc")).unwrap(),
+            None,
+        )
+        .unwrap();
+        let token = st.admin_token.clone();
+        let html = |response: Response| async {
+            String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 65536)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap()
+        };
+        let before = html(
+            admin_detail(State(st.clone()), Path((token.clone(), A.into())))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(before.contains("Signature: unverified"));
+        assert!(before.contains(">Confirm</button>"));
+        assert!(
+            admin_confirm(State(st.clone()), Path(("invalid".into(), A.into())))
+                .await
+                .is_err()
+        );
+        admin_confirm(State(st.clone()), Path((token.clone(), A.into())))
+            .await
+            .unwrap();
+        let detail = html(
+            admin_detail(State(st.clone()), Path((token.clone(), A.into())))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(detail.contains("Signature: confirmed by replay"));
+        assert!(detail.contains(">Unconfirm</button>"));
+        let list = html(
+            admin_list(State(st.clone()), Path(token.clone()))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert!(list.contains("Signature: confirmed by replay"));
+        admin_unconfirm(State(st.clone()), Path((token.clone(), A.into())))
+            .await
+            .unwrap();
+        let list = html(admin_list(State(st), Path(token)).await.unwrap()).await;
+        assert!(list.contains("Signature: unverified"));
     }
 
     #[test]
