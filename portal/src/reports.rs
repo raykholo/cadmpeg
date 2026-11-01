@@ -645,7 +645,7 @@ fn group_pairs(c: &Connection, group: i64) -> Res<Vec<Value>> {
 }
 
 fn groups(c: &Connection, after: i64, limit: i64) -> Res<Vec<Value>> {
-    let mut rows = c.prepare("SELECT g.id,g.seq,r.id,r.source_format,r.source_app,r.version,r.os,g.signature,r.bundle_size,(SELECT COUNT(*) FROM reports m WHERE m.signature_group=g.id AND m.deleted=0),g.status,g.fixed_in FROM report_groups g JOIN reports r ON r.id=(SELECT MIN(id) FROM reports WHERE signature_group=g.id AND deleted=0) WHERE g.seq>?1 ORDER BY g.seq LIMIT ?2").map_err(err)?.query_map(params![after,limit.clamp(1,100)],|r| {
+    let mut rows = c.prepare("SELECT g.id,g.seq,r.id,r.source_format,r.source_app,r.version,r.os,g.signature,(SELECT MAX(COALESCE(b.bundle_size,0)) FROM reports b WHERE b.signature_group=g.id AND b.deleted=0),(SELECT COUNT(*) FROM reports m WHERE m.signature_group=g.id AND m.deleted=0),g.status,g.fixed_in FROM report_groups g JOIN reports r ON r.id=(SELECT MIN(id) FROM reports WHERE signature_group=g.id AND deleted=0) WHERE g.seq>?1 ORDER BY g.seq LIMIT ?2").map_err(err)?.query_map(params![after,limit.clamp(1,100)],|r| {
         let id:String=r.get(2)?;
         Ok(json!({"group":r.get::<_,i64>(0)?,"seq":r.get::<_,i64>(1)?,"report_id":id,"source_format":r.get::<_,String>(3)?,"source_app":r.get::<_,String>(4)?,"version":r.get::<_,String>(5)?,"os":r.get::<_,String>(6)?,"signature":r.get::<_,String>(7)?,"bundle_size":r.get::<_,u64>(8)?,"count":r.get::<_,i64>(9)?,"status":r.get::<_,String>(10)?,"fixed_in":r.get::<_,Option<String>>(11)?,"admin_path":format!("reports/{id}")}))
     }).map_err(err)?.collect::<Result<Vec<Value>,_>>().map_err(err)?;
