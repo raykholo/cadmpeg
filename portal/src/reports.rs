@@ -36,7 +36,19 @@ pub fn migrate(c: &Connection) -> Res<()> {
       CREATE INDEX IF NOT EXISTS reports_group ON reports(signature_group);
       CREATE TABLE IF NOT EXISTS report_links(report_id TEXT PRIMARY KEY, discord_user_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS report_outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, report_id TEXT NOT NULL UNIQUE);
-      CREATE TABLE IF NOT EXISTS report_notices(seq INTEGER PRIMARY KEY AUTOINCREMENT, discord_user_id TEXT NOT NULL, report_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, fixed_in TEXT, text TEXT);").map_err(err)
+      CREATE TABLE IF NOT EXISTS report_notices(seq INTEGER PRIMARY KEY AUTOINCREMENT, discord_user_id TEXT NOT NULL, report_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, fixed_in TEXT, text TEXT);
+      CREATE TRIGGER IF NOT EXISTS pairs_report_insert AFTER INSERT ON pairs
+      WHEN NEW.report_id IS NOT NULL BEGIN
+        UPDATE report_clock SET n=n+1;
+        UPDATE report_groups SET seq=(SELECT n FROM report_clock)
+          WHERE id=(SELECT signature_group FROM reports WHERE id=NEW.report_id AND deleted=0);
+      END;
+      CREATE TRIGGER IF NOT EXISTS pairs_report_status AFTER UPDATE OF status ON pairs
+      WHEN NEW.report_id IS NOT NULL AND OLD.status IS NOT NEW.status BEGIN
+        UPDATE report_clock SET n=n+1;
+        UPDATE report_groups SET seq=(SELECT n FROM report_clock)
+          WHERE id=(SELECT signature_group FROM reports WHERE id=NEW.report_id AND deleted=0);
+      END;").map_err(err)
 }
 fn bump(c: &Connection, group: i64) -> Res<()> {
     c.execute("UPDATE report_clock SET n=n+1", [])
@@ -626,11 +638,21 @@ async fn pull(c: &Connection, data: &FsPath, w: &Worker) -> Res<()> {
     Ok(())
 }
 
+fn group_pairs(c: &Connection, group: i64) -> Res<Vec<Value>> {
+    c.prepare("SELECT p.id,p.status FROM reports r JOIN pairs p ON p.report_id=r.id WHERE r.signature_group=?1 AND r.deleted=0 ORDER BY p.id LIMIT 20")
+        .map_err(err)?.query_map([group], |r| Ok(json!({"id":r.get::<_,i64>(0)?,"status":r.get::<_,String>(1)?})))
+        .map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)
+}
+
 fn groups(c: &Connection, after: i64, limit: i64) -> Res<Vec<Value>> {
-    c.prepare("SELECT g.id,g.seq,r.id,r.source_format,r.source_app,r.version,r.os,g.signature,r.bundle_size,(SELECT COUNT(*) FROM reports m WHERE m.signature_group=g.id AND m.deleted=0),g.status,g.fixed_in FROM report_groups g JOIN reports r ON r.id=(SELECT MIN(id) FROM reports WHERE signature_group=g.id AND deleted=0) WHERE g.seq>?1 ORDER BY g.seq LIMIT ?2").map_err(err)?.query_map(params![after,limit.clamp(1,100)],|r| {
+    let mut rows = c.prepare("SELECT g.id,g.seq,r.id,r.source_format,r.source_app,r.version,r.os,g.signature,r.bundle_size,(SELECT COUNT(*) FROM reports m WHERE m.signature_group=g.id AND m.deleted=0),g.status,g.fixed_in FROM report_groups g JOIN reports r ON r.id=(SELECT MIN(id) FROM reports WHERE signature_group=g.id AND deleted=0) WHERE g.seq>?1 ORDER BY g.seq LIMIT ?2").map_err(err)?.query_map(params![after,limit.clamp(1,100)],|r| {
         let id:String=r.get(2)?;
         Ok(json!({"group":r.get::<_,i64>(0)?,"seq":r.get::<_,i64>(1)?,"report_id":id,"source_format":r.get::<_,String>(3)?,"source_app":r.get::<_,String>(4)?,"version":r.get::<_,String>(5)?,"os":r.get::<_,String>(6)?,"signature":r.get::<_,String>(7)?,"bundle_size":r.get::<_,u64>(8)?,"count":r.get::<_,i64>(9)?,"status":r.get::<_,String>(10)?,"fixed_in":r.get::<_,Option<String>>(11)?,"admin_path":format!("reports/{id}")}))
-    }).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)
+    }).map_err(err)?.collect::<Result<Vec<Value>,_>>().map_err(err)?;
+    for row in &mut rows {
+        row["pairs"] = json!(group_pairs(c, row["group"].as_i64().unwrap_or(0))?);
+    }
+    Ok(rows)
 }
 fn detail(c: &Connection, id: &str) -> Res<Value> {
     c.query_row("SELECT id,received,version,os,source_format,source_app,signature,consent,bundle_size,bundle_sha256,status,fixed_in,signature_group,delete_after,deleted,pulled,pull_error FROM reports WHERE id=?1",[id],|r|Ok(json!({
@@ -884,6 +906,21 @@ async fn admin_detail(
         "<dt>Public test permission</dt><dd>{}</dd></dl>",
         if public { "Yes" } else { "No" }
     ));
+    body.push_str("<h2>Attached submissions</h2><ul>");
+    let attached = c
+        .prepare("SELECT id,status FROM pairs WHERE report_id=?1 ORDER BY id")
+        .map_err(err)?
+        .query_map([&id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    for (pair, status) in attached {
+        body.push_str(&format!(
+            "<li><a href=\"/owner/pairs/{pair}\">Submission {pair}</a>: {}</li>",
+            esc(&status)
+        ));
+    }
+    body.push_str("</ul>");
     if d["deleted"] == false {
         let count: i64 = c
             .query_row(
@@ -1179,6 +1216,92 @@ mod tests {
         assert!(serde_json::from_value::<Record>(v).is_err());
         assert!(bundle_path(FsPath::new("/tmp"), "../escape").is_err());
     }
+    fn attached_pair(c: &Connection, report: Option<&str>, hash: &str) -> i64 {
+        c.execute("INSERT OR IGNORE INTO volunteers(handle,token,created) VALUES('synthetic','synthetic-token',1)", []).unwrap();
+        let vid: i64 = c
+            .query_row(
+                "SELECT id FROM volunteers WHERE handle='synthetic'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        c.execute("INSERT INTO pairs(volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated,report_id) VALUES(?1,'portal','synthetic','cad',?2,1,1,1,?3)", params![vid,hash,report]).unwrap();
+        c.last_insert_rowid()
+    }
+
+    #[test]
+    fn report_pairs_join_in_both_arrival_orders() {
+        for report_first in [false, true] {
+            let c = db::open(FsPath::new(":memory:")).unwrap();
+            let record = serde_json::from_value(record(A, b"abc")).unwrap();
+            if report_first {
+                register(&c, &record, None).unwrap();
+            }
+            let pair = attached_pair(&c, Some(A), "first");
+            if !report_first {
+                assert!(groups(&c, 0, 50).unwrap().is_empty());
+                register(&c, &record, None).unwrap();
+            }
+            let rows = groups(&c, 0, 50).unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["pairs"], json!([{"id":pair,"status":"new"}]));
+            // Repeating migration leaves exactly one copy of each trigger.
+            migrate(&c).unwrap();
+            assert_eq!(c.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name LIKE 'pairs_report_%'", [], |r| r.get::<_,i64>(0)).unwrap(), 2);
+        }
+    }
+
+    #[test]
+    fn report_pairs_status_advances_only_the_matching_group() {
+        let c = db::open(FsPath::new(":memory:")).unwrap();
+        for (id, signature) in [(A, "first"), (B, "second")] {
+            let mut r = record(id, b"abc");
+            r["signature"] = json!(signature);
+            register(&c, &serde_json::from_value(r).unwrap(), None).unwrap();
+        }
+        let before = groups(&c, 0, 50).unwrap()[1]["seq"].as_i64().unwrap();
+        let pair = attached_pair(&c, Some(A), "first");
+        let inserted = groups(&c, before, 50).unwrap();
+        assert_eq!(inserted.len(), 1);
+        assert_eq!(inserted[0]["report_id"], A);
+        let seq = inserted[0]["seq"].as_i64().unwrap();
+        c.execute("UPDATE pairs SET status='pass' WHERE id=?1", [pair])
+            .unwrap();
+        let changed = groups(&c, seq, 50).unwrap();
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0]["pairs"], json!([{"id":pair,"status":"pass"}]));
+        let seq = changed[0]["seq"].as_i64().unwrap();
+        c.execute(
+            "UPDATE pairs SET status='pass',note='synthetic' WHERE id=?1",
+            [pair],
+        )
+        .unwrap();
+        assert!(groups(&c, seq, 50).unwrap().is_empty());
+    }
+
+    #[test]
+    fn report_pairs_include_group_members_and_stop_at_twenty() {
+        let c = db::open(FsPath::new(":memory:")).unwrap();
+        for id in [A, B] {
+            register(
+                &c,
+                &serde_json::from_value(record(id, b"abc")).unwrap(),
+                None,
+            )
+            .unwrap();
+        }
+        for i in 0..22 {
+            attached_pair(&c, Some(if i % 2 == 0 { A } else { B }), &i.to_string());
+        }
+        attached_pair(&c, Some("12345678901234567"), "unmatched");
+        attached_pair(&c, None, "ordinary");
+        let rows = groups(&c, 0, 50).unwrap();
+        let pairs = rows[0]["pairs"].as_array().unwrap();
+        assert_eq!(pairs.len(), 20);
+        assert_eq!(pairs[0]["id"], 1);
+        assert_eq!(pairs[19]["id"], 20);
+    }
+
     #[test]
     fn exact_groups_status_sequences_retention_and_tombstones() {
         let c = db::open(FsPath::new(":memory:")).unwrap();

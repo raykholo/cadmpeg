@@ -320,6 +320,7 @@ pub fn open(path: &Path) -> Res<Connection> {
             .map_err(e)?;
     }
     for (col, def) in [
+        ("report_id", "TEXT"),
         ("bundle_id", "INTEGER REFERENCES bundles(id)"),
         ("link_id", "INTEGER REFERENCES upload_links(id)"),
         ("native_name", "TEXT"),
@@ -354,6 +355,8 @@ pub fn open(path: &Path) -> Res<Connection> {
         }
     }
     migrate_pair_statuses(&c)?;
+    c.execute_batch("CREATE INDEX IF NOT EXISTS pairs_report ON pairs(report_id)")
+        .map_err(e)?;
     if setting(&c, "large_pairs_migrated")?.is_none() {
         c.execute_batch(
             "BEGIN IMMEDIATE;

@@ -27,6 +27,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
 #[serde(deny_unknown_fields)]
 struct Create {
     url: String,
+    report_id: Option<Value>,
     discord_user_id: String,
     discord_username: String,
     #[serde(default = "private")]
@@ -136,6 +137,11 @@ async fn create(State(st): St, req: axum::extract::Request) -> R {
     if input.note.chars().count() > 200 {
         return Err(bad("The note must be at most 200 characters."));
     }
+    let report_id = input.report_id.and_then(|id| {
+        id.as_str()
+            .filter(|id| valid_report_id(id))
+            .map(str::to_owned)
+    });
     // Invalid schemes become durable failures too, so the bot can report the plain reason.
     let kind = classify(&input.url).map_or("unsupported", |t| t.kind);
     let mut c = st.conn()?;
@@ -149,7 +155,7 @@ async fn create(State(st): St, req: axum::extract::Request) -> R {
         // A non-public accounting row shares the personal-upload storage ledger. It has no
         // retained token and is already revoked, so /upload new cannot cancel a running fetch.
         let hash = Sha256::digest(rand::random::<[u8; 32]>());
-        tx.execute("INSERT INTO upload_links(token_hash,discord_user_id,username,created,expires,revoked) VALUES(?1,?2,?3,?4,0,?4)",params![hash.as_slice(),input.discord_user_id,username,db::now()]).map_err(sql)?;
+        tx.execute("INSERT INTO upload_links(token_hash,discord_user_id,username,created,expires,revoked,report_id) VALUES(?1,?2,?3,?4,0,?4,?5)",params![hash.as_slice(),input.discord_user_id,username,db::now(),report_id]).map_err(sql)?;
         let link = tx.last_insert_rowid();
         tx.execute("INSERT INTO fetches(url,discord_user_id,discord_username,consent,note,kind,storage_link_id,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",params![input.url,input.discord_user_id,username,input.consent,line(&input.note),kind,link,db::now()]).map_err(sql)?;
         (tx.last_insert_rowid(), StatusCode::ACCEPTED)
@@ -687,6 +693,14 @@ pub(crate) async fn run_next(st: Arc<AppState>, network: Network) -> Result<bool
         }
         if st.conn()?.execute("UPDATE fetches SET status='fetching',claimed_at=?2 WHERE id=?1 AND (status='queued' OR (status='fetching' AND (claimed_at IS NULL OR claimed_at<?3)))",params![id,db::now(),db::now()-LEASE]).map_err(sql)? == 0 { continue; }
         let (raw,kind,discord,username,consent,note,link): (String,String,String,String,String,String,i64) = st.conn()?.query_row("SELECT url,kind,discord_user_id,discord_username,consent,note,storage_link_id FROM fetches WHERE id=?1",[id],|r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?))).map_err(sql)?;
+        let report_id: Option<String> = st
+            .conn()?
+            .query_row(
+                "SELECT report_id FROM upload_links WHERE id=?1",
+                [link],
+                |r| r.get(0),
+            )
+            .map_err(sql)?;
         // Remove a partial file from a dead process before attempting another request.
         let stale = Temporary(st.data_dir.join(format!(".fetch-{id}")));
         match std::fs::remove_dir_all(&stale.0) {
@@ -720,6 +734,7 @@ pub(crate) async fn run_next(st: Arc<AppState>, network: Network) -> Result<bool
                     id: link,
                     discord,
                     report_expires: None,
+                    report_id,
                 };
                 let bundle = bundles::save_received(
                     &st,
@@ -736,6 +751,7 @@ pub(crate) async fn run_next(st: Arc<AppState>, network: Network) -> Result<bool
                 bundles::start(st.clone(), bundle);
             } else {
                 let input = Intake {
+                    report_id,
                     temp,
                     native: file,
                     step: None,
