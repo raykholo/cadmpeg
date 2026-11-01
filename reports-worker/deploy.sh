@@ -21,11 +21,10 @@ export REPORTS_DEPLOY_STATE="$state_dir"
 node --input-type=module <<'JS'
 import { readFile, writeFile } from 'node:fs/promises';
 const root = 'https://api.cloudflare.com/client/v4';
-async function api(path, method = 'GET', body, allowMissing = false) {
+async function api(path, method = 'GET', body) {
   const response = await fetch(root + path, { method, headers: {
     Authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, 'Content-Type': 'application/json',
   }, body: body === undefined ? undefined : JSON.stringify(body) });
-  if (allowMissing && response.status === 404) return null;
   const result = await response.json();
   if (!response.ok || !result.success) throw new Error(`Provisioning failed (${response.status}).`);
   return result.result;
@@ -39,13 +38,13 @@ try {
   }
   const base = `/accounts/${account}`;
   const name = 'dutchman-reports';
-  if (!await api(`${base}/r2/buckets/${name}`, 'GET', undefined, true))
-    await api(`${base}/r2/buckets`, 'POST', { name });
-  await api(`${base}/r2/buckets/${name}/lifecycle`, 'PUT', { rules: [{
-    id: 'expire-seven-days', enabled: true, conditions: { prefix: '' },
-    deleteObjectsTransition: { condition: { type: 'Age', maxAge: 604800 } },
-    abortMultipartUploadsTransition: { condition: { type: 'Age', maxAge: 86400 } },
-  }] });
+  let bundles;
+  for (let page = 1; ; page++) {
+    const namespaces = await api(`${base}/storage/kv/namespaces?per_page=100&page=${page}`);
+    bundles = namespaces.find(ns => ns.title === name);
+    if (bundles || namespaces.length < 100) break;
+  }
+  if (!bundles) bundles = await api(`${base}/storage/kv/namespaces`, 'POST', { title: name });
   let database;
   for (let page = 1; ; page++) {
     const databases = await api(`${base}/d1/database?per_page=100&page=${page}`);
@@ -55,8 +54,8 @@ try {
   if (!database) database = await api(`${base}/d1/database`, 'POST', { name });
   let config = await readFile('wrangler.toml', 'utf8');
   config = config.replace(/^database_id = .*$/m, `database_id = "${database.uuid}"`);
-  let namespace = 1001;
-  config = config.replace(/^namespace_id = .*$/gm, () => `namespace_id = "${namespace++}"`);
+  config = config.replace(/^id = .*$/m, `id = "${bundles.id}"`);
+  config = config.replace(/^namespace_id = .*$/m, 'namespace_id = "1001"');
   await writeFile('wrangler.toml', config);
   await writeFile(`${process.env.REPORTS_DEPLOY_STATE}/account`, account);
 } catch (error) {

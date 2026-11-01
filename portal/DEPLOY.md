@@ -598,8 +598,8 @@ HTTPS is required except for literal loopback HTTP in tests. Redirects and proxi
 are disabled. The service uses a shared lock, private temporary storage, a 256 MiB
 memory limit, and mode 0077 for files it creates.
 
-Attachments live at `/var/lib/fixture-portal/reports/<id>/bundle`, including whole-file
-records. They are private and served only as admin attachments. Include this directory
+Attachments live at `/var/lib/fixture-portal/reports/<id>/bundle`.
+They are private and served only as admin attachments. Include this directory
 and `portal.db` in private backups. A checksum or size mismatch leaves `pull_error` on
 the entry and never removes the Worker copy. Each pull also removes attachments whose
 group has been fixed for 30 days. Deletion on request scrubs the local entry and queues

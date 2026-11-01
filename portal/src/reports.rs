@@ -24,7 +24,6 @@ use std::{
 type Res<T> = Result<T, String>;
 type R = Result<Response, AppError>;
 const BUNDLE_CAP: u64 = 25 * 1024 * 1024;
-const FILE_CAP: u64 = 1536 * 1024 * 1024;
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
@@ -88,15 +87,9 @@ struct Record {
     received: i64,
     stored_size: u64,
     stored_sha256: Option<String>,
-    #[serde(default)]
-    kind: Option<String>,
 }
 impl Record {
-    fn kind(&self) -> &str {
-        self.kind.as_deref().unwrap_or("bundle")
-    }
     fn validate(&self) -> Res<()> {
-        let file = self.kind() == "file";
         if self.schema != 1
             || !valid_id(&self.report_id)
             || !version(&self.dutchman_version)
@@ -110,22 +103,15 @@ impl Record {
             || !printable(&self.source_app, 40)
             || !printable(&self.signature, 300)
             || self.bundle_sha256.as_deref().is_some_and(|s| !hash(s))
-            || self
-                .bundle_size
-                .is_some_and(|n| n > if file { FILE_CAP } else { BUNDLE_CAP })
+            || self.bundle_size.is_some_and(|n| n > BUNDLE_CAP)
             || self.received < 0
             || self.consent.text_version < 0
-            || !matches!(self.consent.choice.as_str(), "bundle" | "summary" | "file")
-            || !matches!(self.kind(), "bundle" | "file")
-            || self.stored_size > if file { FILE_CAP } else { BUNDLE_CAP }
+            || !matches!(self.consent.choice.as_str(), "bundle" | "summary")
+            || self.stored_size > BUNDLE_CAP
         {
             return Err("invalid report metadata".into());
         }
-        if file {
-            if self.stored_size == 0 || !self.stored_sha256.as_deref().is_some_and(hash) {
-                return Err("invalid file metadata".into());
-            }
-        } else if self.consent.choice == "summary" {
+        if self.consent.choice == "summary" {
             if self.bundle_size.is_some()
                 || self.bundle_sha256.is_some()
                 || self.stored_size != 0
@@ -185,17 +171,23 @@ fn register_inner(tx: &Connection, r: &Record, failure: Option<&str>) -> Res<()>
             |r| r.get(0),
         )
         .map_err(err)?;
-    let inserted=tx.execute("INSERT OR IGNORE INTO reports(id,received,version,os,source_format,source_app,signature,consent,bundle_size,bundle_sha256,signature_group,kind,status,fixed_in,delete_after) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,id,?12,status,fixed_in,delete_after FROM report_groups WHERE id=?11",params![r.report_id,r.received,r.dutchman_version,r.os,r.source_format,r.source_app,r.signature,serde_json::to_string(&r.consent).map_err(err)?,r.stored_size,r.stored_sha256,group,r.kind()]).map_err(err)?;
+    let inserted=tx.execute("INSERT OR IGNORE INTO reports(id,received,version,os,source_format,source_app,signature,consent,bundle_size,bundle_sha256,signature_group,status,fixed_in,delete_after) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,id,status,fixed_in,delete_after FROM report_groups WHERE id=?11",params![r.report_id,r.received,r.dutchman_version,r.os,r.source_format,r.source_app,r.signature,serde_json::to_string(&r.consent).map_err(err)?,r.stored_size,r.stored_sha256,group]).map_err(err)?;
     tx.execute(
         "UPDATE reports SET pull_error=?2,pulled=?3 WHERE id=?1 AND deleted=0",
         params![r.report_id, failure, failure.is_none()],
     )
     .map_err(err)?;
-    let changed: bool=tx.query_row("SELECT kind IS NOT ?2 OR bundle_size IS NOT ?3 OR bundle_sha256 IS NOT ?4 FROM reports WHERE id=?1",params![r.report_id,r.kind(),r.stored_size,r.stored_sha256],|row|row.get(0)).map_err(err)?;
+    let changed: bool = tx
+        .query_row(
+            "SELECT bundle_size IS NOT ?2 OR bundle_sha256 IS NOT ?3 FROM reports WHERE id=?1",
+            params![r.report_id, r.stored_size, r.stored_sha256],
+            |row| row.get(0),
+        )
+        .map_err(err)?;
     if failure.is_none() {
         tx.execute(
-            "UPDATE reports SET kind=?2,bundle_size=?3,bundle_sha256=?4 WHERE id=?1 AND deleted=0",
-            params![r.report_id, r.kind(), r.stored_size, r.stored_sha256],
+            "UPDATE reports SET bundle_size=?2,bundle_sha256=?3 WHERE id=?1 AND deleted=0",
+            params![r.report_id, r.stored_size, r.stored_sha256],
         )
         .map_err(err)?;
     }
@@ -474,11 +466,7 @@ async fn download(w: &Worker, data: &FsPath, r: &Record) -> Res<Temp> {
             None,
         )
         .await?;
-    let cap = if r.kind() == "file" {
-        r.stored_size
-    } else {
-        BUNDLE_CAP + 1024
-    };
+    let cap = BUNDLE_CAP + 1024;
     if response.content_length().is_some_and(|n| n > cap) {
         return Err("report download too large".into());
     }
@@ -506,11 +494,11 @@ async fn download(w: &Worker, data: &FsPath, r: &Record) -> Res<Temp> {
 }
 async fn pull_one(c: &Connection, data: &FsPath, w: &Worker, r: &Record) -> Res<()> {
     r.validate()?;
-    let local: Option<(bool, bool, Option<String>)> = c
+    let local: Option<(bool, bool)> = c
         .query_row(
-            "SELECT deleted,pulled,kind FROM reports WHERE id=?1",
+            "SELECT deleted,pulled FROM reports WHERE id=?1",
             [&r.report_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()
         .map_err(err)?;
@@ -519,8 +507,7 @@ async fn pull_one(c: &Connection, data: &FsPath, w: &Worker, r: &Record) -> Res<
             .remove(&format!("/internal/reports/{}/all", r.report_id))
             .await;
     }
-    if r.kind() != "file"
-        && r.consent.choice != "summary"
+    if r.consent.choice != "summary"
         && (r.bundle_size != Some(r.stored_size) || r.bundle_sha256 != r.stored_sha256)
     {
         register(c, r, Some("report size or checksum mismatch"))?;
@@ -537,9 +524,7 @@ async fn pull_one(c: &Connection, data: &FsPath, w: &Worker, r: &Record) -> Res<
             return Err("report metadata changed".into());
         }
     }
-    let ready = local
-        .as_ref()
-        .is_some_and(|row| row.1 && (r.kind() != "file" || row.2.as_deref() == Some("file")));
+    let ready = local.as_ref().is_some_and(|row| row.1);
     if ready {
         let same: bool=c.query_row("SELECT bundle_size=?2 AND COALESCE(bundle_sha256,'')=COALESCE(?3,'') FROM reports WHERE id=?1",params![r.report_id,r.stored_size,r.stored_sha256],|row|row.get(0)).map_err(err)?;
         if !same {
@@ -648,8 +633,8 @@ fn groups(c: &Connection, after: i64, limit: i64) -> Res<Vec<Value>> {
     }).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)
 }
 fn detail(c: &Connection, id: &str) -> Res<Value> {
-    c.query_row("SELECT id,received,version,os,source_format,source_app,signature,consent,bundle_size,bundle_sha256,status,fixed_in,signature_group,delete_after,deleted,pulled,pull_error,kind FROM reports WHERE id=?1",[id],|r|Ok(json!({
-        "id":r.get::<_,String>(0)?,"received":r.get::<_,i64>(1)?,"version":r.get::<_,Option<String>>(2)?,"os":r.get::<_,Option<String>>(3)?,"source_format":r.get::<_,Option<String>>(4)?,"source_app":r.get::<_,Option<String>>(5)?,"signature":r.get::<_,Option<String>>(6)?,"consent":r.get::<_,Option<String>>(7)?,"bundle_size":r.get::<_,Option<u64>>(8)?,"bundle_sha256":r.get::<_,Option<String>>(9)?,"status":r.get::<_,String>(10)?,"fixed_in":r.get::<_,Option<String>>(11)?,"group":r.get::<_,Option<i64>>(12)?,"delete_after":r.get::<_,Option<i64>>(13)?,"deleted":r.get::<_,bool>(14)?,"pulled":r.get::<_,bool>(15)?,"pull_error":r.get::<_,Option<String>>(16)?,"kind":r.get::<_,Option<String>>(17)?
+    c.query_row("SELECT id,received,version,os,source_format,source_app,signature,consent,bundle_size,bundle_sha256,status,fixed_in,signature_group,delete_after,deleted,pulled,pull_error FROM reports WHERE id=?1",[id],|r|Ok(json!({
+        "id":r.get::<_,String>(0)?,"received":r.get::<_,i64>(1)?,"version":r.get::<_,Option<String>>(2)?,"os":r.get::<_,Option<String>>(3)?,"source_format":r.get::<_,Option<String>>(4)?,"source_app":r.get::<_,Option<String>>(5)?,"signature":r.get::<_,Option<String>>(6)?,"consent":r.get::<_,Option<String>>(7)?,"bundle_size":r.get::<_,Option<u64>>(8)?,"bundle_sha256":r.get::<_,Option<String>>(9)?,"status":r.get::<_,String>(10)?,"fixed_in":r.get::<_,Option<String>>(11)?,"group":r.get::<_,Option<i64>>(12)?,"delete_after":r.get::<_,Option<i64>>(13)?,"deleted":r.get::<_,bool>(14)?,"pulled":r.get::<_,bool>(15)?,"pull_error":r.get::<_,Option<String>>(16)?
     }))).map_err(err)
 }
 fn fixes(c: &Connection, release: &str) -> Res<Vec<String>> {
@@ -862,7 +847,6 @@ async fn admin_detail(
         "signature",
         "bundle_size",
         "bundle_sha256",
-        "kind",
         "status",
         "fixed_in",
         "pull_error",
@@ -884,7 +868,6 @@ async fn admin_detail(
             "signature" => "Signature (unverified)",
             "bundle_size" => "Size in bytes",
             "bundle_sha256" => "SHA-256",
-            "kind" => "Attachment type",
             "status" => "Status",
             "fixed_in" => "Fixed in",
             "pull_error" => "Receiving error",
@@ -1158,51 +1141,17 @@ mod tests {
             .any(|(m, p, _)| m == "GET" && p.ends_with("/bundle")));
         task.abort();
     }
-    #[tokio::test]
-    async fn whole_file_caps_and_upgrade_are_streamed_and_verified() {
-        let c = db::open(FsPath::new(":memory:")).unwrap();
-        let dir = Folder::new();
-        let f = Arc::new(Fake::default());
-        let initial: Record = serde_json::from_value(record(A, b"old")).unwrap();
-        register(&c, &initial, None).unwrap();
-        let mut file = record(A, b"new file");
-        file["kind"] = json!("file");
-        file["consent"]["choice"] = json!("file");
-        let mut oversized = record(B, b"abc");
-        oversized["kind"] = json!("file");
-        *f.records.lock().unwrap() = vec![file.clone(), oversized];
-        f.bundles
-            .lock()
-            .unwrap()
-            .insert(A.into(), b"new file".to_vec());
-        f.bundles.lock().unwrap().insert(B.into(), b"abcd".to_vec());
-        let (w, task) = server(f.clone()).await;
-        pull(&c, &dir.0, &w).await.unwrap();
-        assert_eq!(detail(&c, A).unwrap()["kind"], "file");
-        assert_eq!(
-            std::fs::read(bundle_path(&dir.0, A).unwrap()).unwrap(),
-            b"new file"
-        );
-        assert_eq!(
-            detail(&c, B).unwrap()["pull_error"],
-            "report download too large"
-        );
-        assert!(!f
-            .calls
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(m, p, _)| m == "DELETE" && p.ends_with(B)));
-        file["stored_size"] = json!(FILE_CAP + 1);
-        assert!(serde_json::from_value::<Record>(file)
+    #[test]
+    fn file_kind_and_consent_are_refused() {
+        let mut v = record(A, b"abc");
+        v["kind"] = json!("file");
+        assert!(serde_json::from_value::<Record>(v).is_err());
+        let mut v = record(A, b"abc");
+        v["consent"]["choice"] = json!("file");
+        assert!(serde_json::from_value::<Record>(v)
             .unwrap()
             .validate()
             .is_err());
-        assert!(std::fs::read_dir(dir.0.join("reports").join(B))
-            .unwrap()
-            .next()
-            .is_none());
-        task.abort();
     }
     #[test]
     fn hostile_metadata_is_rejected_before_paths_or_storage() {
