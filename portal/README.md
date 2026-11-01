@@ -878,8 +878,8 @@ Owner pages and attachment downloads send `Cache-Control: no-store`.
 `fixture-portal reports pull` receives reports from the private Worker API. It validates
 metadata again, streams each attachment into a temporary file beside its destination,
 checks its size and SHA-256, syncs it to disk, and commits the database entry before
-removing the Worker copy. Bundles are capped at 25 MiB (with a 1 KiB read margin);
-whole-file records use their declared size, at most 1536 MiB. A failed transfer records
+removing the Worker copy. Bundles are capped at 25 MiB (with a 1 KiB read margin).
+A failed transfer records
 `pull_error` and leaves the Worker copy for retry. Other reports continue. A repeated
 successful pull only retries removal at the Worker.
 

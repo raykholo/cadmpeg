@@ -5,11 +5,11 @@ workers_dev = true
 
 [vars]
 REPORTS_ENABLED = "1"
-STORAGE_LIMIT_BYTES = "9663676416"
+STORAGE_LIMIT_BYTES = "943718400"
 
-[[r2_buckets]]
-binding = "BUNDLES"
-bucket_name = "dutchman-reports"
+[[kv_namespaces]]
+binding = "BUNDLES_KV"
+id = ""
 
 [[d1_databases]]
 binding = "DB"
@@ -20,11 +20,6 @@ database_id = ""
 name = "RATE_LIMITER"
 namespace_id = ""
 simple = { limit = 5, period = 60 }
-
-[[ratelimits]]
-name = "FILE_LIMITER"
-namespace_id = ""
-simple = { limit = 2, period = 60 }
 
 [triggers]
 crons = ["*/15 * * * *"]
