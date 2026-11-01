@@ -43,6 +43,7 @@ pub(super) struct Link {
     pub(super) id: i64,
     pub(super) discord: String,
     pub(super) report_expires: Option<i64>,
+    pub(super) report_id: Option<String>,
 }
 /// Indexed lookup by SHA-256, followed by a fixed-size constant-time comparison, also
 /// performed on misses. Retained tokens are used only to return the URL to the bot.
@@ -51,7 +52,7 @@ fn lookup(c: &Connection, token: &str) -> Result<Link, Error> {
     let hash = Sha256::digest(token.as_bytes());
     let found = c
         .query_row(
-            "SELECT id,discord_user_id,token_hash,revoked,report_expires,uploads_used FROM upload_links WHERE token_hash=?1",
+            "SELECT id,discord_user_id,token_hash,revoked,report_expires,uploads_used,report_id FROM upload_links WHERE token_hash=?1",
             params![hash.as_slice()],
             |r| {
                 Ok((
@@ -61,6 +62,7 @@ fn lookup(c: &Connection, token: &str) -> Result<Link, Error> {
                     r.get::<_, Option<i64>>(3)?,
                     r.get::<_, Option<i64>>(4)?,
                     r.get::<_, i64>(5)?,
+                    r.get::<_, Option<String>>(6)?,
                 ))
             },
         )
@@ -72,7 +74,7 @@ fn lookup(c: &Connection, token: &str) -> Result<Link, Error> {
         .unwrap_or([0; 32]);
     let equal: bool = hash.as_slice().ct_eq(&stored).into();
     match found {
-        Some((id, discord, _, None, report_expires, used))
+        Some((id, discord, _, None, report_expires, used, report_id))
             if equal && report_expires.is_none_or(|expires| expires > db::now() && used == 0) =>
         {
             // Old rows have only a digest. Retain their token once its owner uses it.
@@ -81,6 +83,7 @@ fn lookup(c: &Connection, token: &str) -> Result<Link, Error> {
                 id,
                 discord,
                 report_expires,
+                report_id,
             })
         }
         _ => Err(inactive()),
@@ -308,7 +311,7 @@ async fn create_report(State(st): St, req: axum::extract::Request) -> R {
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
-    let count: i64 = tx.query_row("SELECT COUNT(*) FROM upload_links WHERE discord_user_id=?1 AND report_id IS NOT NULL AND created>?2", params![input.discord_user_id, now-86400], |r| r.get(0)).map_err(sql)?;
+    let count: i64 = tx.query_row("SELECT COUNT(*) FROM upload_links WHERE discord_user_id=?1 AND report_expires IS NOT NULL AND created>?2", params![input.discord_user_id, now-86400], |r| r.get(0)).map_err(sql)?;
     if count >= 3 {
         return Err(Error(
             StatusCode::TOO_MANY_REQUESTS,

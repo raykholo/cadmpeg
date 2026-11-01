@@ -641,7 +641,10 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
 - `POST /api/bot/pairs`: multipart fields `native` (required, one file), `step`
   (optional, one file), `consent` (`private` by default or `cc0`), `note` (optional),
   `source_program` (optional free text, at most 120 characters), and `discord_user_id`
-  (required string of 17 to 20 digits). No detected program or version override fields.
+  (required string of 17 to 20 digits). Optional `report_id` joins the file to its
+  report, in either arrival order. It accepts 1 to 64 ASCII letters, digits, `.`, `_`,
+  or `-`, including the app's lower-case hex ids. Invalid ids are silently ignored;
+  the file is still accepted. No detected program or version override fields.
   Returns 201, or 200 for the same submitter's existing native SHA-256, with
   the full card row described below.
   Duplicate native files from the same submitter return 200 with the normal row body
@@ -760,6 +763,8 @@ These endpoints require the same bot token and empty 404 authentication guard as
 `/api/bot/pairs`, and return `Cache-Control: no-store`:
 
 - `POST /api/bot/fetches`, JSON `{"url":"https://…","discord_user_id":"123456789012345678","discord_username":"helper","consent":"private","note":"Optional note"}`.
+  Optional `report_id` follows the same rules as pair uploads and carries through
+  to the fetched file or every pair extracted from its ZIP. Invalid ids are ignored.
   The note may contain at most 200 characters. Returns 202 `{"id":1}`. The same
   exact URL and Discord user return 200 with the existing ID while queued or fetching.
 - `GET /api/bot/fetches/1` returns `id`, `status` (`queued`, `fetching`, `done`, or
@@ -910,8 +915,20 @@ in the requested version, for release metadata's `fixes_reports` field.
 
 The existing bot bearer protects `GET /api/bot/reports?after=<seq>&limit=50`, which
 returns `{"reports":[...]}` with one row per signature group, ordered by `seq`.
-New members and status changes advance that sequence. Rows include only the card
-fields and a relative `admin_path`; the admin root stays private.
+New members and status changes advance that sequence. Rows include the card
+fields, a relative `admin_path`, and `pairs`: up to 20 `{id, status}` entries from
+all reports in the group, ordered by pair id. A new attached pair or a change to
+its status advances the group's sequence through SQLite triggers.
+The admin root stays private.
+
+Bot pair rows include nullable `report_id` and `report_group`; the group appears
+as soon as the matching report arrives. Their existing id order and `after` cursor
+are unchanged. The lookup uses the index on `reports.id`; `pairs.report_id` is
+nullable and indexed, with no foreign key so files can arrive first. Report upload
+links carry their id into file uploads and pairs extracted from ZIPs. A link id
+that identifies a message can remain unmatched and stays an ordinary submission.
+The report detail page lists its attached submissions with links to their rows.
+
 `POST /api/bot/reports/claim` forwards only the claim code to the Worker and stores the
 Discord link on success, including when the report has not yet been pulled. All claim
 failures return the same response. Linked reports receive status and question notices

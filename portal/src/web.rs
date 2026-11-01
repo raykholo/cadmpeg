@@ -6472,7 +6472,7 @@ mod tests {
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
         zip.start_file("design.newcad", zip::write::SimpleFileOptions::default())
             .unwrap();
-        zip.write_all(b"design").unwrap();
+        zip.write_all(b"synthetic zipped design").unwrap();
         let zip = zip.finish().unwrap().into_inner();
         let retries = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let denials = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -6546,7 +6546,7 @@ mod tests {
         let request = |path: &str| {
             serde_json::json!({
                 "url":format!("http://{addr}{path}"),"discord_user_id":"12345678901234567",
-                "discord_username":"helper","consent":"cc0","note":"A bracket"
+                "discord_username":"helper","consent":"cc0","note":"A bracket","report_id":"f0123456789abcdef"
             })
             .to_string()
         };
@@ -6604,6 +6604,7 @@ mod tests {
         assert_eq!(pair["consent"], "cc0");
         assert_eq!(pair["source"], "discord");
         assert_eq!(pair["note"], "From a shared link: A bracket");
+        assert_eq!(pair["report_id"], "f0123456789abcdef");
         let listed =
             pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
         assert_eq!(listed["pairs"][0]["id"], pair_id);
@@ -6673,6 +6674,18 @@ mod tests {
             }
             if path == "/empty-name/" {
                 assert_eq!(result["name"], "shared-file.zip");
+                let bundle = result["bundle_id"].as_i64().unwrap();
+                assert_eq!(bundle_finished(&st, bundle).await.0, "done");
+                let attached: String = st
+                    .conn()
+                    .unwrap()
+                    .query_row(
+                        "SELECT report_id FROM pairs WHERE bundle_id=?1",
+                        [bundle],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(attached, "f0123456789abcdef");
             }
         }
         assert_eq!(retries.load(std::sync::atomic::Ordering::SeqCst), 3);
@@ -6735,6 +6748,8 @@ mod tests {
         .await;
         assert_eq!(result["status"], "done");
         assert!(result["bundle_id"].is_i64());
+        let bundle = result["bundle_id"].as_i64().unwrap();
+        assert_eq!(bundle_finished(&st, bundle).await.0, "done");
         let list = pair_json(
             bot_call(
                 &st,
@@ -7421,6 +7436,10 @@ mod tests {
                 .await;
         assert_eq!(receipts["receipts"].as_array().unwrap().len(), 1);
         assert_eq!(receipts["receipts"][0]["report_id"], "failure.card-1");
+        let pair =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(pair["report_id"], "failure.card-1");
+        assert!(pair["report_group"].is_null());
         assert_eq!(receipts["receipts"][0]["consent"], "private");
         assert_eq!(
             st.conn()
@@ -7446,6 +7465,33 @@ mod tests {
         }
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
+    #[tokio::test]
+    async fn upload_links_report_bundle_pairs_keep_message_id() {
+        let st = pair_state();
+        let report = "12345678901234567";
+        let path = report_link_path(&st, report).await;
+        let zip = bundle_zip(&[("synthetic.prt", br#"{"format":"creo"}"#)]);
+        let mut body = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"synthetic.zip\"\r\n\r\n".to_vec();
+        body.extend(zip);
+        body.extend(b"\r\n--pairs-boundary--\r\n");
+        let response = pair_call(
+            &st,
+            "POST",
+            &format!("{path}/bundle"),
+            None,
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(body),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(bundle_finished(&st, 1).await.0, "done");
+        let pair =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(pair["report_id"], report);
+        assert!(pair["report_group"].is_null());
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn upload_links_report_bundle_acceptance_closes_before_background_failure() {
         let st = pair_state();
@@ -10064,6 +10110,157 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pairs_report_group_lookup_preserves_list_order_and_cursor() {
+        let st = pair_state();
+        let report = "f0123456789abcdef";
+        let first = pair_json(
+            pair_upload(
+                &st,
+                &[("native", "synthetic.prt", r#"{"format":"creo"}"#)],
+                &[
+                    ("discord_user_id", "12345678901234567"),
+                    ("report_id", report),
+                ],
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(first["report_id"], report);
+        assert!(first["report_group"].is_null());
+        {
+            let c = st.conn().unwrap();
+            c.execute(
+                "INSERT INTO report_groups(id,signature,seq) VALUES(1,'synthetic',1)",
+                [],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO reports(id,received,signature_group) VALUES(?1,1,1)",
+                [report],
+            )
+            .unwrap();
+        }
+        let second = pair_json(
+            pair_upload(
+                &st,
+                &[(
+                    "native",
+                    "synthetic.prt",
+                    r#"{"format":"creo","version":"2"}"#,
+                )],
+                &[
+                    ("discord_user_id", "12345678901234567"),
+                    ("report_id", report),
+                ],
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(second["report_group"], 1);
+        let rows = pair_json(bot_call(&st, "/api/bot/pairs", Some("bot-secret"), None).await).await;
+        assert_eq!(rows["pairs"][0]["id"], 1);
+        assert_eq!(rows["pairs"][1]["id"], 2);
+        assert_eq!(rows["pairs"][0]["report_group"], 1);
+        let rows = pair_json(
+            bot_call(
+                &st,
+                "/api/bot/pairs?after=1&limit=1",
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(rows["pairs"].as_array().unwrap().len(), 1);
+        assert_eq!(rows["pairs"][0]["id"], 2);
+        let response = bot_call(
+            &st,
+            &format!("/admin/{}/reports/{report}", st.admin_token),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = String::from_utf8(
+            axum::body::to_bytes(response.into_body(), 1_000_000)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("href=\"/owner/pairs/1\""));
+        assert!(html.contains("href=\"/owner/pairs/2\""));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_report_ids_invalid_values_are_ignored() {
+        let st = pair_state();
+        let long = "x".repeat(4096);
+        for (i, report) in [
+            "",
+            "bad/id",
+            "é",
+            long.as_str(),
+            "f0123456789abcdef",
+            "desktop.Report_1-abc",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let native = format!(r#"{{"format":"creo","version":"{i}"}}"#);
+            let response = pair_upload(
+                &st,
+                &[("native", "synthetic.prt", &native)],
+                &[
+                    ("discord_user_id", "12345678901234567"),
+                    ("report_id", report),
+                ],
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::CREATED);
+            let row = pair_json(response).await;
+            if i < 4 {
+                assert!(row["report_id"].is_null());
+            } else {
+                assert_eq!(row["report_id"], *report);
+            }
+            assert!(row["report_group"].is_null());
+            let request = serde_json::json!({"url":format!("https://example.invalid/{i}"),"discord_user_id":"12345678901234567","discord_username":"synthetic","report_id":report}).to_string();
+            let response =
+                bot_call(&st, "/api/bot/fetches", Some("bot-secret"), Some(&request)).await;
+            assert_eq!(response.status(), StatusCode::ACCEPTED);
+            let id = pair_json(response).await["id"].as_i64().unwrap();
+            let stored: Option<String> = st.conn().unwrap().query_row("SELECT report_id FROM upload_links WHERE id=(SELECT storage_link_id FROM fetches WHERE id=?1)",[id], |r| r.get(0)).unwrap();
+            assert_eq!(stored.as_deref(), (i >= 4).then_some(*report));
+        }
+        for (i, report) in [
+            serde_json::json!(42),
+            serde_json::json!({}),
+            serde_json::json!(true),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let request = serde_json::json!({"url":format!("https://example.invalid/typed-{i}"),"discord_user_id":"12345678901234567","discord_username":"synthetic","report_id":report}).to_string();
+            assert_eq!(
+                bot_call(&st, "/api/bot/fetches", Some("bot-secret"), Some(&request))
+                    .await
+                    .status(),
+                StatusCode::ACCEPTED
+            );
+        }
+        // Fetch accounting rows do not consume the allowance for report upload links.
+        for _ in 0..3 {
+            assert_eq!(
+                report_link_create(&st, "synthetic").await.status(),
+                StatusCode::CREATED
+            );
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn pairs_cards_names_identity_list_and_preview() {
         use std::os::unix::fs::PermissionsExt;
         let st = pair_state();
@@ -10586,6 +10783,8 @@ mod tests {
             "sheets",
             "has_pdf",
             "source_program",
+            "report_id",
+            "report_group",
         ];
         assert_eq!(p.as_object().unwrap().len(), expected_keys.len());
         for key in expected_keys {

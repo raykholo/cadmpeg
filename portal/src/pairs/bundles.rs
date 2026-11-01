@@ -1061,11 +1061,11 @@ fn save_set(
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
-    let (link, discord, consent, note): (Option<i64>, Option<String>, String, String) = tx
+    let (link, discord, consent, note, report_id): (Option<i64>, Option<String>, String, String, Option<String>) = tx
         .query_row(
-            "SELECT link_id,discord_user_id,consent,note FROM bundles WHERE id=?1",
+            "SELECT link_id,discord_user_id,consent,note,(SELECT report_id FROM upload_links WHERE id=bundles.link_id) FROM bundles WHERE id=?1",
             [bundle],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .map_err(sql)?;
     if tx
@@ -1080,7 +1080,7 @@ fn save_set(
             "This native file was already submitted; bundle copy kept.",
         ));
     }
-    tx.execute("INSERT INTO pairs(volunteer_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,step_schema,native_name,step_name,created,updated,bundle_id,reason,discord_user_id,link_id,consent,note) VALUES(?1,CASE WHEN ?15 IS NULL THEN 'portal' ELSE 'discord' END,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14,?15,?16,?17,?18)",params![vid,program,version,native.ext,native.hash,native.size,step.map(|f|&f.hash),step.map(|f|f.size),step.and_then(|f|f.step_schema.as_deref()),native.name,step.map(|f|&f.name),db::now(),bundle,(!set.sheets.is_empty()).then_some("drawing, checked by hand"),discord,link,consent,note]).map_err(sql)?;
+    tx.execute("INSERT INTO pairs(volunteer_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,step_schema,native_name,step_name,created,updated,bundle_id,reason,discord_user_id,link_id,consent,note,report_id) VALUES(?1,CASE WHEN ?15 IS NULL THEN 'portal' ELSE 'discord' END,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,?13,?14,?15,?16,?17,?18,?19)",params![vid,program,version,native.ext,native.hash,native.size,step.map(|f|&f.hash),step.map(|f|f.size),step.and_then(|f|f.step_schema.as_deref()),native.name,step.map(|f|&f.name),db::now(),bundle,(!set.sheets.is_empty()).then_some("drawing, checked by hand"),discord,link,consent,note,report_id]).map_err(sql)?;
     let id = tx.last_insert_rowid();
     tx.execute(
         "UPDATE pairs SET is_test=(SELECT is_test FROM bundles WHERE id=?1) WHERE id=?2",

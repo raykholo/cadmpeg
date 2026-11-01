@@ -178,7 +178,15 @@ struct File {
     /// The first bytes, for the signature checks.
     head: Vec<u8>,
 }
+fn valid_report_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
 struct Intake {
+    report_id: Option<String>,
     temp: Temporary,
     native: File,
     step: Option<File>,
@@ -502,6 +510,7 @@ async fn read_parts_budget(
                 || !matches!(
                     name.as_str(),
                     "consent"
+                        | "report_id"
                         | "source_program"
                         | "note"
                         | "discord_user_id"
@@ -518,12 +527,21 @@ async fn read_parts_budget(
             }
             let mut bytes = Vec::new();
             while let Some(chunk) = f.chunk().await.map_err(|_| bad(RULE))? {
-                if bytes.len() + chunk.len() > 2048 {
+                if name != "report_id" && bytes.len() + chunk.len() > 2048 {
                     return Err(bad("The text field is too long."));
                 }
-                bytes.extend_from_slice(&chunk);
+                if name == "report_id" {
+                    let keep = (65usize.saturating_sub(bytes.len())).min(chunk.len());
+                    bytes.extend_from_slice(&chunk[..keep]);
+                } else {
+                    bytes.extend_from_slice(&chunk);
+                }
             }
-            let text = String::from_utf8(bytes).map_err(|_| bad("Use plain text for the note."))?;
+            let text = if name == "report_id" {
+                String::from_utf8(bytes).unwrap_or_default()
+            } else {
+                String::from_utf8(bytes).map_err(|_| bad("Use plain text for the note."))?
+            };
             fields.insert(name, text);
         }
     }
@@ -683,6 +701,7 @@ async fn read_budget(
     let discord_username = identity_field(fields.remove("discord_username"))?;
     let discord_display_name = identity_field(fields.remove("discord_display_name"))?;
     Ok(Intake {
+        report_id: fields.remove("report_id").filter(|id| valid_report_id(id)),
         temp,
         native,
         step,
@@ -947,7 +966,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why FROM pairs ORDER BY id DESC").map_err(sql)?;
+        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0) FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| { let mut v = json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
@@ -956,6 +975,8 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
         "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
         "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?, "preview_source":r.get::<_,Option<String>>(35)?, "preview_reader":r.get::<_,Option<String>>(36)?, "preview_renderer":r.get::<_,Option<String>>(37)?, "checked_on":r.get::<_,Option<String>>(38)?.and_then(|s| match s.as_str() { "large" => Some("large-file worker"), "public" => Some("public runner"), _ => None })});
+        v["report_id"] = json!(r.get::<_,Option<String>>(41)?);
+        v["report_group"] = json!(r.get::<_,Option<i64>>(42)?);
         // Only a pair a tool step stopped carries these; older rows and ordinary results do not.
         for (i, key) in [(39, "stopped_step"), (40, "stopped_why")] {
             if let Some(value) = r.get::<_, Option<String>>(i)? {
@@ -981,6 +1002,8 @@ fn public(st: &AppState, p: &Value) -> Value {
             "id",
             "program",
             "source_program",
+            "report_id",
+            "report_group",
             "version",
             "native_name",
             "native_size",
@@ -1233,7 +1256,7 @@ async fn save_checked_input(
         matches!(native.ext.as_str(), "sldasm" | "asm" | "catproduct")
             .then_some("assembly, format not verified")
     };
-    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name)]).map_err(sql)?;
+    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name,report_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17,?18)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name),link.and_then(|l| l.report_id.as_deref()).or(input.report_id.as_deref())]).map_err(sql)?;
     let id = tx.last_insert_rowid();
     tx.execute(
         "UPDATE pairs SET source_program=?1 WHERE id=?2",
