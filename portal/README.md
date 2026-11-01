@@ -897,6 +897,9 @@ returned by `reports show`, for replay input.
 ```sh
 fixture-portal reports list
 fixture-portal reports show <id>
+fixture-portal reports confirm <id>
+fixture-portal reports unconfirm <id>
+fixture-portal reports known
 fixture-portal reports status <id> triaged
 fixture-portal reports status <id> fixed <version>
 fixture-portal reports ask <id> 'Describe the shape you expected.'
@@ -904,9 +907,19 @@ fixture-portal reports delete <id>
 fixture-portal reports fixes <version>
 ```
 
-Signatures are unverified and grouped by exact text. Status changes apply to every
-member. `fixed` requires a version; `new`, `triaged`, and `wontfix` accept none. The pull
-command removes attachments 30 days after a group is marked fixed. Deletion on request
+Signatures from the app start unverified and are grouped by exact text. After a
+replay on our side reproduces the signature, use `reports confirm <id>` or the
+**Confirm** button on the admin detail page. Confirmation applies to the whole group
+and records the time in `confirmed_at`. Use `reports unconfirm <id>` or **Unconfirm**
+to undo confirmation and clear that time. Both admin pages show whether the signature
+is confirmed by replay or unverified.
+
+`reports known` prints a JSON array of `{signature, status, fixed_in, count}` for
+confirmed groups only, for the known-failure list. Unverified signatures are excluded.
+`count` includes the group's reports that have not been deleted.
+
+Status changes apply to every member. `fixed` requires a version; `new`, `triaged`,
+and `wontfix` accept none. The pull command removes attachments 30 days after a group is marked fixed. Deletion on request
 removes the attachment and report content, keeps a tombstone, and queues removal of the
 Worker's claim record through `/internal/reports/<id>/all`. The queue retries on later
 pulls. Status stays local; no status or question is sent to the Worker. The `fixes`
@@ -915,8 +928,8 @@ in the requested version, for release metadata's `fixes_reports` field.
 
 The existing bot bearer protects `GET /api/bot/reports?after=<seq>&limit=50`, which
 returns `{"reports":[...]}` with one row per signature group, ordered by `seq`.
-New members and status changes advance that sequence. Rows include the card
-fields, a relative `admin_path`, and `pairs`: up to 20 `{id, status}` entries from
+New members, status changes, and confirmation changes advance that sequence. Rows
+include `confirmed` as a boolean, the card fields, a relative `admin_path`, and `pairs`: up to 20 `{id, status}` entries from
 all reports in the group, ordered by pair id. A new attached pair or a change to
 its status advances the group's sequence through SQLite triggers.
 The admin root stays private.
