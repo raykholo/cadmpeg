@@ -9377,6 +9377,306 @@ mod tests {
         .await
     }
 
+    async fn latest_note(
+        st: &Arc<AppState>,
+        files: &[(&str, &str, &str)],
+        fields: &[(&str, &str)],
+    ) -> Response {
+        pair_call(
+            st,
+            "POST",
+            "/api/bot/pairs/latest-note",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(pair_body(files, fields)),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn pairs_notes_attach_private_download_and_reclassify() {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().owner_logins = vec!["owner@example.test".into()];
+        let fields = [("discord_user_id", "11111111111111111")];
+        assert_eq!(
+            pair_upload(
+                &st,
+                &[("native", "sample.prt", r#"{"format":"creo","version":"7"}"#)],
+                &fields
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        st.conn()
+            .unwrap()
+            .execute("UPDATE pairs SET updated=0", [])
+            .unwrap();
+        let saved = latest_note(
+            &st,
+            &[("file", "../sample.svg", "<svg/>")],
+            &[
+                ("discord_user_id", "11111111111111111"),
+                ("note", "<sample>"),
+            ],
+        )
+        .await;
+        assert_eq!(saved.status(), StatusCode::CREATED);
+        assert_eq!(
+            pair_json(saved).await,
+            serde_json::json!({"pair_id":1,"note_id":1})
+        );
+        assert!(st.data_dir.join("pairs/1/notes/1").exists());
+        let p = pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(p["notes"], 1);
+        assert!(p["note_of"].is_null());
+        assert!(p["updated"].as_i64().unwrap() > 0);
+        let html = crate::pairs::admin_html(&st, &st.conn().unwrap()).unwrap();
+        assert!(html.contains("&lt;sample&gt;"));
+        let path = format!("/admin/{}/pairs/1/note-1", st.admin_token);
+        let r = bot_call(&st, &path, None, None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(
+            r.headers()[header::CONTENT_TYPE],
+            "application/octet-stream"
+        );
+        assert_eq!(
+            r.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"sample.svg\""
+        );
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/note-1", Some("check-secret"), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            owner_call(&st, "/owner/pairs/1/note-1", Some("owner@example.test"))
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            bot_call(&st, "/owner/pairs/1/note-1", None, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            pair_upload(
+                &st,
+                &[("native", "sample.txt", "supplement")],
+                &[("discord_user_id", "11111111111111111"), ("note", "extra")]
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        let id = crate::pairs::pair_note_of(&mut st.conn().unwrap(), 2, 1).unwrap();
+        assert!(crate::pairs::pair_note_of(&mut st.conn().unwrap(), 1, 2).is_err());
+        let r = bot_call(
+            &st,
+            &format!("/admin/{}/pairs/1/note-{id}", st.admin_token),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(
+            axum::body::to_bytes(r.into_body(), 100).await.unwrap(),
+            "supplement"
+        );
+        assert!(st.data_dir.join("pairs/2/native.txt").exists());
+        let p = pair_json(bot_call(&st, "/api/bot/pairs/2", Some("bot-secret"), None).await).await;
+        assert_eq!(p["note_of"], 1);
+        let check =
+            pair_json(bot_call(&st, "/api/check/pairs", Some("check-secret"), None).await).await;
+        assert_eq!(check["pairs"].as_array().unwrap().len(), 1);
+        let follow = latest_note(
+            &st,
+            &[],
+            &[
+                ("discord_user_id", "11111111111111111"),
+                ("note", "follow-up"),
+            ],
+        )
+        .await;
+        assert_eq!(pair_json(follow).await["pair_id"], 1);
+        assert_eq!(
+            bot_call(
+                &st,
+                &format!("/admin/{}/pairs/2/note-1", st.admin_token),
+                None,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_notes_latest_owner_and_seven_day_window() {
+        let st = pair_state();
+        let fields = [("discord_user_id", "11111111111111111")];
+        assert_eq!(
+            latest_note(
+                &st,
+                &[("file", "sample.jpg", "sample")],
+                &[("discord_user_id", "11111111111111111"), ("note", "sample")]
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert!(!st.data_dir.join("pairs").exists());
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM pair_notes", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        pair_upload(&st, &[("native", "sample.txt", "first")], &fields).await;
+        pair_upload(
+            &st,
+            &[("native", "sample.txt", "second")],
+            &[("discord_user_id", "22222222222222222")],
+        )
+        .await;
+        let r = latest_note(
+            &st,
+            &[],
+            &[("discord_user_id", "11111111111111111"), ("note", "sample")],
+        )
+        .await;
+        assert_eq!(pair_json(r).await["pair_id"], 1);
+        assert!(crate::pairs::pair_note_of(&mut st.conn().unwrap(), 2, 1).is_err());
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET created=?1 WHERE id=1",
+                [db::now() - 7 * 86400 - 1],
+            )
+            .unwrap();
+        assert_eq!(
+            latest_note(
+                &st,
+                &[],
+                &[("discord_user_id", "11111111111111111"), ("note", "sample")]
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM pair_notes", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET created=?1 WHERE id=1",
+                [db::now() - 7 * 86400 + 60],
+            )
+            .unwrap();
+        assert_eq!(
+            latest_note(
+                &st,
+                &[],
+                &[("discord_user_id", "11111111111111111"), ("note", "edge")]
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_notes_reject_oversize_blocked_text_and_limit() {
+        let st = pair_state();
+        assert_eq!(
+            pair_call(
+                &st,
+                "POST",
+                "/api/bot/pairs/latest-note",
+                None,
+                "multipart/form-data; boundary=pairs-boundary",
+                axum::body::Body::from(pair_body(&[], &[]))
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        pair_upload(
+            &st,
+            &[("native", "sample.txt", "first")],
+            &[("discord_user_id", "11111111111111111")],
+        )
+        .await;
+        let fields = [("discord_user_id", "11111111111111111")];
+        for (name, body) in [
+            ("sample.exe".into(), "data"),
+            ("sample.jpg".into(), "MZdata"),
+            (format!("{}.exe", "x".repeat(201)), "data"),
+        ] {
+            assert_eq!(
+                latest_note(&st, &[("file", &name, body)], &fields)
+                    .await
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let big = "x".repeat(10 * 1024 * 1024 + 1);
+        assert_eq!(
+            latest_note(&st, &[("file", "sample.jpg", &big)], &fields)
+                .await
+                .status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        for text in ["x".repeat(501), "two\nlines".into()] {
+            assert_eq!(
+                latest_note(
+                    &st,
+                    &[],
+                    &[("discord_user_id", "11111111111111111"), ("note", &text)]
+                )
+                .await
+                .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        assert!(!st.data_dir.join("pairs/1/notes").exists());
+        for _ in 0..50 {
+            st.conn()
+                .unwrap()
+                .execute(
+                    "INSERT INTO pair_notes(pair_id,note,created) VALUES(1,'sample',?1)",
+                    [db::now()],
+                )
+                .unwrap();
+        }
+        assert_eq!(
+            latest_note(
+                &st,
+                &[],
+                &[("discord_user_id", "11111111111111111"), ("note", "sample")]
+            )
+            .await
+            .status(),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     async fn pair_attach(
         st: &Arc<AppState>,
         id: i64,
@@ -10758,6 +11058,9 @@ mod tests {
             "step_size",
             "step_schema",
             "note",
+            "notes",
+            "note_of",
+            "updated",
             "consent",
             "source",
             "status",

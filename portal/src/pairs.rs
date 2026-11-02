@@ -144,6 +144,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/v/{token}/files", get(portal_page).post(portal_post))
         .route("/api/bot/formats", get(bot_formats))
         .route("/api/bot/pairs", get(bot_list).post(bot_post))
+        .route(
+            "/api/bot/pairs/latest-note",
+            post(bot_latest_note).layer(DefaultBodyLimit::max(MAX_NOTE_BYTES + 16384)),
+        )
         .route("/api/bot/pairs/{id}/preview", get(bot_preview))
         .route("/api/check/pairs/{id}/preview", post(check_preview))
         .route("/api/bot/pairs/{id}", get(bot_get))
@@ -966,7 +970,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0) FROM pairs ORDER BY id DESC").map_err(sql)?;
+        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0),note_of,(SELECT COUNT(*) FROM pair_notes WHERE pair_id=pairs.id),updated FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| { let mut v = json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
@@ -975,6 +979,9 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         "portal_login":r.get::<_,Option<String>>(23)?, "github_username":r.get::<_,Option<String>>(24)?, "step_conflict":r.get::<_,Option<String>>(25)?,
         "models":r.get::<_,i64>(26)?, "sheets":r.get::<_,i64>(27)?, "has_pdf":r.get::<_,i64>(28)? > 0, "drawing":r.get::<_,i64>(27)? > 0,
         "discord_username":r.get::<_,Option<String>>(29)?, "bundle_id":r.get::<_,Option<i64>>(30)?, "discord_display_name":r.get::<_,Option<String>>(31)?, "is_test":r.get::<_,bool>(32)?, "extra_size":r.get::<_,i64>(33)?, "source_program":r.get::<_,Option<String>>(34)?, "preview_source":r.get::<_,Option<String>>(35)?, "preview_reader":r.get::<_,Option<String>>(36)?, "preview_renderer":r.get::<_,Option<String>>(37)?, "checked_on":r.get::<_,Option<String>>(38)?.and_then(|s| match s.as_str() { "large" => Some("large-file worker"), "public" => Some("public runner"), _ => None })});
+        v["note_of"] = json!(r.get::<_,Option<i64>>(43)?);
+        v["notes"] = json!(r.get::<_,i64>(44)?);
+        v["updated"] = json!(r.get::<_,i64>(45)?);
         v["report_id"] = json!(r.get::<_,Option<String>>(41)?);
         v["report_group"] = json!(r.get::<_,Option<i64>>(42)?);
         // Only a pair a tool step stopped carries these; older rows and ordinary results do not.
@@ -1011,6 +1018,9 @@ fn public(st: &AppState, p: &Value) -> Value {
             "step_size",
             "step_schema",
             "note",
+            "notes",
+            "note_of",
+            "updated",
             "consent",
             "source",
             "status",
@@ -1343,6 +1353,276 @@ fn pair_files(c: &Connection, id: i64) -> Result<Vec<(String, i64, String, i64)>
         .map_err(sql)?;
     Ok(out)
 }
+const MAX_NOTE_BYTES: usize = 10 * 1024 * 1024;
+
+fn latest_note_pair(c: &Connection, user: &str, now: i64) -> Result<Option<i64>, String> {
+    use rusqlite::OptionalExtension;
+    c.query_row(
+        "SELECT id FROM pairs WHERE note_of IS NULL AND created>=?2 AND created<=?3 AND
+         (discord_user_id=?1 OR volunteer_id IN (SELECT id FROM volunteers WHERE discord_user_id=?1))
+         ORDER BY created DESC,id DESC LIMIT 1", params![user, now - 7 * 86400, now], |r| r.get(0))
+        .optional().map_err(sql)
+}
+
+async fn bot_latest_note(State(st): St, mp: Upload) -> R {
+    let mut mp = mp.map_err(|_| bad("Send a note or an attachment."))?;
+    let mut user = None;
+    let mut note = None;
+    let mut file = None;
+    while let Some(mut field) = mp
+        .next_field()
+        .await
+        .map_err(|_| bad("Could not read the note."))?
+    {
+        let key = field.name().unwrap_or("").to_string();
+        let name = field.file_name().map(str::to_string);
+        let cap = if key == "file" { MAX_NOTE_BYTES } else { 2048 };
+        let mut bytes = Vec::new();
+        while let Some(chunk) = field
+            .chunk()
+            .await
+            .map_err(|_| bad("Could not read the note."))?
+        {
+            if chunk.len() > cap.saturating_sub(bytes.len()) {
+                return Err(Error(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "Attachments must be at most 10 MiB, and notes at most 500 characters.".into(),
+                ));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        match key.as_str() {
+            "discord_user_id" if user.is_none() => {
+                user = Some(
+                    String::from_utf8(bytes)
+                        .map_err(|_| bad("Give a person to attach the note to."))?,
+                )
+            }
+            "note" if note.is_none() => {
+                note = Some(
+                    String::from_utf8(bytes).map_err(|_| bad("Use plain text for the note."))?,
+                )
+            }
+            "file" if file.is_none() => {
+                let name = name
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| bad("Give the attachment a name."))?;
+                if crate::upload_policy::blocked(&name, &bytes[..bytes.len().min(4096)], &[])
+                    || crate::upload_policy::blocked(&clean_name(&name), &[], &[])
+                {
+                    return Err(bad(&crate::upload_policy::message(&name)));
+                }
+                file = Some((clean_name(&name), bytes));
+            }
+            _ => return Err(bad("Send each note field once.")),
+        }
+    }
+    let user = user
+        .filter(|s| (17..=20).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or_else(|| bad("Give a person to attach the note to."))?;
+    let note = note.unwrap_or_default();
+    if note.chars().count() > 500 || line(&note) != note {
+        return Err(bad(
+            "The note must be one plain line of at most 500 characters.",
+        ));
+    }
+    if note.trim().is_empty() && file.is_none() {
+        return Err(bad("Send a note or an attachment."));
+    }
+    let mut c = st.conn()?;
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    let now = db::now();
+    let pair = latest_note_pair(&tx, &user, now)?;
+    let pair = pair.ok_or_else(|| {
+        Error(
+            StatusCode::NOT_FOUND,
+            "No submission from the last seven days was found.".into(),
+        )
+    })?;
+    let count: i64 = tx.query_row("SELECT COUNT(*) FROM pair_notes n JOIN pairs p ON p.id=n.pair_id
+        WHERE n.created>?2 AND (p.discord_user_id=?1 OR p.volunteer_id IN (SELECT id FROM volunteers WHERE discord_user_id=?1))",
+        params![user, now - 86400], |r| r.get(0)).map_err(sql)?;
+    if count >= 50 {
+        return Err(Error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "You can add at most 50 notes in 24 hours.".into(),
+        ));
+    }
+    let name = file.as_ref().map(|(name, _)| name.as_str());
+    let ext = name.map(|name| {
+        name.rsplit_once('.')
+            .map_or("", |(_, ext)| ext)
+            .to_ascii_lowercase()
+    });
+    let hash = file
+        .as_ref()
+        .map(|(_, bytes)| format!("{:x}", Sha256::digest(bytes)));
+    tx.execute("INSERT INTO pair_notes(pair_id,note,file_name,ext,sha256,size,created) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+        params![pair, note, name, ext, hash, file.as_ref().map(|(_, b)| b.len() as i64), now]).map_err(sql)?;
+    let id = tx.last_insert_rowid();
+    tx.execute(
+        "UPDATE pairs SET updated=MAX(updated+1,?2) WHERE id=?1",
+        params![pair, now],
+    )
+    .map_err(sql)?;
+    let path = st
+        .data_dir
+        .join("pairs")
+        .join(pair.to_string())
+        .join("notes")
+        .join(id.to_string());
+    if let Some((_, bytes)) = file {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path.parent().ok_or_else(missing)?)?;
+        let mut out = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        let result = (|| -> std::io::Result<()> {
+            use std::io::Write;
+            out.write_all(&bytes)?;
+            out.sync_all()
+        })();
+        if let Err(e) = result {
+            let _ = std::fs::remove_file(&path);
+            return Err(e.into());
+        }
+    }
+    if let Err(e) = tx.commit() {
+        let _ = std::fs::remove_file(&path);
+        return Err(sql(e).into());
+    }
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({"pair_id":pair,"note_id":id})),
+    )
+        .into_response())
+}
+
+/// Reclassify a submission without moving or deleting any of its files.
+pub fn pair_note_of(c: &mut Connection, id: i64, target: i64) -> Result<i64, String> {
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    let source = row(&tx, id).map_err(|e| e.1)?;
+    let dest = row(&tx, target).map_err(|e| e.1)?;
+    let same_owner = if !source["volunteer_id"].is_null() && !dest["volunteer_id"].is_null() {
+        source["volunteer_id"] == dest["volunteer_id"]
+    } else {
+        !source["discord_user_id"].is_null() && source["discord_user_id"] == dest["discord_user_id"]
+    };
+    if id == target || !same_owner || !dest["note_of"].is_null() || !source["note_of"].is_null() {
+        return Err(
+            "Choose two submissions from the same person; neither may already be a note.".into(),
+        );
+    }
+    let now = db::now();
+    tx.execute("INSERT INTO pair_notes(pair_id,note,file_name,ext,sha256,size,created,source_pair_id)
+        SELECT ?2,note,COALESCE(native_name,'attachment'),native_ext,native_sha256,native_size,?3,id FROM pairs WHERE id=?1",
+        params![id,target,now]).map_err(sql)?;
+    let note = tx.last_insert_rowid();
+    tx.execute(
+        "UPDATE pairs SET note_of=?2,updated=MAX(updated+1,?3) WHERE id=?1",
+        params![id, target, now],
+    )
+    .map_err(sql)?;
+    tx.execute(
+        "UPDATE pairs SET updated=MAX(updated+1,?2) WHERE id=?1",
+        params![target, now],
+    )
+    .map_err(sql)?;
+    tx.commit().map_err(sql)?;
+    Ok(note)
+}
+
+fn notes_html(c: &Connection, pair: i64, base: &str) -> Result<String, Error> {
+    let mut q = c
+        .prepare("SELECT id,note,file_name FROM pair_notes WHERE pair_id=?1 ORDER BY id")
+        .map_err(sql)?;
+    let mut html = String::new();
+    for item in q
+        .query_map([pair], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })
+        .map_err(sql)?
+    {
+        let (id, note, name) = item.map_err(sql)?;
+        html.push_str(&format!("<p>{}", esc(&note)));
+        if let Some(name) = name {
+            html.push_str(&format!(
+                " <a href=\"{base}/note-{id}\">Download {}</a>",
+                esc(&name)
+            ));
+        }
+        html.push_str("</p>");
+    }
+    Ok(html)
+}
+
+async fn note_download(st: &AppState, pair: i64, note: i64) -> R {
+    let (name, ext, source): (String,String,Option<i64>) = st.conn()?.query_row(
+        "SELECT file_name,ext,source_pair_id FROM pair_notes WHERE id=?1 AND pair_id=?2 AND file_name IS NOT NULL",
+        params![note,pair], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|_| missing())?;
+    let path = match source {
+        Some(id) => st
+            .data_dir
+            .join("pairs")
+            .join(id.to_string())
+            .join(format!("native.{ext}")),
+        None => st
+            .data_dir
+            .join("pairs")
+            .join(pair.to_string())
+            .join("notes")
+            .join(note.to_string()),
+    };
+    let f = tokio::fs::File::open(path).await.map_err(|_| missing())?;
+    let stream = futures_util::stream::try_unfold(f, |mut f| async move {
+        use tokio::io::AsyncReadExt;
+        let mut buf = vec![0; 65536];
+        let n = f.read(&mut buf).await?;
+        if n == 0 {
+            Ok::<_, std::io::Error>(None)
+        } else {
+            buf.truncate(n);
+            Ok(Some((buf, f)))
+        }
+    });
+    let name: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            (header::CACHE_CONTROL, "no-store".into()),
+        ],
+        axum::body::Body::from_stream(stream),
+    )
+        .into_response())
+}
+
 async fn bot_post(State(st): St, mp: Upload) -> R {
     let mp = mp.map_err(|_| bad(RULE))?;
     let (p, new) = intake(&st, mp, None).await?;
@@ -1699,7 +1979,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
     let pairs: Vec<_> = rows(&*st.conn()?)?
         .iter()
         // Drawings are checked by hand; the checker compares parts with their STEP.
-        .filter(|p| p["status"] == status && p["drawing"] != true)
+        .filter(|p| p["status"] == status && p["drawing"] != true && p["note_of"].is_null())
         .map(|p| {
             let mut v = select(
                 p,
@@ -1799,6 +2079,9 @@ async fn admin_file(State(st): St, Path((token, id, file)): Path<(String, i64, S
     st.admin(&token)?;
     if file == "preview" {
         return preview(&st, id).await;
+    }
+    if let Some(note) = file.strip_prefix("note-") {
+        return note_download(&st, id, note.parse().map_err(|_| missing())?).await;
     }
     download(&st, id, &file).await
 }
@@ -1945,7 +2228,7 @@ pub fn admin_html(st: &AppState, c: &Connection) -> Result<String, String> {
         } else {
             String::new()
         };
-        let mut drawing = String::new();
+        let mut drawing = notes_html(c, id, &base).map_err(|e| e.1)?;
         for (role, seq, name, _) in pair_files(c, id).map_err(|e| e.1)? {
             let file = if role == "pdf" {
                 "pdf".to_string()
@@ -1988,6 +2271,26 @@ mod bundle_tests {
     use super::*;
     use bundles::{classify, copy_entry, groups, stem, unpack};
     use std::io::Write;
+
+    #[test]
+    fn notes_seven_day_boundary_is_inclusive() {
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        let now = 2_000_000;
+        c.execute("INSERT INTO pairs(discord_user_id,source,program,native_ext,native_sha256,native_size,created,updated)
+            VALUES('11111111111111111','discord','sample','txt','sample',1,?1,?1)", [now-7*86400]).unwrap();
+        assert_eq!(
+            latest_note_pair(&c, "11111111111111111", now).unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            latest_note_pair(&c, "11111111111111111", now + 1).unwrap(),
+            None
+        );
+        assert_eq!(
+            latest_note_pair(&c, "22222222222222222", now).unwrap(),
+            None
+        );
+    }
 
     #[test]
     fn cadmpeg_build_rev_is_read_from_the_installed_note() {

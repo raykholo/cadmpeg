@@ -171,6 +171,7 @@ fn detail_html(
 async fn show(State(st): St, Path(id): Path<i64>) -> R {
     let c = st.conn()?;
     let p = row(&c, id)?;
+    let notes = notes_html(&c, id, &format!("/owner/pairs/{id}"))?;
     let bundle = p["bundle_id"]
         .as_i64()
         .map(|id| bundle_html(&c, id))
@@ -180,10 +181,13 @@ async fn show(State(st): St, Path(id): Path<i64>) -> R {
         &p,
         &pair_files(&c, id)?,
         preview_path(&st, id).is_file(),
-        &bundle,
+        &format!("{notes}{bundle}"),
     )))
 }
 async fn file(State(st): St, Path((id, file)): Path<(i64, String)>) -> R {
+    if let Some(note) = file.strip_prefix("note-") {
+        return note_download(&st, id, note.parse().map_err(|_| missing())?).await;
+    }
     download(&st, id, &file).await
 }
 async fn owner_preview(State(st): St, Path(id): Path<i64>) -> R {

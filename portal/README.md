@@ -949,3 +949,34 @@ from `GET /api/bot/reports/notices?after=<seq>&limit=50`, returning `{"notices":
 in sequence order. Consumers persist the last sequence after delivery. Asking a
 question requires a Discord link; replies use the existing DM inbox. These routes
 remain private and are absent from the public Caddy allowlist.
+
+## Notes on submissions
+
+`POST /api/bot/pairs/latest-note` uses the bot bearer token and multipart fields:
+required `discord_user_id`, optional `note`, and optional `file`. Send text, an
+attachment, or both. Text must be one plain line of at most 500 Unicode characters.
+Attachments may be at most 10 MiB. The existing executable extension and signature
+checks apply; attachments are never parsed, unpacked, or previewed.
+
+The note attaches to that person's latest submission created within the last seven
+days, including the cutoff, excluding submissions already marked as notes. Linked
+portal submissions are included. Success returns 201 with `{"pair_id":N,"note_id":N}`.
+When none qualifies, it returns 404 with an `error` message and stores nothing.
+Notes are capped at 50 per person in a rolling 24 hours instead of charging the
+upload storage quota. This cap includes text-only notes.
+
+The additive `pair_notes` table holds text and attachment metadata. Attachments
+are private files at `FH_DATA/pairs/<pair_id>/notes/<note_id>`, with sanitized display
+names and SHA-256 hashes. Admin and owner pages show escaped note text and download
+links. Downloads require admin or owner access and always use
+`application/octet-stream`, `Content-Disposition: attachment`, and `nosniff`.
+Bot pair rows include `notes` (count), `note_of` (id or null), and `updated`; adding a
+note advances `updated` even if two changes happen in the same second. The checker
+list excludes rows with `note_of` set.
+
+`fixture-portal pair-note-of <id> <target>` reclassifies an existing submission as
+a note on another submission from the same person. It preserves the original text
+and native file, sets `pairs.note_of`, and records `pair_notes.source_pair_id` so the
+attachment download continues to reach the original file. It deletes nothing.
+Both submissions must belong to the same person, and neither may already be a note.
+The target's `updated` advances.
