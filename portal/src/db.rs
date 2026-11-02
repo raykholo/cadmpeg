@@ -150,6 +150,23 @@ pub fn open(path: &Path) -> Res<Connection> {
           sha256 TEXT NOT NULL, size INTEGER NOT NULL,
           PRIMARY KEY(pair_id, role, seq));"
     ).map_err(e)?;
+    let has_note_of = c
+        .prepare("SELECT 1 FROM pragma_table_info('pairs') WHERE name='note_of'")
+        .and_then(|mut s| s.exists([]))
+        .map_err(e)?;
+    if !has_note_of {
+        c.execute_batch("ALTER TABLE pairs ADD COLUMN note_of INTEGER REFERENCES pairs(id)")
+            .map_err(e)?;
+    }
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS pair_notes(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, pair_id INTEGER REFERENCES pairs(id),
+        note TEXT NOT NULL, file_name TEXT, ext TEXT, sha256 TEXT, size INTEGER,
+        created INTEGER NOT NULL,
+        source_pair_id INTEGER REFERENCES pairs(id));
+        CREATE INDEX IF NOT EXISTS pair_notes_pair ON pair_notes(pair_id,id);",
+    )
+    .map_err(e)?;
     c.execute_batch("CREATE TABLE IF NOT EXISTS bundles(
         id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
         original_name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,

@@ -59,6 +59,7 @@ const USAGE: &str = "usage: fixture-portal <command>
                           files the team is waiting for (F13a …): an upload of one wakes
                           FH_WAKE_CMD with 'upload: HANDLE sent STEP (upload N)'
   delete-upload ID        remove an upload and its file (a test, or one sent by mistake)
+  pair-note-of ID TARGET  attach a submission as a note to another from the same person
   mark-test-pair ID       mark one of our own test pairs, so its card says it is not a submission
   previews                make previews for stored pairs that have none, from the thumbnail their file carries
   mark-test-bundle ID     hide an internal test bundle and its pairs from the owner dashboard
@@ -252,7 +253,7 @@ async fn run() -> Result<(), String> {
     std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
     // Absolute, so the decoder sandbox can bind the work folder.
     let data = std::fs::canonicalize(&data).map_err(|e| format!("{}: {e}", data.display()))?;
-    let conn = db::open(&data.join("portal.db"))?;
+    let mut conn = db::open(&data.join("portal.db"))?;
     db::relocate_paths(&conn, &data)?;
     web::migrate_flow_years(&conn)?;
     db::backfill_events(&conn)?;
@@ -805,6 +806,19 @@ async fn run() -> Result<(), String> {
                 }
             }
             println!("{made} new preview(s) from {} pair(s)", ids.len());
+            Ok(())
+        }
+        "pair-note-of" => {
+            let id = args
+                .get(1)
+                .and_then(|s| s.parse().ok())
+                .ok_or("give a pair number")?;
+            let target = args
+                .get(2)
+                .and_then(|s| s.parse().ok())
+                .ok_or("give a target pair number")?;
+            let note = pairs::pair_note_of(&mut conn, id, target)?;
+            println!("pair {id} attached to {target} as note {note}");
             Ok(())
         }
         "mark-test-pair" => {
