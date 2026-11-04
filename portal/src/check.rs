@@ -531,7 +531,7 @@ mod tests {
         for (id, e) in &ex.files {
             let Some(d) = &e.differs_from else { continue };
             let recipe = &id[..id.len() - 1];
-            if recipe.starts_with('A') || matches!(recipe, "F10" | "F12" | "F28") {
+            if recipe.starts_with('A') || matches!(recipe, "F10" | "F12" | "F28" | "F30") {
                 continue;
             }
             let base = &ex.files[&format!("{recipe}{d}")];

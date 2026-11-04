@@ -203,7 +203,8 @@ impl Step {
     }
 
     pub fn is_assembly(&self) -> bool {
-        self.recipe.starts_with('A') || matches!(self.recipe.as_str(), "F10" | "F12" | "F28")
+        self.recipe.starts_with('A')
+            || matches!(self.recipe.as_str(), "F10" | "F12" | "F28" | "F30")
     }
 
     /// A 2D drawing (every D recipe but the parts the drawings show: D04 and D06): sent with
@@ -398,6 +399,7 @@ pub fn title(recipe: &str) -> &'static str {
         "F14" => "Box and cylinder primitives",
         "F27" => "Fillet tangency weight",
         "F29" => "Overlapping circle regions",
+        "F30" => "Inserted part below two components",
         "D01" => "Block drawing",
         "D02" => "Two sheets",
         "D03" => "Section view",
@@ -447,7 +449,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('N') => "FreeCAD",
         Some('X' | 'E') => "Feature history",
         Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
-        Some('F') if matches!(recipe, "F10" | "F12" | "F28") => "Assemblies",
+        Some('F') if matches!(recipe, "F10" | "F12" | "F28" | "F30") => "Assemblies",
         Some('F') if fusion_history(recipe) => "Feature history",
         _ => "Parts",
     }
