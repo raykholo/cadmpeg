@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.36 — 2026-11-03
+- New, Fusion only: F30, an inserted L-shaped part below two components, one of them turned and moved. b moves the other component by a known amount. Send each as an `.f3z`.
+
 ## v1.35 — 2026-10-30
 - New, Fusion only: F29, two overlapping circles in one sketch (Ø40 at the origin and Ø12 at (0, −20)), with one region extruded 10: a the part of A outside B, b the lens, c the part of B outside A, and d all of A.
 
