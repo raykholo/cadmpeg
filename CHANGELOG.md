@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.37 — 2026-11-05
+- New, Inventor only: X10, a coil around the Y axis. Twins flip its direction and its rotation, use each other Coil Size type (Revolution and Height, Pitch and Height, and Spiral), and tilt the axis to a known direction.
+
 ## v1.36 — 2026-11-03
 - New, Fusion only: F30, an inserted L-shaped part below two components, one of them turned and moved. b moves the other component by a known amount. Send each as an `.f3z`.
 
