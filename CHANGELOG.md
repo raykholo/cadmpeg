@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.38 — 2026-11-05
+- New, Fusion only, high priority: F32, a box with flanges extruded from its bottom face, then R4 corners and a chamfered top; F33, a plate and two walls from one sketch with split strips; F34, an X-braced window cut through all, symmetric; F35, four countersunk holes with a 118° drill point; and F36, one fillet with two radius groups meeting at a corner.
+
 ## v1.37 — 2026-11-05
 - New, Inventor only: X10, a coil around the Y axis. Twins flip its direction and its rotation, use each other Coil Size type (Revolution and Height, Pitch and Height, and Spiral), and tilt the axis to a known direction.
 
