@@ -287,20 +287,29 @@ mod tests {
         );
         assert!(p04.figs.contains(&1));
         let s02 = b.recipe("S02").expect("S02");
-        assert_eq!(s02.twins.len(), 7);
+        assert_eq!(s02.twins.len(), 8);
         assert!(s02.figs.contains(&3) && s02.figs.contains(&4));
         let twin_figs: Vec<Vec<u32>> = s02.twins.iter().map(|t| t.figs.clone()).collect();
         assert_eq!(
             twin_figs,
-            [vec![], vec![], vec![3], vec![4], vec![], vec![], vec![]]
+            [
+                vec![],
+                vec![],
+                vec![3],
+                vec![4],
+                vec![],
+                vec![],
+                vec![],
+                vec![]
+            ]
         );
         assert_eq!(b.figures.len(), 6);
         assert!(b.fig_defs.contains("lshape"));
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.38");
-        assert_eq!(b.date, "2026-11-05");
+        assert_eq!(b.version, "1.39");
+        assert_eq!(b.date, "2026-11-08");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
         assert!(table.contains("Part Design") && table.contains("Wall On Edge"));

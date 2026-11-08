@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.39 — 2026-11-08
+- Inventor sheet metal, new twin: S02i, the S02a flange with only its bend transition changed (Arc, or Straight Line if Arc is already set).
+
 ## v1.38 — 2026-11-05
 - New, Fusion only, high priority: F32, a box with flanges extruded from its bottom face, then R4 corners and a chamfered top; F33, a plate and two walls from one sketch with split strips; F34, an X-braced window cut through all, symmetric; F35, four countersunk holes with a 118° drill point; and F36, one fillet with two radius groups meeting at a corner.
 
