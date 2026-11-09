@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.40 — 2026-11-08
+- New, Inventor only, high priority: X11, a D shape with a square post extruded To its curved face. b ends the same post on the D's flat face instead.
+
 ## v1.39 — 2026-11-08
 - Inventor sheet metal, new twin: S02i, the S02a flange with only its bend transition changed (Arc, or Straight Line if Arc is already set).
 
