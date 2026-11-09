@@ -407,6 +407,7 @@ pub fn title(recipe: &str) -> &'static str {
         "F34" => "X-braced window cut",
         "F35" => "Countersinks at four points",
         "F36" => "Fillet with two radius groups",
+        "F37" => "Extrude from another component's face",
         "D01" => "Block drawing",
         "D02" => "Two sheets",
         "D03" => "Section view",
