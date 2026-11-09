@@ -377,6 +377,7 @@ pub fn title(recipe: &str) -> &'static str {
         "X12" => "Rectangular pattern directions",
         "X13" => "Revolve direction",
         "X14" => "Mirror with a fillet",
+        "X15" => "Fillet after a chamfer",
         "E01" => "Extents",
         "E02" => "Operations",
         "E03" => "Split",
