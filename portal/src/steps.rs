@@ -371,6 +371,7 @@ pub fn title(recipe: &str) -> &'static str {
         "X08" => "Sketch fillet",
         "X09" => "Spline profile",
         "X10" => "Coil",
+        "X11" => "Extrude to a face",
         "E01" => "Extents",
         "E02" => "Operations",
         "E03" => "Split",
