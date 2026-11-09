@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.43 — 2026-11-09
+- New, Inventor only, high priority: X12, a rectangular pattern of a hole, with b and c flipping one direction each; X13, a revolve of 270°, with b in the other direction; X14, a mirror of a boss and its fillet, with b mirroring the boss alone; S14, a flange mirrored across a work plane; and S15, a corner round on two corners, with b cutting one of them away afterwards.
+
 ## v1.42 — 2026-11-08
 - F37, new twins: d, a later fillet in A that changes the face the cylinder starts on; e, a second copy of A, with the start left on the first; f, the start moved to the second copy's top face; and g, a Combine (Join) in B whose tool body is A's box.
 
