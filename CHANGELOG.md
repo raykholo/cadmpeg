@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.44 — 2026-11-09
+- New, Inventor only, high priority: X15, a fillet on a corner edge that an earlier chamfer has cut short, with b the same fillet without the chamfer.
+
 ## v1.43 — 2026-11-09
 - New, Inventor only, high priority: X12, a rectangular pattern of a hole, with b and c flipping one direction each; X13, a revolve of 270°, with b in the other direction; X14, a mirror of a boss and its fillet, with b mirroring the boss alone; S14, a flange mirrored across a work plane; and S15, a corner round on two corners, with b cutting one of them away afterwards.
 
