@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.42 — 2026-11-08
+- F37, new twins: d, a later fillet in A that changes the face the cylinder starts on; e, a second copy of A, with the start left on the first; f, the start moved to the second copy's top face; and g, a Combine (Join) in B whose tool body is A's box.
+
 ## v1.41 — 2026-11-08
 - New, Fusion only, high priority: F37, two components where B's cylinder is extruded From Object on a face of A's box. b starts it on A's bottom face instead, and c on B's own plate.
 
