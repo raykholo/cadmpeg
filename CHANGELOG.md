@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.45 — 2026-11-13
+- New, Fusion only, high priority: F38, two flanges at different angles; F39, a flange from an open sketch; F40, a hem; F41, a flat pattern exported as a DXF; D08, an assembly drawing with a parts list and balloons; and D09, a drawing updated after its part changed.
+- New twins: F07c (K-factor 0.3), F08d (flange angle 60°), F08e to F08h (bend and corner relief shapes), and D03c (a centerline in the section view).
+
 ## v1.44 — 2026-11-09
 - New, Inventor only, high priority: X15, a fillet on a corner edge that an earlier chamfer has cut short, with b the same fillet without the chamfer.
 

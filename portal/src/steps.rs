@@ -223,6 +223,9 @@ impl Step {
     pub fn companions(&self) -> &'static [(&'static str, &'static [&'static str])] {
         if self.is_drawing() {
             &[("pdf", &["pdf"]), ("dxf", &["dxf", "zip"])]
+        } else if self.recipe == "F41" {
+            // A flat pattern exported as a DXF, sent beside its design.
+            &[("dxf", &["dxf"])]
         } else {
             &[]
         }
@@ -414,6 +417,10 @@ pub fn title(recipe: &str) -> &'static str {
         "F35" => "Countersinks at four points",
         "F36" => "Fillet with two radius groups",
         "F37" => "Extrude from another component's face",
+        "F38" => "Flanges at two angles",
+        "F39" => "Flange from an open sketch",
+        "F40" => "Hem",
+        "F41" => "Flat pattern DXF",
         "D01" => "Block drawing",
         "D02" => "Two sheets",
         "D03" => "Section view",
@@ -421,6 +428,8 @@ pub fn title(recipe: &str) -> &'static str {
         "D05" => "Bracket drawing",
         "D06" => "Plate with a sloped corner",
         "D07" => "Two sheets, scales, and dimensions",
+        "D08" => "Assembly drawing with a parts list",
+        "D09" => "Drawing after a model change",
         "N01" => "Full ellipse",
         "N02" => "Elliptical segment",
         "N03" => "Open B-spline",
@@ -462,7 +471,9 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
         Some('X' | 'E') => "Feature history",
-        Some('F') if matches!(recipe, "F07" | "F08" | "F09") => "Sheet metal",
+        Some('F') if matches!(recipe, "F07" | "F08" | "F09" | "F38" | "F39" | "F40" | "F41") => {
+            "Sheet metal"
+        }
         Some('F') if matches!(recipe, "F10" | "F12" | "F28" | "F30") => "Assemblies",
         Some('F') if fusion_history(recipe) => "Feature history",
         _ => "Parts",
