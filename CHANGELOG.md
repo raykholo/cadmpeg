@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.46 — 2026-11-13
+- Clearer wording, same geometry: F03a gives its radius as 2 mm; F10 asks for both components in one design; F14b and F14d say what to do when the box or cylinder won't snap to the sketch point; and F30 makes Owner B beside Owner A under the root, says to unground the owners if they won't move, and says what to do when Fusion has no Capture Position.
+
 ## v1.45 — 2026-11-13
 - New, Fusion only, high priority: F38, two flanges at different angles; F39, a flange from an open sketch; F40, a hem; F41, a flat pattern exported as a DXF; D08, an assembly drawing with a parts list and balloons; and D09, a drawing updated after its part changed.
 - New twins: F07c (K-factor 0.3), F08d (flange angle 60°), F08e to F08h (bend and corner relief shapes), and D03c (a centerline in the section view).
