@@ -471,7 +471,9 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
         Some('X' | 'E') => "Feature history",
-        Some('F') if matches!(recipe, "F07" | "F08" | "F09" | "F38" | "F39" | "F40" | "F41") => "Sheet metal",
+        Some('F') if matches!(recipe, "F07" | "F08" | "F09" | "F38" | "F39" | "F40" | "F41") => {
+            "Sheet metal"
+        }
         Some('F') if matches!(recipe, "F10" | "F12" | "F28" | "F30") => "Assemblies",
         Some('F') if fusion_history(recipe) => "Feature history",
         _ => "Parts",
