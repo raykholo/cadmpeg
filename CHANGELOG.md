@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.48 — 2026-11-14
+- F36b is written as steps from a: delete the Fillet feature, then add the R2 top fillet, and then the R3 vertical fillet.
+
 ## v1.47 — 2026-11-14
 - F36b says plainly that its shape matches a on purpose and only the timeline differs (two Fillet features instead of one).
 
