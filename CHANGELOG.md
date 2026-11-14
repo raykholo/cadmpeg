@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.47 — 2026-11-14
+- F36b says plainly that its shape matches a on purpose and only the timeline differs (two Fillet features instead of one).
+
 ## v1.46 — 2026-11-13
 - Clearer wording, same geometry: F03a gives its radius as 2 mm; F10 asks for both components in one design; F14b and F14d say what to do when the box or cylinder won't snap to the sketch point; and F30 makes Owner B beside Owner A under the root, says to unground the owners if they won't move, and says what to do when Fusion has no Capture Position.
 
