@@ -1290,7 +1290,7 @@
    "bbox": [
     [
      0,
-     0,
+     null,
      0
     ],
     [
@@ -1305,7 +1305,7 @@
    "bbox": [
     [
      0,
-     0,
+     null,
      0
     ],
     [
@@ -5126,6 +5126,14 @@
     "booklet": "1.26",
     "kind": "added",
     "what": "c and d: the relief width alone and the round shape alone."
+   }
+  ],
+  "S09": [
+   {
+    "rev": 2,
+    "booklet": "1.49",
+    "kind": "remake",
+    "what": "Starts on the edge at y = 0 with the lip folded back over the plate, the version that builds in Inventor."
    }
   ]
  }
