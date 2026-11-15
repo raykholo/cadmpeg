@@ -3,6 +3,7 @@
 ## v1.49 — 2026-11-14
 - S08 and S09 say up front to use the Contour Flange command, not Flange, and describe the finished part; new Fig. 7 shows S09 from the end, with the wrong plain-wall result beside it.
 - S09 (r2) starts on the edge at y = 0 with the lip folded back over the plate, the version that builds in Inventor; the start at y = 60 failed there.
+- S12 says the rectangle is drawn on the flat sheet from S11a, which runs to about y = 80, so it straddles the bend line, and describes the result: a 20 wide notch through the bent corner.
 
 ## v1.48 — 2026-11-14
 - F36b is written as steps from a: delete the Fillet feature, then add the R2 top fillet, and then the R3 vertical fillet.
