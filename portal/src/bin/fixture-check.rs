@@ -702,6 +702,12 @@ fn refusal(v: &Value) -> Error {
     };
     Error::File(format!("{stage} {class}"))
 }
+fn is_step(file: &str) -> bool {
+    Path::new(file)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("step") || e.eq_ignore_ascii_case("stp"))
+}
 async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
     let start = Instant::now();
     set_running(config, Step::Check, &cwd.join(file));
@@ -721,12 +727,14 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
         }
     }
     set_running(config, Step::Convert, &cwd.join(file));
-    let (ok, _) = invoke(
-        config,
-        cwd,
-        &["convert", file, "-o", "measure.step", "--allow-errors"],
-    )
-    .await?;
+    // A STEP reference is re-written for measuring. Name the dialect: cadmpeg keeps the input's
+    // own dialect for a same-format conversion and refuses one it cannot name (an AP242 header
+    // it does not know reads as step:unknown). AP214 is what every native file is measured in.
+    let mut args = vec!["convert", file, "-o", "measure.step", "--allow-errors"];
+    if is_step(file) {
+        args.extend(["--to", "step:ap214"]);
+    }
+    let (ok, _) = invoke(config, cwd, &args).await?;
     if !ok {
         return Err(Error::File("convert failed".into()));
     }
