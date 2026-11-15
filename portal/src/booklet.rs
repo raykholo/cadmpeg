@@ -303,12 +303,12 @@ mod tests {
                 vec![]
             ]
         );
-        assert_eq!(b.figures.len(), 6);
+        assert_eq!(b.figures.len(), 7);
         assert!(b.fig_defs.contains("lshape"));
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.48");
+        assert_eq!(b.version, "1.49");
         assert_eq!(b.date, "2026-11-14");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
