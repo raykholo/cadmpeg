@@ -712,7 +712,11 @@ async fn native_decode_failure_keeps_step_metrics_and_scratch() {
     fs::write(
         &reader,
         r#"#!/bin/sh
-if [ "$1" = convert ]; then cp "$2" "$4"; exit; fi
+if [ "$1" = convert ]; then
+    # A STEP reference must name its output dialect (cadmpeg refuses an unknown source one).
+    case "$2" in *.step) [ "$6 $7" = "--to step:ap214" ] || exit 1 ;; esac
+    cp "$2" "$4"; exit
+fi
 if [ "$3" = native.ipt ]; then
     cat refusal.json
     exit 1
