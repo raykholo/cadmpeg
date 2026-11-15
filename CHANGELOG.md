@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.50 — 2026-11-15
+- S09 says what to do when Inventor can't create the Contour Flange: try the material on the other side once, then save it with the failed feature and say so on the card.
+
 ## v1.49 — 2026-11-14
 - S08 and S09 say up front to use the Contour Flange command, not Flange, and describe the finished part; new Fig. 7 shows S09 from the end, with the wrong plain-wall result beside it.
 - S09 (r2) starts on the edge at y = 0 with the lip folded back over the plate, the version that builds in Inventor; the start at y = 60 failed there.
