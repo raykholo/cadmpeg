@@ -2116,79 +2116,79 @@
    ]
   },
   "F17a": {
-   "volume": 1570.8,
+   "volume": 1523.87,
    "bbox": [
     [
-     -5,
-     -5,
+     -4.925,
+     -4.925,
      0
     ],
     [
-     5,
-     5,
+     4.925,
+     4.925,
      20
     ]
    ]
   },
   "F17c": {
-   "volume": 1570.8,
    "bbox": [
     [
-     -5,
-     -5,
+     null,
+     null,
      0
     ],
     [
-     5,
-     5,
+     null,
+     null,
      20
     ]
-   ]
+   ],
+   "manual": "Fusion sizes the threaded face to the thread’s diameter, so the volume depends on the thread; we compare it by hand."
   },
   "F17d": {
-   "volume": 1570.8,
+   "volume": 1523.87,
    "bbox": [
     [
-     -5,
-     -5,
+     -4.925,
+     -4.925,
      0
     ],
     [
-     5,
-     5,
+     4.925,
+     4.925,
      20
     ]
    ]
   },
   "F17f": {
-   "volume": 1570.8,
    "bbox": [
     [
-     -5,
-     -5,
+     null,
+     null,
      0
     ],
     [
-     5,
-     5,
+     null,
+     null,
      20
     ]
-   ]
+   ],
+   "manual": "Fusion sizes the threaded face to the thread’s diameter, so the volume depends on the thread; we compare it by hand."
   },
   "F17g": {
-   "volume": 1570.8,
    "bbox": [
     [
-     -5,
-     -5,
+     null,
+     null,
      0
     ],
     [
-     5,
-     5,
+     null,
+     null,
      20
     ]
-   ]
+   ],
+   "manual": "Fusion sizes the threaded face to the thread’s diameter, so the volume depends on the thread; we compare it by hand."
   },
   "F17b": {
    "bbox": [
@@ -2206,7 +2206,6 @@
    "manual": "A modeled thread's volume depends on Fusion's thread profile; we compare it by hand."
   },
   "F17e": {
-   "volume": 5432.55,
    "bbox": [
     [
      -10,
@@ -2218,7 +2217,8 @@
      15,
      10
     ]
-   ]
+   ],
+   "manual": "Fusion sizes the threaded face to the thread’s diameter, so the volume depends on the thread; we compare it by hand."
   },
   "F18a": {
    "volume": 6000,
