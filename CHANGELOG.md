@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.51 — 2026-11-17
+- F17 says Fusion makes the cylinder about Ø9.85 once the cosmetic thread is on, even with Modeled unticked, and the check now expects that size for F17a and F17d; the twins whose size depends on the thread (c, e, f, and g) are compared by hand.
+
 ## v1.50 — 2026-11-15
 - S09 says what to do when Inventor can't create the Contour Flange: try the material on the other side once, then save it with the failed feature and say so on the card.
 
