@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.52 — 2026-11-17
+- New Onshape section with its own recipes, O01 to O09: a sketch, extrudes, extents, revolves, fillets and chamfers, holes, variables, a shell with a loft, and a small bracket, each made as its own document with one Part Studio. A note says how to send each one as an .onshape-bundle made by Dutchman.
+
 ## v1.51 — 2026-11-17
 - F17 says Fusion makes the cylinder about Ø9.85 once the cosmetic thread is on, even with Modeled unticked, and the check now expects that size for F17a and F17d; the twins whose size depends on the thread (c, e, f, and g) are compared by hand.
 

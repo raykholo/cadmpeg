@@ -13,10 +13,11 @@ pub enum Kind {
     Nx,
     SolidEdge,
     Alibre,
+    Onshape,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Inventor,
         Kind::Fusion,
         Kind::SolidWorks,
@@ -25,6 +26,7 @@ impl Kind {
         Kind::Nx,
         Kind::SolidEdge,
         Kind::Alibre,
+        Kind::Onshape,
     ];
 
     pub fn key(self) -> &'static str {
@@ -37,6 +39,7 @@ impl Kind {
             Kind::Nx => "nx",
             Kind::SolidEdge => "solidedge",
             Kind::Alibre => "alibre",
+            Kind::Onshape => "onshape",
         }
     }
 
@@ -50,6 +53,7 @@ impl Kind {
             Kind::Nx => "NX",
             Kind::SolidEdge => "Solid Edge",
             Kind::Alibre => "Alibre Design",
+            Kind::Onshape => "Onshape",
         }
     }
 
@@ -57,7 +61,7 @@ impl Kind {
         Kind::ALL.into_iter().find(|a| a.key() == k)
     }
 
-    /// Years we offer, newest first. Fusion has none: it updates monthly. Creo numbers its
+    /// Years we offer, newest first. Fusion and Onshape have none: they update themselves. Creo numbers its
     /// releases (Creo 4.0 … Creo 13) instead of naming a year; the number takes the year's place.
     pub fn years(self) -> Vec<u16> {
         match self {
@@ -71,7 +75,7 @@ impl Kind {
             ],
             Kind::SolidEdge => (2019..=2026).rev().collect(),
             Kind::Alibre => (23..=28).rev().collect(),
-            Kind::Fusion => vec![],
+            Kind::Fusion | Kind::Onshape => vec![],
         }
     }
 
@@ -112,6 +116,7 @@ impl Kind {
                 &['P', 'S', 'A']
             }
             Kind::Fusion => &['F', 'D'],
+            Kind::Onshape => &['O'],
         }
     }
 }
@@ -255,6 +260,8 @@ impl Step {
             Kind::Alibre if self.is_assembly() => &["ad_asm"],
             Kind::Alibre if self.recipe.starts_with('S') => &["ad_smp"],
             Kind::Alibre => &["ad_prt"],
+            // Onshape keeps documents online; Dutchman fetches a Part Studio into this bundle.
+            Kind::Onshape => &["onshape-bundle"],
         }
     }
 
@@ -459,6 +466,15 @@ pub fn title(recipe: &str) -> &'static str {
         "N38" => "B-spline weights",
         "N39" => "Ellipse internal alignment",
         "N40" => "Symmetry about a point",
+        "O01" => "Sketch curves",
+        "O02" => "Extrude and cuts",
+        "O03" => "Extrude up to a face and to the next",
+        "O04" => "Full and partial revolve",
+        "O05" => "Fillets and chamfer",
+        "O06" => "Four hole types",
+        "O07" => "Variables",
+        "O08" => "Shell and loft",
+        "O09" => "L-bracket",
         _ => "",
     }
 }
@@ -470,8 +486,14 @@ pub fn section(recipe: &str) -> &'static str {
         Some('A') => "Assemblies",
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
+        Some('O') => "Onshape",
         Some('X' | 'E') => "Feature history",
-        Some('F') if matches!(recipe, "F07" | "F08" | "F09" | "F38" | "F39" | "F40" | "F41") => {
+        Some('F')
+            if matches!(
+                recipe,
+                "F07" | "F08" | "F09" | "F38" | "F39" | "F40" | "F41"
+            ) =>
+        {
             "Sheet metal"
         }
         Some('F') if matches!(recipe, "F10" | "F12" | "F28" | "F30") => "Assemblies",
@@ -840,6 +862,39 @@ mod tests {
             "alibre-r28",
         ] {
             assert!(App::from_key(key).is_none());
+        }
+    }
+
+    #[test]
+    fn onshape_is_one_flow_of_its_own_recipes_sent_as_bundles() {
+        let b = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
+        assert_eq!(Kind::from_key("onshape"), Some(Kind::Onshape));
+        assert!(Kind::Onshape.years().is_empty() && !Kind::Onshape.mapped());
+        let app = App::from_key("onshape").unwrap();
+        assert_eq!(
+            (app.key().as_str(), app.label().as_str()),
+            ("onshape", "Onshape")
+        );
+        assert!(App::from_key("onshape-2026").is_none());
+        let ids: Vec<String> = steps_for(&b, &[app]).iter().map(Step::file_id).collect();
+        let want: Vec<String> = (1..=9).map(|n| format!("O0{n}a")).collect();
+        assert_eq!(ids, want);
+        let step = Step::parse("onshape:O09a").unwrap();
+        assert!(is_valid(&b, &step) && deps(&b, &step).is_empty());
+        assert_eq!(step.extensions(), ["onshape-bundle"]);
+        assert_eq!(step.file_name(2), "O09a-v2.onshape-bundle");
+        assert_eq!(section("O05"), "Onshape");
+        for key in ["onshape:P01a", "onshape:F01a", "onshape:O01b"] {
+            assert!(!is_valid(&b, &Step::parse(key).unwrap()));
+        }
+        for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Onshape) {
+            let other = App {
+                kind,
+                year: kind.years().first().copied(),
+            };
+            assert!(steps_for(&b, &[other])
+                .iter()
+                .all(|s| !s.recipe.starts_with('O')));
         }
     }
 

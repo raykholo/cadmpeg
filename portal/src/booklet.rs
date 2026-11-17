@@ -17,7 +17,7 @@ pub struct Twin {
 pub struct Recipe {
     /// e.g. "P04"
     pub id: String,
-    /// 'P', 'S', 'A' or 'F'
+    /// 'P', 'S', 'A', 'F', 'O', and so on: the first letter of the ID
     pub group: char,
     pub make_html: String,
     pub how_html: String,
@@ -62,6 +62,8 @@ pub struct Booklet {
     pub solidedge_table: String,
     pub alibre_intro: String,
     pub alibre_table: String,
+    /// The Onshape section's introduction, shown on each O recipe's page.
+    pub onshape_intro: String,
 }
 
 impl Booklet {
@@ -266,6 +268,10 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         .and_then(|c| c.get(1))
         .map(|m| m.as_str().to_string())
         .unwrap_or_default();
+    b.onshape_intro = first(
+        &re(r#"(?s)<h2 id="onshape">Onshape</h2>\s*<p>(.*?)</p>"#)?,
+        src,
+    );
     Ok(b)
 }
 
@@ -308,7 +314,7 @@ mod tests {
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.51");
+        assert_eq!(b.version, "1.52");
         assert_eq!(b.date, "2026-11-17");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
@@ -371,5 +377,14 @@ mod tests {
         let d05 = b.recipe("D05").expect("D05");
         assert_eq!(d05.only.as_deref(), Some("Inventor and SolidWorks"));
         assert!(!b.drawings_intro.is_empty() && b.sw_table.contains("D05a.slddrw"));
+        let onshape: Vec<_> = b.recipes.iter().filter(|r| r.group == 'O').collect();
+        assert_eq!(onshape.len(), 9);
+        assert!(onshape
+            .iter()
+            .all(|r| r.only.as_deref() == Some("Onshape") && r.twins.is_empty()));
+        assert!(
+            b.onshape_intro.contains("Part Studio")
+                && b.mapping(crate::steps::Kind::Onshape).is_none()
+        );
     }
 }

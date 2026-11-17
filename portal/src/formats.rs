@@ -64,6 +64,14 @@ pub const FORMATS: &[Format] = &[
         aliases: &[],
         readers: &[],
     },
+    // A zip Dutchman makes from an Onshape Part Studio. The recipe check measures its STEP
+    // export (`check::bundle_step`); the own-files intake has no reader for it.
+    Format {
+        program: "Onshape",
+        extensions: &["onshape-bundle"],
+        aliases: &[],
+        readers: &[],
+    },
     Format {
         program: "Rhino",
         extensions: &["3dm"],
@@ -160,7 +168,7 @@ mod tests {
 
     #[test]
     fn known_line_and_reader_catalogue() {
-        assert_eq!(known_line(), "Known: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), FreeCAD (.FCStd), Creo (.prt, .asm), CATIA (.CATPart, .CATProduct), NX (.prt), Solid Edge (.par, .psm, .asm), Alibre (.AD_PRT, .AD_SMP, .AD_ASM), Rhino (.3dm), ACIS (.sat, .sab), STEP, IGES, Mesh (.gltf, .glb, .stl, .3mf, .obj), or a .zip. Anything else is welcome too.");
+        assert_eq!(known_line(), "Known: Fusion (.f3d, .f3z), Inventor (.ipt, .iam), SolidWorks (.sldprt, .sldasm), FreeCAD (.FCStd), Creo (.prt, .asm), CATIA (.CATPart, .CATProduct), NX (.prt), Solid Edge (.par, .psm, .asm), Alibre (.AD_PRT, .AD_SMP, .AD_ASM), Onshape (.onshape-bundle), Rhino (.3dm), ACIS (.sat, .sab), STEP, IGES, Mesh (.gltf, .glb, .stl, .3mf, .obj), or a .zip. Anything else is welcome too.");
         assert_eq!(program_for("F3Z").as_deref(), Some("Fusion"));
         assert_eq!(program_for("prt").as_deref(), Some("Creo or NX"));
         assert_eq!(program_for("design2027"), None);

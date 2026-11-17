@@ -4744,6 +4744,122 @@
      "text": "This is the part of circle B outside circle A (a small crescent), the region(s) for F29c. Edit the Extrude, select only the region(s) F29d asks for, and save again."
     }
    ]
+  },
+  "O02a": {
+   "volume": 23324.56,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     10
+    ]
+   ]
+  },
+  "O03a": {
+   "bbox": [
+    [
+     -20,
+     0,
+     0
+    ],
+    [
+     20,
+     60,
+     20
+    ]
+   ]
+  },
+  "O04a": {
+   "volume": 29452.43,
+   "bbox": [
+    [
+     -30,
+     null,
+     0
+    ],
+    [
+     50,
+     null,
+     30
+    ]
+   ]
+  },
+  "O05a": {
+   "bbox": [
+    [
+     -25,
+     -15,
+     0
+    ],
+    [
+     25,
+     15,
+     20
+    ]
+   ]
+  },
+  "O06a": {
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ]
+  },
+  "O07a": {
+   "volume": 32000,
+   "bbox": [
+    [
+     -40,
+     -20,
+     0
+    ],
+    [
+     40,
+     20,
+     10
+    ]
+   ]
+  },
+  "O08a": {
+   "bbox": [
+    [
+     -20,
+     -20,
+     0
+    ],
+    [
+     20,
+     20,
+     80
+    ]
+   ]
+  },
+  "O09a": {
+   "volume": 14098.21,
+   "bbox": [
+    [
+     0,
+     -15,
+     0
+    ],
+    [
+     60,
+     15,
+     40
+    ]
+   ]
   }
  },
  "revisions": {
