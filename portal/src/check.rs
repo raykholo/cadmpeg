@@ -216,6 +216,53 @@ fn measure(eval: &Value) -> Option<Measured> {
     Some(m)
 }
 
+/// Most an Onshape bundle's STEP export may unpack to.
+const BUNDLE_STEP_CAP: u64 = 512 * 1024 * 1024;
+
+/// Copies the one Part Studio's STEP export (`partstudios/<id>/export.step`) out of an
+/// `.onshape-bundle`, the zip Dutchman makes from an Onshape document, to `out`. Only that
+/// entry is read, found by name and written to a fixed path, so no name in the zip reaches the
+/// disk; it is cut off past `BUNDLE_STEP_CAP`.
+pub(crate) fn bundle_step(file: &Path, out: &Path) -> Result<(), String> {
+    use std::io::Read;
+    let f = std::fs::File::open(file).map_err(|e| format!("bundle: {e}"))?;
+    let mut zip = zip::ZipArchive::new(f).map_err(|e| format!("bundle is not a zip: {e}"))?;
+    let names: Vec<String> = zip
+        .file_names()
+        .filter(|n| {
+            let parts: Vec<&str> = n.split('/').collect();
+            matches!(parts.as_slice(), ["partstudios", id, "export.step"]
+                if !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric()))
+        })
+        .map(str::to_string)
+        .collect();
+    let [name] = names.as_slice() else {
+        return Err(format!(
+            "bundle holds {} Part Studio STEP exports; one is expected",
+            names.len()
+        ));
+    };
+    let entry = zip
+        .by_name(name)
+        .map_err(|e| format!("bundle {name}: {e}"))?;
+    if entry.size() > BUNDLE_STEP_CAP {
+        return Err(format!(
+            "bundle {name} is too large ({} bytes)",
+            entry.size()
+        ));
+    }
+    let mut dest = std::fs::File::create(out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let n = std::io::copy(&mut entry.take(BUNDLE_STEP_CAP + 1), &mut dest)
+        .map_err(|e| format!("bundle {name}: {e}"))?;
+    if n > BUNDLE_STEP_CAP {
+        let _ = std::fs::remove_file(out);
+        return Err(format!(
+            "bundle {name} unpacks past {BUNDLE_STEP_CAP} bytes"
+        ));
+    }
+    Ok(())
+}
+
 /// Decode and measure. `Err` carries the internal log when nothing could be measured.
 pub fn decode(
     tools: &Tools,
@@ -223,6 +270,11 @@ pub fn decode(
     ext: &str,
     work: &Path,
 ) -> Result<(Measured, String), String> {
+    if ext.eq_ignore_ascii_case("onshape-bundle") {
+        std::fs::create_dir_all(work).map_err(|e| format!("work folder: {e}"))?;
+        bundle_step(file, &work.join("out.step"))?;
+        return eval_step(tools, work, "== onshape bundle: export.step\n".into());
+    }
     let cadmpeg = match crate::formats::format(ext).map(|f| f.program) {
         Some("Inventor") => &tools.cadmpeg_inventor,
         Some("Fusion") => &tools.cadmpeg_f3d,
@@ -257,6 +309,11 @@ pub fn decode(
     if !ok || !work.join("out.step").exists() {
         return Err(log);
     }
+    eval_step(tools, work, log)
+}
+
+/// Measures `out.step` in `work` with solidcraft-cli, after `log` so far.
+fn eval_step(tools: &Tools, work: &Path, mut log: String) -> Result<(Measured, String), String> {
     let (ok, ev) = run_sandboxed(
         work,
         tools.timeout_secs,
@@ -563,6 +620,46 @@ mod tests {
         let error = decode(&tools, &work.join("absent.cad2027"), "cad2027", &work).unwrap_err();
         assert_eq!(error, "no reader for .cad2027 yet");
         assert!(!work.exists());
+    }
+
+    /// An Onshape bundle gives up its one Part Studio STEP export and nothing else: a name that
+    /// climbs out of the folder is never taken, and two Part Studios or none are refused.
+    #[test]
+    fn onshape_bundle_yields_its_one_step_export() {
+        use std::io::Write;
+        let work = std::env::temp_dir().join(format!("bundle-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&work).unwrap();
+        let bundle = |entries: &[(&str, &str)]| {
+            let path = work.join("test.onshape-bundle");
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            for (name, text) in entries {
+                z.start_file(*name, opts).unwrap();
+                z.write_all(text.as_bytes()).unwrap();
+            }
+            z.finish().unwrap();
+            path
+        };
+        let out = work.join("out.step");
+        let one = bundle(&[
+            ("manifest.json", "{}"),
+            ("partstudios/../export.step", "climbs out"),
+            ("partstudios/abc123/features.json", "{}"),
+            ("partstudios/abc123/export.step", "ISO-10303-21;"),
+        ]);
+        bundle_step(&one, &out).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "ISO-10303-21;");
+        let two = bundle(&[
+            ("partstudios/a1/export.step", "ISO-10303-21;"),
+            ("partstudios/b2/export.step", "ISO-10303-21;"),
+        ]);
+        assert!(bundle_step(&two, &out).unwrap_err().contains("holds 2"));
+        let none = bundle(&[("manifest.json", "{}")]);
+        assert!(bundle_step(&none, &out).unwrap_err().contains("holds 0"));
+        std::fs::write(work.join("plain.onshape-bundle"), b"ISO-10303-21;").unwrap();
+        assert!(bundle_step(&work.join("plain.onshape-bundle"), &out).is_err());
+        std::fs::remove_dir_all(&work).unwrap();
     }
 
     fn blk(v: f64, b: [[f64; 3]; 2]) -> Measured {

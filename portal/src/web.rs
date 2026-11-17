@@ -1019,7 +1019,7 @@ fn preview_tags() -> String {
         .to_string();
     let (title, desc) = (
         "CAD Fixture Recipes",
-        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, or Alibre Design. Each one is checked in seconds and helps test open readers for native CAD files.",
+        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, or Onshape. Each one is checked in seconds and helps test open readers for native CAD files.",
     );
     format!(
         r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png?v=2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png?v=2"><meta name="theme-color" content="#1f6f5c">"##,
@@ -1046,7 +1046,7 @@ async fn root(State(st): St) -> Html<String> {
 <li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, and Alibre Design, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
+<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, and Onshape, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
 {booklet}
 <p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></div>"#,
             booklet = booklet_link(&st),
@@ -1708,6 +1708,7 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
             .collect(),
         None => match kind {
             Kind::Fusion => ["F01a", "F01b", "F03a", "F07a", "F10a"],
+            Kind::Onshape => ["O01a", "O02a", "O04a", "O06a", "O09a"],
             Kind::Inventor
             | Kind::SolidWorks
             | Kind::Creo
@@ -2422,11 +2423,22 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             r#"<label for="{k}_tpl">Starting template</label><select id="{k}_tpl" name="{k}_tpl">{tpls}</select>"#
         );
         if kind.years().is_empty() {
-            // Fusion: one flow, no years.
+            // Fusion and Onshape: one flow, no years.
+            let (detail_label, placeholder) = if kind == Kind::Onshape {
+                (
+                    r#"Onshape plan <span class="muted">(optional; Onshape runs in the browser and updates itself, so there's no version)</span>"#,
+                    "e.g. Free, Standard, or Education",
+                )
+            } else {
+                (
+                    r#"Fusion version <span class="muted">(Help → About; Fusion updates monthly, so there's no year)</span>"#,
+                    "e.g. 2705.1.30",
+                )
+            };
             boxes.push_str(&format!(
                 r#"<div class="appcard"><label class="check big"><input type="checkbox" name="{k}" value="yes"{c}> <span>{l}</span></label>
-<div class="appfields"><label for="{k}_detail">Fusion version <span class="muted">(Help → About; Fusion updates monthly, so there's no year)</span></label>
-<input type="text" id="{k}_detail" name="{k}_detail" maxlength="200" value="{d}" placeholder="e.g. 2705.1.30">{tpl_field}</div></div>"#,
+<div class="appfields"><label for="{k}_detail">{detail_label}</label>
+<input type="text" id="{k}_detail" name="{k}_detail" maxlength="200" value="{d}" placeholder="{placeholder}">{tpl_field}</div></div>"#,
                 l = kind.label(),
                 c = if have.iter().any(|h| h == k) { " checked" } else { "" },
                 d = esc(&field("details", k)),
@@ -2537,7 +2549,8 @@ async fn vol_apps(
                 continue;
             }
             let detail = get(&format!("{k}_detail"));
-            if app.year.is_none() && detail.is_empty() {
+            // Onshape has no version to give: it updates itself in the browser.
+            if app.year.is_none() && kind != Kind::Onshape && detail.is_empty() {
                 return Err(bad(&format!(
                     "Please give your {} version (Help → About).",
                     kind.label()
@@ -2780,6 +2793,7 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
                 Kind::Nx => "NX 2412",
                 Kind::SolidEdge => "Solid Edge 2026",
                 Kind::Alibre => "Alibre Design 28",
+                Kind::Onshape => "Onshape (current)",
                 Kind::Catia => "3DEXPERIENCE R2024x, saved as V5-6R2024",
             }
         );
@@ -2910,6 +2924,7 @@ fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
             Kind::Nx => "Analysis, Measure Bodies",
             Kind::SolidEdge => "Inspect, Physical Properties",
             Kind::Alibre => "Tools, Physical Properties",
+            Kind::Onshape => "the Part Studio's Mass properties tool",
             Kind::Catia => "Measure Inertia (Measure toolbar)",
         };
         parts.push(format!("volume {} mm³ ({where_})", num(v)));
@@ -3027,6 +3042,12 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
                 b.asm_intro
             ));
         }
+        if s.app.kind == Kind::Onshape {
+            items.push(format!(
+                r#"Create a new Onshape document named <b class="mono">{}</b>, units millimetres, and work in its Part Studio."#,
+                esc(&p.fid(s))
+            ));
+        }
         if s.app.kind.mapped() {
             items.extend(map_items(b, s.app.kind, r));
         } else {
@@ -3039,6 +3060,10 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         if s.app.kind == Kind::Catia {
             items.push(format!(
                 "Save or export it as {name} in your {folder} folder."
+            ));
+        } else if s.app.kind == Kind::Onshape {
+            items.push(format!(
+                "Make {name} from the document with the Onshape option in Dutchman (the booklet's Onshape section says how), and drop it below."
             ));
         } else if base.is_some() {
             items.push(format!("Save {name}."));
@@ -3303,6 +3328,7 @@ fn step_text(p: &Progress, s: &Step) -> String {
             (_, 'F') if steps::fusion_history(&r.id) => strip_tags(&b.fusion_history_intro),
             (_, 'A') => strip_tags(&b.asm_intro),
             (_, 'D') => strip_tags(&b.drawings_intro),
+            (_, 'O') => strip_tags(&b.onshape_intro),
             _ => String::new(),
         };
         if !intro.is_empty() {
@@ -4565,6 +4591,15 @@ pub async fn store_upload(
                 internal: log,
             }
         }
+        // Onshape bundles are new to our reader, and O01 is a sketch with no solid: never
+        // tell the volunteer it failed.
+        Err(log) if s.app.kind == Kind::Onshape => Outcome {
+            verdict: Verdict::Unchecked,
+            summary: "Got it. We check this one by hand.".into(),
+            notes: vec![],
+            measured: None,
+            internal: log,
+        },
         Err(log) if s.is_assembly() => Outcome {
             verdict: Verdict::Unchecked,
             summary: "Got it. We check assemblies by hand for now.".into(),
@@ -13275,6 +13310,37 @@ mod tests {
         assert!(expect_line(Some(&e), Kind::Catia)
             .unwrap()
             .contains("Measure Inertia (Measure toolbar)"));
+    }
+
+    #[test]
+    fn onshape_is_on_the_picker_and_its_steps_send_a_bundle() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "onshape-helper", None, "onshape");
+        let content = st.content();
+        let c = st.conn().unwrap();
+        let p = progress(&c, &content, &v).unwrap();
+        let app = App::from_key("onshape").unwrap();
+        assert_eq!(p.next_after(app, None).unwrap().key(), "onshape:O01a");
+        assert_eq!(p.app_wanted(app).len(), 9);
+        let step = Step::parse("onshape:O09a").unwrap();
+        let (goal, items) = step_items(&p, &step, "fixtures");
+        let text = items.join(" ");
+        assert!(goal.contains("L-bracket"));
+        assert!(text.contains("new Onshape document") && text.contains("Symmetric"));
+        assert!(text.contains("O09a.onshape-bundle") && text.contains("Dutchman"));
+        assert!(!text.contains("Save as"), "{text}");
+        let html = apps_page(&v, "");
+        assert!(html.contains(r#"name="onshape" value="yes" checked"#));
+        assert!(html.contains("Onshape plan") && !html.contains("name=\"onshape-"));
+        let e = Expect {
+            volume: Some(14098.21),
+            ..Default::default()
+        };
+        assert!(expect_line(Some(&e), Kind::Onshape)
+            .unwrap()
+            .contains("Mass properties"));
+        assert_eq!(baseline_for(&c, Kind::Onshape)[0], "O01a");
+        assert!(content.expect.contains_key("O09a"));
     }
 
     #[test]

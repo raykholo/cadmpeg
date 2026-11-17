@@ -51,8 +51,8 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   that volunteer's flow, in that order, ahead of the baseline and the high-priority sets; their
   Start here panel lists them marked "For you". `focus HANDLE --clear` ends it.
 - **A volunteer's plan across years or releases:** `fixture-portal plan HANDLE creo-13 P01a P02a …`
-  (or `catia-r2024` for CATIA V5-6R2024, or `nx-2412` for NX 2412,
-  `solidedge-2026` for Solid Edge 2026, or `alibre-28` for Alibre Design 28)
+  (or `catia-r2024` for CATIA V5-6R2024, `nx-2412` for NX 2412,
+  `solidedge-2026` for Solid Edge 2026, `alibre-28` for Alibre Design 28, or `onshape`)
   asks for every file in that one flow first, then only the listed files in each of their other
   flows, made fresh in each. Their page shows "Your plan" in place of Start here, with where to
   go next; the other flows count and walk only those files. `plan HANDLE --clear` ends it.
@@ -146,7 +146,7 @@ named in bold, Fusion's own wording, or the generic one). At `APP NOTES`, insert
 in file order, with blank lines between them. If any program they listed has no matching
 section, add the `## Not in the portal yet` body once after the app notes. Do not repeat
 the volunteer's submitted words. That source covers Inventor, Fusion, SolidWorks, Creo,
-CATIA, NX, Solid Edge, and Alibre Design, including versions, releases, file names, and checks.
+CATIA, NX, Solid Edge, Alibre Design, and Onshape, including versions, releases, file names, and checks.
 
 If the invite fails, the bot replaces `PORTAL LINK` with "Your own link to the portal follows
 in a direct message soon. It signs you in, so please keep it to yourself." The fixtures lead
@@ -462,6 +462,21 @@ IDs, and progress and scoreboard counts stay separate for each year or release.
 Recipe uploads skip decoding and are reviewed as sent; no container signature is asserted.
 When Creo and Solid Edge flows coexist, folder imports require `--flow` because both use
 `.asm`; the chosen Kind determines the format. The own-files intake accepts unknown formats too; recipe support does not add decoder support.
+
+### Onshape recipe flow
+
+Onshape is one flow with no years (`onshape`), like Fusion, and gets its own recipes,
+O01 to O09, marked "Onshape only" in the booklet's Onshape section; it sees no P, S, A,
+or F recipes. Each recipe is one document with one Part Studio, sent as an
+`.onshape-bundle`: the zip Dutchman makes from the Part Studio (`manifest.json` and
+`partstudios/<element-id>/` with `features.json`, `variables.json`, `configuration.json`,
+`bodydetails/`, and `export.step`). The upload check reads only the single
+`partstudios/<id>/export.step` entry by name (capped at 512 MiB unpacked, never extracted by
+its own path), writes it to the work folder as `out.step`, and measures it with
+`solidcraft-cli eval` as for any decoded part. A bundle with no or several Part Studios, or
+nothing measurable (O01 is a sketch only), is recorded unchecked, not unreadable. The plan
+field on the app card is optional. The own-files intake knows the extension as Onshape but
+has no reader for it.
 
 ### Drawings
 

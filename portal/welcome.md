@@ -80,6 +80,10 @@ The booklet has a Solid Edge section with the matching tool for each step; if an
 
 The booklet has an Alibre Design section with the matching tool for each step; if an option differs, add a note when you drop the file. Each release is its own set, checked by hand. Start from templates in millimetres; save parts as .AD_PRT (P01a.AD_PRT), sheet-metal parts as .AD_SMP (S01a.AD_SMP), and assemblies as .AD_ASM (A01a.AD_ASM), with component files beside the assembly. Choose your release, for example Alibre Design 28, and keep the recipe's coordinates as written. Leave out A09: it has no plain named visibility representation. Sheet metal and A08's configurations need an edition that includes them.
 
+## Notes: Onshape
+
+The booklet has an Onshape section with its own recipes, O01 to O09; Onshape has no years, so tick it once and all your Onshape files are one set. Make each recipe as its own document with one Part Studio, in millimetres, named by its ID (O01a). Send each through Dutchman's Onshape option, which makes an .onshape-bundle file, and upload that file to the portal. Never upload or paste your Onshape keys anywhere.
+
 ## Not in the portal yet
 
 Some of the programs you listed don't have a section in the portal yet, so pick from the apps it shows. We'll say in the server when more are added.
