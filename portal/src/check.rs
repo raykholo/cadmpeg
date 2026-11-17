@@ -419,9 +419,12 @@ pub fn judge(
             notes.push(h.text.clone());
         }
     }
-    // Hints: is it a sibling's file, upside down, or turned 90°?
+    // Hints: is it a sibling's file, upside down, or turned 90°? A twin only says so when its
+    // values tell it apart from this file's: one checked by hand (no volume) with the same
+    // outline would "match" any part that fits that outline.
     for (sid, se) in siblings {
-        if sid != file_id && (se.volume.is_some() || se.bbox.is_some()) && matches(m, se) {
+        let tells_apart = se.volume.is_some() || (se.bbox.is_some() && se.bbox != e.bbox);
+        if sid != file_id && tells_apart && matches(m, se) {
             notes.push(format!(
                 "These numbers match {sid}, not {file_id}. Did you start from the wrong file, or save over the wrong one? Every twin starts from {}a.",
                 &file_id[..3.min(file_id.len())]
@@ -602,6 +605,13 @@ mod tests {
         let m = blk(5980.69, [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]]);
         let (_, _, notes) = judge("P04c", &m, Some(&e(5982.83)), &sib, None);
         assert!(notes.iter().any(|n| n.contains("match P04b")));
+        // P04d is checked by hand: same outline, no volume. It must not claim the file.
+        let mut by_hand = e(5982.83);
+        by_hand.volume = None;
+        let sib = vec![("P04d".to_string(), by_hand)];
+        let m = blk(5961.36, [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]]);
+        let (_, _, notes) = judge("P04c", &m, Some(&e(5982.83)), &sib, None);
+        assert!(!notes.iter().any(|n| n.contains("match P04d")));
     }
 
     #[test]
