@@ -35,14 +35,25 @@ enum Error {
     Retry(&'static str),
     File(String),
 }
+// The retry reason stays a short word for the requeue logic; the error itself goes to the log first,
+// so a failed run says which file or address failed and why.
 impl From<std::io::Error> for Error {
-    fn from(_: std::io::Error) -> Self {
+    fn from(e: std::io::Error) -> Self {
+        eprintln!("fixture-check: io error: {e}");
         Self::Retry("io")
     }
 }
 impl From<reqwest::Error> for Error {
-    fn from(_: reqwest::Error) -> Self {
+    fn from(e: reqwest::Error) -> Self {
+        eprintln!("fixture-check: http error: {e}");
         Self::Retry("http")
+    }
+}
+/// An io error with what was being done and on which path, logged before it becomes a retry.
+fn io_at<'a>(what: &'static str, path: &'a Path) -> impl FnOnce(std::io::Error) -> Error + 'a {
+    move |e| {
+        eprintln!("fixture-check: io error: {what} {}: {e}", path.display());
+        Error::Retry("io")
     }
 }
 
@@ -286,7 +297,7 @@ impl Scratch {
             match fs::DirBuilder::new().mode(0o700).create(&path) {
                 Ok(()) => return Ok(Self(path)),
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e.into()),
+                Err(e) => return Err(io_at("creating the scratch folder", &path)(e)),
             }
         }
         Err(Error::Retry("scratch"))
@@ -1184,7 +1195,9 @@ impl Portal {
         }
         .ok_or_else(|| Error::File("download mismatch".into()))?;
         let content_length = response.content_length();
-        let mut file = tokio::fs::File::create(path).await?;
+        let mut file = tokio::fs::File::create(path)
+            .await
+            .map_err(io_at("creating the download", path))?;
         let mut sha = Sha256::new();
         let mut size = 0;
         while let Some(chunk) = response.chunk().await? {
@@ -1193,7 +1206,9 @@ impl Portal {
                 return Err(Error::File("download mismatch".into()));
             }
             sha.update(&chunk);
-            tokio::io::AsyncWriteExt::write_all(&mut file, &chunk).await?;
+            tokio::io::AsyncWriteExt::write_all(&mut file, &chunk)
+                .await
+                .map_err(io_at("writing the download", path))?;
         }
         if expected_size.is_some_and(|n| size != n)
             || content_length.is_some_and(|n| size != n)

@@ -1,0 +1,13 @@
+#!/bin/sh
+# fixtures-once LOCK COMMAND [ARGS...]: run COMMAND while holding LOCK. When a previous run still holds
+# it (a timer start landing on a long check), skip cleanly: log one line and exit 0, so the unit
+# neither fails nor alerts. 75 is flock's "lock held" code here; fixture-check itself exits 0 or 1.
+lock=$1
+shift
+/usr/bin/flock -n -E 75 "$lock" "$@"
+status=$?
+if [ "$status" -eq 75 ]; then
+	echo "fixture-check: skipped: previous run still going"
+	exit 0
+fi
+exit "$status"
