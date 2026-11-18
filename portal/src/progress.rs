@@ -430,7 +430,13 @@ async fn bot(State(st): State<Arc<AppState>>) -> R {
     )
         .into_response())
 }
-async fn private_page(State(st): State<Arc<AppState>>, Path(token): Path<String>) -> R {
+async fn private_page(
+    State(st): State<Arc<AppState>>,
+    token: Result<Path<String>, axum::extract::rejection::PathRejection>,
+) -> R {
+    let Ok(Path(token)) = token else {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    };
     let (p, history, links) = {
         let c = st.conn()?;
         let Some(id) = db::progress_token_pair(&c, &token)? else {

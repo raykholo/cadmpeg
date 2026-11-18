@@ -14995,6 +14995,12 @@ mod tests {
         assert!(html.contains("❌ not yet"));
         assert!(html.contains("🟡 geometry only"));
         assert!(!html.contains("fonts.googleapis.com"));
+        let malformed = bot_call(&st, "/s/%FF", None, None).await;
+        assert_eq!(malformed.status(), StatusCode::NOT_FOUND);
+        assert!(axum::body::to_bytes(malformed.into_body(), 1000)
+            .await
+            .unwrap()
+            .is_empty());
         let wrong = bot_call(&st, &format!("/s/{}", "z".repeat(43)), None, None).await;
         let unknown = bot_call(&st, "/unknown-progress-route", None, None).await;
         assert_eq!(wrong.status(), unknown.status());
