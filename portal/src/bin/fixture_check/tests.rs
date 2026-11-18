@@ -1200,7 +1200,10 @@ fn worker_units_skip_cleanly_when_a_run_is_going() {
         include_str!("../../../deploy/fixtures-large-check.service"),
         include_str!("../../../deploy/fixtures-public-check.service"),
     ] {
-        let start = unit.lines().find(|l| l.starts_with("ExecStart=")).unwrap_or("");
+        let start = unit
+            .lines()
+            .find(|l| l.starts_with("ExecStart="))
+            .unwrap_or("");
         assert!(start.starts_with("ExecStart=%h/.local/lib/fixtures-large/fixtures-once "));
     }
     let once = include_str!("../../../deploy/fixtures-once");
