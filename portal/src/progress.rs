@@ -134,7 +134,7 @@ pub fn validate(bytes: &[u8]) -> Result<Snapshot, String> {
     {
         return Err("invalid submission or sha256".into());
     }
-    // Strict UTC ISO time, including actual month/day limits and optional fractional seconds.
+    // ISO time, including actual month/day limits, fractions, and UTC offsets.
     if !iso_time(&s.measured_at) {
         return Err("invalid measured_at".into());
     }
@@ -147,13 +147,13 @@ pub fn validate(bytes: &[u8]) -> Result<Snapshot, String> {
         return Err("invalid trigger or step status".into());
     }
     let h = &s.steps.history;
-    if h.rebuilt > h.total || h.mapped > h.total || h.total > 5000 {
+    if h.rebuilt > h.total || h.mapped > h.total {
         return Err("invalid history counts".into());
     }
     if s.steps
         .placements
         .as_ref()
-        .is_some_and(|p| p.placed > p.total || p.assumed > p.total || p.total > 1_000_000)
+        .is_some_and(|p| p.placed > p.total || p.assumed > p.total)
     {
         return Err("invalid placement counts".into());
     }
@@ -175,14 +175,21 @@ pub fn validate(bytes: &[u8]) -> Result<Snapshot, String> {
     Ok(s)
 }
 fn iso_time(s: &str) -> bool {
-    let Ok(re) =
-        regex::Regex::new(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$")
-    else {
+    let Ok(re) = regex::Regex::new(
+        r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|[+-]([0-9]{2}):([0-9]{2}))$",
+    ) else {
         return false;
     };
     let Some(c) = re.captures(s) else {
         return false;
     };
+    if c.get(7)
+        .is_some_and(|m| m.as_str().parse::<u32>().map_or(true, |n| n > 23))
+        || c.get(8)
+            .is_some_and(|m| m.as_str().parse::<u32>().map_or(true, |n| n > 59))
+    {
+        return false;
+    }
     let nums: Vec<u32> = (1..=6)
         .filter_map(|i| c.get(i).and_then(|m| m.as_str().parse().ok()))
         .collect();
@@ -244,14 +251,14 @@ fn kind_label(kind: &str) -> String {
 pub fn changes(old: Option<&Snapshot>, new: &Snapshot) -> Vec<String> {
     let mut out = Vec::new();
     let mut kinds = BTreeMap::<String, usize>::new();
+    let rebuilt: BTreeSet<_> = old
+        .into_iter()
+        .flat_map(|s| &s.features)
+        .filter(|f| f.status == "rebuilt")
+        .map(|f| (f.ordinal, f.kind.as_str()))
+        .collect();
     for f in &new.features {
-        if f.status == "rebuilt"
-            && !old.is_some_and(|s| {
-                s.features
-                    .iter()
-                    .any(|p| p.ordinal == f.ordinal && p.kind == f.kind && p.status == "rebuilt")
-            })
-        {
+        if f.status == "rebuilt" && !rebuilt.contains(&(f.ordinal, f.kind.as_str())) {
             *kinds.entry(f.kind.clone()).or_default() += 1;
         }
     }
@@ -438,8 +445,11 @@ async fn private_page(State(st): State<Arc<AppState>>, Path(token): Path<String>
         esc(&p.native_name),
         date(p.created)
     );
-    if let Some(name) = &p.step_name {
-        h.push_str(&format!("<p>STEP reference: {}</p>", esc(name)));
+    if p.step_sha256.is_some() {
+        h.push_str(&format!(
+            "<p>STEP reference: {}</p>",
+            esc(p.step_name.as_deref().unwrap_or("step.step"))
+        ));
     }
     if let Ok(bytes) =
         tokio::fs::read(st.data_dir.join(format!("pairs/{}/preview.png", p.id))).await
