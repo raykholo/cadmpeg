@@ -229,7 +229,7 @@ pub(super) fn offer_html(action: &str, state: OfferState) -> String {
         String::new()
     };
     format!(
-        r#"<section id="volunteer-offer" class="card offer"><h2>Want to help more?</h2><p id="volunteer-message" role="status">{}</p><div class="offer-actions"><a href="https://dutchman-cad.github.io/fixtures/">See what it involves</a>{button}</div></section>"#,
+        r#"<section id="volunteer-offer" class="card offer"><h2>Want to help more?</h2><p id="volunteer-message" role="status">{}</p><div class="offer-actions"><a href="https://dutchmancad.xyz/fixtures/">See what it involves</a>{button}</div></section>"#,
         esc(state.message())
     )
 }
