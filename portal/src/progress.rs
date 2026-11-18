@@ -350,7 +350,10 @@ async fn worker_download(
     {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }
-    crate::pairs::download(&st, id, &file).await
+    Ok(match crate::pairs::download(&st, id, &file).await {
+        Ok(response) => response,
+        Err(error) => error.into_response(),
+    })
 }
 async fn body(req: Request) -> Result<axum::body::Bytes, AppError> {
     to_bytes(req.into_body(), MAX_BODY)
