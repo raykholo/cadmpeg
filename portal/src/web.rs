@@ -658,6 +658,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}/file/{uid}/{ext}", get(admin_file_export))
         .merge(crate::intercom::routes())
         .merge(crate::pairs::routes())
+        .merge(crate::progress::routes())
         .merge(crate::reports::routes())
         .layer(DefaultBodyLimit::max(MAX_CAD_BYTES + 1024 * 1024))
         .with_state(state)
@@ -838,6 +839,12 @@ async fn signin(
     }
     if path == "/owner" || path.starts_with("/owner/") {
         return crate::pairs::owner_gate(State(st), req, next).await;
+    }
+    if path.starts_with("/api/check/progress/") {
+        if !large {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return next.run(req).await;
     }
     if path.starts_with("/api/check/") {
         if large {

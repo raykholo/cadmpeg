@@ -150,6 +150,18 @@ pub fn open(path: &Path) -> Res<Connection> {
           sha256 TEXT NOT NULL, size INTEGER NOT NULL,
           PRIMARY KEY(pair_id, role, seq));"
     ).map_err(e)?;
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS progress_tokens(
+        pair_id INTEGER PRIMARY KEY REFERENCES pairs(id) ON DELETE CASCADE,
+        token TEXT NOT NULL UNIQUE);
+        CREATE TABLE IF NOT EXISTS progress_snapshots(
+        id INTEGER PRIMARY KEY, pair_id INTEGER NOT NULL REFERENCES pairs(id) ON DELETE CASCADE,
+        stored_at INTEGER NOT NULL, snapshot TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS progress_pair ON progress_snapshots(pair_id,id);
+        CREATE TABLE IF NOT EXISTS progress_loss_links(
+        code TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL);",
+    )
+    .map_err(e)?;
     let has_note_of = c
         .prepare("SELECT 1 FROM pragma_table_info('pairs') WHERE name='note_of'")
         .and_then(|mut s| s.exists([]))
@@ -1690,4 +1702,132 @@ mod pair_format_tests {
             .exists([])
             .unwrap());
     }
+}
+
+/// Progress intake includes identified Discord submissions and portal volunteers, never tests.
+#[derive(Debug)]
+pub struct ProgressPair {
+    pub id: i64,
+    pub sha256: String,
+    pub native_name: String,
+    pub native_ext: String,
+    pub step_name: Option<String>,
+    pub step_sha256: Option<String>,
+    pub created: i64,
+    pub discord_user_id: Option<String>,
+}
+pub fn progress_pairs(c: &Connection) -> Res<Vec<ProgressPair>> {
+    let mut s = c.prepare("SELECT p.id,p.native_sha256,COALESCE(p.native_name,'native.'||p.native_ext),p.native_ext,p.step_name,p.step_sha256,p.created,COALESCE(p.discord_user_id,v.discord_user_id) FROM pairs p LEFT JOIN volunteers v ON v.id=p.volunteer_id WHERE p.is_test=0 AND (p.discord_user_id IS NOT NULL OR p.volunteer_id IS NOT NULL) ORDER BY p.id").map_err(e)?;
+    let rows = s
+        .query_map([], |r| {
+            Ok(ProgressPair {
+                id: r.get(0)?,
+                sha256: r.get(1)?,
+                native_name: r.get(2)?,
+                native_ext: r.get(3)?,
+                step_name: r.get(4)?,
+                step_sha256: r.get(5)?,
+                created: r.get(6)?,
+                discord_user_id: r.get(7)?,
+            })
+        })
+        .map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+pub fn progress_snapshots(c: &Connection, pair: i64) -> Res<Vec<String>> {
+    let mut s = c
+        .prepare("SELECT snapshot FROM progress_snapshots WHERE pair_id=?1 ORDER BY id")
+        .map_err(e)?;
+    let rows = s.query_map([pair], |r| r.get(0)).map_err(e)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(e)
+}
+/// One SQL statement makes consecutive deduplication atomic, even across portal processes.
+pub fn progress_store(c: &Connection, pair: i64, snapshot: &str) -> Res<bool> {
+    c.execute("INSERT INTO progress_snapshots(pair_id,stored_at,snapshot) SELECT ?1,?2,?3 WHERE COALESCE((SELECT snapshot FROM progress_snapshots WHERE pair_id=?1 ORDER BY id DESC LIMIT 1),'') != ?3", params![pair,now(),snapshot]).map(|n| n != 0).map_err(e)
+}
+pub fn progress_token(c: &Connection, pair: i64) -> Res<String> {
+    use base64::Engine;
+    use rand::RngCore;
+    if let Some(token) = c
+        .query_row(
+            "SELECT token FROM progress_tokens WHERE pair_id=?1",
+            [pair],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(e)?
+    {
+        return Ok(token);
+    }
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng
+        .try_fill_bytes(&mut bytes)
+        .map_err(|_| "token randomness unavailable".to_string())?;
+    let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    c.execute(
+        "INSERT INTO progress_tokens(pair_id,token) VALUES(?1,?2) ON CONFLICT(pair_id) DO NOTHING",
+        params![pair, token],
+    )
+    .map_err(e)?;
+    c.query_row(
+        "SELECT token FROM progress_tokens WHERE pair_id=?1",
+        [pair],
+        |r| r.get(0),
+    )
+    .map_err(e)
+}
+pub fn progress_token_pair(c: &Connection, token: &str) -> Res<Option<i64>> {
+    use subtle::ConstantTimeEq;
+    if token.len() != 43 {
+        return Ok(None);
+    }
+    let mut s = c
+        .prepare("SELECT pair_id,token FROM progress_tokens")
+        .map_err(e)?;
+    let rows = s
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        .map_err(e)?;
+    let mut found = None;
+    for row in rows {
+        let (id, stored) = row.map_err(e)?;
+        if bool::from(stored.as_bytes().ct_eq(token.as_bytes())) {
+            found = Some(id);
+        }
+    }
+    Ok(found)
+}
+pub fn progress_loss_links(
+    c: &Connection,
+) -> Res<std::collections::BTreeMap<String, crate::progress::LossLink>> {
+    let mut s = c
+        .prepare("SELECT code,title,url FROM progress_loss_links ORDER BY code")
+        .map_err(e)?;
+    let rows = s
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                crate::progress::LossLink {
+                    title: r.get(1)?,
+                    url: r.get(2)?,
+                },
+            ))
+        })
+        .map_err(e)?;
+    rows.collect::<Result<_, _>>().map_err(e)
+}
+pub fn progress_replace_links(
+    c: &mut Connection,
+    links: &std::collections::BTreeMap<String, crate::progress::LossLink>,
+) -> Res<()> {
+    let tx = c.transaction().map_err(e)?;
+    tx.execute("DELETE FROM progress_loss_links", [])
+        .map_err(e)?;
+    for (code, link) in links {
+        tx.execute(
+            "INSERT INTO progress_loss_links(code,title,url) VALUES(?1,?2,?3)",
+            params![code, link.title, link.url],
+        )
+        .map_err(e)?;
+    }
+    tx.commit().map_err(e)
 }
