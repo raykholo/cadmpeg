@@ -46,7 +46,16 @@ impl Gh for RealGh {
             .kill_on_drop(true);
         let out = tokio::time::timeout(GH_CALL_LIMIT, cmd.output())
             .await
-            .map_err(|_| Error::Retry("gh timeout"))??;
+            .map_err(|_| Error::Retry("gh timeout"))?
+            .map_err(|e| {
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    let path = env::var("PATH").unwrap_or_default();
+                    eprintln!("fixture-check: gh is not on PATH ({path}); set PATH in the unit");
+                } else {
+                    eprintln!("fixture-check: could not start gh: {e}");
+                }
+                Error::Retry("gh")
+            })?;
         if !out.status.success() {
             let message = String::from_utf8_lossy(&out.stderr);
             let line: String = message
@@ -323,10 +332,13 @@ struct Wire {
 /// Check `result.json` and the files next to it against the request.
 fn verify(req: &Request<'_>, dir: &Path) -> Result<Checked> {
     let path = dir.join("result.json");
-    if fs::metadata(&path)?.len() > RESULT_CAP {
+    let size = fs::metadata(&path)
+        .map_err(io_at("reading the run's result", &path))?
+        .len();
+    if size > RESULT_CAP {
         return Err(Error::Retry("result size"));
     }
-    let result = json_of(&fs::read(&path)?)?;
+    let result = json_of(&fs::read(&path).map_err(io_at("reading the run's result", &path))?)?;
     let same = |value: &Value, expected: &str| {
         value
             .as_str()
@@ -473,7 +485,7 @@ async fn run_on_github<G: Gh, C: Clock>(
     gh.run(&dispatch).await?;
     let run = wait_for_run(gh, clock, id, rid, req.limit).await?;
     let dir = work.join("result");
-    fs::create_dir_all(&dir)?;
+    fs::create_dir_all(&dir).map_err(io_at("creating the result folder", &dir))?;
     gh.run(&args(&[
         "run",
         "download",

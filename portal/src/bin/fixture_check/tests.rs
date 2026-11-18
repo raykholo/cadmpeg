@@ -1181,3 +1181,13 @@ fn the_vm_checker_hands_cc0_pairs_to_the_public_runner_and_keeps_private_ones() 
     assert!(!hands_to_public(&pair("cc0", true)));
     assert!(!hands_to_public(&pair("", false)));
 }
+
+// The public worker runs `gh` from a user unit, whose default PATH misses ~/.local/bin; without
+// the unit's own PATH every claimed pair failed as a bare "io".
+#[test]
+fn public_unit_puts_user_bin_on_path() {
+    let unit = include_str!("../../../deploy/fixtures-public-check.service");
+    assert!(unit
+        .lines()
+        .any(|l| l.starts_with("Environment=PATH=") && l.contains("%h/.local/bin")));
+}

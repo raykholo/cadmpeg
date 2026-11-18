@@ -11,6 +11,8 @@ Type=oneshot
 EnvironmentFile=%h/.config/fixture-portal/public-check.env
 Environment=FIXTURE_LARGE_CHECK_TOKEN_FILE=%h/.config/fixture-portal/large-check.token
 Environment=FIXTURE_CHECK_SCRATCH=%t/fixtures-public-check
+# gh is installed per user (~/.local/bin); a user unit's default PATH is only /usr/local/bin:/usr/bin.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 RuntimeDirectory=fixtures-public-check
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
