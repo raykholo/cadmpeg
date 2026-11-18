@@ -460,6 +460,7 @@ FIXTURE_SOLIDCRAFT_CLI=/absolute/path/to/matching/solidcraft-cli
 FIXTURE_CHECK_TIMEOUT_SECS=3600
 ENV
 chmod 600 ~/.config/fixture-portal/large-check.env
+install -Dm755 portal/deploy/fixtures-once ~/.local/lib/fixtures-large/fixtures-once
 cp portal/deploy/fixtures-large-check.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now fixtures-large-check.timer
@@ -536,6 +537,7 @@ cat > ~/.config/fixture-portal/public-check.env <<'ENV'
 FIXTURE_CHECK_URL=https://fixtures.<tailnet>.ts.net:8443
 ENV
 chmod 600 ~/.config/fixture-portal/public-check.env
+install -Dm755 portal/deploy/fixtures-once ~/.local/lib/fixtures-large/fixtures-once
 cp portal/deploy/fixtures-public-check.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now fixtures-public-check.timer

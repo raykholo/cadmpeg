@@ -1191,3 +1191,18 @@ fn public_unit_puts_user_bin_on_path() {
         .lines()
         .any(|l| l.starts_with("Environment=PATH=") && l.contains("%h/.local/bin")));
 }
+
+// A timer start that lands while the previous check still runs must be a clean skip, not a failure
+// (a bare `flock -n` exits 1 and alerts).
+#[test]
+fn worker_units_skip_cleanly_when_a_run_is_going() {
+    for unit in [
+        include_str!("../../../deploy/fixtures-large-check.service"),
+        include_str!("../../../deploy/fixtures-public-check.service"),
+    ] {
+        let start = unit.lines().find(|l| l.starts_with("ExecStart=")).unwrap_or("");
+        assert!(start.starts_with("ExecStart=%h/.local/lib/fixtures-large/fixtures-once "));
+    }
+    let once = include_str!("../../../deploy/fixtures-once");
+    assert!(once.contains("flock -n -E 75") && once.contains("skipped: previous run still going"));
+}

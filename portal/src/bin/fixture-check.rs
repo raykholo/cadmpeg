@@ -50,7 +50,7 @@ impl From<reqwest::Error> for Error {
     }
 }
 /// An io error with what was being done and on which path, logged before it becomes a retry.
-fn io_at(what: &'static str, path: &Path) -> impl FnOnce(std::io::Error) -> Error + '_ {
+fn io_at<'a>(what: &'static str, path: &'a Path) -> impl FnOnce(std::io::Error) -> Error + 'a {
     move |e| {
         eprintln!("fixture-check: io error: {what} {}: {e}", path.display());
         Error::Retry("io")

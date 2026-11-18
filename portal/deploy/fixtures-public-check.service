@@ -16,7 +16,7 @@ Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 RuntimeDirectory=fixtures-public-check
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
-ExecStart=/usr/bin/flock -n %t/fixtures-public-check/lock %h/.local/lib/fixtures-large/fixture-check --public
+ExecStart=%h/.local/lib/fixtures-large/fixtures-once %t/fixtures-public-check/lock %h/.local/lib/fixtures-large/fixture-check --public
 ExecStopPost=-/usr/bin/flock -n %t/fixtures-public-check/lock /usr/bin/find %t/fixtures-public-check -mindepth 1 -maxdepth 1 -type d -name fixture-check-* -exec /usr/bin/rm -rf -- {} +
 # One run waits for GitHub for up to four hours.
 TimeoutStartSec=5h
