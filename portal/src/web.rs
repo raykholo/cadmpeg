@@ -14725,7 +14725,33 @@ mod tests {
         assert_eq!(db::redos_for(&c, v.id).unwrap().len(), 2);
     }
     fn progress_fixture() -> serde_json::Value {
-        serde_json::json!({"schema":"dutchman.submission-progress/1","submission":1,"sha256":"a".repeat(64),"measured_at":"2026-11-18T23:30:00Z","trigger":"nightly","dutchman":{"version":"0.2.11","commit":"0475e435","released":false},"solidcraft":"0.44.1","steps":{"opens":{"ok":false},"converts":{"ok":true,"mode":"partial_history"},"step_match":{"status":"not_checked","has_step":true},"placements":{"placed":1,"total":29,"assumed":0},"history":{"mapped":4,"rebuilt":0,"total":4}},"features":[{"ordinal":1,"name":"Split 1","kind":"split_body","status":"blocked","reason":"Not supported yet","loss_codes":["fusion/history.profile-native"]},{"ordinal":2,"name":"Split 2","kind":"split_body","status":"geometry","reason":"Geometry only","loss_codes":[]},{"ordinal":3,"name":"Remove 1","kind":"remove_body","status":"blocked","reason":"Not supported yet","loss_codes":[]}],"losses":[{"code":"fusion/history.profile-native","count":1}]})
+        serde_json::json!({"schema":"dutchman.submission-progress/1","submission":1,"sha256":"a".repeat(64),"measured_at":"2026-11-18T23:30:00Z","trigger":"nightly","dutchman":{"version":"0.2.11","commit":"0475e435","released":false},"solidcraft":"0.44.1","steps":{"opens":{"ok":false},"converts":{"ok":true,"mode":"partial_history"},"step_match":{"status":"partial","has_step":true},"placements":{"placed":1,"total":29,"assumed":0},"history":{"mapped":4,"rebuilt":0,"total":4}},"features":[{"ordinal":1,"name":"Split 1","kind":"split_body","status":"blocked","reason":"Not supported yet","loss_codes":["fusion/history.profile-native"]},{"ordinal":2,"name":"Split 2","kind":"split_body","status":"geometry","reason":"Geometry only","loss_codes":[]},{"ordinal":3,"name":"Remove 1","kind":"remove_body","status":"blocked","reason":"Not supported yet","loss_codes":[]}],"losses":[{"code":"fusion/history.profile-native","count":1}]})
+    }
+
+    #[tokio::test]
+    async fn progress_snapshot_agrees_with_step_attached_later() {
+        let mut st = bot_state(Some("bot-secret"));
+        Arc::get_mut(&mut st).unwrap().large_check_token = Some("worker-secret".into());
+        st.conn().unwrap().execute("INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,native_name,created,updated) VALUES(1,'12345678901234567','discord','Fusion','f3d',?1,3,'Design.f3d',0,0)", ["a".repeat(64)]).unwrap();
+        let mut v = progress_fixture();
+        v["steps"]["step_match"]["has_step"] = serde_json::json!(false);
+        v["steps"]["step_match"]["status"] = serde_json::json!("not_checked");
+        assert_eq!(bot_call(&st, "/api/check/progress/1", Some("worker-secret"), Some(&v.to_string())).await.status(), StatusCode::NO_CONTENT);
+        // Attach a STEP to the existing pair, as the attach path does.
+        st.conn().unwrap().execute("UPDATE pairs SET step_sha256=?1, step_size=3, step_name='Design.step', updated=1 WHERE id=1", ["b".repeat(64)]).unwrap();
+        let pairs = pair_json(bot_call(&st, "/api/check/progress/pairs", Some("worker-secret"), None).await).await;
+        assert_eq!(pairs["pairs"][0]["has_step"], true);
+        assert_eq!(pairs["pairs"][0]["step_sha256"], "b".repeat(64));
+        let response = bot_call(&st, "/api/check/progress/1", Some("worker-secret"), Some(&v.to_string())).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(pair_json(response).await, serde_json::json!({"error":format!("step mismatch: pair has a STEP (sha {}) but snapshot has_step=false", "b".repeat(64))}));
+        v["steps"]["step_match"]["has_step"] = serde_json::json!(true);
+        let response = bot_call(&st, "/api/check/progress/1", Some("worker-secret"), Some(&v.to_string())).await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert!(pair_json(response).await["error"].as_str().unwrap().contains("not_checked"));
+        let cards = pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(cards["cards"][0]["has_step"], true);
+        assert_eq!(db::progress_snapshots(&st.conn().unwrap(), 1).unwrap().len(), 1);
     }
 
     fn progress_rebuilt_fixture() -> serde_json::Value {

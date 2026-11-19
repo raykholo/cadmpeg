@@ -479,6 +479,18 @@ async fn store(State(st): State<Arc<AppState>>, Path(id): Path<i64>, req: Reques
             "sha256 differs from pair",
         ));
     }
+    let has_step = p.step_sha256.is_some();
+    if s.steps.step_match.has_step != has_step
+        || (has_step && s.steps.step_match.status == "not_checked")
+    {
+        let reason = if let Some(sha) = &p.step_sha256 {
+            format!("step mismatch: pair has a STEP (sha {sha}) but snapshot {}",
+                if !s.steps.step_match.has_step { "has_step=false" } else { "step_match.status=not_checked" })
+        } else {
+            "step mismatch: pair has no STEP but snapshot has_step=true".into()
+        };
+        return Ok(worker_error(StatusCode::CONFLICT, &reason));
+    }
     let canonical = serde_json::to_string(&s).map_err(|_| bad("invalid snapshot"))?;
     db::progress_store(&c, id, &canonical)?;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -533,7 +545,7 @@ async fn bot(State(st): State<Arc<AppState>>) -> R {
         let latest_change = latest
             .zip(history.iter().rev().nth(1))
             .and_then(|(new, old)| changes(Some(old), new).first().cloned());
-        cards.push(json!({"pair":p.id,"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::base_url().trim_end_matches('/')),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"now":now,"latest_change":latest_change}));
+        cards.push(json!({"pair":p.id,"has_step":p.step_sha256.is_some(),"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::base_url().trim_end_matches('/')),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"now":now,"latest_change":latest_change}));
     }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
