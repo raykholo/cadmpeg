@@ -103,6 +103,17 @@ test("snapshot auth, field errors, has_step conflict, duplicate history and even
   await call("/api/progress/snapshot", "POST", value, "push");
   result = await (await call("/api/progress/cards")).json();
   assert.match(result.cards[0].latest_change, /1 more/);
+  // A third snapshot: the card compares only the newest two, so it says "2 more", not "3 more".
+  const third = structuredClone(value);
+  third.snapshot.steps.history.rebuilt = 110;
+  third.snapshot.features.push(
+    { ...third.snapshot.features[0], ordinal: 3 },
+    { ...third.snapshot.features[0], ordinal: 4 },
+  );
+  await call("/api/progress/snapshot", "POST", third, "push");
+  const after = await (await call("/api/progress/cards")).json();
+  assert.match(after.cards[0].latest_change, /2 more/);
+  assert.equal(after.cards[0].steps.history[0], 110);
   assert.deepEqual(
     result.events.map((e) => e.milestone),
     ["history50"],
