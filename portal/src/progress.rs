@@ -309,10 +309,18 @@ fn iso_time(s: &str) -> bool {
         false
     }
 }
+/// Assumed placements count as unconfirmed until the STEP check verifies the shape.
+fn unconfirmed(s: &Snapshot) -> u32 {
+    match &s.steps.placements {
+        Some(p) if s.steps.step_match.status != "verified" => p.assumed,
+        _ => 0,
+    }
+}
 fn placements_complete(s: &Snapshot) -> bool {
-    s.steps.placements.as_ref().is_some_and(|p| {
-        p.placed == p.total && (p.assumed == 0 || s.steps.step_match.status == "verified")
-    })
+    s.steps
+        .placements
+        .as_ref()
+        .is_some_and(|p| p.placed == p.total && unconfirmed(s) == 0)
 }
 pub fn milestones(s: &Snapshot) -> Vec<&'static str> {
     let mut out = Vec::new();
@@ -548,7 +556,7 @@ async fn bot(State(st): State<Arc<AppState>>) -> R {
         let history = snapshots(&c, p.id)?;
         let latest = history.last();
         let steps = if let Some(s) = latest {
-            json!({"received":true,"opens":s.steps.opens.ok,"step_match":s.steps.step_match.status,"placed":s.steps.placements.as_ref().map(|p|[p.placed.saturating_sub(p.assumed),p.total]),"assumed":s.steps.placements.as_ref().map_or(0,|p|p.assumed),"history":[s.steps.history.rebuilt,s.steps.history.total],"released":if s.dutchman.released {Some(&s.dutchman.version)}else{None}})
+            json!({"received":true,"opens":s.steps.opens.ok,"step_match":s.steps.step_match.status,"placed":s.steps.placements.as_ref().map(|p|[p.placed.saturating_sub(unconfirmed(s)),p.total]),"assumed":unconfirmed(s),"history":[s.steps.history.rebuilt,s.steps.history.total],"released":if s.dutchman.released {Some(&s.dutchman.version)}else{None}})
         } else {
             json!({"received":true})
         };
@@ -604,12 +612,13 @@ async fn private_page(
     if let Some(s) = history.last() {
         h.push_str(&format!("<li>{} Opens in Dutchman</li><li>{} Shape matches your STEP <span class=\"muted\">({})</span></li>",if s.steps.opens.ok {"✅"}else{"❌"},if s.steps.step_match.status=="verified" {"✅"}else{"🟡"},esc(&s.steps.step_match.status)));
         if let Some(p) = &s.steps.placements {
-            if p.assumed > 0 {
+            let assumed = unconfirmed(s);
+            if assumed > 0 {
                 h.push_str(&format!(
                     "<li>🔄 {} of {} parts confirmed in place, {} assumed</li>",
-                    p.placed.saturating_sub(p.assumed),
+                    p.placed.saturating_sub(assumed),
                     p.total,
-                    p.assumed
+                    assumed
                 ));
             } else {
                 h.push_str(&format!(
