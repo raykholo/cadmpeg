@@ -63,6 +63,7 @@ const USAGE: &str = "usage: fixture-portal <command>
   delete-upload ID        remove an upload and its file (a test, or one sent by mistake)
   pair-note-of ID TARGET  attach a submission as a note to another from the same person
   mark-test-pair ID       mark one of our own test pairs, so its card says it is not a submission
+  requeue-large ID        give a pair the large-file worker stopped (time, memory, output, or tool limit) another run
   previews                make previews for stored pairs that have none, from the thumbnail their file carries
   mark-test-bundle ID     hide an internal test bundle and its pairs from the owner dashboard
   intercom list           threads with trusted volunteers, unread counts
@@ -822,6 +823,26 @@ async fn run() -> Result<(), String> {
             let note = pairs::pair_note_of(&mut conn, id, target)?;
             println!("pair {id} attached to {target} as note {note}");
             Ok(())
+        }
+        "requeue-large" => {
+            let id: i64 = args
+                .get(1)
+                .and_then(|s| s.parse().ok())
+                .ok_or("give a pair number")?;
+            let changed = conn
+                .execute(
+                    "UPDATE pairs SET status='large',reason=NULL,large_claimed_until=NULL,large_claims=NULL,stopped_step=NULL,stopped_why=NULL,checked_on=NULL,updated=?2 WHERE id=?1 AND status='fail' AND is_test=0 AND stopped_why IS NOT NULL",
+                    rusqlite::params![id, db::now()],
+                )
+                .map_err(|e| e.to_string())?;
+            if changed == 1 {
+                println!("pair #{id} is queued for the large-file worker again");
+                Ok(())
+            } else {
+                Err(format!(
+                    "pair #{id} isn't a pair the large-file worker stopped"
+                ))
+            }
         }
         "mark-test-pair" => {
             let id: i64 = args
