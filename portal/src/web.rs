@@ -15351,6 +15351,24 @@ mod tests {
             s.steps.history.rebuilt = rebuilt;
             assert_eq!(milestones(&s), expected);
         }
+        let mut assumed = old.clone();
+        assumed.steps.placements.as_mut().unwrap().placed = 29;
+        assumed.steps.placements.as_mut().unwrap().assumed = 21;
+        assert!(!milestones(&assumed).contains(&"placed"));
+        assert!(!changes(Some(&old), &assumed)
+            .iter()
+            .any(|s| s.contains("parts placed")));
+        let mut confirmed = assumed.clone();
+        confirmed.steps.placements.as_mut().unwrap().assumed = 0;
+        assert!(milestones(&confirmed).contains(&"placed"));
+        assert_eq!(changes(Some(&assumed), &confirmed), ["All 29 parts placed"]);
+        assert!(changes(Some(&confirmed), &confirmed).is_empty());
+        let mut verified = assumed.clone();
+        verified.steps.step_match.status = "verified".into();
+        assert!(milestones(&verified).contains(&"placed"));
+        assert!(changes(Some(&assumed), &verified).contains(&"All 29 parts placed".into()));
+        verified.steps.placements.as_mut().unwrap().placed = 28;
+        assert!(!milestones(&verified).contains(&"placed"));
         let mut single = next.clone();
         single.steps.placements = None;
         assert!(!milestones(&single).contains(&"placed"));
@@ -15443,7 +15461,8 @@ mod tests {
         let again =
             pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
         assert_eq!(again, cards);
-        let v = progress_fixture();
+        let mut v = progress_fixture();
+        v["steps"]["placements"] = serde_json::json!({"placed":29,"total":29,"assumed":21});
         for _ in 0..2 {
             assert_eq!(
                 bot_call(
@@ -15463,6 +15482,17 @@ mod tests {
                 .len(),
             1
         );
+        let cards =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(
+            cards["cards"][0]["steps"]["placed"],
+            serde_json::json!([8, 29])
+        );
+        assert_eq!(cards["cards"][0]["steps"]["assumed"], 21);
+        assert!(!cards["cards"][0]["milestones"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("placed")));
         let mut bad = v.clone();
         bad["schema"] = serde_json::json!("bad");
         let response = bot_call(
@@ -15606,6 +15636,8 @@ mod tests {
                 .to_vec(),
         )
         .unwrap();
+        assert!(html.contains("<li>🔄 8 of 29 parts confirmed in place, 21 assumed</li>"));
+        assert!(!html.contains("✅ Every part placed"));
         assert!(html.contains("Track support"));
         assert!(!html.contains("tailb5574c"));
         assert!(html.contains("data:image/png;base64,"));
