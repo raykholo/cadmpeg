@@ -149,11 +149,22 @@ export default {
             "SELECT * FROM registrations ORDER BY kind,key,discord_user_id",
           ),
         );
+        // One query for every card's last two snapshots (all a card needs: latest and the one
+        // before it), instead of one query per card loading its whole history.
+        const recent = new Map();
+        for (const s of await rows(
+          db.prepare(
+            "SELECT card,json FROM (SELECT card,json,id,ROW_NUMBER() OVER (PARTITION BY card ORDER BY id DESC) AS n FROM snapshots) WHERE n<=2 ORDER BY card,id",
+          ),
+        )) {
+          if (!recent.has(s.card)) recent.set(s.card, []);
+          recent.get(s.card).push(JSON.parse(s.json));
+        }
         const cards = [],
           projects = [];
         for (const r of regs)
           (r.kind === "pair" ? cards : projects).push(
-            card(r, await history(db, `${r.kind}:${r.key}`)),
+            card(r, recent.get(`${r.kind}:${r.key}`) ?? []),
           );
         const events = (
           await rows(
