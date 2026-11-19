@@ -4,6 +4,7 @@ compatibility_date = "2026-11-01"
 routes = [
   { pattern = "fixtures.dutchmancad.xyz", custom_domain = true },
   { pattern = "portal.dutchmancad.xyz", custom_domain = true },
+  { pattern = "progress.dutchmancad.xyz", custom_domain = true },
 ]
 
 [[d1_databases]]

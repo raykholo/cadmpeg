@@ -564,7 +564,7 @@ async fn bot(State(st): State<Arc<AppState>>) -> R {
         let latest_change = latest
             .zip(history.iter().rev().nth(1))
             .and_then(|(new, old)| changes(Some(old), new).first().cloned());
-        cards.push(json!({"pair":p.id,"has_step":p.step_sha256.is_some(),"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::base_url().trim_end_matches('/')),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"now":now,"latest_change":latest_change}));
+        cards.push(json!({"pair":p.id,"has_step":p.step_sha256.is_some(),"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::progress_base_url()),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"now":now,"latest_change":latest_change}));
     }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],

@@ -149,7 +149,7 @@ export function card(reg, history) {
     kind = reg.kind;
   const common = {
     discord_user_id: reg.discord_user_id,
-    url: `https://fixtures.dutchmancad.xyz/s/${reg.token}`,
+    url: `https://progress.dutchmancad.xyz/s/${reg.token}`,
     measured_at: s?.measured_at ?? null,
     milestones: milestones(kind, s),
     now: s ? (changes(kind, null, s)[0] ?? null) : null,

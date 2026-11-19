@@ -16043,7 +16043,7 @@ mod tests {
         );
         assert!(cards["cards"][0]["measured_at"].is_null());
         let url = cards["cards"][0]["url"].as_str().unwrap();
-        assert!(url.starts_with(&format!("{}/s/", crate::base_url())));
+        assert!(url.starts_with(&format!("{}/s/", crate::progress_base_url())));
         assert!(!cards.to_string().contains("tailb5574c"));
         let path = format!("/s/{}", url.rsplit('/').next().unwrap());
         assert_eq!(path.len(), 46);

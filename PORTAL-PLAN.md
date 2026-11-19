@@ -10,7 +10,7 @@ one recipe step at a time, upload, instant automatic check, ask for help in plac
 So: a small self-hosted app on Ray's own box. CAD files never leave it.
 
 ## Shape
-- **Link = identity.** `https://fixtures.dutchmancad.xyz/v/<token>`; Ray mints one per volunteer with a CLI
+- **Link = identity.** `https://portal.dutchmancad.xyz/v/<token>`; Ray mints one per volunteer with a CLI
   (`fixture-portal invite <handle>`). No accounts, no passwords. Revocable.
 - **Step 0: the card.** App + exact version, OS, licence type, CC0 tick, optional credit name.
   Nothing uploads before CC0 is ticked.
@@ -50,7 +50,7 @@ same result, no duplicate data.)
 Stack: Rust (axum + server-rendered HTML, no JS framework), SQLite, files on disk.
 
 ## Needs Ray
-- **Hosting (updated 2026-11-18):** Public links use `https://fixtures.dutchmancad.xyz`,
+- **Hosting (updated 2026-11-18):** Public links use `https://portal.dutchmancad.xyz`,
   configured with `FH_BASE_URL`. A Cloudflare Worker proxies to the Tailscale Funnel origin;
   see `portal/DEPLOY.md` for the origin and private admin port.
 - **AI helper spend:** an Anthropic API key with a monthly cap, or no live AI (questions only go to the queue).

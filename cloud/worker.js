@@ -1,4 +1,4 @@
-// fixtures.dutchmancad.xyz and its alias portal.dutchmancad.xyz → the fixtures portal (Tailscale Funnel origin). Users only ever see the .xyz name.
+// portal.dutchmancad.xyz (and progress.* misses; fixtures.* is the old name) → the fixtures portal (Tailscale Funnel origin). Users only ever see the .xyz name.
 const ORIGIN = "https://fixtures.tailb5574c.ts.net";
 export default {
   async fetch(req) {

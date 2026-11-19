@@ -11,7 +11,7 @@ function setup(t) {
     DB,
     call: (path, method = "GET", value, secret = "read") =>
       worker.fetch(
-        new Request("https://portal.dutchmancad.xyz" + path, {
+        new Request((path.startsWith("/s/") ? "https://progress.dutchmancad.xyz" : "https://portal.dutchmancad.xyz") + path, {
           method,
           headers: secret ? { Authorization: `Bearer ${secret}` } : {},
           ...(value === undefined ? {} : { body: JSON.stringify(value) }),
@@ -26,7 +26,7 @@ test("register idempotent; cards without snapshots and token format", async (t) 
     await call("/api/progress/register", "POST", registration)
   ).json();
   assert.match(a.token, /^[A-Za-z0-9_-]{43}$/);
-  assert.equal(a.url, `https://fixtures.dutchmancad.xyz/s/${a.token}`);
+  assert.equal(a.url, `https://progress.dutchmancad.xyz/s/${a.token}`);
   assert.deepEqual(
     await (await call("/api/progress/register", "POST", registration)).json(),
     a,
@@ -307,4 +307,19 @@ test("cards and events exclude assumed positions until all placements are confir
     total: 29,
   });
   assert.equal(result.events.filter((e) => e.milestone === "placed").length, 1);
+});
+test("old and wrong-host links move permanently; API calls are served on every host", async () => {
+  const env = {};
+  const go = async (url, method = "GET") => {
+    const r = await worker.fetch(new Request(url, { method }), env);
+    return [r.status, r.headers.get("Location")];
+  };
+  const t = "A".repeat(43);
+  assert.deepEqual(await go(`https://fixtures.dutchmancad.xyz/s/${t}?x=1`), [301, `https://progress.dutchmancad.xyz/s/${t}?x=1`]);
+  assert.deepEqual(await go(`https://fixtures.dutchmancad.xyz/v/tok`), [301, "https://portal.dutchmancad.xyz/v/tok"]);
+  assert.deepEqual(await go(`https://fixtures.dutchmancad.xyz/drawings/F01a.pdf`), [301, "https://portal.dutchmancad.xyz/drawings/F01a.pdf"]);
+  assert.deepEqual(await go(`https://portal.dutchmancad.xyz/s/${t}`), [301, `https://progress.dutchmancad.xyz/s/${t}`]);
+  assert.deepEqual(await go(`https://progress.dutchmancad.xyz/me`), [301, "https://portal.dutchmancad.xyz/me"]);
+  const api = await worker.fetch(new Request("https://fixtures.dutchmancad.xyz/api/progress/cards"), env);
+  assert.equal(api.status, 401);
 });

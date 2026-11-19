@@ -2,7 +2,23 @@ import proxy from "../worker.js";
 import { bounded, iso, validateSnapshot, validateLinks } from "./validation.js";
 import { card, crossings } from "./progress.js";
 import { render } from "./render.js";
-const BASE = "https://fixtures.dutchmancad.xyz";
+// Progress pages live on their own host; the volunteer portal keeps portal.*. The old
+// fixtures.* name answered for both, so its GET links are moved permanently to the right one.
+export const PROGRESS_HOST = "progress.dutchmancad.xyz";
+export const PORTAL_HOST = "portal.dutchmancad.xyz";
+const LEGACY_HOST = "fixtures.dutchmancad.xyz";
+const BASE = `https://${PROGRESS_HOST}`;
+// A GET or HEAD for a page on the wrong host: where it belongs now, or null to serve it here.
+function moved(u, method) {
+  if (method !== "GET" && method !== "HEAD") return null;
+  const progress = u.pathname.startsWith("/s/");
+  if (u.pathname.startsWith("/api/")) return null;
+  const want = progress ? PROGRESS_HOST : PORTAL_HOST;
+  if (u.hostname === want) return null;
+  if (u.hostname !== LEGACY_HOST && u.hostname !== PROGRESS_HOST && u.hostname !== PORTAL_HOST)
+    return null;
+  return `https://${want}${u.pathname}${u.search}`;
+}
 const privacy = {
   "X-Robots-Tag": "noindex, nofollow",
   "Cache-Control": "private, no-store",
@@ -86,6 +102,8 @@ export default {
   async fetch(req, env) {
     const u = new URL(req.url),
       path = u.pathname;
+    const to = moved(u, req.method);
+    if (to) return Response.redirect(to, 301);
     if (path.startsWith("/s/")) {
       // Tokens the cloud does not hold go to the home portal unchanged: it
       // still serves cards issued before the move, and 404s everything else.
