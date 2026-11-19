@@ -1,0 +1,13 @@
+[Unit]
+Description=Check and install the large-file worker's staged cadmpeg candidate
+
+[Service]
+Type=oneshot
+Environment=CADMPEG_BIN_DIR=%h/.local/lib/fixtures-large
+StateDirectory=cadmpeg-update-large
+ExecStart=/bin/bash %h/Documents/cad-fixture-recipes-creo/portal/deploy/cadmpeg-update.sh %h/.local/state/cadmpeg-update-large/candidate
+ExecStartPost=/bin/sh -c 'if [ -e %h/.local/state/cadmpeg-update-large/recheck ]; then systemctl --user start --no-block fixtures-large-check.service && rm -f %h/.local/state/cadmpeg-update-large/recheck; fi'
+TimeoutStartSec=2h
+Nice=10
+MemoryMax=1500M
+NoNewPrivileges=yes
