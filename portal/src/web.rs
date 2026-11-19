@@ -15188,7 +15188,13 @@ mod tests {
         let wrong = bot_call(&st, &format!("/s/{}", "z".repeat(43)), None, None).await;
         let unknown = bot_call(&st, "/unknown-progress-route", None, None).await;
         assert_eq!(wrong.status(), unknown.status());
-        assert_eq!(wrong.headers(), unknown.headers());
+        // Axum materializes Content-Length: 0 for the handler's empty body,
+        // but leaves it to HTTP serialization for the router's fallback.
+        let mut wrong_headers = wrong.headers().clone();
+        let mut unknown_headers = unknown.headers().clone();
+        wrong_headers.remove(header::CONTENT_LENGTH);
+        unknown_headers.remove(header::CONTENT_LENGTH);
+        assert_eq!(wrong_headers, unknown_headers);
         assert_eq!(
             axum::body::to_bytes(wrong.into_body(), 100000)
                 .await
