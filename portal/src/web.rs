@@ -1077,10 +1077,10 @@ fn preview_tags() -> String {
     let base = crate::base_url();
     let (title, desc) = (
         "CAD Fixture Recipes",
-        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, or Onshape. Each one is checked in seconds and helps test open readers for native CAD files.",
+        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, or Onshape. Includes parts, drawings, and Fusion CAM files to test open readers for native CAD files.",
     );
     format!(
-        r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png?v=2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png?v=2"><meta name="theme-color" content="#1f6f5c">"##,
+        r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png?v=3"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png?v=3"><meta name="theme-color" content="#1f6f5c">"##,
         base = esc(&base),
     )
 }
@@ -1097,11 +1097,11 @@ async fn root(State(st): St) -> Html<String> {
         "",
         &format!(
             r#"<div class="landing"><h1>CAD Fixture Recipes</h1>
-<p class="lede">We're building open, clean-room readers for native CAD files (cadmpeg and SolidCraft). To test them we need small, known files made in the real apps: a block, a fillet, a flange, two parts with a mate, and a drawing of a part, each changing one thing at a time. Volunteers make them from short recipes, and every file helps.</p>
+<p class="lede">We're building open, clean-room readers for native CAD files (cadmpeg and SolidCraft). To test them we need small, known files made in the real apps: a block, a fillet, a flange, two parts with a mate, a drawing of a part, and a Fusion CAM setup, each changing one thing at a time. Volunteers make them from short recipes, and every file helps.</p>
 <div class="panel"><h2 style="margin-top:0">How it works</h2>{art}<ol class="howlist">
 <li><b>Get your personal link</b>: join the <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b>. The link signs you in; there's no account or password.</li>
 <li><b>Pick your app and year.</b> The portal walks you through each file, one per screen, with the recipe and a drawing. About 15 to 45 minutes, depending on how far you go; partial sets are welcome.</li>
-<li><b>Drop each file on its box.</b> It's checked in seconds and you see the result. Questions go to a chat with the team.</li>
+<li><b>Drop each file on its box.</b> Parts are checked in seconds; drawings and CAM content are checked by hand. Questions go to a chat with the team.</li>
 </ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
 {coverage}
 <div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, and Onshape, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
@@ -3066,7 +3066,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             .next()
             .filter(|w| {
                 w.len() == 4
-                    && w.chars().next().is_some_and(|c| "PSAFXED".contains(c))
+                    && w.chars().next().is_some_and(|c| "PSAFXEDM".contains(c))
                     && w[1..3].chars().all(|c| c.is_ascii_digit())
             })
             .map(str::to_string);
@@ -3095,6 +3095,9 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         }
         if steps::fusion_history(&r.id) && !b.fusion_history_intro.is_empty() {
             items.push(b.fusion_history_intro.clone());
+        }
+        if r.group == 'M' && !b.cam_intro.is_empty() {
+            items.push(b.cam_intro.clone());
         }
         if r.group == 'D' && !b.drawings_intro.is_empty() {
             items.push(b.drawings_intro.clone());
@@ -3198,7 +3201,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         }
         let mut files = vec![name.clone()];
         let mut optional = Vec::new();
-        for (field, exts) in s.companions() {
+        for (field, exts, _) in s.companions() {
             let file = format!(
                 r#"<b class="mono">{}.{}</b>"#,
                 esc(&p.fid(s)),
@@ -3225,6 +3228,20 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
                 format!(" ({} too, if you have it)", and_list(&optional))
             }
         ));
+    }
+    if s.is_cam() {
+        for (field, exts, _) in s.companions() {
+            items.push(format!(
+                "Send <b class=\"mono\">{}.{}</b> with the design{}.",
+                esc(&p.fid(s)),
+                exts[0],
+                if Step::companion_required(field) {
+                    ""
+                } else {
+                    " if you have it"
+                }
+            ));
+        }
     }
     (goal, items)
 }
@@ -3392,6 +3409,7 @@ fn step_text(p: &Progress, s: &Step) -> String {
             (_, 'A') => strip_tags(&b.asm_intro),
             (_, 'D') => strip_tags(&b.drawings_intro),
             (_, 'O') => strip_tags(&b.onshape_intro),
+            (_, 'M') => strip_tags(&b.cam_intro),
             _ => String::new(),
         };
         if !intro.is_empty() {
@@ -3668,7 +3686,7 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
         h.push_str(r#"</div><div class="tfiles">"#);
         let rec = b.recipe(r);
         let lead_in =
-            regex::Regex::new(r"^(Copy of [PSAFXED]\d\d[a-z]\.\s*|[PSAFXED]\d\d[a-z]\s*\+\s*)");
+            regex::Regex::new(r"^(Copy of [PSAFXEDM]\d\d[a-z]\.\s*|[PSAFXEDM]\d\d[a-z]\s*\+\s*)");
         for s in steps.iter().filter(|s| s.recipe == r) {
             let desc = if s.variant == 'a' {
                 // The recipe in brief, without the "Copy of P01a." / "S01a +" lead-in the tags show.
@@ -3924,6 +3942,16 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
             if redo.is_none() {
                 drop_col.push_str(&outcome_html(u, &o, &v, &s, &content));
                 done_ok = o.verdict != Verdict::Mismatch || u.kept;
+                let companions: Vec<_> = exports_of(&st, &u.stored_path)
+                    .into_iter()
+                    .map(|ext| format!("{}.{}", esc(&p.fid(&s)), ext))
+                    .collect();
+                if !companions.is_empty() {
+                    drop_col.push_str(&format!(
+                        "<p>Received with it: {}.</p>",
+                        and_list(&companions)
+                    ));
+                }
             }
         }
     }
@@ -4015,10 +4043,11 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     } else {
         s.extensions().iter().map(|e| format!(".{e}")).collect()
     };
-    // A drawing comes with exports of its sheets: they all go in one drop.
+    // Companion exports go in the same drop as the design.
     let drawing = s.is_drawing();
+    let multiple = !s.companions().is_empty();
     if !accept.is_empty() {
-        for (_, exts) in s.companions() {
+        for (_, exts, _) in s.companions() {
             accept.extend(exts.iter().map(|e| format!(".{e}")));
         }
     }
@@ -4030,20 +4059,20 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
         name = {
             let mut names = vec![esc(&p.name(&s))];
-            for (field, exts) in s.companions() {
+            for (field, exts, _) in s.companions() {
                 if Step::companion_required(field) {
                     names.push(format!("{}.{}", esc(&p.fid(&s)), exts.first().copied().unwrap_or("")));
                 }
             }
             and_list(&names)
         },
-        from = if drawing {
+        from = if drawing || s.is_cam() {
             format!("all at once, from your {} folder · checked by hand", esc(&folder))
         } else {
             format!("from your {} folder · checked in seconds", esc(&folder))
         },
-        choose = if drawing { "Choose the files" } else { "Choose the file" },
-        multi = if drawing { " multiple" } else { "" },
+        choose = if multiple { "Choose the files" } else { "Choose the file" },
+        multi = if multiple { " multiple" } else { "" },
         acc = accept.join(","),
     ));
     drop_col.push_str(&widget(
@@ -4073,7 +4102,7 @@ function extOf(f){{return f.name.toLowerCase().replace(/\.(prt|asm)\.\d+$/,".$1"
 function send(list){{if(!list||!list.length||busy)return;var files=Array.prototype.slice.call(list),f=files[0],got=[];
 if(extras.length){{f=files.filter(function(x){{return exts.indexOf(extOf(x))>=0}})[0];
 var miss=!f;extras.forEach(function(c){{var x=files.filter(function(y){{return c[1].indexOf(extOf(y))>=0}})[0];if(x)got.push([c[0],x]);else if(c[2])miss=true}});
-if(miss){{err.textContent="Drop the drawing and its exports together ("+[exts].concat(extras.map(function(c){{return c[1]}})).map(function(e){{return "."+e.join(" or .")}}).join(", ")+"): select them all, then drop or choose them.";return}}}}
+if(miss){{err.textContent="Drop the design and its exports together ("+[exts].concat(extras.map(function(c){{return c[1]}})).map(function(e){{return "."+e.join(" or .")}}).join(", ")+"): select them all, then drop or choose them.";return}}}}
 var ext=extOf(f);
 if(exts.indexOf(ext)<0){{err.textContent="This screen needs a ."+exts.join(" or .")+" file; that one is ."+ext+".";return}}
 busy=true;err.textContent="";zone.classList.add("busy");zone.querySelector(".big").textContent="Uploading and checking…";
@@ -4090,7 +4119,7 @@ return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/
         extras = serde_json::to_string(
             &s.companions()
                 .iter()
-                .map(|(field, exts)| (*field, *exts, Step::companion_required(field)))
+                .map(|(field, exts, _)| (*field, *exts, Step::companion_required(field)))
                 .collect::<Vec<_>>()
         )
         .unwrap_or_default(),
@@ -4181,7 +4210,7 @@ pub fn hex(bytes: &[u8]) -> String {
 
 pub struct Parts {
     pub file: Option<(String, Vec<u8>)>,
-    /// A drawing's exports, by form field ("pdf", "dxf").
+    /// Companion exports, by form field.
     pub extras: HashMap<String, (String, Vec<u8>)>,
     pub fields: HashMap<String, String>,
 }
@@ -4202,7 +4231,7 @@ pub async fn read_multipart(
         .map_err(|e| bad(&format!("upload failed: {e}")))?
     {
         let name = field.name().unwrap_or("").to_string();
-        if name == file_field || matches!(name.as_str(), "pdf" | "dxf") {
+        if name == file_field || matches!(name.as_str(), "pdf" | "dxf" | "tools" | "nc") {
             let fname = field.file_name().unwrap_or("").to_string();
             let data = field
                 .bytes()
@@ -4266,13 +4295,13 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
         )));
     }
     let mut extras: Vec<(String, Vec<u8>)> = Vec::new();
-    for (field, exts) in s.companions() {
+    for (field, exts, _) in s.companions() {
         let Some((xname, xbytes)) = parts.extras.remove(*field) else {
             if !Step::companion_required(field) {
                 continue;
             }
             return Err(bad(&format!(
-                "Send the drawing's .{} export with it: select all the files together.",
+                "Send the .{} export with it: select all the files together.",
                 exts.join(" or .")
             )));
         };
@@ -4284,7 +4313,7 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
         };
         if !exts.contains(&xext.as_str()) || !looks_right {
             return Err(bad(&format!(
-                "{xname} isn't a .{} export of the drawing.",
+                "{xname} isn't a .{} export for this recipe.",
                 exts.join(" or .")
             )));
         }
@@ -4433,7 +4462,7 @@ pub async fn import_folder(
             .to_string();
         let mut extras = Vec::new();
         let mut missing = false;
-        for (field, exts) in s.companions() {
+        for (field, exts, _) in s.companions() {
             if let Some((e, pp)) = exts
                 .iter()
                 .find_map(|e| files.get(&format!("{stem}.{e}")).map(|pp| (*e, pp)))
@@ -4553,7 +4582,7 @@ fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, 
 pub struct Incoming<'a> {
     pub orig: &'a str,
     pub bytes: &'a [u8],
-    /// A drawing's exports as (extension, bytes), kept beside it under the same name.
+    /// Companion exports as (extension, bytes), kept beside the design under the same name.
     pub extras: &'a [(String, Vec<u8>)],
     pub note: Option<&'a str>,
     /// The booklet version it was made with.
@@ -4656,6 +4685,15 @@ pub async fn store_upload(
                 internal: log,
             }
         }
+        // CAM archives may carry data the reader does not support yet. Geometry, when
+        // readable, is compared above; setups, tools, and operations are reviewed by hand.
+        Err(log) if s.is_cam() => Outcome {
+            verdict: Verdict::Unchecked,
+            summary: "Got it. We check CAM setups, tools, and operations by hand.".into(),
+            notes: vec![],
+            measured: None,
+            internal: log,
+        },
         // Onshape bundles are new to our reader, and O01 is a sketch with no solid: never
         // tell the volunteer it failed.
         Err(log) if s.app.kind == Kind::Onshape => Outcome {
@@ -6314,16 +6352,16 @@ async fn admin_shot(State(st): St, Path((atoken, qid)): Path<(String, i64)>) -> 
     image_response(&st, q.screenshot.as_deref().ok_or_else(not_found)?)
 }
 
-/// The exports kept beside a drawing upload ("pdf", "dxf", "zip"), those that exist.
+/// Companion exports kept beside a recipe upload, those that exist.
 fn exports_of(st: &AppState, stored_path: &str) -> Vec<&'static str> {
     let stored = st.data_dir.join(stored_path);
-    ["pdf", "dxf", "zip"]
+    ["pdf", "dxf", "zip", "tools", "nc", "tap", "txt"]
         .into_iter()
         .filter(|e| ext_of(stored_path) != *e && stored.with_extension(e).is_file())
         .collect()
 }
 
-/// Links to a drawing upload's exports, for the admin tables.
+/// Links to a recipe upload's exports, for the admin tables.
 fn export_links(st: &AppState, u: &db::Upload) -> String {
     exports_of(st, &u.stored_path)
         .into_iter()
@@ -12844,6 +12882,122 @@ mod tests {
         .unwrap();
         st.bot = Bot::configured(token.map(str::to_string), None).unwrap();
         Arc::new(st)
+    }
+
+    #[tokio::test]
+    async fn cam_uploads_keep_required_tools_and_optional_nc_exports() {
+        use tower::ServiceExt;
+        let mut st = bot_state(None);
+        let dir = std::env::temp_dir().join(format!("fx-cam-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir(&dir).unwrap();
+        Arc::get_mut(&mut st).unwrap().data_dir = dir.clone();
+        let mut v = bot_volunteer(&st, "test", None, "fusion");
+        v.card = Some(serde_json::json!({"checked":{"fusion":db::now()}}).to_string());
+        db::set_card(&st.conn().unwrap(), v.id, v.card.as_deref().unwrap()).unwrap();
+        for id in ["M01a", "M05a"] {
+            fake_upload(&st.conn().unwrap(), v.id, &format!("fusion:{id}"));
+        }
+        let send = |id: &str, files: &[(&str, &str, &str)]| {
+            let req = axum::http::Request::post(format!("/v/{}/step/fusion:{id}/upload", v.token))
+                .header(
+                    header::CONTENT_TYPE,
+                    "multipart/form-data; boundary=pairs-boundary",
+                )
+                .body(axum::body::Body::from(pair_body(files, &[])))
+                .unwrap();
+            router(st.clone()).oneshot(req)
+        };
+        assert_eq!(
+            send("M02a", &[("file", "M02a.f3d", "design")])
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            send(
+                "M02a",
+                &[
+                    ("file", "M02a.f3d", "design"),
+                    ("tools", "M02a.txt", "library")
+                ]
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            send(
+                "M02a",
+                &[
+                    ("file", "M02a.f3z", "design"),
+                    ("tools", "M02a.tools", "library")
+                ]
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(
+            send("M11a", &[("file", "M11a.f3d", "post design")])
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        for ext in ["nc", "tap", "txt"] {
+            let name = format!("M11b.{ext}");
+            let design = format!("post {ext}");
+            assert_eq!(
+                send(
+                    "M11b",
+                    &[("file", "M11b.f3d", &design), ("nc", &name, "G0 X0")]
+                )
+                .await
+                .unwrap()
+                .status(),
+                StatusCode::SEE_OTHER
+            );
+        }
+        let uploads = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+        for u in uploads.iter().filter(|u| {
+            matches!(
+                u.step.as_str(),
+                "fusion:M02a" | "fusion:M11a" | "fusion:M11b"
+            )
+        }) {
+            assert_eq!(u.verdict, "unchecked");
+            assert!(u.outcome.contains("by hand"));
+            let ext = if u.step == "fusion:M02a" {
+                "tools"
+            } else if u.step == "fusion:M11a" {
+                continue;
+            } else {
+                *exports_of(&st, &u.stored_path).first().unwrap()
+            };
+            assert!(exports_of(&st, &u.stored_path).contains(&ext));
+            assert!(dir.join(&u.stored_path).with_extension(ext).is_file());
+        }
+        let page = vol_step(
+            State(st.clone()),
+            Path((v.token.clone(), "fusion:M02a".into())),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        let html = String::from_utf8(
+            axum::body::to_bytes(page.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("M02a.tools") && html.contains("Received with it"));
+        assert!(html.contains(" multiple") && html.contains(".tools"));
+        assert!(html.contains("Manufacture") && html.contains("checked by hand"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[tokio::test]

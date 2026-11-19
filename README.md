@@ -1,6 +1,6 @@
 # CAD Fixture Recipes
 
-Recipes for tiny, one-change-at-a-time Inventor, Fusion, and SolidWorks test files used for clean-room native import testing (cadmpeg → SolidCraft).
+Recipes for tiny CAD parts, drawings, and Fusion CAM files used for clean-room native import testing (cadmpeg → SolidCraft).
 
 - Source: `recipes.html` (print-styled HTML)
 - Output: `cad-fixture-recipes-vX.Y.pdf`

@@ -54,7 +54,7 @@ Inventor files are checked in seconds when you drop them.
 
 ## Notes: Fusion
 
-Fusion files are checked in seconds when you drop them.
+Fusion parts are checked in seconds when you drop them. The CAM section (M01 to M11) is Fusion only and is checked by hand. Send each design as .f3d or .f3z; M02 also needs its .tools library, and M11 can include an optional .nc, .tap, or .txt export.
 
 ## Notes: SolidWorks
 

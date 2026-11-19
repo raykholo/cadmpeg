@@ -115,7 +115,7 @@ impl Kind {
             Kind::Creo | Kind::Catia | Kind::Nx | Kind::SolidEdge | Kind::Alibre => {
                 &['P', 'S', 'A']
             }
-            Kind::Fusion => &['F', 'D'],
+            Kind::Fusion => &['F', 'D', 'M'],
             Kind::Onshape => &['O'],
         }
     }
@@ -191,6 +191,15 @@ pub struct Step {
     pub variant: char,
 }
 
+pub type Companion = (&'static str, &'static [&'static str], bool);
+
+const PDF_EXPORT: Companion = ("pdf", &["pdf"], false);
+const DRAWING_DXF: Companion = ("dxf", &["dxf", "zip"], true);
+const FLAT_DXF: Companion = ("dxf", &["dxf"], true);
+const TOOL_LIBRARY: Companion = ("tools", &["tools"], true);
+const NC_PROGRAM: Companion = ("nc", &["nc", "tap", "txt"], false);
+const COMPANIONS: &[Companion] = &[PDF_EXPORT, DRAWING_DXF, FLAT_DXF, TOOL_LIBRARY, NC_PROGRAM];
+
 impl Step {
     /// The recipe group in this flow ("fusion:F10"): its files build on each other.
     pub fn group(&self) -> String {
@@ -218,19 +227,29 @@ impl Step {
         self.recipe.starts_with('D') && !matches!(self.recipe.as_str(), "D04" | "D06")
     }
 
-    /// The exports a drawing comes with, as (form field, accepted extensions): its sheets as a
-    /// PDF and as DXF (a .zip when the app writes one DXF per sheet). Only the DXF is required.
-    /// Whether a drawing upload must come with this export: the PDF is welcome but optional.
-    pub fn companion_required(field: &str) -> bool {
-        field != "pdf"
+    pub fn is_cam(&self) -> bool {
+        self.recipe.starts_with('M')
     }
 
-    pub fn companions(&self) -> &'static [(&'static str, &'static [&'static str])] {
+    /// Whether this companion must be sent with the design.
+    pub fn companion_required(field: &str) -> bool {
+        COMPANIONS
+            .iter()
+            .find(|c| c.0 == field)
+            .is_some_and(|c| c.2)
+    }
+
+    /// Companion form fields, accepted extensions, and whether each is required.
+    pub fn companions(&self) -> &'static [Companion] {
         if self.is_drawing() {
-            &[("pdf", &["pdf"]), ("dxf", &["dxf", "zip"])]
+            &[PDF_EXPORT, DRAWING_DXF]
         } else if self.recipe == "F41" {
-            // A flat pattern exported as a DXF, sent beside its design.
-            &[("dxf", &["dxf"])]
+            &[FLAT_DXF]
+        } else if self.recipe == "M02" && self.variant == 'a' {
+            // The library is exported once; the twin only changes the Face stepover.
+            &[TOOL_LIBRARY]
+        } else if self.recipe == "M11" {
+            &[NC_PROGRAM]
         } else {
             &[]
         }
@@ -245,6 +264,7 @@ impl Step {
             Kind::SolidWorks if self.is_drawing() => &["slddrw"],
             Kind::Inventor if self.is_assembly() => &["iam"],
             Kind::Inventor => &["ipt"],
+            Kind::Fusion if self.is_cam() => &["f3d", "f3z"],
             Kind::Fusion if self.is_assembly() => &["f3z", "f3d"],
             Kind::Fusion => &["f3d"],
             Kind::SolidWorks if self.is_assembly() => &["sldasm"],
@@ -466,6 +486,17 @@ pub fn title(recipe: &str) -> &'static str {
         "N38" => "B-spline weights",
         "N39" => "Ellipse internal alignment",
         "N40" => "Symmetry about a point",
+        "M01" => "CAM plate and setup",
+        "M02" => "Tool library and Face",
+        "M03" => "2D Adaptive",
+        "M04" => "2D Pocket",
+        "M05" => "2D Contour",
+        "M06" => "Drilling",
+        "M07" => "CAM dome and 3D Adaptive",
+        "M08" => "Parallel",
+        "M09" => "Scallop",
+        "M10" => "Two setups",
+        "M11" => "Post processor",
         "O01" => "Sketch curves",
         "O02" => "Extrude and cuts",
         "O03" => "Extrude up to a face and to the next",
@@ -487,6 +518,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
         Some('O') => "Onshape",
+        Some('M') => "CAM",
         Some('X' | 'E') => "Feature history",
         Some('F')
             if matches!(
@@ -526,7 +558,7 @@ pub fn deps(b: &Booklet, s: &Step) -> Vec<Step> {
             variant: twin_base(r, s.variant),
         }];
     }
-    let Ok(re) = regex::Regex::new(r"\b([PSAFXED]\d\d)([a-z])?\b") else {
+    let Ok(re) = regex::Regex::new(r"\b([PSAFXEDM]\d\d)([a-z])?\b") else {
         return vec![];
     };
     let text = crate::html::strip_tags(&r.make_html);
@@ -585,6 +617,38 @@ pub fn parse_apps(csv: &str) -> Vec<App> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cam_belongs_to_fusion_and_has_companions_and_dependencies() {
+        let b =
+            crate::booklet::parse(&std::fs::read_to_string("../recipes.html").unwrap()).unwrap();
+        for kind in Kind::ALL {
+            let app = App { kind, year: None };
+            let cam = steps_for(&b, &[app])
+                .into_iter()
+                .filter(|s| s.is_cam())
+                .count();
+            assert_eq!(cam, if kind == Kind::Fusion { 22 } else { 0 });
+        }
+        let m02 = Step::parse("fusion:M02b").unwrap();
+        assert_eq!(m02.file_name(1), "M02b.f3d");
+        assert_eq!(m02.extensions(), ["f3d", "f3z"]);
+        assert!(m02.companions().is_empty());
+        let m02a = Step::parse("fusion:M02a").unwrap();
+        assert_eq!(m02a.companions(), &[("tools", &["tools"][..], true)]);
+        assert!(Step::companion_required("tools"));
+        assert!(!Step::companion_required("nc"));
+        assert!(!Step::companion_required("pdf"));
+        assert_eq!(section("M01"), "CAM");
+        for (key, expected) in [
+            ("fusion:M02a", "fusion:M01a"),
+            ("fusion:M08a", "fusion:M07a"),
+            ("fusion:M10a", "fusion:M04a"),
+            ("fusion:M11b", "fusion:M11a"),
+        ] {
+            assert_eq!(deps(&b, &Step::parse(key).unwrap())[0].key(), expected);
+        }
+    }
 
     #[test]
     fn dependencies_come_from_the_booklet() {
