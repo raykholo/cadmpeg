@@ -1157,13 +1157,18 @@ fn pair_entries(
     Ok(())
 }
 
-pub(super) fn html(st: &AppState, c: &Connection, volunteer: Option<i64>) -> Result<String, Error> {
-    let mut q=c.prepare("SELECT b.id,b.volunteer_id,b.original_name,b.status,b.note,b.summary,COALESCE(v.handle,'link: ' || b.discord_user_id),b.created FROM bundles b LEFT JOIN volunteers v ON v.id=b.volunteer_id ORDER BY b.id DESC").map_err(sql)?;
+pub(super) fn html(
+    st: &AppState,
+    c: &Connection,
+    volunteer: Option<&db::Volunteer>,
+) -> Result<String, Error> {
+    let mut q=c.prepare("SELECT b.id,b.volunteer_id,b.original_name,b.status,b.note,b.summary,COALESCE(v.handle,'link: ' || b.discord_user_id),b.created,b.discord_user_id FROM bundles b LEFT JOIN volunteers v ON v.id=b.volunteer_id ORDER BY b.id DESC").map_err(sql)?;
     let mut rows = q.query([]).map_err(sql)?;
     let mut html = "<h2>Bundles</h2>".to_string();
     while let Some(r) = rows.next().map_err(sql)? {
         let vid: Option<i64> = r.get(1).map_err(sql)?;
-        if volunteer.is_some_and(|v| Some(v) != vid) {
+        let discord: Option<String> = r.get(8).map_err(sql)?;
+        if volunteer.is_some_and(|v| !volunteer_owns(v, vid, discord.as_deref())) {
             continue;
         }
         let id: i64 = r.get(0).map_err(sql)?;
@@ -1209,22 +1214,27 @@ pub(super) fn html(st: &AppState, c: &Connection, volunteer: Option<i64>) -> Res
 }
 async fn portal_file(State(st): St, Path((token, id, file)): Path<(String, i64, String)>) -> R {
     let v = st.volunteer(&token)?;
-    download(&st, id, &file, Some(v.id)).await
+    download(&st, id, &file, Some(&v)).await
 }
 async fn admin_file(State(st): St, Path((token, id, file)): Path<(String, i64, String)>) -> R {
     st.admin(&token)?;
     download(&st, id, &file, None).await
 }
-pub(super) async fn download(st: &AppState, id: i64, file: &str, volunteer: Option<i64>) -> R {
-    let (vid, summary, original): (Option<i64>, String, String) = st
+pub(super) async fn download(
+    st: &AppState,
+    id: i64,
+    file: &str,
+    volunteer: Option<&db::Volunteer>,
+) -> R {
+    let (vid, summary, original, discord): (Option<i64>, String, String, Option<String>) = st
         .conn()?
         .query_row(
-            "SELECT volunteer_id,summary,original_name FROM bundles WHERE id=?1",
+            "SELECT volunteer_id,summary,original_name,discord_user_id FROM bundles WHERE id=?1",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .map_err(|_| missing())?;
-    if volunteer.is_some_and(|v| Some(v) != vid) {
+    if volunteer.is_some_and(|v| !volunteer_owns(v, vid, discord.as_deref())) {
         return Err(missing());
     }
     let (path, name) = if file == "zip" {

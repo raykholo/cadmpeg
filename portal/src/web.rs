@@ -7579,6 +7579,137 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn own_files_discord_listing_and_download_ownership() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let v = bot_volunteer(&st, "own-files-helper", None, "");
+        let other = bot_volunteer(&st, "other-files-helper", None, "");
+        let sid = new_token();
+        db::session_create(&st.conn().unwrap(), v.id, &sid).unwrap();
+        let cases = [
+            (1, None, Some("12345678901234567")),
+            (2, None, Some("22345678901234567")),
+            (3, None, Some("")),
+            (4, None, None),
+            (5, Some(v.id), None),
+            // Even a matching Discord ID cannot override another portal owner.
+            (6, Some(other.id), Some("12345678901234567")),
+            (7, None, Some("12345678901234567")),
+        ];
+        {
+            let c = st.conn().unwrap();
+            c.execute("INSERT INTO upload_links(id,token_hash,discord_user_id,username,created,expires) VALUES(1,?1,'12345678901234567','helper',0,0)", [vec![7u8; 32]]).unwrap();
+            // Include malformed legacy identities to verify that ownership fails closed.
+            c.pragma_update(None, "ignore_check_constraints", true)
+                .unwrap();
+            for (id, owner, discord) in cases {
+                c.execute("INSERT INTO pairs(id,volunteer_id,discord_user_id,source,program,native_ext,native_sha256,native_size,native_name,status,created,updated,link_id) VALUES(?1,?2,?3,?4,'Creo','prt',?5,3,?6,'pass',1,1,?7)", rusqlite::params![id,owner,discord,if owner.is_some() { "portal" } else { "discord" },format!("hash-{id}"),format!("file-{id}.prt"),owner.is_none().then_some(1)]).unwrap();
+                c.execute("INSERT INTO bundles(id,volunteer_id,discord_user_id,link_id,original_name,size,sha256,created,status,summary) VALUES(?1,?2,?3,?4,?5,3,'zip',1,'done','{\"files\":[{\"name\":\"entry.prt\",\"reason\":\"kept\"}]}')",rusqlite::params![id,owner,discord,owner.is_none().then_some(1),format!("bundle-{id}.zip")]).unwrap();
+            }
+            c.execute("UPDATE pairs SET bundle_id=1 WHERE id=7", [])
+                .unwrap();
+            c.pragma_update(None, "ignore_check_constraints", false)
+                .unwrap();
+        }
+        let progress = db::progress_token(&st.conn().unwrap(), 1).unwrap();
+        let member_progress = db::progress_token(&st.conn().unwrap(), 7).unwrap();
+        let forbidden_progress = db::progress_token(&st.conn().unwrap(), 2).unwrap();
+        for (id, _, _) in cases {
+            for path in [
+                format!("pairs/{id}/native.prt"),
+                format!("bundles/{id}/bundle.zip"),
+                format!("bundles/{id}/files/0"),
+            ] {
+                let path = st.data_dir.join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, b"CAD").unwrap();
+            }
+        }
+        for discord in [Some("12345678901234567"), Some(""), None] {
+            st.conn()
+                .unwrap()
+                .execute(
+                    "UPDATE volunteers SET discord_user_id=?1 WHERE id IN (?2,?3)",
+                    rusqlite::params![discord, v.id, other.id],
+                )
+                .unwrap();
+            for page in [format!("/v/{}/files", v.token), "/me/files".into()] {
+                let response = router(st.clone())
+                    .oneshot(
+                        axum::http::Request::get(page)
+                            .header(header::COOKIE, format!("{COOKIE}={sid}"))
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let html = owner_text(response).await;
+                for (id, _, _) in cases {
+                    let visible =
+                        id == 5 || (matches!(id, 1 | 7) && discord == Some("12345678901234567"));
+                    assert_eq!(
+                        html.contains(&format!("file-{id}.prt")),
+                        visible,
+                        "pair {id}, discord {discord:?}"
+                    );
+                    assert_eq!(
+                        html.contains(&format!("bundle-{id}.zip")),
+                        visible,
+                        "bundle {id}, discord {discord:?}"
+                    );
+                }
+                assert!(html.contains("Creo"));
+                assert!(html.contains("1970-01-01"));
+                assert!(html.contains("checked"));
+                assert_eq!(
+                    html.contains(&format!("/s/{progress}")),
+                    discord == Some("12345678901234567")
+                );
+                assert_eq!(
+                    html.contains(&format!("/s/{member_progress}")),
+                    discord == Some("12345678901234567")
+                );
+                assert!(!html.contains(&forbidden_progress));
+            }
+            for (id, _, _) in cases {
+                let allowed =
+                    id == 5 || (matches!(id, 1 | 7) && discord == Some("12345678901234567"));
+                for prefix in [format!("/v/{}", v.token), "/me".into()] {
+                    for suffix in [
+                        format!("files/{id}/native"),
+                        format!("bundles/{id}/zip"),
+                        format!("bundles/{id}/0"),
+                    ] {
+                        let response = router(st.clone())
+                            .oneshot(
+                                axum::http::Request::get(format!("{prefix}/{suffix}"))
+                                    .header(header::COOKIE, format!("{COOKIE}={sid}"))
+                                    .body(axum::body::Body::empty())
+                                    .unwrap(),
+                            )
+                            .await
+                            .unwrap();
+                        assert_eq!(
+                            response.status(),
+                            if allowed {
+                                StatusCode::OK
+                            } else {
+                                StatusCode::NOT_FOUND
+                            },
+                            "{prefix}/{suffix}, discord {discord:?}"
+                        );
+                        if allowed {
+                            assert_eq!(owner_text(response).await, "CAD");
+                        }
+                    }
+                }
+            }
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn send_pages_and_json_uploads_for_links_and_volunteers() {
         use tower::ServiceExt;
         let st = pair_state();

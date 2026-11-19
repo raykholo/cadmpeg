@@ -42,6 +42,8 @@ pub(super) fn bundle_success(c: &Connection, id: i64) -> Result<Response, Error>
 
 pub(super) struct Received {
     pub(super) name: String,
+    pub(super) program: Option<String>,
+    pub(super) progress_token: Option<String>,
     pub(super) size: i64,
     pub(super) created: i64,
     pub(super) consent: String,
@@ -60,14 +62,18 @@ pub(super) fn received(
         "SELECT file_name,size,created,consent,CASE WHEN kind='bundle' THEN
             COALESCE((SELECT status FROM bundles b WHERE b.link_id=r.link_id AND b.original_name=r.file_name ORDER BY id DESC LIMIT 1),'received') ELSE
             COALESCE((SELECT status FROM pairs p WHERE p.link_id=r.link_id AND p.native_name=r.file_name ORDER BY id DESC LIMIT 1),'received') END,
-            CASE WHEN kind='bundle' THEN COALESCE((SELECT (SELECT COUNT(*) FROM json_each(COALESCE(b.summary,'{}'),'$.files') WHERE json_extract(value,'$.reason')='blocked: program or script') FROM bundles b WHERE b.link_id=r.link_id AND b.original_name=r.file_name ORDER BY id DESC LIMIT 1),0) ELSE 0 END
+            CASE WHEN kind='bundle' THEN COALESCE((SELECT (SELECT COUNT(*) FROM json_each(COALESCE(b.summary,'{}'),'$.files') WHERE json_extract(value,'$.reason')='blocked: program or script') FROM bundles b WHERE b.link_id=r.link_id AND b.original_name=r.file_name ORDER BY id DESC LIMIT 1),0) ELSE 0 END,NULL,NULL
             FROM upload_receipts r WHERE link_id=?1 ORDER BY created DESC,id DESC"
     } else {
-        "SELECT name,size,created,consent,status,left_out FROM (
+        "WITH owner AS (SELECT id, NULLIF(discord_user_id,'') AS discord FROM volunteers WHERE id=?1)
+        SELECT name,size,created,consent,status,left_out,program,token FROM (
             SELECT COALESCE(native_name,'CAD file') AS name,native_size+COALESCE(step_size,0)+
                 COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0) AS size,
-                created,consent,status,id,0 AS is_bundle,0 AS left_out FROM pairs WHERE volunteer_id=?1 AND bundle_id IS NULL
-            UNION ALL SELECT original_name,size,created,consent,status,id,1,(SELECT COUNT(*) FROM json_each(COALESCE(b.summary,'{}'),'$.files') WHERE json_extract(value,'$.reason')='blocked: program or script') FROM bundles b WHERE volunteer_id=?1
+                created,consent,status,id,0 AS is_bundle,0 AS left_out,program,
+                (SELECT token FROM progress_tokens WHERE pair_id=pairs.id) AS token FROM pairs
+                WHERE (volunteer_id=?1 OR (volunteer_id IS NULL AND discord_user_id=(SELECT discord FROM owner)))
+            UNION ALL SELECT original_name,size,created,consent,status,id,1,(SELECT COUNT(*) FROM json_each(COALESCE(b.summary,'{}'),'$.files') WHERE json_extract(value,'$.reason')='blocked: program or script'),NULL,NULL FROM bundles b
+                WHERE volunteer_id=?1 OR (volunteer_id IS NULL AND discord_user_id=(SELECT discord FROM owner))
         ) ORDER BY created DESC,id DESC,is_bundle DESC"
     };
     let mut q = c.prepare(query).map_err(sql)?;
@@ -80,6 +86,8 @@ pub(super) fn received(
                 consent: r.get(3)?,
                 status: r.get(4)?,
                 left_out: r.get(5)?,
+                program: r.get(6)?,
+                progress_token: r.get(7)?,
             })
         })
         .map_err(sql)?
@@ -157,8 +165,18 @@ fn received_html(items: &[Received]) -> String {
             1 => "<span class=\"received-meta\">1 file left out: programs and scripts can't be sent.</span>".into(),
             n => format!("<span class=\"received-meta\">{n} files left out: programs and scripts can't be sent.</span>"),
         };
+        let program = item
+            .program
+            .as_deref()
+            .map(|p| format!("{} · ", esc(p)))
+            .unwrap_or_default();
+        let progress = item
+            .progress_token
+            .as_deref()
+            .map(|token| format!("<a href=\"/s/{}\">View progress</a>", esc(token)))
+            .unwrap_or_default();
         html.push_str(&format!(
-            "<li><strong>{}</strong><span class=\"received-meta\">{} · {} · <span data-consent=\"{}\">{consent}</span></span>{left_out}<div class=\"received-status\">{}</div></li>",
+            "<li><strong>{}</strong><span class=\"received-meta\">{program}{} · {} · <span data-consent=\"{}\">{consent}</span></span>{left_out}{progress}<div class=\"received-status\">{}</div></li>",
             esc(&item.name), mb(item.size), time_html(&iso, true), esc(&item.consent), status_pill(status),
         ));
     }

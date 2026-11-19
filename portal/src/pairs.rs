@@ -142,6 +142,7 @@ pub(crate) fn test_process_bundle(st: &AppState, id: i64) -> Result<(), Error> {
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/v/{token}/files", get(portal_page).post(portal_post))
+        .route("/v/{token}/files/{id}/{file}", get(portal_file))
         .route("/api/bot/formats", get(bot_formats))
         .route("/api/bot/pairs", get(bot_list).post(bot_post))
         .route(
@@ -1061,6 +1062,27 @@ fn public(st: &AppState, p: &Value) -> Value {
     v["has_step"] = json!(!p["step_sha256"].is_null());
     v["preview_ready"] = json!(preview_path(st, p["id"].as_i64().unwrap_or(0)).is_file());
     v
+}
+// A Discord identity is a fallback only for submissions without a portal owner.
+fn volunteer_owns(v: &db::Volunteer, owner: Option<i64>, discord: Option<&str>) -> bool {
+    owner == Some(v.id)
+        || (owner.is_none()
+            && v.discord_user_id
+                .as_deref()
+                .filter(|id| !id.is_empty())
+                .is_some_and(|id| Some(id) == discord))
+}
+async fn portal_file(State(st): St, Path((token, id, file)): Path<(String, i64, String)>) -> R {
+    let v = st.volunteer(&token)?;
+    let p = row(&*st.conn()?, id)?;
+    if !volunteer_owns(
+        &v,
+        p["volunteer_id"].as_i64(),
+        p["discord_user_id"].as_str(),
+    ) {
+        return Err(missing());
+    }
+    download(&st, id, &file).await
 }
 fn owns(p: &Value, volunteer: Option<i64>, discord: Option<&str>) -> bool {
     if let Some(id) = volunteer {
@@ -2333,6 +2355,8 @@ mod bundle_tests {
                 consent: "private".into(),
                 status: "unpacking".into(),
                 left_out: 2,
+                program: None,
+                progress_token: None,
             },
             Received {
                 name: "Housing.sldprt".into(),
@@ -2341,6 +2365,8 @@ mod bundle_tests {
                 consent: "cc0".into(),
                 status: "checked".into(),
                 left_out: 0,
+                program: None,
+                progress_token: None,
             },
             Received {
                 name: "<Bracket & base>.FCStd".into(),
@@ -2349,6 +2375,8 @@ mod bundle_tests {
                 consent: "private".into(),
                 status: "new".into(),
                 left_out: 0,
+                program: None,
+                progress_token: None,
             },
         ];
         for (name, volunteer, received) in [
