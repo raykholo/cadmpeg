@@ -1,0 +1,180 @@
+export const label = (k) => {
+  const s = k.replace(/[_-]/g, " ");
+  return s.charAt(0).toUpperCase() + s.slice(1);
+};
+function grouped(old, features, status) {
+  const matches = (f) =>
+    status === "mapped" ? f.status !== "blocked" : f.status === status;
+  const before = new Map();
+  for (const f of old || [])
+    if (matches(f)) {
+      const key = `${f.ordinal}:${f.kind}:${f.name}`;
+      before.set(key, (before.get(key) || 0) + 1);
+    }
+  const kinds = new Map();
+  for (const f of features)
+    if (matches(f)) {
+      const key = `${f.ordinal}:${f.kind}:${f.name}`;
+      if (before.get(key)) before.set(key, before.get(key) - 1);
+      else kinds.set(f.kind, (kinds.get(f.kind) || 0) + 1);
+    }
+  return [
+    Array.from(kinds.values()).reduce((a, b) => a + b, 0),
+    Array.from(kinds)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, n]) => label(k) + (n > 1 ? ` ×${n}` : ""))
+      .join(", "),
+  ];
+}
+export function changes(kind, old, s) {
+  if (kind === "project")
+    return s.models.flatMap((m) => {
+      const o = old?.models.find((x) => x.name === m.name)?.variants.main;
+      const v = m.variants.main;
+      const [n, k] = grouped(o?.features, v.features, "mapped");
+      const delta = v.mapped - (o?.mapped || 0);
+      return !old
+        ? [`Now: ${m.name}: ${v.mapped} of ${v.total} features map`]
+        : delta > 0
+          ? [`${m.name}: ${delta} more features map${n ? ` (${k})` : ""}`]
+          : [];
+    });
+  const [n, k] = grouped(old?.features, s.features, "rebuilt");
+  const out = [];
+  if (n) out.push(`${old ? `${n} more` : `Now: ${n}`} features rebuild: ${k}`);
+  if (!old && !n)
+    out.push(
+      `Now: ${s.steps.history.rebuilt} of ${s.steps.history.total} features rebuild`,
+    );
+  if (s.steps.opens.ok && !old?.steps.opens.ok)
+    out.push("Now opens in Dutchman");
+  if (
+    s.steps.step_match.status === "verified" &&
+    old?.steps.step_match.status !== "verified"
+  )
+    out.push("Shape now matches your STEP");
+  const p = s.steps.placements,
+    o = old?.steps.placements;
+  if (
+    p?.total > 0 &&
+    p.placed === p.total &&
+    !(o?.placed === o?.total && o?.total === p.total)
+  )
+    out.push(`All ${p.total} parts placed`);
+  if (
+    s.dutchman.released &&
+    !(old?.dutchman.released && old.dutchman.version === s.dutchman.version)
+  )
+    out.push(`Now in Dutchman ${s.dutchman.version}`);
+  return out;
+}
+const thresholds = (n, total, ts) =>
+  ts.filter((t) => total > 0 && n * 100 >= total * t).map((t) => `history${t}`);
+export function milestones(kind, s) {
+  if (!s) return kind === "pair" ? [] : {};
+  if (kind === "project")
+    return Object.fromEntries(
+      s.models.map((m) => [
+        m.name,
+        thresholds(
+          m.variants.main.mapped,
+          m.variants.main.total,
+          [50, 75, 90, 100],
+        ),
+      ]),
+    );
+  const out = [];
+  if (s.steps.step_match.status === "verified") out.push("shape");
+  if (
+    s.steps.placements &&
+    s.steps.placements.placed === s.steps.placements.total
+  )
+    out.push("placed");
+  out.push(
+    ...thresholds(
+      s.steps.history.rebuilt,
+      s.steps.history.total,
+      [25, 50, 75, 100],
+    ),
+  );
+  if (s.dutchman.released) out.push("released");
+  return out;
+}
+export function crossings(kind, old, s) {
+  const before = milestones(kind, old),
+    after = milestones(kind, s);
+  if (kind === "pair")
+    return after
+      .filter((x) => !before.includes(x))
+      .map((milestone) => ({
+        milestone,
+        text_numbers: {
+          rebuilt: s.steps.history.rebuilt,
+          total: s.steps.history.total,
+          model: null,
+        },
+      }));
+  return s.models.flatMap((m) =>
+    (after[m.name] || [])
+      .filter((x) => !(before[m.name] || []).includes(x))
+      .map((milestone) => ({
+        milestone,
+        text_numbers: {
+          mapped: m.variants.main.mapped,
+          total: m.variants.main.total,
+          model: m.name,
+        },
+      })),
+  );
+}
+export function card(reg, history) {
+  const s = history.at(-1),
+    old = history.at(-2),
+    kind = reg.kind;
+  const common = {
+    discord_user_id: reg.discord_user_id,
+    url: `https://portal.dutchmancad.xyz/s/${reg.token}`,
+    measured_at: s?.measured_at ?? null,
+    milestones: milestones(kind, s),
+    now: s ? (changes(kind, null, s)[0] ?? null) : null,
+    latest_change: old ? (changes(kind, old, s)[0] ?? null) : null,
+  };
+  if (kind === "project")
+    return {
+      ...common,
+      slug: reg.key,
+      title: reg.title,
+      models:
+        s?.models.map((m) => {
+          const v = m.variants.main;
+          const b = [...v.blockers].sort((a, b) => b.count - a.count)[0];
+          return {
+            name: m.name,
+            mapped: v.mapped,
+            total: v.total,
+            rebuilt: v.rebuilt,
+            bodies: [v.bodies_ok, v.bodies_total],
+            stacked_mapped: m.variants.stacked?.mapped ?? null,
+            top_blocker: b ? { family: b.family, url: b.url } : null,
+          };
+        }) || [],
+    };
+  return {
+    ...common,
+    pair: Number(reg.key),
+    file: reg.file_name,
+    has_step: !!reg.has_step,
+    steps: s
+      ? {
+          received: true,
+          opens: s.steps.opens.ok,
+          step_match: s.steps.step_match.status,
+          placed: s.steps.placements
+            ? [s.steps.placements.placed, s.steps.placements.total]
+            : null,
+          history: [s.steps.history.rebuilt, s.steps.history.total],
+          released: s.dutchman.released ? s.dutchman.version : null,
+        }
+      : { received: true },
+  };
+}
