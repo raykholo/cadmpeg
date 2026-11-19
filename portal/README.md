@@ -77,7 +77,7 @@ as redo suggestions on the admin page's Recipe revisions (or `fixture-portal cha
 couldn't open again with today's cadmpeg and judges the ones that open now, like a new upload;
 files that still don't open keep their result.
 
-Public links use `FH_BASE_URL`, defaulting to `https://portal.dutchmancad.xyz`.
+Public links use `FH_BASE_URL`, defaulting to `https://fixtures.dutchmancad.xyz`.
 Production setup and the Cloudflare Worker proxy are documented in [DEPLOY.md](DEPLOY.md).
 
 ## Run it locally
@@ -600,8 +600,8 @@ The bot endpoints use the existing `Authorization: Bearer <FIXTURE_BOT_TOKEN>` g
   control characters. With `new` false or absent, returns the current URL (200,
   `created:false`), or creates one if none exists (201, `created:true`). With `new:true`,
   revokes the user's existing permanent links and creates a new one (201, `created:true`).
-  The response is `{"url":"https://portal.dutchmancad.xyz/u/<token>","created":true|false}`,
-  without an expiry field. The origin is `FH_BASE_URL` (default `https://portal.dutchmancad.xyz`), exactly as for volunteer links.
+  The response is `{"url":"https://fixtures.dutchmancad.xyz/u/<token>","created":true|false}`,
+  without an expiry field. The origin is `FH_BASE_URL` (default `https://fixtures.dutchmancad.xyz`), exactly as for volunteer links.
   At most three replacements per Discord user per rolling 24 hours are allowed;
   further replacements return 429 `{"error":"..."}` without revoking the current link.
   Invalid input returns 400 `{"error":"..."}`.
@@ -610,7 +610,7 @@ The bot endpoints use the existing `Authorization: Bearer <FIXTURE_BOT_TOKEN>` g
   Discord ID and username validation match `upload-links`. The report ID is an opaque,
   case-sensitive string of 1–64 ASCII characters from `[A-Za-z0-9._-]`; it can be a DM
   message ID or a desktop failure card ID. Returns 201
-  `{"url":"https://portal.dutchmancad.xyz/u/<token>","expires":<unix seconds>}`.
+  `{"url":"https://fixtures.dutchmancad.xyz/u/<token>","expires":<unix seconds>}`.
   A report link expires after 72 hours and works for one accepted design with optional
   STEP, or one ZIP. It uses the same `/u/<token>` page and upload routes, with the same
   size limits, per-person storage allowance, and rolling upload limit. Only the token
