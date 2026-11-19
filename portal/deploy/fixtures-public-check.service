@@ -10,14 +10,16 @@ Type=oneshot
 # This worker runs no CAD tool; it needs the signed-in `gh` and a portal URL only.
 EnvironmentFile=%h/.config/fixture-portal/public-check.env
 Environment=FIXTURE_LARGE_CHECK_TOKEN_FILE=%h/.config/fixture-portal/large-check.token
-Environment=FIXTURE_CHECK_SCRATCH=%t/fixtures-public-check
+Environment=FIXTURE_CHECK_SCRATCH=%S/fixtures-public-check
 # gh is installed per user (~/.local/bin); a user unit's default PATH is only /usr/local/bin:/usr/bin.
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 RuntimeDirectory=fixtures-public-check
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
+StateDirectory=fixtures-public-check
+StateDirectoryMode=0700
 ExecStart=%h/.local/lib/fixtures-large/fixtures-once %t/fixtures-public-check/lock %h/.local/lib/fixtures-large/fixture-check --public
-ExecStopPost=-/usr/bin/flock -n %t/fixtures-public-check/lock /usr/bin/find %t/fixtures-public-check -mindepth 1 -maxdepth 1 -type d -name fixture-check-* -exec /usr/bin/rm -rf -- {} +
+ExecStopPost=-/usr/bin/flock -n %t/fixtures-public-check/lock /usr/bin/find %S/fixtures-public-check -mindepth 1 -maxdepth 1 -type d -name fixture-check-* -exec /usr/bin/rm -rf -- {} +
 # One run waits for GitHub for up to four hours.
 TimeoutStartSec=5h
 Nice=10

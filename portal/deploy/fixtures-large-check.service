@@ -8,7 +8,7 @@ ConditionPathExists=%h/.config/fixture-portal/large-check.token
 Type=oneshot
 EnvironmentFile=%h/.config/fixture-portal/large-check.env
 Environment=FIXTURE_LARGE_CHECK_TOKEN_FILE=%h/.config/fixture-portal/large-check.token
-Environment=FIXTURE_CHECK_SCRATCH=%t/fixtures-large-check
+Environment=FIXTURE_CHECK_SCRATCH=%S/fixtures-large-check
 Environment=FIXTURE_CHECK_STATE=%S/fixtures-large-check
 RuntimeDirectory=fixtures-large-check
 RuntimeDirectoryMode=0700
@@ -16,7 +16,7 @@ RuntimeDirectoryPreserve=yes
 StateDirectory=fixtures-large-check
 StateDirectoryMode=0700
 ExecStart=%h/.local/lib/fixtures-large/fixtures-once %t/fixtures-large-check/lock %h/Documents/cad-fixture-recipes/portal/target/release/fixture-check --large
-ExecStopPost=-/usr/bin/flock -n %t/fixtures-large-check/lock /usr/bin/find %t/fixtures-large-check -mindepth 1 -maxdepth 1 -type d -name fixture-check-* -exec /usr/bin/rm -rf -- {} +
+ExecStopPost=-/usr/bin/flock -n %t/fixtures-large-check/lock /usr/bin/find %S/fixtures-large-check -mindepth 1 -maxdepth 1 -type d -name fixture-check-* -exec /usr/bin/rm -rf -- {} +
 TimeoutStartSec=24h
 Nice=10
 MemoryMax=16G

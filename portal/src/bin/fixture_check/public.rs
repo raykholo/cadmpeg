@@ -20,7 +20,7 @@ const LIST_FAILURES: u32 = 5;
 const MAX_WAIT: Duration = Duration::from_secs(3 * 3600 + 45 * 60);
 /// GitHub refuses release assets of 2 GiB and more.
 const ASSET_CAP: u64 = 2_000_000_000;
-const RESULT_CAP: u64 = 4 * 1024 * 1024;
+const PUBLIC_RESULT_DISK_CAP: u64 = REPORT_DISK_CAP;
 const GH_CALL_LIMIT: Duration = Duration::from_secs(30 * 60);
 const TOO_BIG_FOR_RUNNER: &str =
     "Too big to check for now: the design is larger than the public runner accepts.";
@@ -44,20 +44,49 @@ impl Gh for RealGh {
             .env("NO_COLOR", "1")
             .stdin(Stdio::null())
             .kill_on_drop(true);
-        let out = tokio::time::timeout(GH_CALL_LIMIT, cmd.output())
-            .await
-            .map_err(|_| Error::Retry("gh timeout"))?
-            .map_err(|e| {
-                if e.kind() == std::io::ErrorKind::NotFound {
-                    let path = env::var("PATH").unwrap_or_default();
-                    eprintln!("fixture-check: gh is not on PATH ({path}); set PATH in the unit");
-                } else {
-                    eprintln!("fixture-check: could not start gh: {e}");
-                }
-                Error::Retry("gh")
-            })?;
-        if !out.status.success() {
-            let message = String::from_utf8_lossy(&out.stderr);
+        // `gh run download` writes an artifact to disk. Apply the same scratch watchdog,
+        // and drain its progress log without collecting unbounded output.
+        let download_dir = args
+            .windows(2)
+            .find(|w| w[0] == "-D")
+            .map(|w| PathBuf::from(&w[1]));
+        cmd.stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        if let Some(dir) = &download_dir {
+            check_disk(dir)?;
+        }
+        let mut child = cmd.spawn().map_err(|e| {
+            eprintln!("fixture-check: could not start gh: {e}");
+            Error::Retry("gh")
+        })?;
+        let pid = child.id().ok_or(Error::Retry("spawn"))?;
+        let stdout = child.stdout.take().ok_or(Error::Retry("pipe"))?;
+        let stderr = child.stderr.take().ok_or(Error::Retry("pipe"))?;
+        let result = tokio::time::timeout(GH_CALL_LIMIT, async {
+            tokio::select! {
+                out = async { tokio::try_join!(
+                    async { child.wait().await.map_err(Error::from) },
+                    gh_stdout(stdout),
+                    bounded(stderr)
+                ) } => out,
+                result = async {
+                    if let Some(dir) = &download_dir { watch_disk(dir).await }
+                    else { std::future::pending::<Result<()>>().await }
+                } => { result?; unreachable!() },
+            }
+        })
+        .await;
+        unsafe {
+            libc::kill(-(pid as i32), libc::SIGKILL);
+        }
+        let _ = child.wait().await;
+        let (status, stdout, stderr) = result.map_err(|_| Error::Retry("gh timeout"))??;
+        if let Some(dir) = &download_dir {
+            check_disk(dir)?;
+        }
+        if !status.success() {
+            let message = String::from_utf8_lossy(&stderr);
             let line: String = message
                 .lines()
                 .next()
@@ -69,8 +98,19 @@ impl Gh for RealGh {
             eprintln!("fixture-check: gh failed: {line}");
             return Err(Error::Retry("gh"));
         }
-        Ok(out.stdout)
+        Ok(stdout)
     }
+}
+async fn gh_stdout<R: AsyncRead + Unpin>(reader: R) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader
+        .take((LIST_CAP + 1) as u64)
+        .read_to_end(&mut bytes)
+        .await?;
+    if bytes.len() > LIST_CAP {
+        return Err(Error::Retry("gh response limit"));
+    }
+    Ok(bytes)
 }
 struct RealClock(Instant);
 impl Clock for RealClock {
@@ -335,10 +375,10 @@ fn verify(req: &Request<'_>, dir: &Path) -> Result<Checked> {
     let size = fs::metadata(&path)
         .map_err(io_at("reading the run's result", &path))?
         .len();
-    if size > RESULT_CAP {
+    if size > PUBLIC_RESULT_DISK_CAP {
         return Err(Error::Retry("result size"));
     }
-    let result = json_of(&fs::read(&path).map_err(io_at("reading the run's result", &path))?)?;
+    let result = summary::read(&path, PUBLIC_RESULT_DISK_CAP)?;
     let same = |value: &Value, expected: &str| {
         value
             .as_str()
@@ -414,7 +454,17 @@ fn verify(req: &Request<'_>, dir: &Path) -> Result<Checked> {
         let source = result["preview"]["source"].as_str().unwrap_or("native");
         if let (true, Ok(png)) = (
             matches!(source, "native" | "step"),
-            fs::read(dir.join("preview.png")),
+            (|| -> std::io::Result<Vec<u8>> {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(
+                    &mut std::io::Read::take(
+                        fs::File::open(dir.join("preview.png"))?,
+                        (PNG_CAP + 1) as u64,
+                    ),
+                    &mut bytes,
+                )?;
+                Ok(bytes)
+            })(),
         ) {
             if valid_png(&png) {
                 preview = Some((png, source.to_owned()));

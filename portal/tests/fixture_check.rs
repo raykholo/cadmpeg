@@ -81,7 +81,8 @@ case "$mode" in
  timeout) sleep 30;;
  signal) kill -KILL $$;;
  allocation) echo "memory allocation of 999 bytes failed SECRET/PATH" >&2; exit 1;;
- overflow) head -c 5000000 /dev/zero; exit;;
+ large_report) head -c 5000000 /dev/zero | tr '\000' ' ';;
+ large_log) head -c 5000000 /dev/zero >&2;;
  fail) echo '{"status":"refused","refusal":{"stage":"decode","code":"decode_failed","message":"SECRET/PATH"}}'; exit 2;;
 esac
 if [ "$mode" != "${mode#ISO-10303-21;}" ]; then
@@ -113,9 +114,11 @@ if [ "$1" = eval ]; then
  [ "$*" = 'eval measure.step --json-out eval.json' ] || exit 1
  mode=$(cat "$2")
  if [ "$mode" != "${{mode#ISO-10303-21;}}" ]; then echo '{{"bodies":[]}}' > "$4"; exit; fi
+ [ "$mode" = overflow ] && truncate -s 536870913 "$4" && exit
+ [ "$mode" = large_report ] && head -c 5000000 /dev/zero | tr '\000' ' ' > "$4"
  volume=1000
  [ "$mode" = partial ] && volume=1002
- echo '{{"bodies":[{{"volume_mm3":'"$volume"',"faces":6,"bbox":{{"min":[0,0,0],"max":[10,10,10]}}}}]}}' > "$4"
+ echo '{{"bodies":[{{"volume_mm3":'"$volume"',"faces":6,"bbox":{{"min":[0,0,0],"max":[10,10,10]}}}}]}}' >> "$4"
  exit
 fi
 case "$2" in preview.step|reference.step) ;; *) exit 1;; esac
@@ -150,6 +153,8 @@ cp '{}/valid.png' preview.png
         "step_tessellated",
         "render_fail",
         "internal",
+        "large_report",
+        "large_log",
     ];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -307,7 +312,7 @@ cp '{}/valid.png' preview.png
             .env("FIXTURE_CHECK_TOKEN_FILE", root.join("token"))
             .env("FIXTURE_CHECK_SCRATCH", &root)
             .env("FIXTURE_CHECK_STATE", root.join("state"))
-            .env("FIXTURE_CHECK_TIMEOUT_SECS", "1")
+            .env("FIXTURE_CHECK_TIMEOUT_SECS", "3")
             .output()
             .unwrap();
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -390,6 +395,8 @@ cp '{}/valid.png' preview.png
         ("partial", "tessellated STEP: no exact geometry to compare"),
         ("pass", "matches STEP reference"),
         ("pass", "matches STEP reference"),
+        ("pass", "matches STEP reference"),
+        ("pass", "matches STEP reference"),
     ];
     for (i, (status, reason)) in expected.iter().enumerate() {
         let row: Vec<_> = posts
@@ -426,11 +433,11 @@ cp '{}/valid.png' preview.png
         }
     }
     let previews = previews.lock().unwrap();
-    for id in [1, 2, 3, 4, 7, 13, 14] {
+    for id in [1, 2, 3, 4, 7, 13, 14, 16, 17] {
         assert_eq!(previews.iter().filter(|row| **row == id).count(), 3);
     }
     assert_eq!(previews.iter().filter(|row| **row == 8).count(), 2);
-    assert_eq!(previews.len(), 23); // Includes rejected uploads and STEP fallbacks; excludes Internal pairs.
+    assert_eq!(previews.len(), 29); // Includes rejected uploads and STEP fallbacks; excludes Internal pairs.
     let timeout: Vec<_> = posts
         .iter()
         .filter(|(id, _)| *id == 6)
@@ -472,7 +479,7 @@ echo '{"status":"ok","check_report":{"findings":[]}}'
         r#"#!/bin/sh
 if [ "$1" = --version ]; then echo 'solidcraft-cli 1'; exit; fi
 if [ "$1" = eval ]; then
- echo '{{"bodies":[{{"volume_mm3":1000,"faces":6,"bbox":{{"min":[0,0,0],"max":[10,10,10]}}}}]}}' > "$4"
+ echo '{{"bodies":[{{"volume_mm3":1000,"faces":6,"bbox":{{"min":[0,0,0],"max":[10,10,10]}}}}]}}' >> "$4"
 else
  cp '{}/valid.png' preview.png
 fi
