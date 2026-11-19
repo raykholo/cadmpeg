@@ -5,7 +5,7 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
 - **One private link per volunteer** (`/v/<64 hex chars>`). No accounts or passwords.
 - **Card first:** app versions, licence, the "by hand" statement and the CC0 dedication. Nothing can
   be uploaded before both boxes are ticked.
-- **Pick apps:** Inventor, Fusion and/or SolidWorks. Each app gets its own ordered list of files.
+- **Pick apps:** Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, and Onshape. Each app gets its own ordered list of files; Fusion includes the CAM section.
 - **One file per screen, built for a second monitor:** numbered steps, the booklet's figure and a
   large drop zone side by side, with nothing to scroll or expand. The whole page accepts a dropped
   file; the file picker is the fallback. Every file is also kept in one local folder per app
@@ -466,6 +466,18 @@ IDs, and progress and scoreboard counts stay separate for each year or release.
 Recipe uploads skip decoding and are reviewed as sent; no container signature is asserted.
 When Creo and Solid Edge flows coexist, folder imports require `--flow` because both use
 `.asm`; the chosen Kind determines the format. The own-files intake accepts unknown formats too; recipe support does not add decoder support.
+
+### Fusion CAM
+
+Fusion alone includes CAM recipes M01 to M11. Send designs as `.f3d` or `.f3z`.
+M02 requires its tool library (`M02a.tools`, or `M02b.tools` for the twin); M11
+accepts an optional NC export (`.nc`, `.tap`, or `.txt`). Select the design and
+its companions together. Companion exports are stored beside the design and
+listed with the upload, as drawing exports are. Folder imports use the same
+names and requirements. The answer key records the plate and dome geometry
+for every M file and compares them when the reader can measure the part. Setups,
+tools, and operations are checked by hand; archives the reader cannot open are
+also recorded for hand checking.
 
 ### Onshape recipe flow
 

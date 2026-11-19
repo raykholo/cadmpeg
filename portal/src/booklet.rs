@@ -52,6 +52,7 @@ pub struct Booklet {
     pub fusion_history_intro: String,
     pub asm_intro: String,
     pub drawings_intro: String,
+    pub cam_intro: String,
     pub sw_intro: String,
     pub sw_table: String,
     pub creo_intro: String,
@@ -283,6 +284,10 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         &re(r#"(?s)<h2 id="onshape">Onshape</h2>\s*<p>(.*?)</p>"#)?,
         src,
     );
+    b.cam_intro = first(
+        &re(r#"(?s)<h2 id="cam">CAM</h2>\s*<p>(.*?)</p>"#)?,
+        src,
+    );
     Ok(b)
 }
 
@@ -325,8 +330,8 @@ mod tests {
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.52");
-        assert_eq!(b.date, "2026-11-17");
+        assert_eq!(b.version, "1.53");
+        assert_eq!(b.date, "2026-11-19");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
         assert!(table.contains("Part Design") && table.contains("Wall On Edge"));
@@ -388,6 +393,12 @@ mod tests {
         let d05 = b.recipe("D05").expect("D05");
         assert_eq!(d05.only.as_deref(), Some("Inventor and SolidWorks"));
         assert!(!b.drawings_intro.is_empty() && b.sw_table.contains("D05a.slddrw"));
+        let cam: Vec<_> = b.recipes.iter().filter(|r| r.group == 'M').collect();
+        assert_eq!(cam.len(), 11);
+        assert!(cam.iter().all(|r| r.only.as_deref() == Some("Fusion")));
+        assert!(b.cam_intro.contains("Manufacture"));
+        assert_eq!(b.recipe("M02").unwrap().twins[0].letter, 'b');
+        assert!(b.recipe("M10").unwrap().twins.is_empty());
         let onshape: Vec<_> = b.recipes.iter().filter(|r| r.group == 'O').collect();
         assert_eq!(onshape.len(), 9);
         assert!(onshape

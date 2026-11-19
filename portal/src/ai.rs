@@ -28,7 +28,7 @@ pub struct Context<'a> {
 
 const SYSTEM: &str = "You are the helper on a small volunteer website. Volunteers build tiny test parts by hand \
 in Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, or Onshape, following a recipe booklet, and upload each file. The files become test \
-fixtures for an open-source CAD importer.
+fixtures for an open-source CAD importer. Fusion also has CAM recipes M01 to M11, checked by hand; M02 requires a .tools library, and M11 accepts an optional .nc, .tap, or .txt export.
 
 Answer the volunteer's question about the current step:
 - Be short, friendly and concrete: at most about 120 words, plain text, no emojis, no markdown headings.

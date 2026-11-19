@@ -581,6 +581,32 @@ mod tests {
         assert!(std::str::from_utf8(cut.as_bytes()).is_ok());
     }
 
+    #[test]
+    fn cam_parts_keep_known_geometry_and_manual_checks() {
+        let ex: ExpectFile =
+            serde_json::from_str(&std::fs::read_to_string("../expect.json").unwrap()).unwrap();
+        let cam: Vec<_> = ex.files.iter().filter(|(id, _)| id.starts_with('M')).collect();
+        assert_eq!(cam.len(), 22);
+        for (id, e) in cam {
+            let dome = matches!(&id[..3], "M07" | "M08" | "M09");
+            let volume = if dome {
+                104000.0 / 3.0 + 3000.0 * std::f64::consts::PI
+            } else {
+                33500.0 - 665.0 * std::f64::consts::PI
+            };
+            assert!((e.volume.unwrap() - volume).abs() < 1e-7, "{id}");
+            let m = blk(
+                volume,
+                [[-30.0, -20.0, 0.0], [30.0, 20.0, if dome { 20.0 } else { 15.0 }]],
+            );
+            assert_eq!(judge(id, &m, Some(e), &[], None).0, Verdict::Unchecked);
+            let mut wrong = m;
+            wrong.volume /= 2.0;
+            assert_eq!(judge(id, &wrong, Some(e), &[], None).0, Verdict::Mismatch);
+            assert!(e.differs_from.is_none(), "{id}");
+        }
+    }
+
     /// A twin that must differ from its base file can't be told apart when the recipe expects
     /// the same volume and box for both; a correct file would read as "identical to your …a".
     /// Such twins are checked by hand instead. Assemblies are never measured, so they are exempt.

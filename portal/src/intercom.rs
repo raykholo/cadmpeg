@@ -28,7 +28,7 @@ pub const PER_HOUR: i64 = 20;
 /// Largest attachment: a screenshot or a CAD file, the same cap as uploads.
 pub const MAX_FILE: usize = web::MAX_CAD_BYTES;
 /// CAD files the intercom accepts as attachments (screenshots are recognised by their bytes).
-const CAD_EXTS: [&str; 18] = [
+const CAD_EXTS: [&str; 22] = [
     "ipt",
     "iam",
     "f3d",
@@ -47,6 +47,10 @@ const CAD_EXTS: [&str; 18] = [
     "onshape-bundle",
     "step",
     "stp",
+    "tools",
+    "nc",
+    "tap",
+    "txt",
 ];
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -360,7 +364,7 @@ async fn vol_send(State(st): St, Path(token): Path<String>, mp: Multipart) -> R 
         if !ok {
             return Err(AppError(
                 StatusCode::BAD_REQUEST,
-                "Attach a screenshot (PNG, JPEG, GIF, or WebP) or a CAD file (.ipt, .iam, .f3d, .f3z, .sldprt, .sldasm, .prt, .asm, .CATPart, .CATProduct, or .step).".into(),
+                "Attach a screenshot (PNG, JPEG, GIF, or WebP) or a CAD file (.ipt, .iam, .f3d, .f3z, .sldprt, .sldasm, .prt, .asm, .CATPart, .CATProduct, or .step), or a CAM export (.tools, .nc, .tap, or .txt).".into(),
             ));
         }
         let dir = st
@@ -1043,6 +1047,10 @@ mod tests {
             "S01a.ad_smp",
             "A01a.aD_AsM",
             "O01a.onshape-bundle",
+            "M02a.tools",
+            "M11a.nc",
+            "M11a.tap",
+            "M11a.txt",
         ] {
             assert!(CAD_EXTS.contains(&web::ext_of(name).as_str()));
         }
