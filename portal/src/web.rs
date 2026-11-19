@@ -14728,6 +14728,73 @@ mod tests {
         serde_json::json!({"schema":"dutchman.submission-progress/1","submission":1,"sha256":"a".repeat(64),"measured_at":"2026-11-18T23:30:00Z","trigger":"nightly","dutchman":{"version":"0.2.11","commit":"0475e435","released":false},"solidcraft":"0.44.1","steps":{"opens":{"ok":false},"converts":{"ok":true,"mode":"partial_history"},"step_match":{"status":"not_checked","has_step":true},"placements":{"placed":1,"total":29,"assumed":0},"history":{"mapped":4,"rebuilt":0,"total":4}},"features":[{"ordinal":1,"name":"Split 1","kind":"split_body","status":"blocked","reason":"Not supported yet","loss_codes":["fusion/history.profile-native"]},{"ordinal":2,"name":"Split 2","kind":"split_body","status":"geometry","reason":"Geometry only","loss_codes":[]},{"ordinal":3,"name":"Remove 1","kind":"remove_body","status":"blocked","reason":"Not supported yet","loss_codes":[]}],"losses":[{"code":"fusion/history.profile-native","count":1}]})
     }
 
+    fn progress_rebuilt_fixture() -> serde_json::Value {
+        let mut v = progress_fixture();
+        let mut features = Vec::new();
+        for (kind, count) in [
+            ("base_feature", 3),
+            ("chamfer", 1),
+            ("extrude", 32),
+            ("sketch", 34),
+        ] {
+            for _ in 0..count {
+                features.push(serde_json::json!({"ordinal":features.len() + 1,"name":kind,"kind":kind,"status":"rebuilt","reason":"","loss_codes":[]}));
+            }
+        }
+        v["features"] = serde_json::json!(features);
+        v
+    }
+
+    #[tokio::test]
+    async fn progress_first_snapshot_is_now_until_a_later_snapshot_changes() {
+        let st = bot_state(Some("bot-secret"));
+        st.conn().unwrap().execute("INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,native_name,created,updated) VALUES(1,'12345678901234567','discord','Fusion','f3d',?1,3,'Design.f3d',0,0)", ["a".repeat(64)]).unwrap();
+        let expected =
+            "Now: 70 features rebuild: Base feature ×3, Chamfer, Extrude ×32, Sketch ×34";
+        let mut v = progress_rebuilt_fixture();
+        let first = crate::progress::validate(v.to_string().as_bytes()).unwrap();
+        assert_eq!(crate::progress::changes(None, &first), [expected]);
+        let cards =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert!(cards["cards"][0]["now"].is_null());
+        assert!(cards["cards"][0]["latest_change"].is_null());
+        db::progress_store(&st.conn().unwrap(), 1, &v.to_string()).unwrap();
+        let cards =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(cards["cards"][0]["now"], expected);
+        assert!(cards["cards"][0]["latest_change"].is_null());
+        let token = db::progress_token(&st.conn().unwrap(), 1).unwrap();
+        let response = bot_call(&st, &format!("/s/{token}"), None, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = String::from_utf8(
+            axum::body::to_bytes(response.into_body(), 100000)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains(&format!("2026-11-18T23:30:00Z: {expected}")));
+        assert!(!html.contains("70 more features rebuild"));
+        // A later measurement of identical progress still has no change to announce.
+        v["measured_at"] = serde_json::json!("2026-11-19T00:00:00Z");
+        db::progress_store(&st.conn().unwrap(), 1, &v.to_string()).unwrap();
+        let cards =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(cards["cards"][0]["now"], expected);
+        assert!(cards["cards"][0]["latest_change"].is_null());
+        let mut feature = v["features"][0].clone();
+        feature["ordinal"] = serde_json::json!(71);
+        v["features"].as_array_mut().unwrap().push(feature);
+        v["measured_at"] = serde_json::json!("2026-11-20T00:00:00Z");
+        db::progress_store(&st.conn().unwrap(), 1, &v.to_string()).unwrap();
+        let cards =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(
+            cards["cards"][0]["latest_change"],
+            "1 more features rebuild: Base feature"
+        );
+    }
+
     #[test]
     fn progress_validation_changes_and_milestones() {
         use crate::progress::{changes, milestones, validate};
@@ -14834,7 +14901,12 @@ mod tests {
                 "released"
             ]
         );
-        assert_eq!(changes(None, &next), changes(Some(&old), &next));
+        let initial = changes(None, &next);
+        assert_eq!(
+            initial[0],
+            "Now: 3 features rebuild: Remove body, Split body ×2"
+        );
+        assert_eq!(&initial[1..], &changes(Some(&old), &next)[1..]);
         assert!(crate::progress::dated_changes(Some(&old), &next)
             .iter()
             .all(|line| line.starts_with("2026-11-18T23:30:00Z: ")));

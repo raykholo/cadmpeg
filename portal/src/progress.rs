@@ -362,8 +362,13 @@ pub fn changes(old: Option<&Snapshot>, new: &Snapshot) -> Vec<String> {
     }
     let n: usize = kinds.values().sum();
     if n > 0 {
+        let summary = if old.is_none() {
+            format!("Now: {n} features rebuild")
+        } else {
+            format!("{n} more features rebuild")
+        };
         out.push(format!(
-            "{n} more features rebuild: {}",
+            "{summary}: {}",
             kinds
                 .iter()
                 .map(|(k, n)| if *n > 1 {
@@ -524,9 +529,11 @@ async fn bot(State(st): State<Arc<AppState>>) -> R {
         } else {
             json!({"received":true})
         };
-        let latest_change =
-            latest.and_then(|s| changes(history.iter().rev().nth(1), s).first().cloned());
-        cards.push(json!({"pair":p.id,"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::base_url().trim_end_matches('/')),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"latest_change":latest_change}));
+        let now = latest.and_then(|s| changes(None, s).first().cloned());
+        let latest_change = latest
+            .zip(history.iter().rev().nth(1))
+            .and_then(|(new, old)| changes(Some(old), new).first().cloned());
+        cards.push(json!({"pair":p.id,"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::base_url().trim_end_matches('/')),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"now":now,"latest_change":latest_change}));
     }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
