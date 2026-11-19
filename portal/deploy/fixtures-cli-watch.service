@@ -1,0 +1,9 @@
+[Unit]
+Description=Tell the fixtures channel when a checker's solidcraft-cli refuses a release or falls behind
+After=network-online.target
+
+[Service]
+Type=oneshot
+StateDirectory=fixtures-cli-watch
+ExecStart=/bin/bash %h/Documents/cad-fixture-recipes-creo/portal/deploy/cli-watch.sh
+TimeoutStartSec=300

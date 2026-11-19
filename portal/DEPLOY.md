@@ -455,6 +455,20 @@ systemctl --user daemon-reload
 systemctl --user enable --now fixtures-large-cli-update.timer
 ```
 
+An updater keeps its current CLI when a release measures the reference files in
+`cli-smoke/` differently from `baseline.json`, and says why only in its status file.
+`fixtures-cli-watch.timer` (fleet, hourly at :25) reads both hosts' versions and status and
+tells the fixtures channel (`fleet say solidcraft`): once per host and refused version, with
+the first rows that differ, and once per host and latest release when a CLI is more than one
+minor version behind. When the new numbers are right (work one out by hand), regenerate
+`baseline.json` from that release's `eval` output and the next hourly run installs it.
+
+```sh
+cp portal/deploy/fixtures-cli-watch.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now fixtures-cli-watch.timer
+```
+
 `--large` reads `FIXTURE_LARGE_CHECK_TOKEN_FILE`, never the ordinary token file. Its defaults
 are 3600 seconds per tool, 16 GiB address space and a 5 GiB download cap (the portal still
 caps each uploaded file at 300 MiB). Override the deadline with `FIXTURE_CHECK_TIMEOUT_SECS`
