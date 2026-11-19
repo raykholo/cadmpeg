@@ -8,13 +8,13 @@ function grouped(old, features, status) {
   const before = new Map();
   for (const f of old || [])
     if (matches(f)) {
-      const key = `${f.ordinal}:${f.kind}:${f.name}`;
+      const key = `${f.ordinal}:${f.kind}:${status === "mapped" ? f.name : ""}`;
       before.set(key, (before.get(key) || 0) + 1);
     }
   const kinds = new Map();
   for (const f of features)
     if (matches(f)) {
-      const key = `${f.ordinal}:${f.kind}:${f.name}`;
+      const key = `${f.ordinal}:${f.kind}:${status === "mapped" ? f.name : ""}`;
       if (before.get(key)) before.set(key, before.get(key) - 1);
       else kinds.set(f.kind, (kinds.get(f.kind) || 0) + 1);
     }
@@ -116,7 +116,10 @@ export function crossings(kind, old, s) {
       }));
   return s.models.flatMap((m) =>
     (after[m.name] || [])
-      .filter((x) => !(before[m.name] || []).includes(x))
+      .filter(
+        (x) =>
+          !(Object.hasOwn(before, m.name) ? before[m.name] : []).includes(x),
+      )
       .map((milestone) => ({
         milestone,
         text_numbers: {

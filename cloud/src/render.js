@@ -29,8 +29,7 @@ export function render(reg, history, links) {
         p = s.steps.placements;
       body += `<li>${s.steps.opens.ok ? "✅" : "❌"} Opens in Dutchman</li><li>${s.steps.step_match.status === "verified" ? "✅" : "🟡"} Shape matches your STEP (${esc(s.steps.step_match.status)})</li>${p ? `<li>Every part placed: ${p.placed} of ${p.total}</li>` : ""}<li>Editable history ${h.rebuilt} of ${h.total}${bar(h.rebuilt, h.total)}</li><li>${s.dutchman.released ? `✅ In a released Dutchman (${esc(s.dutchman.version)})` : "🟡 In a released Dutchman — awaiting release"}</li></ol>${features(s.features, links)}`;
     } else
-      body +=
-        "<li>Opens in Dutchman — awaiting measurement</li><li>Shape matches your STEP — awaiting measurement</li><li>Editable history — awaiting measurement</li><li>In a released Dutchman — awaiting measurement</li></ol>";
+      body += `<li>Opens in Dutchman — awaiting measurement</li><li>Shape matches your STEP — awaiting measurement</li><li>Editable history — awaiting measurement<progress value="0" max="1" aria-label="Editable history awaiting measurement"></progress></li><li>In a released Dutchman — awaiting measurement</li></ol>`;
   } else if (s)
     for (const m of s.models) {
       const v = m.variants.main;
