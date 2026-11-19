@@ -284,10 +284,7 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         &re(r#"(?s)<h2 id="onshape">Onshape</h2>\s*<p>(.*?)</p>"#)?,
         src,
     );
-    b.cam_intro = first(
-        &re(r#"(?s)<h2 id="cam">CAM</h2>\s*<p>(.*?)</p>"#)?,
-        src,
-    );
+    b.cam_intro = first(&re(r#"(?s)<h2 id="cam">CAM</h2>\s*<p>(.*?)</p>"#)?, src);
     Ok(b)
 }
 

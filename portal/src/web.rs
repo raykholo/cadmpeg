@@ -12899,29 +12899,101 @@ mod tests {
         }
         let send = |id: &str, files: &[(&str, &str, &str)]| {
             let req = axum::http::Request::post(format!("/v/{}/step/fusion:{id}/upload", v.token))
-                .header(header::CONTENT_TYPE, "multipart/form-data; boundary=pairs-boundary")
-                .body(axum::body::Body::from(pair_body(files, &[]))).unwrap();
+                .header(
+                    header::CONTENT_TYPE,
+                    "multipart/form-data; boundary=pairs-boundary",
+                )
+                .body(axum::body::Body::from(pair_body(files, &[])))
+                .unwrap();
             router(st.clone()).oneshot(req)
         };
-        assert_eq!(send("M02a", &[("file", "M02a.f3d", "design")]).await.unwrap().status(), StatusCode::BAD_REQUEST);
-        assert_eq!(send("M02a", &[("file", "M02a.f3d", "design"), ("tools", "M02a.txt", "library")]).await.unwrap().status(), StatusCode::BAD_REQUEST);
-        assert_eq!(send("M02a", &[("file", "M02a.f3z", "design"), ("tools", "M02a.tools", "library")]).await.unwrap().status(), StatusCode::SEE_OTHER);
-        assert_eq!(send("M11a", &[("file", "M11a.f3d", "post design")]).await.unwrap().status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            send("M02a", &[("file", "M02a.f3d", "design")])
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            send(
+                "M02a",
+                &[
+                    ("file", "M02a.f3d", "design"),
+                    ("tools", "M02a.txt", "library")
+                ]
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            send(
+                "M02a",
+                &[
+                    ("file", "M02a.f3z", "design"),
+                    ("tools", "M02a.tools", "library")
+                ]
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(
+            send("M11a", &[("file", "M11a.f3d", "post design")])
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::SEE_OTHER
+        );
         for ext in ["nc", "tap", "txt"] {
             let name = format!("M11b.{ext}");
             let design = format!("post {ext}");
-            assert_eq!(send("M11b", &[("file", "M11b.f3d", &design), ("nc", &name, "G0 X0")]).await.unwrap().status(), StatusCode::SEE_OTHER);
+            assert_eq!(
+                send(
+                    "M11b",
+                    &[("file", "M11b.f3d", &design), ("nc", &name, "G0 X0")]
+                )
+                .await
+                .unwrap()
+                .status(),
+                StatusCode::SEE_OTHER
+            );
         }
         let uploads = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
-        for u in uploads.iter().filter(|u| matches!(u.step.as_str(), "fusion:M02a" | "fusion:M11a" | "fusion:M11b")) {
+        for u in uploads.iter().filter(|u| {
+            matches!(
+                u.step.as_str(),
+                "fusion:M02a" | "fusion:M11a" | "fusion:M11b"
+            )
+        }) {
             assert_eq!(u.verdict, "unchecked");
             assert!(u.outcome.contains("by hand"));
-            let ext = if u.step == "fusion:M02a" { "tools" } else if u.step == "fusion:M11a" { continue } else { *exports_of(&st, &u.stored_path).first().unwrap() };
+            let ext = if u.step == "fusion:M02a" {
+                "tools"
+            } else if u.step == "fusion:M11a" {
+                continue;
+            } else {
+                *exports_of(&st, &u.stored_path).first().unwrap()
+            };
             assert!(exports_of(&st, &u.stored_path).contains(&ext));
             assert!(dir.join(&u.stored_path).with_extension(ext).is_file());
         }
-        let page = vol_step(State(st.clone()), Path((v.token.clone(), "fusion:M02a".into()))).await.unwrap().into_response();
-        let html = String::from_utf8(axum::body::to_bytes(page.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+        let page = vol_step(
+            State(st.clone()),
+            Path((v.token.clone(), "fusion:M02a".into())),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        let html = String::from_utf8(
+            axum::body::to_bytes(page.into_body(), usize::MAX)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
         assert!(html.contains("M02a.tools") && html.contains("Received with it"));
         assert!(html.contains(" multiple") && html.contains(".tools"));
         assert!(html.contains("Manufacture") && html.contains("checked by hand"));

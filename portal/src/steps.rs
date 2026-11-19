@@ -620,7 +620,8 @@ mod tests {
 
     #[test]
     fn cam_belongs_to_fusion_and_has_companions_and_dependencies() {
-        let b = crate::booklet::parse(&std::fs::read_to_string("../recipes.html").unwrap()).unwrap();
+        let b =
+            crate::booklet::parse(&std::fs::read_to_string("../recipes.html").unwrap()).unwrap();
         for kind in Kind::ALL {
             let app = App { kind, year: None };
             let cam = steps_for(&b, &[app])

@@ -585,7 +585,11 @@ mod tests {
     fn cam_parts_keep_known_geometry_and_manual_checks() {
         let ex: ExpectFile =
             serde_json::from_str(&std::fs::read_to_string("../expect.json").unwrap()).unwrap();
-        let cam: Vec<_> = ex.files.iter().filter(|(id, _)| id.starts_with('M')).collect();
+        let cam: Vec<_> = ex
+            .files
+            .iter()
+            .filter(|(id, _)| id.starts_with('M'))
+            .collect();
         assert_eq!(cam.len(), 22);
         for (id, e) in cam {
             let dome = matches!(&id[..3], "M07" | "M08" | "M09");
@@ -597,7 +601,10 @@ mod tests {
             assert!((e.volume.unwrap() - volume).abs() < 1e-7, "{id}");
             let m = blk(
                 volume,
-                [[-30.0, -20.0, 0.0], [30.0, 20.0, if dome { 20.0 } else { 15.0 }]],
+                [
+                    [-30.0, -20.0, 0.0],
+                    [30.0, 20.0, if dome { 20.0 } else { 15.0 }],
+                ],
             );
             assert_eq!(judge(id, &m, Some(e), &[], None).0, Verdict::Unchecked);
             let mut wrong = m;
