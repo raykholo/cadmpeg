@@ -4,7 +4,7 @@ use crate::web::AppState;
 use axum::{
     body::{to_bytes, Body},
     extract::{Request, State},
-    http::{header, Method, StatusCode},
+    http::{header, HeaderValue, Method, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
     Json,
@@ -32,13 +32,13 @@ struct Assembly {
 // The file descriptor holds a cross-process lock, including while we await a body.
 struct Lock(std::fs::File);
 impl Lock {
-    fn acquire(path: PathBuf) -> Result<Self, String> {
+    fn acquire(path: PathBuf) -> Result<Self, ChunkError> {
         let f = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(path)
-            .map_err(|e| e.to_string())?;
+            .map_err(internal)?;
         if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err("Another part is being received. Retry this upload.".into());
         }
@@ -62,48 +62,63 @@ impl Drop for Replay {
         let _ = std::fs::remove_file(&self.path);
     }
 }
-fn error(message: impl ToString) -> Response {
-    (
-        StatusCode::BAD_REQUEST,
-        Json(serde_json::json!({"error": message.to_string()})),
-    )
-        .into_response()
+struct ChunkError(StatusCode, String);
+impl From<String> for ChunkError {
+    fn from(message: String) -> Self {
+        Self(StatusCode::BAD_REQUEST, message)
+    }
 }
-fn text<'a>(req: &'a Request, name: &str) -> Result<&'a str, String> {
+impl From<&str> for ChunkError {
+    fn from(message: &str) -> Self {
+        message.to_string().into()
+    }
+}
+impl IntoResponse for ChunkError {
+    fn into_response(self) -> Response {
+        (self.0, Json(serde_json::json!({"error": self.1}))).into_response()
+    }
+}
+fn internal(error: impl ToString) -> ChunkError {
+    ChunkError(StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
+}
+fn text<'a>(req: &'a Request, name: &str) -> Result<&'a str, ChunkError> {
     req.headers()
         .get(name)
         .and_then(|s| s.to_str().ok())
-        .ok_or_else(|| format!("Missing {name}"))
+        .ok_or_else(|| format!("Missing {name}").into())
 }
-fn number(req: &Request, name: &str) -> Result<usize, String> {
+fn number(req: &Request, name: &str) -> Result<usize, ChunkError> {
     text(req, name)?
         .parse()
-        .map_err(|_| format!("Invalid {name}"))
+        .map_err(|_| format!("Invalid {name}").into())
 }
 
 pub async fn receive(State(st): State<Arc<AppState>>, req: Request, next: Next) -> Response {
-    if req.method() != Method::POST || !req.uri().path().ends_with("/part") {
+    if req.method() != Method::POST {
         return next.run(req).await;
     }
-    let path = req.uri().path().strip_suffix("/part").unwrap();
+    let Some(path) = req.uri().path().strip_suffix("/part") else {
+        return next.run(req).await;
+    };
     let response = match authorize(&st, path) {
         Ok((owner, cap)) => match assemble(&st, req, owner, cap).await {
             Ok(Some(req)) => next.run(req).await,
             Ok(None) => Json(serde_json::json!({"ok": true, "partial": true})).into_response(),
-            Err(e) => error(e),
+            Err(e) => e.into_response(),
         },
         Err(response) => response,
     };
     let mut response = response;
     response
         .headers_mut()
-        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response.headers_mut().insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
     response
         .headers_mut()
-        .insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
-    response
-        .headers_mut()
-        .insert("x-robots-tag", "noindex".parse().unwrap());
+        .insert("x-robots-tag", HeaderValue::from_static("noindex"));
     response
 }
 
@@ -149,8 +164,13 @@ async fn assemble(
     req: Request,
     owner: String,
     cap: usize,
-) -> Result<Option<Request>, String> {
-    let path = req.uri().path().strip_suffix("/part").unwrap().to_string();
+) -> Result<Option<Request>, ChunkError> {
+    let path = req
+        .uri()
+        .path()
+        .strip_suffix("/part")
+        .ok_or_else(|| ChunkError(StatusCode::NOT_FOUND, "Unknown upload path".into()))?
+        .to_string();
     let id = text(&req, "x-upload-id")?.to_string();
     let index = number(&req, "x-upload-index")?;
     let total = number(&req, "x-upload-total")?;
@@ -172,16 +192,11 @@ async fn assemble(
         return Err("Invalid chunk metadata or upload too large".into());
     }
     let dir = st.data_dir.join("chunks");
-    tokio::fs::create_dir_all(&dir)
-        .await
-        .map_err(|e| e.to_string())?;
+    tokio::fs::create_dir_all(&dir).await.map_err(internal)?;
     let lock = Lock::acquire(dir.join(format!("{owner}.lock")))?;
     // One bounded assembly per identity. Check expiry again under the identity's lock
     // so cleanup cannot race a part received by the other server instance.
-    for entry in std::fs::read_dir(&dir)
-        .map_err(|e| e.to_string())?
-        .flatten()
-    {
+    for entry in std::fs::read_dir(&dir).map_err(internal)?.flatten() {
         let p = entry.path();
         if p.extension().is_some_and(|e| e == "body") {
             if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
@@ -260,32 +275,25 @@ async fn assemble(
         .write(true)
         .open(&body_path)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(internal)?;
     // Roll back a write interrupted before its metadata was committed.
-    file.set_len(state.bytes as u64)
-        .await
-        .map_err(|e| e.to_string())?;
+    file.set_len(state.bytes as u64).await.map_err(internal)?;
     file.seek(io::SeekFrom::Start(state.bytes as u64))
         .await
-        .map_err(|e| e.to_string())?;
-    file.write_all(&bytes).await.map_err(|e| e.to_string())?;
-    file.flush().await.map_err(|e| e.to_string())?;
+        .map_err(internal)?;
+    file.write_all(&bytes).await.map_err(internal)?;
+    file.flush().await.map_err(internal)?;
     state.bytes += bytes.len();
     state.next += 1;
     if state.next < total {
         let temp = metadata.with_extension("new");
-        tokio::fs::write(&temp, serde_json::to_vec(&state).unwrap())
-            .await
-            .map_err(|e| e.to_string())?;
-        tokio::fs::rename(temp, metadata)
-            .await
-            .map_err(|e| e.to_string())?;
+        let encoded = serde_json::to_vec(&state).map_err(internal)?;
+        tokio::fs::write(&temp, encoded).await.map_err(internal)?;
+        tokio::fs::rename(temp, metadata).await.map_err(internal)?;
         return Ok(None);
     }
     let _ = tokio::fs::remove_file(metadata).await;
-    file.seek(io::SeekFrom::Start(0))
-        .await
-        .map_err(|e| e.to_string())?;
+    file.seek(io::SeekFrom::Start(0)).await.map_err(internal)?;
     let replay = Replay {
         file,
         path: body_path,
@@ -301,8 +309,9 @@ async fn assemble(
         Ok(Some((buf, replay)))
     });
     parts.uri = path.parse().map_err(|_| "Invalid upload path")?;
-    parts
-        .headers
-        .insert(header::CONTENT_LENGTH, size.to_string().parse().unwrap());
+    parts.headers.insert(
+        header::CONTENT_LENGTH,
+        HeaderValue::from_str(&size.to_string()).map_err(internal)?,
+    );
     Ok(Some(Request::from_parts(parts, Body::from_stream(stream))))
 }

@@ -30,9 +30,15 @@ async fn private_response(req: axum::extract::Request, next: axum::middleware::N
         response = (StatusCode::GONE, Html(send_page::inactive(INACTIVE))).into_response();
     }
     let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-    headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
-    headers.insert("x-robots-tag", "noindex".parse().unwrap());
+    headers.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert("x-robots-tag", header::HeaderValue::from_static("noindex"));
     response
 }
 fn inactive() -> Error {

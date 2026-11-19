@@ -2267,7 +2267,10 @@ fn coverage_data(c: &Connection, b: &Booklet) -> db::Res<CoverageData> {
             let mut series: BTreeMap<char, CoverageCounts> = BTreeMap::new();
             let mut core_missing = false;
             for step in steps::steps_for(b, &[a]) {
-                let group = b.recipe(&step.recipe).unwrap().group;
+                let group = b
+                    .recipe(&step.recipe)
+                    .ok_or_else(|| format!("Missing recipe: {}", step.recipe))?
+                    .group;
                 let series_counts = series.entry(group).or_default();
                 let received = latest.get(&step.key());
                 for n in [&mut counts, series_counts] {
@@ -6378,6 +6381,57 @@ mod tests {
             .oneshot(req.body(axum::body::Body::from(bytes)).unwrap())
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn chunk_routes_reject_malformed_requests_and_report_storage_errors() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let path = format!("{}/files", upload_link_path(&st).await);
+        for (route, index, expected) in [
+            (
+                format!("{path}/part"),
+                "not-a-number",
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                format!("{path}/part"),
+                "18446744073709551616",
+                StatusCode::BAD_REQUEST,
+            ),
+            ("/unknown/part".to_string(), "0", StatusCode::NOT_FOUND),
+            ("/unknown".to_string(), "0", StatusCode::NOT_FOUND),
+        ] {
+            let req = axum::http::Request::post(route)
+                .header("x-upload-id", "01234567-89ab-cdef-0123-456789abcdef")
+                .header("x-upload-index", index)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(
+                router(st.clone()).oneshot(req).await.unwrap().status(),
+                expected
+            );
+        }
+        // A storage failure is a server error, rather than a panic or a bad-input response.
+        std::fs::write(st.data_dir.join("chunks"), b"not a directory").unwrap();
+        let response = chunk_post(
+            &st,
+            &path,
+            "01234567-89ab-cdef-0123-456789abcdef",
+            0,
+            1,
+            1,
+            vec![1],
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(response.headers()["x-robots-tag"], "noindex");
+        assert!(pair_json(response).await["error"].is_string());
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
     #[tokio::test]
