@@ -9,6 +9,6 @@ routes = [
 [[d1_databases]]
 binding = "DB"
 database_name = "dutchman-progress"
-# Deployer fills this after `wrangler d1 create dutchman-progress`.
-database_id = "REPLACE_WITH_ID"
+# The dutchman-progress database (not secret).
+database_id = "7075868d-ba4b-484a-a5a1-195dc698a761"
 migrations_dir = "migrations"
