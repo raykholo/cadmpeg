@@ -6635,6 +6635,10 @@ mod tests {
             assert!(!html.contains("tailb5574c"), "{path}");
             assert!(!html.contains("untrusted-origin.invalid"));
             assert!(!html.contains("attacker.invalid"));
+            assert!(
+                html.contains("window.portalUpload = async function"),
+                "{path}"
+            );
             if path == "/" {
                 assert!(html.contains(&format!("content=\"{}/og.png", crate::base_url())));
             }
