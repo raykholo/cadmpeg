@@ -370,7 +370,7 @@ revision when available). Losses alone do not lower a verdict. Check findings lo
 A STEP with zero decoded exact bodies, or only tessellated/mesh geometry (including
 `FACETED_BREP`), is `partial` with `tessellated STEP: no exact geometry to compare`;
 native metrics are retained. Measurements come from
-`cadmpeg convert INPUT -o measure.step --allow-errors` followed by
+`cadmpeg convert INPUT -o measure.step` (cadmpeg 0.6.12 or newer writes it even when its check finds errors) followed by
 `solidcraft-cli eval measure.step --json-out eval.json`; cadmpeg JSON check findings supply
 errors, warnings and loss codes. Both native and reference use this same path. Where evaluation
 provides no distinguishing signal (notably faceted solids), a scan of DATA entity names
