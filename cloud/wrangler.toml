@@ -1,0 +1,14 @@
+name = "dutchman-portal"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+routes = [
+  { pattern = "fixtures.dutchmancad.xyz", custom_domain = true },
+  { pattern = "portal.dutchmancad.xyz", custom_domain = true },
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dutchman-progress"
+# Deployer fills this after `wrangler d1 create dutchman-progress`.
+database_id = "REPLACE_WITH_ID"
+migrations_dir = "migrations"
