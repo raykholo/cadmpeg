@@ -842,9 +842,9 @@ async fn signin(
     }
     if path.starts_with("/api/check/progress/") {
         if !large {
-            return StatusCode::NOT_FOUND.into_response();
+            return crate::progress::worker_error(StatusCode::NOT_FOUND, "not found");
         }
-        return next.run(req).await;
+        return crate::progress::worker_response(next.run(req).await).await;
     }
     if path.starts_with("/api/check/") {
         if large {
@@ -14753,7 +14753,41 @@ mod tests {
         ] {
             let mut bad = v.clone();
             bad[key] = bad_value;
-            assert!(validate(bad.to_string().as_bytes()).is_err(), "{key}");
+            let error = validate(bad.to_string().as_bytes()).unwrap_err();
+            assert!(error.contains(key), "{key}: {error}");
+        }
+        for (pointer, value, field) in [
+            (
+                "/steps/converts/mode",
+                serde_json::json!("unknown"),
+                "steps.converts.mode",
+            ),
+            (
+                "/steps/history/mapped",
+                serde_json::json!(5),
+                "steps.history.mapped",
+            ),
+            (
+                "/steps/placements/assumed",
+                serde_json::json!(30),
+                "steps.placements.assumed",
+            ),
+            ("/dutchman/commit", serde_json::json!(""), "dutchman.commit"),
+            (
+                "/features/1/name",
+                serde_json::json!(42),
+                "features[1].name",
+            ),
+            (
+                "/features/1/reason",
+                serde_json::json!("a\nb"),
+                "features[1].reason",
+            ),
+        ] {
+            let mut bad = v.clone();
+            *bad.pointer_mut(pointer).unwrap() = value;
+            let error = validate(bad.to_string().as_bytes()).unwrap_err();
+            assert!(error.contains(field), "{field}: {error}");
         }
         let mut too_many = v.clone();
         too_many["features"] = serde_json::json!(vec![v["features"][0].clone(); 5001]);
@@ -14927,30 +14961,108 @@ mod tests {
         );
         let mut bad = v.clone();
         bad["schema"] = serde_json::json!("bad");
+        let response = bot_call(
+            &st,
+            "/api/check/progress/1",
+            Some("worker-secret"),
+            Some(&bad.to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         assert_eq!(
-            bot_call(
-                &st,
-                "/api/check/progress/1",
-                Some("worker-secret"),
-                Some(&bad.to_string())
-            )
-            .await
-            .status(),
-            StatusCode::BAD_REQUEST
+            pair_json(response).await,
+            serde_json::json!({"error":"unsupported schema"})
+        );
+        bad = v.clone();
+        bad["features"][1]["name"] = serde_json::json!("");
+        let response = bot_call(
+            &st,
+            "/api/check/progress/1",
+            Some("worker-secret"),
+            Some(&bad.to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(
+            pair_json(response).await,
+            serde_json::json!({"error":"invalid feature: name is empty at index 1"})
         );
         bad = v.clone();
         bad["sha256"] = serde_json::json!("c".repeat(64));
+        let response = bot_call(
+            &st,
+            "/api/check/progress/1",
+            Some("worker-secret"),
+            Some(&bad.to_string()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         assert_eq!(
-            bot_call(
-                &st,
-                "/api/check/progress/1",
-                Some("worker-secret"),
-                Some(&bad.to_string())
-            )
-            .await
-            .status(),
-            StatusCode::CONFLICT
+            pair_json(response).await,
+            serde_json::json!({"error":"sha256 differs from pair"})
         );
+        // Auth failures, download failures, extractor rejections, and wrong methods.
+        for (method, path, token, expected) in [
+            (
+                "GET",
+                "/api/check/progress/pairs",
+                None,
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                "GET",
+                "/api/check/progress/pairs/999/native",
+                Some("worker-secret"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                "GET",
+                "/api/check/progress/pairs/2/native",
+                Some("worker-secret"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                "GET",
+                "/api/check/progress/pairs/1/unknown",
+                Some("worker-secret"),
+                StatusCode::NOT_FOUND,
+            ),
+            (
+                "GET",
+                "/api/check/progress/pairs/bad/native",
+                Some("worker-secret"),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "POST",
+                "/api/check/progress/bad",
+                Some("worker-secret"),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "DELETE",
+                "/api/check/progress/pairs",
+                Some("worker-secret"),
+                StatusCode::METHOD_NOT_ALLOWED,
+            ),
+        ] {
+            let mut request = axum::http::Request::builder().method(method).uri(path);
+            if let Some(token) = token {
+                request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
+            }
+            let response = router(st.clone())
+                .oneshot(request.body(axum::body::Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), expected, "{method} {path}");
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+            let body = pair_json(response).await;
+            assert_eq!(body.as_object().unwrap().len(), 1);
+            assert!(!body["error"].as_str().unwrap().is_empty());
+        }
         assert_eq!(
             bot_call(
                 &st,
@@ -15004,6 +15116,7 @@ mod tests {
         let wrong = bot_call(&st, &format!("/s/{}", "z".repeat(43)), None, None).await;
         let unknown = bot_call(&st, "/unknown-progress-route", None, None).await;
         assert_eq!(wrong.status(), unknown.status());
+        assert_eq!(wrong.headers(), unknown.headers());
         assert_eq!(
             axum::body::to_bytes(wrong.into_body(), 100000)
                 .await
@@ -15082,10 +15195,14 @@ mod tests {
                 .header(header::AUTHORIZATION, "Bearer worker-secret")
                 .body(axum::body::Body::from(body))
                 .unwrap();
-            assert_eq!(
-                router(st.clone()).oneshot(request).await.unwrap().status(),
-                status
-            );
+            let response = router(st.clone()).oneshot(request).await.unwrap();
+            assert_eq!(response.status(), status);
+            if status == StatusCode::BAD_REQUEST {
+                assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+                let body = pair_json(response).await;
+                assert!(body["error"].as_str().unwrap().contains("url"));
+                assert!(body["error"].as_str().unwrap().contains("bad"));
+            }
         }
         assert!(db::progress_loss_links(&st.conn().unwrap())
             .unwrap()
