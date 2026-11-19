@@ -45,9 +45,21 @@ for r in json.load(sys.stdin):
 			echo "$id" >"$last_file"
 		else
 			log "wake $id didn't go through; will try again"
+			stuck "$id"
 			return 1
 		fi
 	done <<<"$rows"
+}
+
+# A wake that keeps failing is said out loud once (to ALERT_TO, default solidcraft), after 30
+# minutes, so a broken path can't go quiet for days again.
+stuck() {
+	local id=$1 since_file=$state_dir/wake-stuck-since told_file=$state_dir/wake-stuck-told since
+	if [[ $(cut -d' ' -f1 "$since_file" 2>/dev/null) != "$id" ]]; then echo "$id $(date +%s)" >"$since_file"; return; fi
+	since=$(cut -d' ' -f2 "$since_file")
+	(( $(date +%s) - since >= 1800 )) || return 0
+	[[ $(cat "$told_file" 2>/dev/null) == "$id" ]] && return 0
+	"${FLEET:-$HOME/.local/bin/fleet}" say "${ALERT_TO:-solidcraft}" "fixtures wake puller: wake $id has failed for 30 minutes; volunteer uploads and portal chat messages aren't reaching the fixtures lead. Check: journalctl --user -u fixtures-wake-pull.service" && echo "$id" >"$told_file"
 }
 
 if [[ ${1:-} == --once ]]; then

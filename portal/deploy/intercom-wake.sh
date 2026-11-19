@@ -13,13 +13,8 @@ upload='^upload: [A-Za-z0-9_-]+ sent [a-z]+(-[0-9]{4})?:[A-Z][0-9]{2}[a-z] \(upl
 [[ $line =~ $intercom || $line =~ $upload ]] || exit 2
 
 session=${FIXTURES_AGENT_SESSION:-fixtures lead}
-push=${WAKE_PUSH:-$HOME/.local/share/sc-watch/vendor/wake-push.mjs}
 
-# `aurora-fleet-account.sh status` rows: NAME (may have spaces) ACCT RC PID LIVE BRIDGE POINTERS.
-pid=$(aurora-fleet-account.sh status 2>/dev/null | awk -v n="$session" '
-	NF >= 7 { name = $1; for (i = 2; i <= NF - 6; i++) name = name " " $i; if (name == n) print $(NF - 3) }')
-[[ $pid =~ ^[0-9]+$ ]] || exit 1
-sock=/run/user/$(id -u)/cc-socks/$pid.sock
-[[ -S $sock ]] || exit 1
-
-WAKE_FROM_NAME=fixtures-intercom exec node "$push" --to "uds:$sock" "$line"
+# fleet say finds the session on either host and account and delivers it as a cross-session message.
+# (A socket lookup by pid used to stand here; it stopped matching on 2026-11-15 and every wake after
+# that failed silently for four days.)
+WAKE_FROM_NAME=fixtures-intercom exec "${FLEET:-$HOME/.local/bin/fleet}" say "$session" "$line"
