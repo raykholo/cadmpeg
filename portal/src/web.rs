@@ -4737,6 +4737,7 @@ pub async fn store_upload(
             summary: "Got it. We check CAM setups, tools, and operations by hand.".into(),
             notes: vec![],
             measured: None,
+            solidworks: None,
             internal: log,
         },
         // Onshape bundles are new to our reader, and O01 is a sketch with no solid: never
