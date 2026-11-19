@@ -1,0 +1,1678 @@
+{
+  "license": "CC0-1.0",
+  "source": "generated/freecad-1.1.4/manifest.json",
+  "booklet": "1.52",
+  "source_booklet": "1.30",
+  "not_drawn": [
+    {
+      "id": "A07a",
+      "reason": "The built-in workbench has no native rectangular component-pattern history feature."
+    },
+    {
+      "id": "A08a",
+      "reason": "The built-in workbench has no model-state configuration with per-state component suppression."
+    },
+    {
+      "id": "A09a",
+      "reason": "The built-in workbench has no saved view-representation activation equivalent."
+    },
+    {
+      "id": "D01a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "D02a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "D03a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "D04a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "D05a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "D06a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "D07a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "D08a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "D09a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "E01a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "E02a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "E03a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F07a",
+      "reason": "Sheet metal requires the SheetMetal add-on, rather than a direct PartDesign feature."
+    },
+    {
+      "id": "F08a",
+      "reason": "Sheet-metal flanges require the SheetMetal add-on, rather than a direct PartDesign feature."
+    },
+    {
+      "id": "F09a",
+      "reason": "A sheet-metal flat pattern has no direct PartDesign feature."
+    },
+    {
+      "id": "F10a",
+      "reason": "Fusion component joints and driven positions are assembly history, not PartDesign features."
+    },
+    {
+      "id": "F12a",
+      "reason": "Fusion joint motion history and rest positions are not PartDesign features."
+    },
+    {
+      "id": "F17a",
+      "reason": "Fusion cosmetic external threads and their modeled-history switch have no direct PartDesign equivalent."
+    },
+    {
+      "id": "F19a",
+      "reason": "Fusion Base Feature editing has no direct parametric PartDesign history equivalent."
+    },
+    {
+      "id": "F22a",
+      "reason": "Fusion Align and Move/Copy history has no direct PartDesign feature."
+    },
+    {
+      "id": "F23a",
+      "reason": "PartDesign patterns features, not selected boundary faces."
+    },
+    {
+      "id": "F25a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F26a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F27a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F28a",
+      "reason": "Fusion component and body visibility is assembly display state; FreeCAD Part and Body visibility is covered by N13."
+    },
+    {
+      "id": "F29a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F30a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F32a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F33a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F34a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F35a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F36a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F37a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F38a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F39a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F40a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "F41a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "O01a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "O02a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "O03a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "O04a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "O05a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "O06a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "O07a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "O08a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "O09a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "P14a",
+      "reason": "P14a and P14b require a 3D polyline sketch. Sketcher is planar; splitting the path across sketches or using a static wire would change the requested editable feature history."
+    },
+    {
+      "id": "S02h",
+      "reason": "The SheetMetal bend relief depth already defaults to 1, so S02h would be the same document as S02a."
+    },
+    {
+      "id": "S02i",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "S03c",
+      "reason": "The native SheetMetal corner-relief proxy has Circle, Square, and Sketch modes, but no Tear mode."
+    },
+    {
+      "id": "S03f",
+      "reason": "The add-on cuts a bend relief only where a flange is narrower than its edge; these flanges span their edges, so a round bend relief gives the same solid as S03a."
+    },
+    {
+      "id": "S04a",
+      "reason": "A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit."
+    },
+    {
+      "id": "S04b",
+      "reason": "A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit."
+    },
+    {
+      "id": "S04c",
+      "reason": "A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit."
+    },
+    {
+      "id": "S04d",
+      "reason": "A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit."
+    },
+    {
+      "id": "S04e",
+      "reason": "A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit."
+    },
+    {
+      "id": "S04f",
+      "reason": "A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit."
+    },
+    {
+      "id": "S04g",
+      "reason": "A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit."
+    },
+    {
+      "id": "S06c",
+      "reason": "The add-on has one rectangular relief shape, so S06c would be the same document as S06b."
+    },
+    {
+      "id": "S06d",
+      "reason": "The add-on cuts a bend relief only where a flange is narrower than its edge; S02a's flange spans its edge, so the relief width alone gives the same solid as S06a."
+    },
+    {
+      "id": "S10a",
+      "reason": "The add-on has no direct Bend joining the two separate Face features with these unspecified default bend options."
+    },
+    {
+      "id": "S14a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "S15a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "S15b",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X01a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X02a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X03a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X04a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X05a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X06a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X07a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X08a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X09a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X10a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X11a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X12a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X13a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X14a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "X15a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    }
+  ],
+  "drawn": [
+    {
+      "id": "S01a",
+      "overall_mm": [
+        100.0,
+        60.0,
+        2.0
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Recipe S01a: Face from the rectangle x 0\u2026100, y 0\u202660 on XY, thickness upward."
+      ],
+      "source_sha256": "72fac1c4b0fcfab7373c6b963e559abf18eeef960687a2ad9e8e937f23a50a61"
+    },
+    {
+      "id": "S01b",
+      "overall_mm": [
+        100.0,
+        60.0,
+        2.5
+      ],
+      "notes": [
+        "S01b change: thickness 2.5",
+        "Thickness 2.5 mm",
+        "Recipe S01a: Face from the rectangle x 0\u2026100, y 0\u202660 on XY, thickness upward."
+      ],
+      "source_sha256": "e7cff7935f1fb90af05c4cbca50ac0261b27ade7973eac432ea98aa74cf9cfe4"
+    },
+    {
+      "id": "S02a",
+      "overall_mm": [
+        100.0,
+        60.0,
+        20.0
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S02a: S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4"
+      ],
+      "source_sha256": "85d7b29a19042294dfea8f0efdfd3ec23c0cb9aa7b5c89b5e38a72209bbbefb1"
+    },
+    {
+      "id": "S02b",
+      "overall_mm": [
+        100.0,
+        60.0,
+        25.0
+      ],
+      "notes": [
+        "S02b change: height 25",
+        "Thickness 2.0 mm",
+        "Bend: height 25.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S02a: S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4"
+      ],
+      "source_sha256": "1da5a39f7f66179945db9b568e4c154b840c59e47d1090d8b08fa969af97b124"
+    },
+    {
+      "id": "S02c",
+      "overall_mm": [
+        100.00000000000003,
+        68.73205080756888,
+        18.3205080756888
+      ],
+      "notes": [
+        "S02c change: angle 60\u00b0",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 60.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S02a: S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4"
+      ],
+      "source_sha256": "663f393df75ddff9f09b91c71111443d6915eae236ebcd87450e50da9c42833e"
+    },
+    {
+      "id": "S02d",
+      "overall_mm": [
+        100.0,
+        60.0,
+        22.0
+      ],
+      "notes": [
+        "S02d change: change only the height datum, i.e. which face the 20 is measured from (Height Extents \u2192 Measurement; Fig. 3), keep 20 and 90\u00b0; note which option",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Inner Sharp",
+        "Recipe S02a: S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4"
+      ],
+      "source_sha256": "da67e9545a4fd64db30afa41dbdcc2387020d4a41ccff59f994dd049fc1f272c"
+    },
+    {
+      "id": "S02e",
+      "overall_mm": [
+        100.0,
+        63.0,
+        20.0
+      ],
+      "notes": [
+        "S02e change: change only the bend position (Fig. 4); note which option",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S02a: S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4"
+      ],
+      "source_sha256": "f00e046ceeedcb52de2c6b8f2005384ce76801eafc16e1d46490f64b1204d68a"
+    },
+    {
+      "id": "S02f",
+      "overall_mm": [
+        100.0,
+        60.0,
+        20.0
+      ],
+      "notes": [
+        "S02f change: change only the flange's width: Width Extents type Width, Offset 20 from the corner at x = 0, Width 50, so the flange spans x 20\u202670",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 30.0 mm, gap 2 20.0 mm, datum Outer Sharp",
+        "Recipe S02a: S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4"
+      ],
+      "source_sha256": "02e67fbe966a6488b2f3602f10859db6e276ced066193425b0e70b01cf6577a1"
+    },
+    {
+      "id": "S02g",
+      "overall_mm": [
+        100.0,
+        60.0,
+        20.0
+      ],
+      "notes": [
+        "S02g change: change only the flange's width: Width Extents type Offset, Offset 1 is 10 from x = 0 and Offset 2 is 30 from x = 100, so the flange spans x 10\u202670",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 30.0 mm, gap 2 10.0 mm, datum Outer Sharp",
+        "Recipe S02a: S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4"
+      ],
+      "source_sha256": "8e9ed1f4071babc5baa1aaadf3c34e1e794cd81466d7b56990391f3c018a866a"
+    },
+    {
+      "id": "S03a",
+      "overall_mm": [
+        100.00000019999999,
+        60.0000002,
+        20.0000001
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "CornerRelief: relief size 4.0 mm",
+        "Recipe S03a: S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5"
+      ],
+      "source_sha256": "06221a8bdf676b1267e71b99f6ab474e30178baca45d690793eaeec7ddcb335a"
+    },
+    {
+      "id": "S03b",
+      "overall_mm": [
+        100.00000020000003,
+        60.00000020000003,
+        20.0000001
+      ],
+      "notes": [
+        "S03b change: relief shape square",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "CornerRelief: relief size 4.0 mm",
+        "Recipe S03a: S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5"
+      ],
+      "source_sha256": "3191951e546b7b408bafe077dd974964864ad2bc95870d00f9968189b2f1c4d9"
+    },
+    {
+      "id": "S03d",
+      "overall_mm": [
+        100.00000020000003,
+        60.00000020000003,
+        20.0000001
+      ],
+      "notes": [
+        "S03d change: relief size 5",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "CornerRelief: relief size 5.0 mm",
+        "Recipe S03a: S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5"
+      ],
+      "source_sha256": "551f7e24b0954a7eb768fde1313f9f1b5ad3e9294c5f2cbb5a07f957f066e7c0"
+    },
+    {
+      "id": "S03e",
+      "overall_mm": [
+        100.00000019999999,
+        60.0000002,
+        20.0000001
+      ],
+      "notes": [
+        "S03e change: corner gap 0.8",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "CornerRelief: relief size 4.0 mm",
+        "Recipe S03a: S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5"
+      ],
+      "source_sha256": "e55fe9fdc2cd456b77f71235921f7e62fe06d99b9fd50c7ead94e5e56e8b47d2"
+    },
+    {
+      "id": "S05a",
+      "overall_mm": [
+        100.00000019999999,
+        60.0000002,
+        20.0000001
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "CornerRelief: relief size 4.0 mm",
+        "Recipe S05a: S03a + Create Flat Pattern, then Go To Folded Part, save."
+      ],
+      "source_sha256": "ed815c9ce4ea933e2183eecede68c180955eeec8b4c29bc5c874d28fc4d72f26"
+    },
+    {
+      "id": "S06a",
+      "overall_mm": [
+        100.0,
+        60.0,
+        20.0
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S06a: S02a with bend relief shape round, relief width 3."
+      ],
+      "source_sha256": "23fc43cd554d6c89cec9df4385148c9ab5a8e34a068d4e3966de7ec26482032e"
+    },
+    {
+      "id": "S06b",
+      "overall_mm": [
+        100.0,
+        60.0,
+        20.0
+      ],
+      "notes": [
+        "S06b change: straight",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S06a: S02a with bend relief shape round, relief width 3."
+      ],
+      "source_sha256": "8ca91ed6ff518782505430bbb4d3fc93a82293a1c2baf50dee050e2297366959"
+    },
+    {
+      "id": "S07a",
+      "overall_mm": [
+        100.0,
+        60.0,
+        2.0
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Recipe S07a: S01a + Corner Round R3 on the corner at (100, 60)."
+      ],
+      "source_sha256": "e81991340fb94edadc339c05a6bcae568e6e436d4b7a1f98dcc1b15c2b7b8b5e"
+    },
+    {
+      "id": "S07b",
+      "overall_mm": [
+        100.0,
+        60.0,
+        2.0
+      ],
+      "notes": [
+        "S07b change: R5",
+        "Thickness 2.0 mm",
+        "Recipe S07a: S01a + Corner Round R3 on the corner at (100, 60)."
+      ],
+      "source_sha256": "e69003746d59ebc3075380d8404554ba1b3fd147091e5403c0e6a0ca2691ef24"
+    },
+    {
+      "id": "S07c",
+      "overall_mm": [
+        100.0,
+        60.0,
+        2.0
+      ],
+      "notes": [
+        "S07c change: R3 on all four corners of the face, in one Corner Round",
+        "Thickness 2.0 mm",
+        "Recipe S07a: S01a + Corner Round R3 on the corner at (100, 60)."
+      ],
+      "source_sha256": "dc2df950eb3c39b8e5057849d29be6e0d795b3e02dae4857b4e23a2443c69f02"
+    },
+    {
+      "id": "S08a",
+      "overall_mm": [
+        52.0000002,
+        40.00000020000001,
+        32.00000020000001
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "BaseBend: height 40.0 mm, bend R 1.0 mm",
+        "Recipe S08a: High priorityInventor onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide."
+      ],
+      "source_sha256": "69eb973526d3b886d76ef574182c970f452f71e2bb13d720b10f62877529e331"
+    },
+    {
+      "id": "S08b",
+      "overall_mm": [
+        52.0000002,
+        50.00000020000001,
+        32.00000020000001
+      ],
+      "notes": [
+        "S08b change: distance 50",
+        "Thickness 2.0 mm",
+        "BaseBend: height 50.0 mm, bend R 1.0 mm",
+        "Recipe S08a: High priorityInventor onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide."
+      ],
+      "source_sha256": "ef5f9e714e74a9fc1707c7cb98d3d6f80b2f89f5ff204fda7b638d2a54e97bbe"
+    },
+    {
+      "id": "S09a",
+      "overall_mm": [
+        100.0,
+        60.0,
+        17.0
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S09a: Inventor onlyS01a + a Contour Flange on the edge at y = 0 (the Contour Flange command, not Flange): from that edge, 20 straight up, then 10 toward +Y, back over the plate. The result is a 20 tall wall along the whole 100 long edge with a 10 lip at its top folded back over the plate, so seen from the end (along X) the sheet is a C. Fig. 7"
+      ],
+      "source_sha256": "814a5ead2ed9716936929279f2b5aebe68c8f4be4a91fa62ab0b38553297ed83"
+    },
+    {
+      "id": "S09b",
+      "overall_mm": [
+        100.0,
+        60.0,
+        17.0
+      ],
+      "notes": [
+        "S09b change: the second line 15 instead of 10, so the lip is 15",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S09a: Inventor onlyS01a + a Contour Flange on the edge at y = 0 (the Contour Flange command, not Flange): from that edge, 20 straight up, then 10 toward +Y, back over the plate. The result is a 20 tall wall along the whole 100 long edge with a 10 lip at its top folded back over the plate, so seen from the end (along X) the sheet is a C. Fig. 7"
+      ],
+      "source_sha256": "d6436dfce3619a448cc7c44917f84f25f6460c3d327a748ae8e8f567be771831"
+    },
+    {
+      "id": "S11a",
+      "overall_mm": [
+        100.0,
+        76.9530970943744,
+        2.000000000000007
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S11a: High priorityInventor onlyS02a + Unfold the flange's bend, and save it unfolded."
+      ],
+      "source_sha256": "6eb529e2b71d0750575ed225d2f3dfba9e0c2495f811d80d88080eb0ef8fae18"
+    },
+    {
+      "id": "S11b",
+      "overall_mm": [
+        100.0,
+        60.0,
+        20.0
+      ],
+      "notes": [
+        "S11b change: after the Unfold, Refold the same bend, then save",
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Recipe S11a: High priorityInventor onlyS02a + Unfold the flange's bend, and save it unfolded."
+      ],
+      "source_sha256": "bd338da61446a41b1a8539c5154ea7bc926442bec7a2f41516ad052ef7efd6bf"
+    },
+    {
+      "id": "S12a",
+      "overall_mm": [
+        100.00000020000002,
+        60.00000020000002,
+        20.00000020000001
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Bend: height 20.0 mm, bend R 1.0 mm, angle 90.0 deg, gap 1 0.0 mm, gap 2 0.0 mm, datum Outer Sharp",
+        "Refold: bend R 1.0 mm, angle 90.0 deg",
+        "Recipe S12a: Inventor onlyS11a + a cut across the bend while it is flat, then Refold. Open S11a, which is still flat: the base and the unfolded flange lie in one sheet that runs from y = 0 to about y = 80, with the bend zone just past y = 60. On that flat sheet, a rectangle x 40\u202660, y 50\u202666, so it straddles the bend line. Cut it through, then Refold. The result is the folded part with a 20 wide notch (x 40\u202660) through the bent corner: it takes 10 off the base's edge and the bottom of the flange."
+      ],
+      "source_sha256": "d9ad008ae68d5efa4f11bee1fc9e2d3838f3d704260647ab8032839e5208883c"
+    },
+    {
+      "id": "S13a",
+      "overall_mm": [
+        100.0,
+        60.0,
+        2.0
+      ],
+      "notes": [
+        "Thickness 2.0 mm",
+        "Recipe S13a: High priorityS01a + a Hole \u00d86 through at (10, 10)."
+      ],
+      "source_sha256": "6b84cf6dc2691ed85a53bd3310e22db2022ff176ca6a34dc240ac69fee591d66"
+    },
+    {
+      "id": "S13b",
+      "overall_mm": [
+        100.0,
+        60.0,
+        2.0
+      ],
+      "notes": [
+        "S13b change: add a Rectangular Pattern of the hole: 3 along +X, spacing 15, so holes at x 10, 25, and 40",
+        "Thickness 2.0 mm",
+        "Recipe S13a: High priorityS01a + a Hole \u00d86 through at (10, 10)."
+      ],
+      "source_sha256": "b4154a60ce96940b6607d1df0d64e1eca9cbe610b3af3578c89a615e718d8339"
+    },
+    {
+      "id": "S13c",
+      "overall_mm": [
+        100.0,
+        60.0,
+        2.0
+      ],
+      "notes": [
+        "S13c change: from b: add a Work Plane offset 50 from the YZ plane, then Mirror the hole and the pattern about it, so there are six holes (x 60, 75, and 90 too)",
+        "Thickness 2.0 mm",
+        "Recipe S13a: High priorityS01a + a Hole \u00d86 through at (10, 10)."
+      ],
+      "source_sha256": "da458b529ae398db24a1758dc7c7e1888d1b3b09a63868e9fc0d2fa3aca9c536"
+    },
+    {
+      "id": "S13d",
+      "overall_mm": [
+        100.0,
+        60.0,
+        2.0
+      ],
+      "notes": [
+        "S13d change: from c: Create Flat Pattern, then Go To Folded Part, save",
+        "Thickness 2.0 mm",
+        "Recipe S13a: High priorityS01a + a Hole \u00d86 through at (10, 10)."
+      ],
+      "source_sha256": "33d9acf20780cf72723a1a792752ecf092352ac1f1f3b92b36db37eb0d3d3b54"
+    },
+    {
+      "id": "A01a",
+      "overall_mm": [
+        110.0,
+        60.0,
+        40.00000000000001
+      ],
+      "notes": [
+        "Recipe A01a: Place P01a and P02a, no constraints."
+      ],
+      "source_sha256": "2538b7c90010aafaecb78df2f948b9994871f76d6f6d21e457ae5527e473b153"
+    },
+    {
+      "id": "A02a",
+      "overall_mm": [
+        110.0,
+        60.0,
+        50.00000000000001
+      ],
+      "notes": [
+        "Recipe A02a: A01a + one Mate: P02a bottom face (z = 0) to P01a top face (z = 10), offset 0."
+      ],
+      "source_sha256": "1f6cf9b2a37496fa7528235f2faeca616a6c19b32e517ab4f01e8dc2d963ab06"
+    },
+    {
+      "id": "A03a",
+      "overall_mm": [
+        110.0,
+        60.0,
+        40.00000000000001
+      ],
+      "notes": [
+        "Recipe A03a: A01a + one Flush: P02a bottom face to P01a bottom face, offset 0."
+      ],
+      "source_sha256": "42b05e1f063afc93b405c80fe09c7ba92d3a23f10db7fc6eccecf5d6b9d7fd98"
+    },
+    {
+      "id": "A04a",
+      "overall_mm": [
+        110.0,
+        71.96152422706632,
+        64.64101615137753
+      ],
+      "notes": [
+        "Recipe A04a: A01a + one Angle constraint between P01a top face and P02a top face, 30\u00b0."
+      ],
+      "source_sha256": "88adc31268ff335e85c9864cabb75971cc812ae5822da7c7db5f1fbbae54e71d"
+    },
+    {
+      "id": "A05a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        30.0
+      ],
+      "notes": [
+        "Recipe A05a: P03a + P16. Insert: pin bottom circular edge into the hole top edge."
+      ],
+      "source_sha256": "43877c2591542548d493543d8859cdb25d19394e394c469b59e6f18ec917f011"
+    },
+    {
+      "id": "A06a",
+      "overall_mm": [
+        30.0,
+        30.0,
+        15.000000000000004
+      ],
+      "notes": [
+        "Recipe A06a: P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10)."
+      ],
+      "source_sha256": "d9ea467857e549b5956d3fbbd3262d41c46facab757cd0cfc42e4fc38e1c7bae"
+    },
+    {
+      "id": "A10a",
+      "overall_mm": [
+        110.0,
+        60.0,
+        40.00000000000001
+      ],
+      "notes": [
+        "Recipe A10a: A01a + colour override in the assembly: P01a blue."
+      ],
+      "source_sha256": "32f4ffc638ad972ee49494276dc839bd1662d02dfc3a630bca873e4a8cbc0ad8"
+    },
+    {
+      "id": "F01a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe F01a: Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z)."
+      ],
+      "source_sha256": "22cc3963649a110fa64534ae548ff3d5c3132aeeb63d8f095120a3c055637ad3"
+    },
+    {
+      "id": "F02a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe F02a: User parameter plate_w = 20 mm; rectangle plate_w \u00d7 30, extrude plate_w/2."
+      ],
+      "source_sha256": "2572eb80914e299ce7616094ebdb38e0cb01fa05f2b717d962c5345da559b131"
+    },
+    {
+      "id": "F03a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe F03a: F01a + fillet the vertical edge at x = +10, y = +15, radius 2 mm (R2; the corner edge, not a top edge; Fig. 1)."
+      ],
+      "source_sha256": "0eddf6e0c0e2fffa929b09f71da9be1f600816aa0e86e28cb536134fc5ee9a50"
+    },
+    {
+      "id": "F04a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe F04a: High priorityF01a + hole \u00d85 through, at the top face centre (0, 0, 10)."
+      ],
+      "source_sha256": "1bb71ee71ba877fe0422e915e7d15f55ee4782997a27f039fafc38032520ee6f"
+    },
+    {
+      "id": "F05a",
+      "overall_mm": [
+        60.0,
+        40.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe F05a: Plate x 0\u202660, y 0\u202640, z 0\u20265 + \u00d84 hole at (5, 5), rectangular pattern 3 along +X \u00d7 2 along +Y, spacing 10."
+      ],
+      "source_sha256": "9c026fa2210714019882d4dffe5c1f581dbbdb4a5d9b334f3e7816fbe3097734"
+    },
+    {
+      "id": "F06a",
+      "overall_mm": [
+        60.0,
+        60.0,
+        40.00000000000001
+      ],
+      "notes": [
+        "Recipe F06a: Revolve: rectangle x 20\u201330, z 0\u201340 (above the XY plane), about Z, 360\u00b0. Fig. 2"
+      ],
+      "source_sha256": "b9e260321b57871f8bf900401b109d255c1fb0826a7f0357c363ab003cbe44b2"
+    },
+    {
+      "id": "F11a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe F11a: F01a with the body appearance set to a red paint."
+      ],
+      "source_sha256": "e7b2741f7fc60ebee9aed9ac5858e528bf4fadfd9b959f1e46b38e08375b56d3"
+    },
+    {
+      "id": "F13a",
+      "overall_mm": [
+        21.999988357953043,
+        21.999998907131946,
+        21.993697546534946
+      ],
+      "notes": [
+        "Recipe F13a: High priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6"
+      ],
+      "source_sha256": "92f349e57dcd61d262a7273015df5bd6581e7552b051d2035fc132f5ad880b3b"
+    },
+    {
+      "id": "F14a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe F14a: High priorityA Box primitive (not a sketch and extrude): first corner at the origin, 20 along +X, 30 along +Y, 10 up, so it spans x 0\u202620, y 0\u202630, z 0\u202610."
+      ],
+      "source_sha256": "c79cd3693db356fdf0d81f367ce56dc57f15b74b3bd5833811f8170bb30377b8"
+    },
+    {
+      "id": "F15a",
+      "overall_mm": [
+        30.00000000000001,
+        30.000000000000007,
+        40.00000000000001
+      ],
+      "notes": [
+        "Recipe F15a: High priorityFusion onlyRevolve, one side, 90\u00b0: a rectangle x 20\u201330, z 0\u201340 on XZ, above the XY plane, about the Z axis. Fig. 2"
+      ],
+      "source_sha256": "057645f54fc3269d32d40a6c96032590a36a035431f5700f955d1f302f098723"
+    },
+    {
+      "id": "F16a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe F16a: High priorityFusion onlyCopy of F01a, saved with no change. Each twin adds one construction plane to it; b and c also put a small block on theirs, so the volume shows where the plane went."
+      ],
+      "source_sha256": "69f750b4d911b54c880f8f06639d4ea5a70f2bf04a410ff6e12780dec2b737e2"
+    },
+    {
+      "id": "F18a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe F18a: High priorityFusion onlyCopy of F01a, saved with no change. Each twin adds Joint Origins to it and nothing else."
+      ],
+      "source_sha256": "d188e1f525d221f1c462b853a84aa027a98ba953b44465911289654fdff29f48"
+    },
+    {
+      "id": "F20a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        14.0
+      ],
+      "notes": [
+        "Recipe F20a: High priorityFusion onlyA rectangle 20 \u00d7 30 centred on XY, Extrude with Direction Two Sides: 10 up and 4 down, so it spans z \u22124\u202610."
+      ],
+      "source_sha256": "67c0fe0ec086790d8f6007819c3bd678673b201c04cfdd9b176cac9c82df08bc"
+    },
+    {
+      "id": "F21a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        12.0
+      ],
+      "notes": [
+        "Recipe F21a: High priorityFusion onlyF01a + Emboss: a rectangle 10 \u00d7 10 centred on the top face, raised 2 (it spans z 0\u202612)."
+      ],
+      "source_sha256": "f606243cd2df27654537257a3b6f4a294d851f8871eb440ba7b2c51355e4ae0e"
+    },
+    {
+      "id": "F24a",
+      "overall_mm": [
+        80.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe F24a: Fusion onlyF01a + a Rectangular Pattern of the body: 3 along +X, spacing 30, so three blocks."
+      ],
+      "source_sha256": "3dbca2f3c987699676eff9f8aa5722571509f8bda12d1fc32ef9f48f2fb60284"
+    },
+    {
+      "id": "N01a",
+      "overall_mm": [
+        40.0,
+        20.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe N01a: On XY, an ellipse centred at (0, 0), with semi-major radius 20 along +X and semi-minor radius 10. Pad 5 up."
+      ],
+      "source_sha256": "61bffd7474b89f77ed129b747d7e25d0aca08afd337e4ae6e850a2a357547aee"
+    },
+    {
+      "id": "N02a",
+      "overall_mm": [
+        20.00000000000001,
+        10.000000000000002,
+        5.0
+      ],
+      "notes": [
+        "Recipe N02a: On XY, an ellipse with centre (0, 0), semi-major radius 20 along +X, and semi-minor radius 10. Keep the arc from parameter 0 to \u03c0/2, and close it with its chord. Pad 5 up."
+      ],
+      "source_sha256": "33bb8e67c69fab057080b567edc8f8e153bbcf8411980f585cfd1101231f0095"
+    },
+    {
+      "id": "N03a",
+      "overall_mm": [
+        20.000000200000002,
+        10.000000199999999,
+        5.000000200000001
+      ],
+      "notes": [
+        "Recipe N03a: On XY, a non-rational quadratic B-spline with poles (0, 0), (10, 20), and (20, 0), knots 0 and 1, and multiplicities 3 and 3. Close it with a line. Pad 5 up."
+      ],
+      "source_sha256": "04ecf686727a66692a0ea70bd8799984d8ff8f1cb7d0b0438a76a07d5e233772"
+    },
+    {
+      "id": "N04a",
+      "overall_mm": [
+        20.0000002,
+        20.0000002,
+        5.000000200000001
+      ],
+      "notes": [
+        "Recipe N04a: On XY, a periodic non-rational quadratic B-spline with cyclic poles (\u221210, \u221210), (10, \u221210), (10, 10), and (\u221210, 10). Knots 0, 1, 2, 3, and 4 each have multiplicity 1. Pad 5 up."
+      ],
+      "source_sha256": "c55205033fe8d9931abcfacf4a827a4feb94b68db1815ff0047fb410d43befdd"
+    },
+    {
+      "id": "N05a",
+      "overall_mm": [
+        2.5,
+        7.5,
+        5.0
+      ],
+      "notes": [
+        "Recipe N05a: On XY, the hyperbola arc (10 cosh t, 5 sinh t), from t = \u2212ln 2 to ln 2, closed by its chord. Pad 5 up."
+      ],
+      "source_sha256": "75fe44d9a481a4f927afa4c50c163d76b1366cfe48dc0f1e24d9209b731226b0"
+    },
+    {
+      "id": "N06a",
+      "overall_mm": [
+        8.0,
+        16.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe N06a: On XY, a parabola with vertex (0, 0), axis +X, and focal length 2. Trim at y = \u22128 and 8, and close with the chord at x = 8. Pad 5 up."
+      ],
+      "source_sha256": "785c621b08c996149663e7d28fbe0be53c2af3a1d20ee9e530f0c1b097158d36"
+    },
+    {
+      "id": "N07a",
+      "overall_mm": [
+        40.0,
+        20.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe N07a: On XY, the right half of the ellipse (20 cos t, 10 sin t), from t = \u2212\u03c0/2 to \u03c0/2. Close through (\u221220, 10) and (\u221220, \u221210) with three lines. Pad 5 up."
+      ],
+      "source_sha256": "78489a526f185823f4d9978b45d5792614eba59cf2d9e85ba63e22775bb3323f"
+    },
+    {
+      "id": "N08a",
+      "overall_mm": [
+        20.0,
+        20.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe N08a: On XY, a circle centred at (0, 0), radius 10. Pad 5 up."
+      ],
+      "source_sha256": "52a531ace57f4328611c759cc9316d0a6b228f1c7a6f31f444e97011f189f7f9"
+    },
+    {
+      "id": "N09a",
+      "overall_mm": [
+        10.000000000000005,
+        10.000000000000002,
+        5.0
+      ],
+      "notes": [
+        "Recipe N09a: On XY, a radius 10 circle centred at (0, 0). Keep the arc from 0 to \u03c0/2 counterclockwise from +X, and close with its chord. Pad 5 up."
+      ],
+      "source_sha256": "d2e9743d13ca4b5f6b07f89e6801ccf913b6297a9b249d9f4962da1b94fa40a4"
+    },
+    {
+      "id": "N10a",
+      "overall_mm": [
+        40.0,
+        20.0,
+        20.0
+      ],
+      "notes": [
+        "Recipe N10a: A rectangle from (0, 0), width 40, height 20, padded by half its width constraint."
+      ],
+      "source_sha256": "215d76c07e95dd13f791b404eeacd6f625a0bbefa603e3653b007a73a853184c"
+    },
+    {
+      "id": "N11a",
+      "overall_mm": [
+        30.0,
+        20.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe N11a: A rectangle from (0, 0), width 30, height 20, padded 10. A spreadsheet alias drives its width."
+      ],
+      "source_sha256": "371575fc594e25d1175b990c52a4ce3a01c430a35d2a7f0d6d1868517f4e89d8"
+    },
+    {
+      "id": "N12a",
+      "overall_mm": [
+        20.0,
+        10.000000000000007,
+        5.0
+      ],
+      "notes": [
+        "Recipe N12a: A Body with a 10 \u00d7 20 rectangle padded 5 inside a Part container."
+      ],
+      "source_sha256": "590bb882df6aaf248712b4c1e97916c129de6821e2234b49b2f31f60e4b5883c"
+    },
+    {
+      "id": "N13a",
+      "overall_mm": [
+        40.0,
+        20.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe N13a: A document group holding two Bodies, each a 10 \u00d7 20 rectangle padded 5."
+      ],
+      "source_sha256": "e0ed11b5c0969cdbf5c570147649e0eaf7e76809d1b4de6ca267d34f2e864a85"
+    },
+    {
+      "id": "N14a",
+      "overall_mm": [
+        10.0,
+        20.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe N14a: A Body and a link to it, each counted once: two solids, total volume 2000."
+      ],
+      "source_sha256": "96d8116e1aaa0c0d7f3c854c50b4fb7c01db3fe5db8fbeeca0c4ee4ffda15e4a"
+    },
+    {
+      "id": "N15a",
+      "overall_mm": [
+        140.0,
+        20.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe N15a: Two Part containers, each holding a Body with a 10 \u00d7 20 rectangle padded 5."
+      ],
+      "source_sha256": "e53188ba87c663534b35a690ccd8579725c3758536ceca2c48c85613860f165b"
+    },
+    {
+      "id": "N16a",
+      "overall_mm": [
+        40.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe N16a: A 40 \u00d7 30 plate from (\u221220, \u221215), padded 4, with a mirrored boss."
+      ],
+      "source_sha256": "b9b049c21e73e17610364afcfdad64959f5e9e25a9058532dea105193b083998"
+    },
+    {
+      "id": "N17a",
+      "overall_mm": [
+        40.0,
+        60.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe N17a: A 40 \u00d7 60 plate from (\u221220, \u221230), padded 4, with a mirrored and patterned boss."
+      ],
+      "source_sha256": "50f4f26c729008bee6cd2e4e217e044c6569f7136e3a0075c352c1602d8865ab"
+    },
+    {
+      "id": "N18a",
+      "overall_mm": [
+        20.0,
+        10.0,
+        9.0
+      ],
+      "notes": [
+        "Recipe N18a: A result Body built on a hidden SubShapeBinder of a visible source Body\u2019s top face. Count both Bodies: two solids, total volume 1100."
+      ],
+      "source_sha256": "c8087b7adf38eb0a36f75b248bcfcf923d2d75529b7fbd33fecf243ebf29fde5"
+    },
+    {
+      "id": "N30a",
+      "overall_mm": [
+        12.0,
+        8.0,
+        2.0
+      ],
+      "notes": [
+        "Recipe N30a: A 12 \u00d7 8 rectangle starts at (4, 0), padded 2."
+      ],
+      "source_sha256": "72cd905a5bde022c47169b420f1bb94735bff5cb05dc7a9f8def7bc3add556f6"
+    },
+    {
+      "id": "N31a",
+      "overall_mm": [
+        6.0,
+        3.0,
+        2.0
+      ],
+      "notes": [
+        "Recipe N31a: A 6 \u00d7 3 rectangle starts at (\u22125, \u22124), padded 2."
+      ],
+      "source_sha256": "fee1b5655fc97c4be9a4ffe7c62d3b29bca47de6da190b0590c17c163a28b5c5"
+    },
+    {
+      "id": "N32a",
+      "overall_mm": [
+        8.660254037844387,
+        4.999999999999999,
+        2.0
+      ],
+      "notes": [
+        "Recipe N32a: A right triangle has a hypotenuse of 10 at +30\u00b0 from +X, padded 2."
+      ],
+      "source_sha256": "003cdde75f0d8553a73d07186c2c9f592e611084aa386e4c1410f48a97ff7eb0"
+    },
+    {
+      "id": "N33a",
+      "overall_mm": [
+        12.0,
+        4.0,
+        2.0
+      ],
+      "notes": [
+        "Recipe N33a: A capsule has semicircle centres (0, 0) and (8, 0), radius 2, and straight sides of length 8, padded 2."
+      ],
+      "source_sha256": "09914cdef84e08d8e499be7c590498e62b3f37ade214695f1a5fc17996d9c1b4"
+    },
+    {
+      "id": "N34a",
+      "overall_mm": [
+        8.0,
+        6.0,
+        2.0
+      ],
+      "notes": [
+        "Recipe N34a: A triangle has base endpoints (\u22122, 1) and (6, 1), and apex (2, 7), padded 2."
+      ],
+      "source_sha256": "9b97e275f0e17ac5b87d921fe7865442650f5297db79e7a8aaadff12d4e150f9"
+    },
+    {
+      "id": "N35a",
+      "overall_mm": [
+        10.0,
+        10.0,
+        2.0
+      ],
+      "notes": [
+        "Recipe N35a: An annulus has centre (\u22127, 0), outer radius 5, and inner diameter 4, padded 2."
+      ],
+      "source_sha256": "53ea82968910331bbb95bb726783a481086943a5dc1927bf360b7edad1b8fa5a"
+    },
+    {
+      "id": "N36a",
+      "overall_mm": [
+        6.0,
+        6.0,
+        2.0
+      ],
+      "notes": [
+        "Recipe N36a: A circle at (\u22126, 2), radius 3, is blocked and padded 2 toward +Z."
+      ],
+      "source_sha256": "097b05adedc7e689f8ae6759549578affdd4210a9330cedbfa6a6bdfb26528c0"
+    },
+    {
+      "id": "N37a",
+      "overall_mm": [
+        2.065591117977289,
+        8.0,
+        2.0
+      ],
+      "notes": [
+        "Recipe N37a: A refracted ray closes a triangle from (0, 0) to (8/\u221a15, \u22128) to (0, \u22128), padded 2."
+      ],
+      "source_sha256": "e7059e78d0633e73ad12a99d3f2f116f819a520f48a548a62834f224664caaa6"
+    },
+    {
+      "id": "N38a",
+      "overall_mm": [
+        4.000000200000001,
+        4.000000200000001,
+        2.0000001999999997
+      ],
+      "notes": [
+        "Recipe N38a: A rational quadratic B-spline bounds a quarter-disc of radius 4, padded 2."
+      ],
+      "source_sha256": "80f78963dd4de74d3ee079ffc40f91c56ed1822ba13da0a0053c9b57e0ec3904"
+    },
+    {
+      "id": "N39a",
+      "overall_mm": [
+        10.81665382639197,
+        7.937253933193775,
+        2.0
+      ],
+      "notes": [
+        "Recipe N39a: An ellipse has major diameter 12 from the origin at +30\u00b0, minor diameter 6, and pad length 2."
+      ],
+      "source_sha256": "57de59a344cc0f91593aaba54909cd6925cd79157b543dbe3669cbd9bc0e2474"
+    },
+    {
+      "id": "N40a",
+      "overall_mm": [
+        8.0,
+        6.0,
+        2.0
+      ],
+      "notes": [
+        "Recipe N40a: An 8 \u00d7 6 rectangle has centre (4, 3), padded 2."
+      ],
+      "source_sha256": "f368a6b88d9b77da8c82edeb3242788b40b61c726306ccaf0e959ef61b598c26"
+    },
+    {
+      "id": "P01a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe P01a: Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1"
+      ],
+      "source_sha256": "a306278dd58bb7abb306463887db3df3c032278109358718c5ad3c8b5c103f64"
+    },
+    {
+      "id": "P02a",
+      "overall_mm": [
+        60.0,
+        60.0,
+        40.00000000000001
+      ],
+      "notes": [
+        "Recipe P02a: Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360\u00b0 about Z. Fig. 2"
+      ],
+      "source_sha256": "1a3fbd0781d5468290fcbbba4509c0cd7009286e40b0c257f06d935e0ca0bd82"
+    },
+    {
+      "id": "P03a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe P03a: Copy of P01a. Simple hole \u00d85 through all, at the centre of the top face (0, 0, 10)."
+      ],
+      "source_sha256": "30006cfdadd31de0fd5c90eac4efbac7bdd6302e85191f36d978b0d3123658cd"
+    },
+    {
+      "id": "P04a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe P04a: Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1"
+      ],
+      "source_sha256": "86a50bb953ba0e6b5e963657dac5173ba297e2f813faca82057a1fca71ede876"
+    },
+    {
+      "id": "P05a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe P05a: Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1"
+      ],
+      "source_sha256": "4004ce26f78bdedf7d61863b6ed09d285b1af887ee034cad55f7a1f4e0f918dd"
+    },
+    {
+      "id": "P06a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe P06a: Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside."
+      ],
+      "source_sha256": "d14ad7bc51fffd25680a5762ec881c8e31c056ca6f2399639c21646669f45563"
+    },
+    {
+      "id": "P07a",
+      "overall_mm": [
+        60.0,
+        40.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe P07a: Plate x 0\u202660, y 0\u202640, z 0\u20265. One \u00d84 hole at (5, 5). Rectangular pattern 3 along +X \u00d7 2 along +Y, spacing 10."
+      ],
+      "source_sha256": "b0c868108d7ce9205c86e28d18e3fb38068b6ebcf3b1888cf7e760e22d6ea217"
+    },
+    {
+      "id": "P08a",
+      "overall_mm": [
+        60.0,
+        60.0,
+        5.000000000000009
+      ],
+      "notes": [
+        "Recipe P08a: Disc \u00d860 \u00d7 5 centred on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z."
+      ],
+      "source_sha256": "60f43118eb15e94e59f12b3b84c5fd4e3673a01ef1a3692aaf8c444c5195e6a7"
+    },
+    {
+      "id": "P09a",
+      "overall_mm": [
+        20.0,
+        40.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe P09a: Copy of P01a. Boss 5\u00d75\u00d75 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0)."
+      ],
+      "source_sha256": "ddc5da78322b2070e00ee4152f0c99ffea87ffd123791750f127ffd7b21893a7"
+    },
+    {
+      "id": "P10a",
+      "overall_mm": [
+        42.00000010000001,
+        32.0000001,
+        4.000000200000002
+      ],
+      "notes": [
+        "Recipe P10a: Path on XY: line (0,0) \u2192 (40,0) \u2192 (40,30), R10 sketch fillet at (40,0). Circle \u00d84 on a plane normal to its start. Sweep."
+      ],
+      "source_sha256": "a063f4547bc5ec6ea264a1707375400b435ed02ba1a348222a40aecc5202e9ac"
+    },
+    {
+      "id": "P11a",
+      "overall_mm": [
+        20.0000002,
+        20.0000002,
+        30.000000200000013
+      ],
+      "notes": [
+        "Recipe P11a: Square 20 \u00d7 20 centred on the origin on XY. Circle \u00d810 centred on the Z axis on a work plane offset +30. Loft."
+      ],
+      "source_sha256": "fe6df57e26686550bbdac7456e356f085c9fd8b2d4126b7a548fe557db6d577a"
+    },
+    {
+      "id": "P12a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe P12a: User parameter plate_w = 20 mm. Rectangle plate_w \u00d7 30, extrude plate_w/2."
+      ],
+      "source_sha256": "703bdba9622a88c56205442ee8b60e48587d6e2883b0687fa59cdf5021990e89"
+    },
+    {
+      "id": "P13a",
+      "overall_mm": [
+        10.0,
+        10.0,
+        5.0
+      ],
+      "notes": [
+        "Recipe P13a: Work plane offset +15 from XY. Circle \u00d810 centred on the Z axis, extrude 5 upward."
+      ],
+      "source_sha256": "7d8eba8b4536935612a5d2bf6e2acc142420292287442bb9fd7b3795899360ea"
+    },
+    {
+      "id": "P15a",
+      "overall_mm": [
+        20.0,
+        30.0,
+        10.0
+      ],
+      "notes": [
+        "Recipe P15a: Copy of P01a. Set the part appearance to the built-in red."
+      ],
+      "source_sha256": "08070907a9f9fb0067a25094dc6d12f35e7c8cf002384f50f0a910729e384813"
+    },
+    {
+      "id": "P16a",
+      "overall_mm": [
+        5.0,
+        5.0,
+        20.0
+      ],
+      "notes": [
+        "Recipe P16a: Pin: cylinder \u00d85 \u00d7 20 (for the assembly recipes)."
+      ],
+      "source_sha256": "41b87b660700ca7179663f771b4059b47b1a640764206b9ea138b4118214dc4c"
+    }
+  ],
+  "failed": [],
+  "not_modeled": [
+    {
+      "recipe": "A01e",
+      "reason": "The built-in workbench has no native component-suppression state; hiding or deleting the link would change the recipe."
+    },
+    {
+      "recipe": "A07",
+      "reason": "The built-in workbench has no native rectangular component-pattern history feature."
+    },
+    {
+      "recipe": "A08",
+      "reason": "The built-in workbench has no model-state configuration with per-state component suppression."
+    },
+    {
+      "recipe": "A09",
+      "reason": "The built-in workbench has no saved view-representation activation equivalent."
+    },
+    {
+      "recipe": "F04d",
+      "reason": "The native Hole DepthType supports Dimension and ThroughAll, but not a To-face extent."
+    },
+    {
+      "recipe": "F07",
+      "reason": "Sheet metal requires the SheetMetal add-on, rather than a direct PartDesign feature."
+    },
+    {
+      "recipe": "F08",
+      "reason": "Sheet-metal flanges require the SheetMetal add-on, rather than a direct PartDesign feature."
+    },
+    {
+      "recipe": "F09",
+      "reason": "A sheet-metal flat pattern has no direct PartDesign feature."
+    },
+    {
+      "recipe": "F10",
+      "reason": "Fusion component joints and driven positions are assembly history, not PartDesign features."
+    },
+    {
+      "recipe": "F12",
+      "reason": "Fusion joint motion history and rest positions are not PartDesign features."
+    },
+    {
+      "recipe": "F15f",
+      "reason": "Native Revolution To-face computation returns an invalid null shape for the YZ limit in these runners."
+    },
+    {
+      "recipe": "F17",
+      "reason": "Fusion cosmetic external threads and their modeled-history switch have no direct PartDesign equivalent."
+    },
+    {
+      "recipe": "F19",
+      "reason": "Fusion Base Feature editing has no direct parametric PartDesign history equivalent."
+    },
+    {
+      "recipe": "F20d",
+      "reason": "A native Pad has no Thin Extrude mode; changing the profile to a ring would change the requested history."
+    },
+    {
+      "recipe": "F21c",
+      "reason": "Text emboss depends on a font and has no direct Sketcher text feature."
+    },
+    {
+      "recipe": "F22",
+      "reason": "Fusion Align and Move/Copy history has no direct PartDesign feature."
+    },
+    {
+      "recipe": "F23",
+      "reason": "PartDesign patterns features, not selected boundary faces."
+    },
+    {
+      "recipe": "F28",
+      "reason": "Fusion component and body visibility is assembly display state; FreeCAD Part and Body visibility is covered by N13."
+    },
+    {
+      "recipe": "N36c",
+      "reason": "Sketcher.Constraint rejects Lock; the UI lock operation uses dimensional constraints, not a native Lock type."
+    },
+    {
+      "recipe": "P14",
+      "reason": "P14a and P14b require a 3D polyline sketch. Sketcher is planar; splitting the path across sketches or using a static wire would change the requested editable feature history."
+    },
+    {
+      "recipe": "S02h",
+      "reason": "The SheetMetal bend relief depth already defaults to 1, so S02h would be the same document as S02a."
+    },
+    {
+      "recipe": "S03c",
+      "reason": "The native SheetMetal corner-relief proxy has Circle, Square, and Sketch modes, but no Tear mode."
+    },
+    {
+      "recipe": "S03f",
+      "reason": "The add-on cuts a bend relief only where a flange is narrower than its edge; these flanges span their edges, so a round bend relief gives the same solid as S03a."
+    },
+    {
+      "recipe": "S04",
+      "reason": "A 180-degree wall can approximate a hem, but there is no native single-hem gap/default-extent feature; the booklet leaves the hem length implicit."
+    },
+    {
+      "recipe": "S06c",
+      "reason": "The add-on has one rectangular relief shape, so S06c would be the same document as S06b."
+    },
+    {
+      "recipe": "S06d",
+      "reason": "The add-on cuts a bend relief only where a flange is narrower than its edge; S02a's flange spans its edge, so the relief width alone gives the same solid as S06a."
+    },
+    {
+      "recipe": "S10",
+      "reason": "The add-on has no direct Bend joining the two separate Face features with these unspecified default bend options."
+    }
+  ],
+  "scope": "Every available a model and every available S twin; non-S twins share the base reference."
+}
