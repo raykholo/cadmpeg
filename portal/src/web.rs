@@ -14736,22 +14736,65 @@ mod tests {
         let mut v = progress_fixture();
         v["steps"]["step_match"]["has_step"] = serde_json::json!(false);
         v["steps"]["step_match"]["status"] = serde_json::json!("not_checked");
-        assert_eq!(bot_call(&st, "/api/check/progress/1", Some("worker-secret"), Some(&v.to_string())).await.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/progress/1",
+                Some("worker-secret"),
+                Some(&v.to_string())
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
         // Attach a STEP to the existing pair, as the attach path does.
         st.conn().unwrap().execute("UPDATE pairs SET step_sha256=?1, step_size=3, step_name='Design.step', updated=1 WHERE id=1", ["b".repeat(64)]).unwrap();
-        let pairs = pair_json(bot_call(&st, "/api/check/progress/pairs", Some("worker-secret"), None).await).await;
+        let pairs = pair_json(
+            bot_call(
+                &st,
+                "/api/check/progress/pairs",
+                Some("worker-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
         assert_eq!(pairs["pairs"][0]["has_step"], true);
         assert_eq!(pairs["pairs"][0]["step_sha256"], "b".repeat(64));
-        let response = bot_call(&st, "/api/check/progress/1", Some("worker-secret"), Some(&v.to_string())).await;
+        let response = bot_call(
+            &st,
+            "/api/check/progress/1",
+            Some("worker-secret"),
+            Some(&v.to_string()),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::CONFLICT);
-        assert_eq!(pair_json(response).await, serde_json::json!({"error":format!("step mismatch: pair has a STEP (sha {}) but snapshot has_step=false", "b".repeat(64))}));
+        assert_eq!(
+            pair_json(response).await,
+            serde_json::json!({"error":format!("step mismatch: pair has a STEP (sha {}) but snapshot has_step=false", "b".repeat(64))})
+        );
         v["steps"]["step_match"]["has_step"] = serde_json::json!(true);
-        let response = bot_call(&st, "/api/check/progress/1", Some("worker-secret"), Some(&v.to_string())).await;
+        let response = bot_call(
+            &st,
+            "/api/check/progress/1",
+            Some("worker-secret"),
+            Some(&v.to_string()),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::CONFLICT);
-        assert!(pair_json(response).await["error"].as_str().unwrap().contains("not_checked"));
-        let cards = pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert!(pair_json(response).await["error"]
+            .as_str()
+            .unwrap()
+            .contains("not_checked"));
+        let cards =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
         assert_eq!(cards["cards"][0]["has_step"], true);
-        assert_eq!(db::progress_snapshots(&st.conn().unwrap(), 1).unwrap().len(), 1);
+        assert_eq!(
+            db::progress_snapshots(&st.conn().unwrap(), 1)
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     fn progress_rebuilt_fixture() -> serde_json::Value {

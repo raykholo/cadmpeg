@@ -484,8 +484,14 @@ async fn store(State(st): State<Arc<AppState>>, Path(id): Path<i64>, req: Reques
         || (has_step && s.steps.step_match.status == "not_checked")
     {
         let reason = if let Some(sha) = &p.step_sha256 {
-            format!("step mismatch: pair has a STEP (sha {sha}) but snapshot {}",
-                if !s.steps.step_match.has_step { "has_step=false" } else { "step_match.status=not_checked" })
+            format!(
+                "step mismatch: pair has a STEP (sha {sha}) but snapshot {}",
+                if !s.steps.step_match.has_step {
+                    "has_step=false"
+                } else {
+                    "step_match.status=not_checked"
+                }
+            )
         } else {
             "step mismatch: pair has no STEP but snapshot has_step=true".into()
         };
