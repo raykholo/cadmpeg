@@ -215,7 +215,13 @@ cp '{}/valid.png' preview.png
                 .unwrap();
             let mut status = "200 OK";
             let (route, query) = path.split_once('?').unwrap_or((path, ""));
-            let body = if route == "/api/check/pairs" {
+            let body = if route == "/api/check/recipes/solidworks" {
+                b"[101]".to_vec()
+            } else if route == "/api/check/recipes/solidworks/101" {
+                assert!(headers.starts_with("POST "));
+                status = "204 No Content";
+                Vec::new()
+            } else if route == "/api/check/pairs" {
                 if path.ends_with("status=new") {
                     serde_json::to_vec(&json!({"pairs":modes.iter().enumerate().map(|(i,mode)|json!({"id":i+1,"native_ext":"prt","native_size":mode.len(),"native_sha256":if *mode=="mismatch" { "0".repeat(64) } else {format!("{:x}",Sha256::digest(mode.as_bytes()))},"has_step":*mode!="no_step","step_sha256":format!("{:x}",Sha256::digest(reference(mode))),"step_size":reference(mode).len(),"step_schema":"AP242","is_test":*mode=="internal"})).collect::<Vec<_>>()})).unwrap()
                 } else {
@@ -710,4 +716,152 @@ fn bwrap_works() -> bool {
         eprintln!("SKIP sandbox: bwrap cannot create namespaces here; running --large unsandboxed");
     }
     works
+}
+
+#[tokio::test]
+async fn recheck_updates_stored_solidworks_recipe_outcomes() {
+    if !Command::new("bwrap")
+        .args(["--ro-bind", "/", "/", "--unshare-all", "true"])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        assert_ne!(
+            std::env::var("FIXTURE_CHECK_REQUIRE_BWRAP").as_deref(),
+            Ok("1")
+        );
+        return;
+    }
+    // The upload sandbox masks /tmp. Keep the fake executable outside it, like the
+    // deployed tools in /opt, so it remains visible when only the work folder is bound.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!(".sw-recipes-{:032x}", rand::random::<u128>()));
+    fs::create_dir(&root).unwrap();
+    let reader = root.join("reader");
+    fs::write(&reader, r#"#!/bin/sh
+case "$1" in
+ --version) echo 'cadmpeg 0.6.12+gtest';;
+ dump) cat > dump.json <<'JSON'
+{"units":{"length":"millimeter"},"model":{"features":[{"id":"sheet","definition":{"kind":"Sheet-Metal"}}],"parameters":[{"owner":"sheet","name":"Thickness","value":{"kind":"integer","value":2}},{"owner":"sheet","name":"D1","value":{"kind":"length","value":0.74}},{"owner":"sheet","name":"D2","value":{"kind":"real","value":0.44}}]}}
+JSON
+ ;;
+ measure) echo '{"status":"ok","measure":{"document":{"bodies":1,"faces":6,"closed_volume":{"status":"measured","value":12000,"unit":"mm3"},"bbox":{"status":"measured","unit":"mm","min":{"x":0,"y":0,"z":0},"max":{"x":100,"y":60,"z":2}}}}}';;
+ *) exit 1;;
+esac
+"#).unwrap();
+    fs::set_permissions(&reader, fs::Permissions::from_mode(0o700)).unwrap();
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Keep this synthetic case's answer values local to the case. buildq copies the
+    // portal subdirectory, so a worker's parent answer key can belong to another checkout.
+    let mut expected: Value =
+        serde_json::from_str(&fs::read_to_string(manifest.join("../expect.json")).unwrap())
+            .unwrap();
+    expected["files"]["S01a"] = json!({"volume":12000,"bbox":[[0,0,0],[100,60,2]],
+        "solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44}});
+    fs::write(root.join("expect.json"), expected.to_string()).unwrap();
+    let command = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fixture-portal"));
+        cmd.env("FH_DATA", &root)
+            .env("FH_BOOKLET", manifest.join("../recipes.html"))
+            .env("FH_EXPECT", root.join("expect.json"))
+            .env("FH_CADMPEG_INVENTOR", &reader)
+            .env("FH_CADMPEG_F3D", &reader)
+            .env("FH_SOLIDCRAFT_CLI", &reader)
+            .env("FIXTURE_CHECK_TOKEN", "synthetic-secret")
+            .env("FIXTURE_LARGE_CHECK_TOKEN", "synthetic-large")
+            .env_remove("FIXTURE_BOT_TOKEN")
+            .env_remove("FIXTURE_BOT_PING_URL");
+        cmd
+    };
+    assert!(command()
+        .args(["invite", "synthetic"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let db = rusqlite::Connection::open(root.join("portal.db")).unwrap();
+    let prior =
+        json!({"verdict":"unchecked","summary":"We check SolidWorks files by hand for now.",
+        "notes":[],"measured":null,"internal":""})
+        .to_string();
+    for (id, step, name) in [
+        (1, "solidworks-2023:S01a", "S01a.sldprt"),
+        (2, "solidworks-2023:A01a", "A01a.sldasm"),
+    ] {
+        fs::write(root.join(name), b"synthetic input").unwrap();
+        db.execute("INSERT INTO uploads(id,volunteer_id,step,original_name,stored_path,sha256,size,created,verdict,outcome,rev) VALUES(?1,1,?2,?3,?3,'synthetic',15,1,'unchecked',?4,1)", rusqlite::params![id,step,name,prior]).unwrap();
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    drop(listener);
+    struct Server(std::process::Child);
+    impl Drop for Server {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let server = Server(
+        command()
+            .args(["serve", &addr.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let url = format!("http://{addr}/api/check/recipes/solidworks");
+    let mut ready = false;
+    for _ in 0..100 {
+        if client.get(&url).send().await.is_ok() {
+            ready = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(ready);
+    for token in [None, Some("wrong"), Some("synthetic-large")] {
+        let mut req = client.get(&url);
+        if let Some(token) = token {
+            req = req.bearer_auth(token);
+        }
+        assert_eq!(req.send().await.unwrap().status(), 404);
+    }
+    fs::write(root.join("token"), "synthetic-secret").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_fixture-check"))
+        .arg("--recheck")
+        .env("FIXTURE_CADMPEG", &reader)
+        .env("FIXTURE_SOLIDCRAFT_CLI", &reader)
+        .env("FIXTURE_CHECK_URL", format!("http://{addr}"))
+        .env("FIXTURE_CHECK_TOKEN_FILE", root.join("token"))
+        .env("FIXTURE_CHECK_SCRATCH", &root)
+        .env("FIXTURE_CHECK_STATE", root.join("state"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let (verdict, outcome): (String, String) = db
+        .query_row("SELECT verdict,outcome FROM uploads WHERE id=1", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!(verdict, "mismatch");
+    let o: Value = serde_json::from_str(&outcome).unwrap();
+    assert_eq!(o["solidworks"]["sheet"]["bend_radius"], 0.74);
+    assert_eq!(o["measured"]["volume"], 12000.0);
+    assert!(o["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n.as_str().unwrap().contains("bend radius")));
+    let outcome: String = db
+        .query_row("SELECT outcome FROM uploads WHERE id=2", [], |r| r.get(0))
+        .unwrap();
+    assert!(outcome.contains("no assembly view"));
+    drop(db);
+    drop(server);
+    fs::remove_dir_all(root).unwrap();
 }

@@ -3,6 +3,9 @@
 //! Uploads are untrusted. They are decoded inside bubblewrap (no network, read-only system,
 //! only the work folder writable), at low priority and under a time limit.
 
+#[path = "check/solidworks.rs"]
+pub mod solidworks;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -12,6 +15,8 @@ use std::process::Command;
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Expect {
     pub volume: Option<f64>,
+    /// SolidWorks sheet settings, in mm (K-factor is unitless).
+    pub solidworks_sheet: Option<solidworks::Sheet>,
     pub bbox: Option<[[Option<f64>; 3]; 2]>,
     pub size: Option<[f64; 3]>,
     /// Sheet metal: the flat pattern's extents (length × width). Shown to the volunteer to
@@ -54,7 +59,7 @@ pub enum Verdict {
     Match,
     /// Read fine, but something differs from the recipe.
     Mismatch,
-    /// Read fine; nothing automatic to compare (assemblies, by-hand items, SolidWorks).
+    /// Read fine; some required values cannot be compared automatically.
     Unchecked,
     /// We couldn't read it. Usually our decoder's gap, not the volunteer's mistake.
     Unreadable,
@@ -68,6 +73,8 @@ pub struct Outcome {
     /// Specific differences or hints, for the volunteer.
     pub notes: Vec<String>,
     pub measured: Option<Measured>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solidworks: Option<solidworks::Readings>,
     /// Raw decoder output, for us only.
     pub internal: String,
 }
@@ -417,6 +424,7 @@ fn transformed(e: &Expect, f: impl Fn([[Option<f64>; 3]; 2]) -> [[Option<f64>; 3
     // Shape only: a turned or flipped part may also carry a feature in the wrong place.
     Expect {
         volume: None,
+        solidworks_sheet: None,
         bbox: e.bbox.map(f),
         size: e.size,
         flat: None,

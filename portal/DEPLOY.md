@@ -31,6 +31,17 @@ server runs from a checkout of this repo.
   Without them the site still runs, but every upload reads "couldn't open"; the service log and the
   admin page say which one is missing.
 
+SolidWorks recipe checks need a cadmpeg with `dump` and native `measure --json`
+(verified with 0.6.12); the portal uses `FH_CADMPEG_INVENTOR` for both. After installing
+this portal and reader, run the existing `fixture-check --recheck` worker. Before checking
+pairs, it lists SolidWorks recipe upload IDs and asks the portal to re-decode each part,
+including older and replaced uploads; assemblies get an explicit by-hand summary. The portal runs the tools under its own sandbox
+and saves the new outcome on `/me`. This recipe pass is separate from the pair cap.
+The ordinary check token authorizes `GET /api/check/recipes/solidworks` and
+`POST /api/check/recipes/solidworks/<upload-id>`; large/public worker tokens cannot use
+them. These routes stay private under the existing `/api/check/` gate. No file bytes or
+volunteer details go to the worker, only upload IDs. Assemblies and drawings remain by hand.
+
 ## Layout
 
 | Path | What |
