@@ -521,6 +521,9 @@ pub fn judge(
                 .into(),
         );
     }
+    // A recipe hint can say the same thing as a built-in one (P02b's upside-down hint).
+    let mut seen = std::collections::HashSet::new();
+    notes.retain(|n| seen.insert(n.clone()));
     (
         Verdict::Mismatch,
         format!("{file_id} opens fine, but it doesn't match the recipe yet."),
@@ -587,6 +590,19 @@ mod tests {
         assert!(cut.contains(&format!("… (log shortened: {total} bytes total)")));
         assert!(cut.len() < 20_200);
         assert!(std::str::from_utf8(cut.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn a_hint_that_repeats_a_built_in_note_is_shown_once() {
+        let ex: ExpectFile =
+            serde_json::from_str(&std::fs::read_to_string("../expect.json").unwrap()).unwrap();
+        let e = &ex.files["P02b"];
+        let volume = e.volume.unwrap();
+        let m = blk(volume, [[-30.0, -30.0, -40.0], [30.0, 30.0, 0.0]]);
+        let (verdict, _, notes) = judge("P02b", &m, Some(e), &[], None);
+        assert_eq!(verdict, Verdict::Mismatch);
+        let upside = notes.iter().filter(|n| n.contains("upside down")).count();
+        assert_eq!(upside, 1, "{notes:?}");
     }
 
     #[test]
