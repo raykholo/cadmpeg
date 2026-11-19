@@ -65,7 +65,7 @@ npx --yes wrangler@4 deploy
 unset CLOUDFLARE_API_TOKEN
 ```
 
-In the editor, replace `REPLACE_WITH_ID` with the database ID printed by
+The database already exists; its id is in `wrangler.toml`. For a fresh account, replace it with the id printed by
 `wrangler d1 create dutchman-progress`, then save and close. The configuration
 uses the existing custom domain and compatibility date from `meta.json`.
 Both custom domains are listed in `wrangler.toml`; a deploy that lists only one
