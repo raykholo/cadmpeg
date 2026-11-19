@@ -6261,6 +6261,21 @@ pub fn recheck(
 /// Reads stored files again that our reader couldn't open, with today's cadmpeg (after a reader
 /// fix), and records the new result: a measured file is judged like a new upload. Files that
 /// still don't open keep their result. One line per file whose result changed.
+/// A stored file to read again with today's reader: one it couldn't open, or a CAM part that was
+/// sent to the by-hand check without a measurement (its geometry was never compared). Mapped apps
+/// and drawings are never read.
+fn needs_redecode(u: &db::Upload, s: &Step) -> bool {
+    if s.app.kind.mapped() || s.is_drawing() {
+        return false;
+    }
+    let unmeasured = || {
+        serde_json::from_str::<serde_json::Value>(&u.outcome)
+            .map(|o| o.get("measured").is_none_or(|m| m.is_null()))
+            .unwrap_or(true)
+    };
+    u.verdict == "unreadable" || (s.is_cam() && u.verdict == "unchecked" && unmeasured())
+}
+
 pub fn redecode(st: &AppState, only: Option<i64>) -> Result<Vec<String>, AppError> {
     let content = st.content();
     let c = st.conn()?;
@@ -6273,7 +6288,7 @@ pub fn redecode(st: &AppState, only: Option<i64>) -> Result<Vec<String>, AppErro
             let Some(s) = Step::parse(&u.step) else {
                 continue;
             };
-            if u.verdict != "unreadable" || s.app.kind.mapped() || s.is_drawing() {
+            if !needs_redecode(&u, &s) {
                 continue;
             }
             let stored = st.data_dir.join(&u.stored_path);
@@ -6312,8 +6327,8 @@ pub fn redecode(st: &AppState, only: Option<i64>) -> Result<Vec<String>, AppErro
             let json = serde_json::to_string(&o).map_err(|e| format!("outcome: {e}"))?;
             db::set_outcome(&c, u.id, &name, &json)?;
             changed.push(format!(
-                "{} {} (upload {}): unreadable -> {name}",
-                v.handle, u.step, u.id
+                "{} {} (upload {}): {} -> {name}",
+                v.handle, u.step, u.id, u.verdict
             ));
         }
     }
@@ -13423,6 +13438,28 @@ mod tests {
                 ]
             })
         );
+    }
+
+    #[test]
+    fn redecode_retries_unmeasured_cam_parts_but_not_measured_ones() {
+        let st = bot_state(None);
+        let v = bot_volunteer(&st, "cam-maker", None, "fusion");
+        let c = st.conn().unwrap();
+        fake_upload(&c, v.id, "fusion:M01a");
+        fake_upload(&c, v.id, "fusion:M01b");
+        fake_upload(&c, v.id, "fusion:F01a");
+        c.execute_batch(
+            r#"UPDATE uploads SET verdict='unchecked', outcome='{"verdict":"unchecked","summary":"","notes":[],"measured":null,"internal":""}' WHERE id IN (1, 3);
+               UPDATE uploads SET verdict='unchecked', outcome='{"verdict":"unchecked","summary":"","notes":[],"measured":{"volume":1.0,"bbox":[[0,0,0],[1,1,1]],"bodies":1,"faces":6},"internal":""}' WHERE id = 2;"#,
+        )
+        .unwrap();
+        let ups = db::uploads_for(&c, v.id).unwrap();
+        let picked: Vec<bool> = ups
+            .iter()
+            .map(|u| needs_redecode(u, &Step::parse(&u.step).unwrap()))
+            .collect();
+        // M01a has no measurement; M01b has one; F01a isn't CAM.
+        assert_eq!(picked, [true, false, false]);
     }
 
     #[test]
