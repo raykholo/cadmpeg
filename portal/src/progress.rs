@@ -19,6 +19,51 @@ use std::{
     sync::Arc,
 };
 type R = Result<Response, AppError>;
+type WorkerResult = Result<Response, WorkerError>;
+struct WorkerError(AppError);
+impl IntoResponse for WorkerError {
+    fn into_response(self) -> Response {
+        let AppError(status, reason) = self.0;
+        worker_error(status, &reason)
+    }
+}
+impl From<AppError> for WorkerError {
+    fn from(error: AppError) -> Self {
+        Self(error)
+    }
+}
+impl From<String> for WorkerError {
+    fn from(error: String) -> Self {
+        Self(AppError::from(error))
+    }
+}
+pub(crate) fn worker_error(status: StatusCode, reason: &str) -> Response {
+    (status, Json(json!({"error": reason}))).into_response()
+}
+// Also cover framework rejections (paths, methods, and body limits).
+pub(crate) async fn worker_response(response: Response) -> Response {
+    if response.status().is_success()
+        || response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|v| v == "application/json")
+    {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let bytes = to_bytes(body, 8192).await.unwrap_or_default();
+    let reason = std::str::from_utf8(&bytes)
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| parts.status.canonical_reason().unwrap_or("request failed"));
+    let json = worker_error(parts.status, reason);
+    parts.headers.remove(header::CONTENT_LENGTH);
+    parts.headers.insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/json"),
+    );
+    Response::from_parts(parts, json.into_body())
+}
 const MAX_BODY: usize = 2 * 1024 * 1024;
 fn bad(s: &str) -> AppError {
     AppError(StatusCode::BAD_REQUEST, s.into())
@@ -108,68 +153,121 @@ pub struct LossLink {
     pub url: String,
 }
 
-fn bounded(v: &serde_json::Value) -> bool {
+fn bounded(v: &serde_json::Value, path: &str) -> Result<(), String> {
     match v {
-        serde_json::Value::String(s) => s.len() <= 2048 && !s.chars().any(|c| c.is_control()),
-        serde_json::Value::Array(a) => a.len() <= 5000 && a.iter().all(bounded),
-        serde_json::Value::Object(o) => {
-            o.len() <= 5000 && o.iter().all(|(k, v)| k.len() <= 256 && bounded(v))
+        serde_json::Value::String(s) => {
+            if s.len() > 2048 {
+                return Err(format!("{path}: string exceeds 2048 bytes"));
+            }
+            if s.chars().any(|c| c.is_control()) {
+                return Err(format!("{path}: control characters"));
+            }
         }
-        _ => true,
+        serde_json::Value::Array(a) => {
+            if a.len() > 5000 {
+                return Err(format!("{path}: list exceeds 5000 entries"));
+            }
+            for (i, v) in a.iter().enumerate() {
+                bounded(v, &format!("{path}[{i}]"))?;
+            }
+        }
+        serde_json::Value::Object(o) => {
+            if o.len() > 5000 {
+                return Err(format!("{path}: object exceeds 5000 entries"));
+            }
+            for (k, v) in o {
+                if k.len() > 256 {
+                    return Err(format!("{path}.{k}: key exceeds 256 bytes"));
+                }
+                bounded(v, &format!("{path}.{k}"))?;
+            }
+        }
+        _ => {}
     }
+    Ok(())
+}
+fn fields<T: serde::de::DeserializeOwned>(v: serde_json::Value) -> Result<T, String> {
+    serde_path_to_error::deserialize(v).map_err(|e| format!("invalid field {e}"))
 }
 pub fn validate(bytes: &[u8]) -> Result<Snapshot, String> {
     if bytes.len() > MAX_BODY {
         return Err("snapshot exceeds 2 MiB".into());
     }
     let v: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| "invalid JSON")?;
-    if !bounded(&v) {
-        return Err("strings or lists too large, or control characters".into());
-    }
-    let s: Snapshot = serde_json::from_value(v).map_err(|_| "invalid snapshot fields or types")?;
+    bounded(&v, "snapshot")?;
+    let s: Snapshot = fields(v)?;
     if s.schema != "dutchman.submission-progress/1" {
         return Err("unsupported schema".into());
     }
-    if s.submission <= 0 || s.sha256.len() != 64 || !s.sha256.bytes().all(|c| c.is_ascii_hexdigit())
-    {
-        return Err("invalid submission or sha256".into());
+    if s.submission <= 0 {
+        return Err("invalid submission: must be positive".into());
     }
-    // ISO time, including actual month/day limits, fractions, and UTC offsets.
+    if s.sha256.len() != 64 || !s.sha256.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("invalid sha256: expected 64 hexadecimal characters".into());
+    }
     if !iso_time(&s.measured_at) {
         return Err("invalid measured_at".into());
     }
-    if !["nightly", "main-merge", "release", "rc"].contains(&s.trigger.as_str())
-        || !["partial_history", "full_history", "geometry_only", "failed"]
-            .contains(&s.steps.converts.mode.as_str())
-        || !["verified", "partial", "mismatch", "not_checked"]
-            .contains(&s.steps.step_match.status.as_str())
-    {
-        return Err("invalid trigger or step status".into());
+    for (field, valid) in [
+        (
+            "trigger",
+            ["nightly", "main-merge", "release", "rc"].contains(&s.trigger.as_str()),
+        ),
+        (
+            "steps.converts.mode",
+            ["partial_history", "full_history", "geometry_only", "failed"]
+                .contains(&s.steps.converts.mode.as_str()),
+        ),
+        (
+            "steps.step_match.status",
+            ["verified", "partial", "mismatch", "not_checked"]
+                .contains(&s.steps.step_match.status.as_str()),
+        ),
+    ] {
+        if !valid {
+            return Err(format!("invalid {field}"));
+        }
     }
     let h = &s.steps.history;
-    if h.rebuilt > h.total || h.mapped > h.total {
-        return Err("invalid history counts".into());
+    for (field, count) in [("rebuilt", h.rebuilt), ("mapped", h.mapped)] {
+        if count > h.total {
+            return Err(format!("invalid steps.history.{field}: exceeds total"));
+        }
     }
-    if s.steps
-        .placements
-        .as_ref()
-        .is_some_and(|p| p.placed > p.total || p.assumed > p.total)
-    {
-        return Err("invalid placement counts".into());
+    if let Some(p) = &s.steps.placements {
+        for (field, count) in [("placed", p.placed), ("assumed", p.assumed)] {
+            if count > p.total {
+                return Err(format!("invalid steps.placements.{field}: exceeds total"));
+            }
+        }
     }
-    if s.dutchman.version.is_empty() || s.dutchman.commit.is_empty() {
-        return Err("missing build identity".into());
+    for (field, value) in [
+        ("version", &s.dutchman.version),
+        ("commit", &s.dutchman.commit),
+    ] {
+        if value.is_empty() {
+            return Err(format!("invalid dutchman.{field}: is empty"));
+        }
     }
     let mut seen = BTreeSet::new();
-    for f in &s.features {
-        if !seen.insert(f.ordinal)
-            || f.name.is_empty()
-            || f.kind.is_empty()
-            || f.loss_codes.len() > 64
-            || !["rebuilt", "geometry", "blocked"].contains(&f.status.as_str())
-            || (f.status == "rebuilt" && !f.reason.is_empty())
-        {
-            return Err("invalid feature".into());
+    for (i, f) in s.features.iter().enumerate() {
+        let reason = if !seen.insert(f.ordinal) {
+            Some("ordinal is duplicated")
+        } else if f.name.is_empty() {
+            Some("name is empty")
+        } else if f.kind.is_empty() {
+            Some("kind is empty")
+        } else if f.loss_codes.len() > 64 {
+            Some("loss_codes exceeds 64 entries")
+        } else if !["rebuilt", "geometry", "blocked"].contains(&f.status.as_str()) {
+            Some("status is unsupported")
+        } else if f.status == "rebuilt" && !f.reason.is_empty() {
+            Some("reason must be empty for rebuilt status")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(format!("invalid feature: {reason} at index {i}"));
         }
     }
     Ok(s)
@@ -264,8 +362,13 @@ pub fn changes(old: Option<&Snapshot>, new: &Snapshot) -> Vec<String> {
     }
     let n: usize = kinds.values().sum();
     if n > 0 {
+        let summary = if old.is_none() {
+            format!("Now: {n} features rebuild")
+        } else {
+            format!("{n} more features rebuild")
+        };
         out.push(format!(
-            "{n} more features rebuild: {}",
+            "{summary}: {}",
             kinds
                 .iter()
                 .map(|(k, n)| if *n > 1 {
@@ -333,7 +436,7 @@ fn iso_created(t: i64) -> String {
         seconds % 60
     )
 }
-async fn worker_pairs(State(st): State<Arc<AppState>>) -> R {
+async fn worker_pairs(State(st): State<Arc<AppState>>) -> WorkerResult {
     let pairs=db::progress_pairs(&*st.conn()?)?.iter().map(|p|json!({"id":p.id,"sha256":p.sha256,"native_name":p.native_name,"native_ext":p.native_ext,"has_step":p.step_sha256.is_some(),"step_sha256":p.step_sha256,"created":iso_created(p.created)})).collect::<Vec<_>>();
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
@@ -344,11 +447,11 @@ async fn worker_pairs(State(st): State<Arc<AppState>>) -> R {
 async fn worker_download(
     State(st): State<Arc<AppState>>,
     Path((id, file)): Path<(i64, String)>,
-) -> R {
+) -> WorkerResult {
     if !matches!(file.as_str(), "native" | "step")
         || !db::progress_pairs(&*st.conn()?)?.iter().any(|p| p.id == id)
     {
-        return Ok(StatusCode::NOT_FOUND.into_response());
+        return Ok(worker_error(StatusCode::NOT_FOUND, "not found"));
     }
     Ok(match crate::pairs::download(&st, id, &file).await {
         Ok(response) => response,
@@ -360,40 +463,46 @@ async fn body(req: Request) -> Result<axum::body::Bytes, AppError> {
         .await
         .map_err(|_| bad("body exceeds 2 MiB or could not be read"))
 }
-async fn store(State(st): State<Arc<AppState>>, Path(id): Path<i64>, req: Request) -> R {
+async fn store(State(st): State<Arc<AppState>>, Path(id): Path<i64>, req: Request) -> WorkerResult {
     let bytes = body(req).await?;
     let s = validate(&bytes).map_err(|e| bad(&e))?;
     let c = st.conn()?;
     let Some(p) = db::progress_pairs(&c)?.into_iter().find(|p| p.id == id) else {
-        return Ok(StatusCode::NOT_FOUND.into_response());
+        return Ok(worker_error(StatusCode::NOT_FOUND, "not found"));
     };
     if s.submission != id {
-        return Err(bad("submission does not match route"));
+        return Err(bad("submission does not match route").into());
     }
     if !s.sha256.eq_ignore_ascii_case(&p.sha256) {
-        return Ok((StatusCode::CONFLICT, "sha256 differs from pair").into_response());
+        return Ok(worker_error(
+            StatusCode::CONFLICT,
+            "sha256 differs from pair",
+        ));
     }
     let canonical = serde_json::to_string(&s).map_err(|_| bad("invalid snapshot"))?;
     db::progress_store(&c, id, &canonical)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
-async fn loss_links(State(st): State<Arc<AppState>>, req: Request) -> R {
+async fn loss_links(State(st): State<Arc<AppState>>, req: Request) -> WorkerResult {
     let bytes = body(req).await?;
     let v: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| bad("invalid JSON"))?;
-    if !bounded(&v) {
-        return Err(bad("loss links too large"));
-    }
-    let links: BTreeMap<String, LossLink> =
-        serde_json::from_value(v).map_err(|_| bad("invalid loss links"))?;
+    bounded(&v, "loss_links").map_err(|e| bad(&e))?;
+    let links: BTreeMap<String, LossLink> = fields(v).map_err(|e| bad(&e))?;
     for (code, link) in &links {
-        if code.is_empty()
-            || code.len() > 256
-            || link.title.is_empty()
-            || !link.url.starts_with("https://github.com/")
+        let reason = if code.is_empty() || code.len() > 256 {
+            Some("code must contain 1 to 256 bytes")
+        } else if link.title.is_empty() {
+            Some("title is empty")
+        } else if !link.url.starts_with("https://github.com/")
             || link.url.len() <= 19
             || link.url.chars().any(|c| c.is_whitespace() || c == '\\')
         {
-            return Err(bad("invalid loss link; expected https://github.com/..."));
+            Some("url must be https://github.com/...")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(bad(&format!("invalid loss_links[{code:?}]: {reason}")).into());
         }
     }
     db::progress_replace_links(&mut *st.conn()?, &links)?;
@@ -420,9 +529,11 @@ async fn bot(State(st): State<Arc<AppState>>) -> R {
         } else {
             json!({"received":true})
         };
-        let latest_change =
-            latest.and_then(|s| changes(history.iter().rev().nth(1), s).first().cloned());
-        cards.push(json!({"pair":p.id,"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::base_url().trim_end_matches('/')),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"latest_change":latest_change}));
+        let now = latest.and_then(|s| changes(None, s).first().cloned());
+        let latest_change = latest
+            .zip(history.iter().rev().nth(1))
+            .and_then(|(new, old)| changes(Some(old), new).first().cloned());
+        cards.push(json!({"pair":p.id,"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::base_url().trim_end_matches('/')),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"now":now,"latest_change":latest_change}));
     }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],

@@ -263,7 +263,8 @@ async fn child_limits_output_and_deadlines() {
     assert!(ok);
     let text = String::from_utf8(out).unwrap();
     let nums: Vec<_> = text.split_whitespace().collect();
-    assert_eq!(nums, ["1228800", "10"]);
+    let priority = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) }.max(10);
+    assert_eq!(nums, ["1228800", &priority.to_string()]);
     // The large-file worker's sandbox: the tool can write only its scratch folder and has its own
     // network namespace. Only where bubblewrap can make namespaces (not in CI containers).
     if bwrap_works() {

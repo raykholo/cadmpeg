@@ -394,9 +394,12 @@ async fn child(
                 rlim_cur: 0,
                 rlim_max: 0,
             };
+            // An already lower-priority worker (for example buildq at nice 19)
+            // must not try to raise its priority, which requires permission.
+            let priority = libc::getpriority(libc::PRIO_PROCESS, 0).max(10);
             if libc::setrlimit(libc::RLIMIT_CORE, &no_core) != 0
                 || libc::setrlimit(libc::RLIMIT_AS, &limit) != 0
-                || libc::setpriority(libc::PRIO_PROCESS, 0, 10) != 0
+                || libc::setpriority(libc::PRIO_PROCESS, 0, priority) != 0
             {
                 return Err(std::io::Error::last_os_error());
             }
