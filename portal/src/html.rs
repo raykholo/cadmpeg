@@ -330,6 +330,8 @@ table.activity td.when{white-space:nowrap}
 .plan>li.current{border-left:3px solid var(--accent);padding-left:8px}
 .plan>li.done>b{color:var(--accent)}
 .tfile{flex-wrap:wrap}
+.drawing{font-size:.9rem}
+.tfiles>.drawing{margin:0 8px 6px}
 
 .rules{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:12px 0}
 .rule{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}

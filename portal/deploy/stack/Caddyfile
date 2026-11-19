@@ -48,7 +48,7 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	request_body @other {
 		max_size 211MB
 	}
-	@public path / /v/* /u/* /me /me/* /s/* /booklet.pdf /og.png
+	@public path / /v/* /u/* /me /me/* /s/* /booklet.pdf /drawings/* /og.png
 	handle @public {
 		import portal
 	}

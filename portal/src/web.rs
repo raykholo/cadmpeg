@@ -607,6 +607,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/api/bot/roster/match", post(bot_match))
         .route("/healthz", get(healthz))
         .route("/booklet.pdf", get(booklet_pdf))
+        .route("/drawings/{file}", get(reference_drawing))
         .route(
             "/og.png",
             get(|| async {
@@ -712,6 +713,54 @@ fn booklet_link(st: &AppState) -> String {
         esc(&ver),
         base = esc(&crate::base_url()),
     )
+}
+
+/// Only reference PNGs and PDFs beside recipes.html are public.
+async fn reference_drawing(State(st): St, Path(file): Path<String>) -> R {
+    let (id, ext) = file.rsplit_once('.').ok_or_else(not_found)?;
+    if id.len() != 4
+        || !id.as_bytes()[0].is_ascii_uppercase()
+        || !id.as_bytes()[1..3].iter().all(u8::is_ascii_digit)
+        || !id.as_bytes()[3].is_ascii_lowercase()
+        || !matches!(ext, "png" | "pdf")
+    {
+        return Err(not_found());
+    }
+    let path = st
+        .booklet_path
+        .parent()
+        .ok_or_else(not_found)?
+        .join("drawings")
+        .join(&file);
+    let bytes = std::fs::read(path).map_err(|_| not_found())?;
+    Ok((
+        [
+            (
+                header::CONTENT_TYPE,
+                if ext == "pdf" {
+                    "application/pdf"
+                } else {
+                    "image/png"
+                },
+            ),
+            (header::CACHE_CONTROL, "no-cache"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// Prefer the twin's drawing; identify a base reference explicitly.
+fn drawing_link(b: &crate::booklet::Booklet, s: &Step) -> String {
+    if let Some(link) = b.drawings.get(&s.file_id()) {
+        return link.clone();
+    }
+    let base = format!("{}a", s.recipe);
+    b.drawings
+        .get(&base)
+        .map(|link| link.replace("</span>", &format!(" <small>(base {base})</small></span>")))
+        .unwrap_or_default()
 }
 
 async fn booklet_pdf(State(st): St) -> R {
@@ -1899,7 +1948,7 @@ fn set_rows<'a>(
                 .unwrap_or_default(),
         };
         rows.push_str(&format!(
-            r#"<li>{}<a href="{}"><b>{} {}</b></a> <span class="muted">{}</span>{waits}: {} file{} left. {}</li>"#,
+            r#"<li>{}<a href="{}"><b>{} {}</b></a> <span class="muted">{}</span>{waits}: {} file{} left. {} {}</li>"#,
             if *mine { r#"<span class="prio">For you</span>"# } else { "" },
             vurl(v, &format!("/step/{}", first.key())),
             esc(&r.id),
@@ -1913,7 +1962,8 @@ fn set_rows<'a>(
                 .split(". ")
                 .find(|x| !x.starts_with("Copy of "))
                 .map(|x| format!("{}.", esc(x.trim_end_matches('.'))))
-                .unwrap_or_default()
+                .unwrap_or_default(),
+            drawing_link(&p.booklet, first)
         ));
     }
     rows
@@ -3649,6 +3699,7 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
                 fid = esc(&s.file_id()),
                 desc = esc(&desc),
             ));
+            h.push_str(&drawing_link(b, s));
         }
         h.push_str("</div></div>");
         h
@@ -3840,8 +3891,9 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     let coords = coords_for(b, &s)
         .map(|c| format!(r#"<p class="coords"><b>Coordinates.</b> {c}</p>"#))
         .unwrap_or_default();
+    let drawing = drawing_link(b, &s);
     let steps_col = format!(
-        r#"<div class="col"><div class="card2">{redo_line}<p class="goal">{goal}</p><ol class="bigsteps">{list}</ol>{how_note}{check_line}</div>{}</div>"#,
+        r#"<div class="col"><div class="card2">{redo_line}<p class="goal">{goal}</p><ol class="bigsteps">{list}</ol>{how_note}{check_line}{drawing}</div>{}</div>"#,
         if figs_for.is_empty() {
             coords.as_str()
         } else {
@@ -14115,6 +14167,95 @@ mod tests {
             db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn reference_drawings_are_public_and_confined_to_png_and_pdf() {
+        let mut st = pair_state();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.booklet_path = state.data_dir.join("recipes.html");
+        std::fs::create_dir(state.data_dir.join("drawings")).unwrap();
+        for (ext, bytes, mime) in [
+            ("png", b"png drawing".as_slice(), "image/png"),
+            ("pdf", b"pdf drawing".as_slice(), "application/pdf"),
+        ] {
+            std::fs::write(st.data_dir.join(format!("drawings/S01a.{ext}")), bytes).unwrap();
+            let response = owner_call(&st, &format!("/drawings/S01a.{ext}"), None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CONTENT_TYPE], mime);
+            assert_eq!(
+                response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+                "nosniff"
+            );
+            assert_eq!(
+                axum::body::to_bytes(response.into_body(), 4096)
+                    .await
+                    .unwrap()
+                    .as_ref(),
+                bytes
+            );
+        }
+        for path in [
+            "/drawings/manifest.json",
+            "/drawings/S01a.FCStd",
+            "/drawings/recipes.html",
+            "/drawings/S99a.pdf",
+            "/drawings/%2e%2e%2frecipes.html",
+            "/drawings/S01a.pdf%2f..%2f..%2fexpect.json",
+        ] {
+            assert_eq!(
+                owner_call(&st, path, None).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        assert!(include_str!("../deploy/stack/Caddyfile").contains("/drawings/*"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn recipe_drawings_follow_each_variant_without_changing_instructions() {
+        // buildq transfers this Cargo package, not its parent booklet/assets.
+        // Keep the parser/view regression self-contained so it cannot read an
+        // older recipes.html belonging to another worktree on the worker.
+        let b = crate::booklet::parse(include_str!("../tests/fixtures/reference-drawings.html"))
+            .unwrap();
+        assert_eq!(b.drawings.len(), 3);
+        for (key, expected) in [
+            ("inventor:S02a", "S02a.pdf"),
+            ("inventor:S02b", "S02b.pdf"),
+            ("inventor:P01b", "P01a.pdf"),
+        ] {
+            let link = drawing_link(&b, &Step::parse(key).unwrap());
+            assert!(
+                link.contains(&format!("href=\"/drawings/{expected}\"")),
+                "{link}"
+            );
+            assert!(link.contains("Reference drawing"));
+        }
+        assert!(drawing_link(&b, &Step::parse("inventor:P01b").unwrap()).contains("base P01a"));
+        assert!(drawing_link(&b, &Step::parse("inventor:P14a").unwrap()).is_empty());
+        for r in &b.recipes {
+            assert!(!r.make_html.contains("Reference drawing"));
+            assert!(!r.how_html.contains("Reference drawing"));
+            assert!(r
+                .twins
+                .iter()
+                .all(|t| !t.html.contains("Reference drawing")));
+        }
+        let p01 = b.recipe("P01").unwrap();
+        assert_eq!(p01.rev, 2);
+        assert_eq!(
+            p01.make_html,
+            "Rectangle 20 × 30, extrude 10. <span class=\"fig\">Fig. 1</span>"
+        );
+        assert_eq!(p01.how_html, "Sketch on XY, dimension, then extrude.");
+        assert_eq!(p01.figs, [1]);
+        assert_eq!(p01.twins[0].html, "extrude 12");
+        let s02 = b.recipe("S02").unwrap();
+        assert_eq!(s02.twins[0].html, "height 25");
+        assert_eq!(s02.twins[1].html, "angle 60°");
+        assert!(drawing_link(&b, &Step::parse("inventor:S02c").unwrap()).contains("base S02a"));
     }
 
     #[test]

@@ -1,0 +1,50 @@
+# Reference drawings (CC0-1.0)
+
+96 one-page sheets from the saved `generated/freecad-1.1.4` geometry: every
+available `a` (15 P, 15 F, 7 A, 29 N), plus all 30 S models including twins.
+Each has Front, Top, Right, and isometric views, dimensions in millimetres,
+and the current recipe's inputs. PNGs are 1000 × 1240 with a 32-colour palette,
+under 80 KiB each. PDFs retain vector edges and searchable text.
+
+`manifest.json` records source hashes, overall dimensions, input notes, generation
+failures, and requested recipes without a model (with omission reasons). The
+model manifest is from booklet 1.30; these sheets quote booklet 1.52. There are
+184 source models in the checked-in manifest, rather than 185. Non-S twins use
+their base sheet as an explicitly labelled reference in the portal.
+
+Overall dimensions come from the geometry's optimal bounding box without
+triangulation or shape-tolerance padding. Hidden edges are dashed. Circular
+edges seen in true size have diameter/radius leaders. Sheet thickness, flange
+height, angle, radius, relief size, and length datum come from the saved sheet
+rule and native feature inputs. Recipe inputs that cannot be attached to the
+finished edges remain labelled notes; these are references, not fully toleranced
+manufacturing drawings. Assembly extents include every placed component; free
+in-plane placement can differ between CAD programs even with the same mate.
+
+Regenerate **on aurora**, in a fresh clone/worktree under `~/builds/ref-drawings/`,
+using the read-only FreeCAD runner and isolated profile described in
+[`generated/README.md`](../generated/README.md):
+
+```sh
+python3 -m venv ~/builds/ref-drawings/render-env
+~/builds/ref-drawings/render-env/bin/pip install CairoSVG Pillow
+DRAWINGS_PYTHON=~/builds/ref-drawings/render-env/bin/python3 \
+  generated/freecad/run.sh 1.1.4 generated/freecad/drawings.py
+# For a diagnostic subset, append: --only S01a S02a S03a P01a A02a
+```
+
+The generator uses TechDraw's headless hidden-line projection, builds an SVG
+sheet, and converts it with CairoSVG/Pillow. No model is recomputed or saved;
+source hashes are checked after rendering. All source dependencies and models
+must remain beside their manifest, including assembly-linked parts. Copy
+`drawings/` back with rsync. Nothing is written to aurora's live deploy checkout.
+
+`recipes.html` links PDFs and PNGs. Its drawing links are absolute public URLs
+so Chrome's printed PDF does not contain aurora-local `file://` links. The portal
+extracts those links separately from recipe instructions, serves `/drawings/*`,
+and copies this directory into each release through `install_content`.
+
+Rebuild the booklet with the README's Chrome command (under SSH on aurora,
+`--no-documents-portal` may be needed as an extra `flatpak run` option). The
+portal's `/booklet.pdf` serves `cad-fixture-recipes-v1.52.pdf`; no separate booklet
+source exists. This change adds references without changing recipe revisions.

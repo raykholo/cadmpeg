@@ -39,6 +39,8 @@ pub struct Booklet {
     pub date: String,
     pub recipes: Vec<Recipe>,
     pub figures: BTreeMap<u32, String>,
+    /// Reference links keyed by model ID, separated from recipe instructions.
+    pub drawings: BTreeMap<String, String>,
     /// The hidden `<svg id="figdefs">` every figure refers to.
     pub fig_defs: String,
     pub rules_html: String,
@@ -106,6 +108,15 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         return Err("no version line in the booklet".into());
     }
 
+    let drawing = re(r#"(?s)<span class="drawing" data-id="([A-Z]\d\d[a-z])">.*?</span>"#)?;
+    for c in drawing.captures_iter(src) {
+        b.drawings.insert(
+            c[1].to_string(),
+            c[0].replace("https://fixtures.dutchmancad.xyz/drawings/", "/drawings/"),
+        );
+    }
+    let clean = drawing.replace_all(src, "");
+    let src = clean.as_ref();
     let row = re(
         r#"(?s)<tr><td class="chk">.*?</td><td class="id">([A-Z]\d\d)(?:<span class="rev">r(\d+)</span>)?</td><td>(.*?)</td><td class="twin">(.*?)</td></tr>"#,
     )?;
