@@ -1,0 +1,8 @@
+[Unit]
+Description=Check fixture portal canary delivery
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Documents/cad-fixture-recipes/portal/deploy/fixtures-canary-check.sh
+TimeoutStartSec=2min
