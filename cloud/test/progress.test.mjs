@@ -138,3 +138,17 @@ test("29 placed including 21 assumed gives 8 confirmed and no placed milestone",
   done.steps.placements.assumed = 2;
   assert.throws(() => validateSnapshot("pair", done), /placements.assumed/);
 });
+test("a model added to a project later announces no milestones until it moves", () => {
+  const s = project(60),
+    next = project(60);
+  const added = structuredClone(next.models[0]);
+  added.name = "Added later";
+  next.models.push(added);
+  assert.deepEqual(crossings("project", s, next), []);
+  const later = structuredClone(next);
+  later.models[1].variants.main.mapped = 75;
+  assert.deepEqual(
+    crossings("project", next, later).map((e) => [e.text_numbers.model, e.milestone]),
+    [["Added later", "history75"]],
+  );
+});
