@@ -222,12 +222,7 @@
     for (const [role, entry] of i.parts) data.append(role, entry.file, entry.file.name);
     if (i.kind !== 'Bundle') data.append('source_program', sourcePrograms.get(i.parts[0][1].id) || '');
     data.append('consent', i.consent); data.append('note', i.note);
-    const xhr = new XMLHttpRequest(); i.xhr = xhr;
-    xhr.open('POST', i.kind === 'Bundle' ? root.dataset.bundle : root.dataset.files);
-    xhr.setRequestHeader('Accept', 'application/json');
-    xhr.upload.onprogress = event => {
-      if (event.lengthComputable) { i.loaded = event.loaded; i.total = event.total; render(); }
-    };
+    const controller = new AbortController(); i.xhr = controller;
     const finish = (error, notice) => {
       i.state = error ? 'failed' : 'done'; i.error = error || ''; i.notice = notice || '';
       if (!error) { i.loaded = i.total; refreshNeeded = true; }
@@ -238,15 +233,17 @@
       }
       render(); pump();
     };
-    xhr.onload = () => {
+    message.textContent = 'Sending one item at a time…'; render();
+    portalUpload(i.kind === 'Bundle' ? root.dataset.bundle : root.dataset.files, data, {
+      signal: controller.signal,
+      progress: (loaded, total) => { i.loaded = loaded; i.total = total; render(); }
+    }).then(async response => {
+      const text = await response.text();
       let result;
-      try { result = JSON.parse(xhr.responseText); } catch (_) { /* Report non-JSON proxy errors too. */ }
-      if (xhr.status === 200 && result && result.ok) finish('', result.note);
-      else finish((result && result.error) || xhr.responseText || 'Upload failed (HTTP ' + xhr.status + ').');
-    };
-    xhr.onerror = () => finish('Network error. Check your connection and retry.');
-    xhr.onabort = () => finish('Cancelled. Retry to send this item again.');
-    message.textContent = 'Sending one item at a time…'; render(); xhr.send(data);
+      try { result = JSON.parse(text); } catch (_) { /* Report proxy errors too. */ }
+      if (response.status === 200 && result && result.ok) finish('', result.note);
+      else finish((result && result.error) || text || 'Upload failed (HTTP ' + response.status + ').');
+    }).catch(error => finish(error.message));
   }
   // Cards that have no choice of their own follow the default, so show the change at once.
   for (const radio of form.querySelectorAll('input[name=consent]')) radio.onchange = () => render();

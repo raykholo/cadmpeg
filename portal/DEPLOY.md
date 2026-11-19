@@ -107,9 +107,20 @@ pointing at the private admin port.
 
 Needs, from the tailnet owner: an auth key for the node, and the Funnel attribute for it in the
 tailnet policy. Funnel covers all of :443, which is why Caddy does the gating; :8443 is not in
-`AllowFunnel`, so admin stays private. Caddy limits request bodies to 211 MB, except a single-set upload on Your own files (`/me/files`, `/v/<link>/files`, `/u/<token>/files`: up to 640 MB, two 300 MiB files plus overhead) and a bundle upload (`/me/files/bundle`, `/v/<link>/files/bundle`, `/u/<token>/bundle`), which may be up to 1650 MB for its 1.5 GiB zip (the portal caps recipe uploads
-at 50 MB). Tested against the running portal: volunteer pages and the PDF answer 200; `/`,
-`/admin/<token>` and unknown links answer 404; a 70 MB upload is refused.
+`AllowFunnel`, so admin stays private.
+
+The Worker caps requests at 100 MB. Upload pages send multipart bodies above 90 MB as
+ordered parts of at most 64 MiB to the same upload path plus `/part`. Each request carries
+an upload ID, index, count, declared total size, and per-part SHA-256 (browser Web Crypto).
+The server authenticates each part, refuses gaps and mismatched metadata/digests, caps the
+assembly, and streams the verified multipart body through the existing intake unchanged.
+Only one assembly per identity is staged in `FH_DATA/chunks`; abandoned bodies expire after
+an hour and are cleaned on subsequent chunk requests. A retry starts a fresh assembly.
+Caddy limits `/part` requests to 70 MB and keeps the large origin limits below.
+
+Caddy limits other request bodies to 211 MB, except a single-set upload on Your own files (`/me/files`, `/v/<link>/files`, `/u/<token>/files`: up to 640 MB, two 300 MiB files plus overhead) and a bundle upload (`/me/files/bundle`, `/v/<link>/files/bundle`, `/u/<token>/bundle`), which may be up to 1650 MB for its 1.5 GiB zip (the portal caps recipe uploads
+at 50 MiB). The front page, volunteer pages, progress links, upload links and the PDF
+are public paths; `/admin/<token>` and unknown links answer 404.
 
 ## Move from another box
 
@@ -186,7 +197,7 @@ machines.
 
 ## Monitoring
 
-- Uptime Kuma: `https://portal.dutchmancad.xyz/booklet.pdf`, expect 200 (the public `/` is a 404
+- Uptime Kuma: `https://portal.dutchmancad.xyz/booklet.pdf`, expect 200 (the booklet is a stable public path
   by design).
 - Beszel agent on the VM (the hub pulls).
 - Registered in server-setup `ops/satellite-services.json`.

@@ -7,6 +7,7 @@ mod ai;
 mod booklet;
 mod changes;
 mod check;
+mod chunks;
 mod db;
 mod formats;
 mod html;

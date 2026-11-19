@@ -501,3 +501,8 @@ async fn volunteer_requests(
     )
         .into_response())
 }
+
+pub(super) fn chunk_link(st: &AppState, token: &str) -> Result<i64, Error> {
+    let c = st.conn()?;
+    lookup(&c, token).map(|link| link.id)
+}
