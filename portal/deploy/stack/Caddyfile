@@ -20,7 +20,8 @@
 # Public front, reached through Funnel on fixtures.<tailnet>.ts.net:443 (TLS ends in the
 # tailscale container). The public get the front page (exactly "/"), volunteers their own pages
 # (their link /v/<link>/..., which signs the browser in, then /me/...), the booklet PDF and the
-# preview card; everything else, /admin/ included, is a 404 here. Admin is on :8443, tailnet only.
+# preview card, and private progress pages (/s/<token>); everything else, /admin/ included,
+# is a 404 here. Admin is on :8443, tailnet only.
 # Any host name on this port (requests arrive as fixtures.<tailnet>.ts.net); only loopback listens.
 http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	bind 127.0.0.1
@@ -42,7 +43,7 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	request_body @other {
 		max_size 211MB
 	}
-	@public path / /v/* /u/* /me /me/* /booklet.pdf /og.png
+	@public path / /v/* /u/* /me /me/* /s/* /booklet.pdf /og.png
 	handle @public {
 		import portal
 	}
