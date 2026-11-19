@@ -31,7 +31,17 @@ mod changes;
 #[path = "../check.rs"]
 mod check;
 
-const OUTPUT_CAP: usize = 4 * 1024 * 1024;
+// Reports may be much larger than their useful summary.
+const REPORT_DISK_CAP: u64 = 512 * 1024 * 1024;
+const EXPORT_DISK_CAP: u64 = 2 * 1024 * 1024 * 1024;
+const SCRATCH_DISK_CAP: u64 = 4 * 1024 * 1024 * 1024;
+const LOG_CAP: usize = 64 * 1024;
+const STATE_CAP: usize = 4 * 1024 * 1024;
+const LIST_CAP: usize = 4 * 1024 * 1024;
+const STEP_SCAN_CAP: usize = 4 * 1024 * 1024;
+const STATUS_CAP: usize = 32768;
+#[path = "fixture_check/summary.rs"]
+mod summary;
 const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
 const NOT_CHECKABLE_REASON: &str = "not checkable yet: no geometry reader for this format";
 const PNG_CAP: usize = 2 * 1024 * 1024;
@@ -296,6 +306,9 @@ fn set_running(config: &Config, step: Step, file: &Path) {
 struct Scratch(PathBuf);
 impl Scratch {
     fn new(root: &Path) -> Result<Self> {
+        // Shells canonicalize PWD. Keep HOME and TMPDIR identical even when the host's
+        // temporary directory is reached through a symlink (for example /home -> /var/home).
+        let root = fs::canonicalize(root).map_err(io_at("opening the scratch root", root))?;
         for _ in 0..10 {
             let path = root.join(format!(
                 "fixture-check-{:032x}",
@@ -316,16 +329,122 @@ impl Drop for Scratch {
     }
 }
 
-async fn bounded<R: AsyncRead + Unpin>(reader: R) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    reader
-        .take((OUTPUT_CAP + 1) as u64)
-        .read_to_end(&mut bytes)
-        .await?;
-    if bytes.len() > OUTPUT_CAP {
+// Drain logs regardless of size, retaining a head and a rolling tail.
+async fn bounded<R: AsyncRead + Unpin>(mut reader: R) -> Result<Vec<u8>> {
+    let mut head = Vec::new();
+    let mut tail = std::collections::VecDeque::new();
+    let mut chunk = [0; 8192];
+    let mut total = 0;
+    loop {
+        let n = reader.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        total += n;
+        for &byte in &chunk[..n] {
+            if head.len() < LOG_CAP / 2 {
+                head.push(byte);
+            } else {
+                if tail.len() == LOG_CAP / 2 {
+                    tail.pop_front();
+                }
+                tail.push_back(byte);
+            }
+        }
+    }
+    if total > LOG_CAP {
+        head.extend_from_slice(b"\n[output omitted]\n");
+    }
+    head.extend(tail);
+    Ok(head)
+}
+async fn spool<R: AsyncRead + Unpin>(mut reader: R, path: &Path, cap: u64) -> Result<Vec<u8>> {
+    use tokio::io::AsyncWriteExt;
+    let mut file = tokio::fs::File::create(path).await?;
+    let mut chunk = [0; 8192];
+    let mut total = 0;
+    let mut head = Vec::new();
+    loop {
+        let n = reader.read(&mut chunk).await?;
+        if n == 0 {
+            break;
+        }
+        total += n as u64;
+        if total > cap {
+            file.flush().await?;
+            return Err(Error::File("output limit".into()));
+        }
+        if head.len() < LOG_CAP {
+            head.extend_from_slice(&chunk[..n.min(LOG_CAP - head.len())]);
+        }
+        file.write_all(&chunk[..n]).await?;
+    }
+    file.flush().await?;
+    Ok(head)
+}
+fn scratch_size(path: &Path) -> std::io::Result<u64> {
+    fn scan(path: &Path, depth: usize, entries: &mut usize) -> std::io::Result<u64> {
+        if depth > 64 {
+            return Ok(SCRATCH_DISK_CAP + 1);
+        }
+        let dir = match fs::read_dir(path) {
+            Ok(dir) => dir,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e),
+        };
+        let mut size = 0_u64;
+        for entry in dir {
+            let entry = entry?;
+            *entries += 1;
+            if *entries > 100_000 {
+                return Ok(SCRATCH_DISK_CAP + 1);
+            }
+            // Temporary files can disappear during a scan. Do not follow tool-created links.
+            let meta = match entry.path().symlink_metadata() {
+                Ok(meta) => meta,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e),
+            };
+            size = size.saturating_add(if meta.is_dir() {
+                scan(&entry.path(), depth + 1, entries)?
+            } else {
+                meta.len()
+            });
+            if size > SCRATCH_DISK_CAP {
+                break;
+            }
+        }
+        Ok(size)
+    }
+    scan(path, 0, &mut 0)
+}
+fn disk_available(path: &Path) -> std::io::Result<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| std::io::Error::other("invalid scratch path"))?;
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let stat = unsafe { stat.assume_init() };
+    Ok((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+}
+fn check_disk(cwd: &Path) -> Result<()> {
+    if scratch_size(cwd)? > SCRATCH_DISK_CAP || disk_available(cwd)? < SCRATCH_DISK_CAP {
         return Err(Error::File("output limit".into()));
     }
-    Ok(bytes)
+    for name in ["eval.json", "result.json"] {
+        if fs::metadata(cwd.join(name)).is_ok_and(|m| m.len() > REPORT_DISK_CAP) {
+            return Err(Error::File("output limit".into()));
+        }
+    }
+    Ok(())
+}
+async fn watch_disk(cwd: &Path) -> Result<()> {
+    loop {
+        check_disk(cwd)?;
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 async fn invoke(config: &Config, cwd: &Path, args: &[&str]) -> Result<(bool, Vec<u8>)> {
     child(
@@ -406,6 +525,13 @@ async fn child(
             let priority = libc::getpriority(libc::PRIO_PROCESS, 0).max(10);
             if libc::setrlimit(libc::RLIMIT_CORE, &no_core) != 0
                 || libc::setrlimit(libc::RLIMIT_AS, &limit) != 0
+                || libc::setrlimit(
+                    libc::RLIMIT_FSIZE,
+                    &libc::rlimit {
+                        rlim_cur: EXPORT_DISK_CAP as libc::rlim_t,
+                        rlim_max: EXPORT_DISK_CAP as libc::rlim_t,
+                    },
+                ) != 0
                 || libc::setpriority(libc::PRIO_PROCESS, 0, priority) != 0
             {
                 return Err(std::io::Error::last_os_error());
@@ -413,16 +539,25 @@ async fn child(
             Ok(())
         });
     }
+    check_disk(cwd)?;
     let mut child = cmd.spawn()?;
     let pid = child.id().ok_or(Error::Retry("spawn"))?;
     let stdout = child.stdout.take().ok_or(Error::Retry("pipe"))?;
     let stderr = child.stderr.take().ok_or(Error::Retry("pipe"))?;
+    let report_path = cwd.join("check-stdout.json");
+    let report_stdout = args.first() == Some(&"check");
     let result = tokio::time::timeout(timeout, async {
-        tokio::try_join!(
+        tokio::select! {
+        result = async { tokio::try_join!(
             async { child.wait().await.map_err(Error::from) },
-            bounded(stdout),
+            async {
+                if report_stdout { spool(stdout, &report_path, REPORT_DISK_CAP).await }
+                else { bounded(stdout).await }
+            },
             bounded(stderr)
-        )
+        ) } => result,
+        result = watch_disk(cwd) => { result?; unreachable!() },
+        }
     })
     .await;
     // Also clean up descendants after a successful parent exit.
@@ -431,6 +566,7 @@ async fn child(
     }
     let _ = child.wait().await;
     let (status, out, err) = result.map_err(|_| Error::Retry("timeout"))??;
+    check_disk(cwd)?;
     if exit_why(
         &status,
         !status.success() && allocation_failure(&out, &err),
@@ -439,6 +575,20 @@ async fn child(
     {
         return Err(Error::File("too large to check here".into()));
     }
+    if status.signal() == Some(libc::SIGXFSZ)
+        || status.code() == Some(128 + libc::SIGXFSZ)
+        || ["measure.step", "preview.step", "eval.json"]
+            .iter()
+            .any(|name| fs::metadata(cwd.join(name)).is_ok_and(|m| m.len() >= EXPORT_DISK_CAP))
+    {
+        return Err(Error::File("output limit".into()));
+    }
+    let out = if report_stdout {
+        serde_json::to_vec(&summary::read(&report_path, REPORT_DISK_CAP)?)
+            .map_err(|_| Error::File("decode invalid_json".into()))?
+    } else {
+        out
+    };
     Ok((status.success(), out))
 }
 // Check the bounded PNG header before sending any renderer-produced bytes.
@@ -691,11 +841,17 @@ fn parse(check: &Value, measure: &Value) -> Result<Analysis> {
         faces: count("faces")?,
         volume: quantity(&doc["closed_volume"]),
         bbox,
-        errors: findings.iter().filter(|f| f["severity"] == "error").count() as f64,
-        warnings: findings
-            .iter()
-            .filter(|f| f["severity"] == "warning")
-            .count() as f64,
+        errors: check["check_report"]["error_count"]
+            .as_f64()
+            .unwrap_or_else(|| findings.iter().filter(|f| f["severity"] == "error").count() as f64),
+        warnings: check["check_report"]["warning_count"]
+            .as_f64()
+            .unwrap_or_else(|| {
+                findings
+                    .iter()
+                    .filter(|f| f["severity"] == "warning")
+                    .count() as f64
+            }),
         seconds: 0.,
         losses: codes,
     })
@@ -773,23 +929,19 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
     if !ok {
         return Err(Error::File("eval failed".into()));
     }
-    let mut bytes = Vec::new();
-    std::io::Read::read_to_end(
-        &mut std::io::Read::take(
-            fs::File::open(cwd.join("eval.json"))?,
-            (OUTPUT_CAP + 1) as u64,
-        ),
-        &mut bytes,
-    )?;
-    if bytes.len() > OUTPUT_CAP {
-        return Err(Error::File("output limit".into()));
-    }
-    let measure = eval_measure(&json(&bytes)?)?;
+    let measure = eval_measure(&summary::read(&cwd.join("eval.json"), REPORT_DISK_CAP)?)?;
     let mut a = parse(&check, &measure)?;
+    // Do not retain a large exchange or raw report alongside the preview export.
+    for name in ["measure.step", "eval.json", "check-stdout.json"] {
+        fs::remove_file(cwd.join(name))?;
+    }
     a.seconds = start.elapsed().as_secs_f64();
     Ok(a)
 }
 fn eval_measure(eval: &Value) -> Result<Value> {
+    if let Some(document) = eval.get("document_summary") {
+        return Ok(document.clone());
+    }
     let invalid = || Error::File("eval invalid_json".into());
     let bodies = eval["bodies"].as_array().ok_or_else(invalid)?;
     let mut faces = 0_u64;
@@ -829,9 +981,9 @@ fn mesh_only_step(path: &Path) -> Result<bool> {
     use std::io::Read;
     let mut bytes = Vec::new();
     fs::File::open(path)?
-        .take((OUTPUT_CAP + 1) as u64)
+        .take((STEP_SCAN_CAP + 1) as u64)
         .read_to_end(&mut bytes)?;
-    if bytes.len() > OUTPUT_CAP {
+    if bytes.len() > STEP_SCAN_CAP {
         return Ok(false);
     }
     // Remove literals and comments before looking at section or entity names.
@@ -1090,10 +1242,10 @@ impl RetryState {
             Ok(file) => {
                 let mut bytes = Vec::new();
                 std::io::Read::read_to_end(
-                    &mut std::io::Read::take(file, (OUTPUT_CAP + 1) as u64),
+                    &mut std::io::Read::take(file, (STATE_CAP + 1) as u64),
                     &mut bytes,
                 )?;
-                if bytes.len() > OUTPUT_CAP {
+                if bytes.len() > STATE_CAP {
                     return Err(Error::Retry("state limit"));
                 }
                 serde_json::from_slice(&bytes).map_err(|_| Error::Retry("state invalid"))?
@@ -1192,10 +1344,15 @@ impl Portal {
             .error_for_status()?)
     }
     async fn post(&self, id: u64, report: &Report) -> Result<()> {
+        let body = serde_json::to_vec(report).map_err(|_| Error::Retry("report json"))?;
+        if body.len() > STATUS_CAP {
+            return Err(Error::Retry("report size"));
+        }
         self.client
             .post(format!("{}/api/check/pairs/{id}/status", self.base))
             .bearer_auth(&self.token)
-            .json(report)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
             .send()
             .await?
             .error_for_status()?;
@@ -1444,7 +1601,7 @@ async fn fetch_list(portal: &Portal, status: &str) -> Result<(Pairs, u16, usize)
         .send()
         .await?;
     let http = response.status();
-    if let Some(length) = response.content_length().filter(|n| *n > OUTPUT_CAP as u64) {
+    if let Some(length) = response.content_length().filter(|n| *n > LIST_CAP as u64) {
         eprintln!(
             "fixture-check: list http={} bytes={length} run status={status} response limit",
             http.as_u16()
@@ -1459,7 +1616,7 @@ async fn fetch_list(portal: &Portal, status: &str) -> Result<(Pairs, u16, usize)
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = response.chunk().await? {
-        if bytes.len() + chunk.len() > OUTPUT_CAP {
+        if bytes.len() + chunk.len() > LIST_CAP {
             eprintln!(
                 "fixture-check: list http={} bytes={} run status={status} response limit",
                 http.as_u16(),

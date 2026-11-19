@@ -231,8 +231,14 @@ async fn a_killed_tool_is_recorded_against_the_step_that_was_running() {
 #[test]
 fn scratch_is_private_and_removed() {
     use std::os::unix::fs::PermissionsExt;
-    let s = Scratch::new(&env::temp_dir()).unwrap();
+    let root = Scratch::new(&env::temp_dir()).unwrap();
+    let actual = root.0.join("actual");
+    fs::create_dir(&actual).unwrap();
+    let alias = root.0.join("alias");
+    std::os::unix::fs::symlink(&actual, &alias).unwrap();
+    let s = Scratch::new(&alias).unwrap();
     let path = s.0.clone();
+    assert_eq!(path.parent(), Some(actual.as_path()));
     assert_eq!(
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o700
@@ -291,10 +297,14 @@ async fn child_limits_output_and_deadlines() {
         );
         config.sandbox = false;
     }
-    assert!(matches!(
-        invoke(&config, &scratch.0, &["-c", "head -c 5000000 /dev/zero"]).await,
-        Err(Error::File(s)) if s == "output limit"
-    ));
+    let (ok, log) = invoke(&config, &scratch.0, &["-c", "head -c 5000000 /dev/zero"])
+        .await
+        .unwrap();
+    assert!(ok);
+    assert!(log.len() <= LOG_CAP + 32);
+    assert!(log
+        .windows(b"[output omitted]".len())
+        .any(|w| w == b"[output omitted]"));
     config.timeout = Duration::from_millis(100);
     let start = Instant::now();
     assert!(matches!(
@@ -414,7 +424,7 @@ fn tessellated_step_verdict_and_bounded_fallback() {
             .replace("synthetic triangle", "TESSELLATED_SOLID(ignored)"),
         text.replace(
             "ENDSEC;\nEND-ISO",
-            &format!("{}ENDSEC;\nEND-ISO", " ".repeat(OUTPUT_CAP)),
+            &format!("{}ENDSEC;\nEND-ISO", " ".repeat(STEP_SCAN_CAP)),
         ),
     ] {
         fs::write(&path, text).unwrap();
@@ -1096,6 +1106,18 @@ mod public_worker {
     }
 
     #[tokio::test]
+    async fn large_public_results_post_only_the_summary() {
+        let mut large = result();
+        large["raw_geometry"] = json!(vec!["x".repeat(1000); 5000]);
+        assert!(serde_json::to_vec(&large).unwrap().len() > 4 * 1024 * 1024);
+        let (gh, clock) = (FakeGh::new(large), FakeClock::new());
+        let checked = check(&gh, &clock, LIMIT).await.unwrap();
+        assert_eq!(checked.report.status, "pass");
+        assert!(checked.report.losses.contains("a.b"));
+        assert!(serde_json::to_vec(&checked.report).unwrap().len() < STATUS_CAP);
+    }
+
+    #[tokio::test]
     async fn tools_that_differ_from_the_vms_post_nothing() {
         for (tool, line) in [
             ("cadmpeg", "cadmpeg 0.4.1 (aaaaaaa)"),
@@ -1419,4 +1441,136 @@ fn solidworks_a_visible_wrong_bend_is_not_hidden_by_other_bends() {
         sw::judge("S03a", &r, Some(&e), 1, &Default::default()).0,
         Verdict::Unchecked
     );
+}
+
+#[tokio::test]
+async fn reports_spool_with_fixed_buffers_and_stop_at_the_disk_cap() {
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let path = scratch.0.join("report.json");
+    // The reader refuses large read requests: spooling must use a fixed-size buffer.
+    struct Chunks(u64);
+    impl tokio::io::AsyncRead for Chunks {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            assert!(buf.remaining() <= 8192);
+            let n = (self.0 as usize).min(buf.remaining());
+            buf.put_slice(&[b' '; 8192][..n]);
+            self.0 -= n as u64;
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+    let head = spool(Chunks(5 * 1024 * 1024), &path, REPORT_DISK_CAP)
+        .await
+        .unwrap();
+    assert_eq!(head.len(), LOG_CAP);
+    assert_eq!(fs::metadata(&path).unwrap().len(), 5 * 1024 * 1024);
+    // A small injected cap exercises the same boundary without writing half a GiB.
+    let error = spool(Chunks(16385), &path, 16384).await.unwrap_err();
+    assert_eq!(why_of(&error), Some(Why::OutputLimit));
+    assert!(fs::metadata(&path).unwrap().len() <= 16384);
+    let file = fs::File::create(&path).unwrap();
+    file.set_len(REPORT_DISK_CAP + 1).unwrap();
+    assert_eq!(
+        why_of(&summary::read(&path, REPORT_DISK_CAP).unwrap_err()),
+        Some(Why::OutputLimit)
+    );
+}
+
+#[test]
+fn report_parser_summarizes_large_arrays_and_ignores_geometry() {
+    use std::io::Write;
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let path = scratch.0.join("report.json");
+    let mut file = std::io::BufWriter::new(fs::File::create(&path).unwrap());
+    write!(file, "{{\"check_report\":{{\"findings\":[").unwrap();
+    for i in 0..100_000 {
+        if i > 0 {
+            write!(file, ",").unwrap();
+        }
+        write!(
+            file,
+            "{{\"severity\":\"warning\",\"message\":\"discard this diagnostic text\"}}"
+        )
+        .unwrap();
+    }
+    write!(file, "]}}}}").unwrap();
+    file.flush().unwrap();
+    assert!(fs::metadata(&path).unwrap().len() > 4 * 1024 * 1024);
+    let check = summary::read(&path, REPORT_DISK_CAP).unwrap();
+    assert!(serde_json::to_vec(&check).unwrap().len() < 200);
+    let (_, measure) = reports();
+    assert_eq!(parse(&check, &measure).unwrap().warnings, 100_000.);
+
+    fs::write(&path, serde_json::to_vec(&json!({"bodies":[
+        {"faces":6,"volume_mm3":1000,"bbox":{"min":[0,0,0],"max":[10,10,10]},"triangles":["discard"]},
+        {"faces":8,"volume_mm3":2000,"bbox":{"min":[-1,0,0],"max":[10,10,10]}}
+    ]})).unwrap()).unwrap();
+    let eval = summary::read(&path, REPORT_DISK_CAP).unwrap();
+    assert!(eval.get("bodies").is_none());
+    let measured = parse(&check, &eval_measure(&eval).unwrap()).unwrap();
+    assert_eq!(measured.bodies, 2.);
+    assert_eq!(measured.faces, 14.);
+    assert_eq!(measured.volume, Some(3000.));
+    assert_eq!(measured.bbox, Some([11., 10., 10.]));
+}
+
+#[tokio::test]
+async fn disk_limits_stop_tools_and_include_nested_scratch_files() {
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let config = Config {
+        cadmpeg: "/bin/sh".into(),
+        renderer: "/bin/sh".into(),
+        scratch: env::temp_dir(),
+        state: scratch.0.clone(),
+        timeout: Duration::from_secs(1),
+        memory: 1200 * 1024 * 1024,
+        cap: 20,
+        recheck: false,
+        large: false,
+        public: false,
+        handoff: false,
+        sandbox: false,
+        running: Default::default(),
+    };
+    let error = invoke(&config, &scratch.0, &["-c", "kill -XFSZ $$"])
+        .await
+        .unwrap_err();
+    assert_eq!(why_of(&error), Some(Why::OutputLimit));
+    fs::create_dir(scratch.0.join("nested")).unwrap();
+    fs::File::create(scratch.0.join("nested/huge"))
+        .unwrap()
+        .set_len(SCRATCH_DISK_CAP + 1)
+        .unwrap();
+    let error = watch_disk(&scratch.0).await.unwrap_err();
+    assert_eq!(why_of(&error), Some(Why::OutputLimit));
+}
+
+#[test]
+fn report_parser_bounds_individual_tokens_and_retained_fields() {
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let path = scratch.0.join("report.json");
+    fs::write(
+        &path,
+        format!("{{\"unused\":\"{}\"}}", "x".repeat(1024 * 1024 + 1)),
+    )
+    .unwrap();
+    assert_eq!(
+        why_of(&summary::read(&path, REPORT_DISK_CAP).unwrap_err()),
+        Some(Why::OutputLimit)
+    );
+    // Unknown geometry is skipped, even when it contains thousands of objects.
+    fs::write(
+        &path,
+        format!(
+            "{{\"geometry\":[{}],\"check_report\":{{\"findings\":[]}}}}",
+            vec![r#"{"faces":999,"bbox":{"min":[1,2,3]}}"#; 10000].join(",")
+        ),
+    )
+    .unwrap();
+    let value = summary::read(&path, REPORT_DISK_CAP).unwrap();
+    assert!(value.get("geometry").is_none());
+    assert!(serde_json::to_vec(&value).unwrap().len() < 200);
 }

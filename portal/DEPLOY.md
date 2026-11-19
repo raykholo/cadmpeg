@@ -333,15 +333,29 @@ before downloading. Both services share a nonblocking lock, so overlapping runs 
 the same rows. A busy run causes the other to exit; its next timer activation retries. The cap
 applies across all statuses in API order (`new` first); sustained arrivals may delay rechecks.
 
-Each download goes into a fresh mode 0700 directory under `/run/fixture-check`, removed on
+Each download goes into a fresh mode 0700 directory under `/var/lib/fixture-check`, removed on
 completion or any handled error. A locked `ExecStopPost` cleanup also removes abandoned scratch
 after forced service termination. Native size and SHA-256 and STEP SHA-256 are verified; optional
 `step_size` is verified if present (the contract does not provide it). Downloads are capped at
 300 MiB and HTTP responses at 4 MiB. The client disables proxies and redirects. Every tool
 runs inside bubblewrap with a read-only system, no network, and only its scratch directory
 writable. Every cadmpeg child has no stdin, its cwd/HOME/TMPDIR in scratch, nice 10, a 300-second deadline, a 1200 MiB address
-space limit, disabled core dumps, and separate 4 MiB stdout/stderr caps. All child process groups are killed/reaped
-on deadlines or output overflow. Decoder output is captured, never logged. The service runs as
+space limit and disabled core dumps. Check stdout is streamed to a scratch file with a
+512 MiB cap; eval JSON has the same cap. Both are parsed from a buffered file reader,
+retaining counts, measurements, bounded loss codes and refusal metadata, rather than geometry
+or diagnostic messages. Findings and bodies are aggregated one at a time. The retained summary
+has a 256 KiB accounting budget; individual JSON tokens are limited to 1 MiB and retained strings
+to 1 KiB, so hostile keys and strings cannot consume unbounded parser memory.
+Other stdout and all stderr retain a 64 KiB head and tail with an omission marker; log size never
+fails a check. Raw output is never logged. STEP exports stay on disk with a **2 GiB RLIMIT_FSIZE**
+for every tool-created file: a 300 MiB input can expand substantially when converted to STEP.
+A 25 ms watchdog stops process groups when scratch files total more than 4 GiB, available
+filesystem space falls below a 4 GiB reserve, or eval JSON exceeds 512 MiB; the aggregate threshold can overshoot between samples. Raw reports and the
+measurement STEP are removed after analysis, before preview conversion. Service scratch lives in
+`StateDirectory` on disk, not the memory-backed runtime directory; locks remain in the runtime
+directory. The public worker applies the disk watchdog to artifact downloads as well, with
+bounded `gh` stdout (4 MiB of structured metadata) and head/tail progress logs. All child process groups
+are killed/reaped on deadlines or report/disk overflow. The service runs as
 `fixture-check` with a read-only system, hidden homes, private devices/tmp, loopback-only IP
 access, `MemoryHigh=1G`, `MemoryMax=1500M`, `OOMScoreAdjust=800`, and `CPUQuota=50%`.
 Only scratch and `/var/lib/fixture-check` (shared `StateDirectory=fixture-check`, mode 0700)
@@ -361,7 +375,13 @@ native metrics are retained. Measurements come from
 errors, warnings and loss codes. Both native and reference use this same path. Where evaluation
 provides no distinguishing signal (notably faceted solids), a scan of DATA entity names
 is limited to 4 MiB; strings/comments and schema hints do not determine the verdict.
-Optional list field `step_schema` is accepted and never posted back.
+The STEP scan uses its own `STEP_SCAN_CAP`; exceeding it declines this optional classification
+and does not stop the check. Retry state and pair-list responses each retain their separate
+4 MiB limits. Optional list field `step_schema` is accepted and never posted back.
+Status posts contain only the curated summary and are capped at 32 KiB by both the checker
+and `pairs::check_status` (whose routes are merged in `web.rs`). Downloaded public-run
+`result.json` files have a separate 512 MiB disk cap and the same selective parser; raw reports
+in that envelope are discarded before posting.
 No STEP is graded on native check findings alone, with `no STEP reference`; truly unreadable STEP
 is `partial` with `STEP unreadable`. Formats with no geometry reader yet are `partial` with `not checkable yet: no geometry reader for this format`
 and get no preview: SolidWorks, Creo, and CATIA assemblies always, and Creo or NX parts when cadmpeg
