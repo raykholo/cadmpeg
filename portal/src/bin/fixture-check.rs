@@ -24,6 +24,13 @@ mod formats;
 #[path = "fixture_check/public.rs"]
 mod public;
 
+#[allow(dead_code)]
+#[path = "../changes.rs"]
+mod changes;
+#[allow(dead_code)]
+#[path = "../check.rs"]
+mod check;
+
 const OUTPUT_CAP: usize = 4 * 1024 * 1024;
 const TESSELLATED_REASON: &str = "tessellated STEP: no exact geometry to compare";
 const NOT_CHECKABLE_REASON: &str = "not checkable yet: no geometry reader for this format";
@@ -1503,6 +1510,45 @@ async fn run() -> Result<()> {
     // A local-only analysis mode for public synthetic fixtures; never contacts the portal.
     let args: Vec<String> = env::args().collect();
     let scratch = Scratch::new(&config.scratch)?;
+    if args.get(1).is_some_and(|s| s == "--recipe") {
+        if args.len() != 5 {
+            return Err(Error::Retry("arguments"));
+        }
+        let key: check::ExpectFile =
+            serde_json::from_slice(&fs::read(&args[3])?).map_err(|_| Error::Retry("answer key"))?;
+        let tools = check::Tools {
+            cadmpeg_inventor: config.cadmpeg.clone(),
+            cadmpeg_f3d: config.cadmpeg.clone(),
+            solidcraft_cli: config.renderer.clone(),
+            timeout_secs: 60,
+        };
+        let input = fs::canonicalize(&args[2])?;
+        let (r, log) =
+            check::solidworks::decode(&tools, &input, &scratch.0).map_err(Error::File)?;
+        let id = &args[4];
+        let recipe = id.get(..3).unwrap_or(id);
+        let (verdict, summary, notes) = check::solidworks::judge(
+            id,
+            &r,
+            key.files.get(id),
+            changes::current(&key.revisions, recipe),
+            &key.revisions,
+        );
+        let outcome = check::Outcome {
+            verdict,
+            summary,
+            notes,
+            measured: r.measured(),
+            solidworks: Some(r),
+            internal: log,
+        };
+        println!(
+            "{}",
+            serde_json::to_string(&outcome).map_err(|_| Error::Retry("json"))?
+        );
+        return Ok(());
+    }
+
     let (ok, version) = invoke(&config, &scratch.0, &["--version"]).await?;
     let version = String::from_utf8_lossy(&version);
     let rev = version.trim();
@@ -1580,6 +1626,24 @@ async fn run() -> Result<()> {
         return Err(Error::Retry("arguments"));
     }
     let portal = connect(&config)?;
+    if config.recheck && !config.large {
+        let ids: Vec<u64> = portal
+            .get("/api/check/recipes/solidworks")
+            .await?
+            .json()
+            .await?;
+        for id in ids {
+            portal
+                .client
+                .post(format!("{}/api/check/recipes/solidworks/{id}", portal.base))
+                .bearer_auth(&portal.token)
+                .timeout(Duration::from_secs(240))
+                .send()
+                .await?
+                .error_for_status()?;
+            eprintln!("fixture-check: rechecked SolidWorks recipe upload #{id}");
+        }
+    }
     let renderer_version = tool_version(config.sandbox, &config.renderer, &scratch.0, true).await;
     let statuses = if config.large {
         vec!["large"]

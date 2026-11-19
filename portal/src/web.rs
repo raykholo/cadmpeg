@@ -591,6 +591,11 @@ pub fn router(state: Arc<AppState>) -> Router {
 
 fn routes(state: Arc<AppState>) -> Router {
     Router::new()
+        .route("/api/check/recipes/solidworks", get(solidworks_uploads))
+        .route(
+            "/api/check/recipes/solidworks/{id}",
+            post(recheck_solidworks),
+        )
         .route("/", get(root))
         .route(
             "/robots.txt",
@@ -2992,6 +2997,19 @@ fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
         };
         parts.push(format!("volume {} mm³ ({where_})", num(v)));
     }
+    if kind == Kind::SolidWorks {
+        if let Some(sheet) = &e.solidworks_sheet {
+            for (label, value, unit) in [
+                ("thickness", sheet.thickness, " mm"),
+                ("bend radius", sheet.bend_radius, " mm"),
+                ("K-factor", sheet.k_factor, ""),
+            ] {
+                if let Some(value) = value {
+                    parts.push(format!("{label} {}{unit}", num(value)));
+                }
+            }
+        }
+    }
     if let Some(bb) = &e.bbox {
         let axes: Vec<String> = ["x", "y", "z"]
             .iter()
@@ -4621,6 +4639,28 @@ pub async fn store_upload(
     for (e, x) in up.extras {
         std::fs::write(stored.with_extension(e), x).map_err(|e| format!("storage: {e}"))?;
     }
+    if s.app.kind == Kind::SolidWorks && !s.is_drawing() && !s.is_assembly() {
+        let work = st
+            .data_dir
+            .join("work")
+            .join(format!("sw-{}-{}", db::now(), &sha[..12]));
+        let tools = Tools {
+            cadmpeg_inventor: st.tools.cadmpeg_inventor.clone(),
+            cadmpeg_f3d: st.tools.cadmpeg_f3d.clone(),
+            solidcraft_cli: st.tools.solidcraft_cli.clone(),
+            timeout_secs: st.tools.timeout_secs,
+        };
+        let input = stored.clone();
+        let decoded = tokio::task::spawn_blocking(move || {
+            let result = check::solidworks::decode(&tools, &input, &work);
+            let _ = std::fs::remove_dir_all(&work);
+            result
+        })
+        .await
+        .map_err(|e| format!("check task: {e}"))?;
+        let outcome = solidworks_outcome(content, s, rev, decoded);
+        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome);
+    }
     // Drawings and mapped apps are taken as sent and reviewed by hand. In particular,
     // NX parts and assemblies share .prt with Creo parts; do not infer the app from it.
     if s.is_drawing() || s.app.kind.mapped() {
@@ -4628,6 +4668,9 @@ pub async fn store_upload(
             verdict: Verdict::Unchecked,
             summary: if s.is_drawing() {
                 "Got it. We check drawings by hand for now.".into()
+            } else if s.is_assembly() && s.app.kind == Kind::SolidWorks {
+                "Got it. Our reader has no assembly view yet, so we check assemblies by hand."
+                    .into()
             } else {
                 format!(
                     "Got it. We check {} files by hand for now.",
@@ -4636,6 +4679,7 @@ pub async fn store_upload(
             },
             notes: vec![],
             measured: None,
+            solidworks: None,
             internal: String::new(),
         };
         return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome);
@@ -4682,7 +4726,8 @@ pub async fn store_upload(
                 summary,
                 notes,
                 measured: Some(m),
-                internal: log,
+                solidworks: None,
+            internal: log,
             }
         }
         // CAM archives may carry data the reader does not support yet. Geometry, when
@@ -4692,6 +4737,7 @@ pub async fn store_upload(
             summary: "Got it. We check CAM setups, tools, and operations by hand.".into(),
             notes: vec![],
             measured: None,
+            solidworks: None,
             internal: log,
         },
         // Onshape bundles are new to our reader, and O01 is a sketch with no solid: never
@@ -4701,6 +4747,7 @@ pub async fn store_upload(
             summary: "Got it. We check this one by hand.".into(),
             notes: vec![],
             measured: None,
+            solidworks: None,
             internal: log,
         },
         Err(log) if s.is_assembly() => Outcome {
@@ -4708,6 +4755,7 @@ pub async fn store_upload(
             summary: "Got it. We check assemblies by hand for now.".into(),
             notes: vec![],
             measured: None,
+            solidworks: None,
             internal: log,
         },
         Err(log) => Outcome {
@@ -4715,6 +4763,7 @@ pub async fn store_upload(
             summary: "Our reader couldn't open this one yet. That's on our side, not yours; we'll look at it. Carry on with the next file.".into(),
             notes: vec![],
             measured: None,
+            solidworks: None,
             internal: log,
         },
     };
@@ -6051,6 +6100,96 @@ pub fn redo_suggestions(c: &Connection, content: &Content) -> Result<Vec<Suggest
     Ok(out)
 }
 
+fn solidworks_outcome(
+    content: &Content,
+    s: &Step,
+    made: u32,
+    decoded: Result<(check::solidworks::Readings, String), String>,
+) -> Outcome {
+    match decoded {
+        Ok((readings, log)) => {
+            let (verdict, summary, notes) = check::solidworks::judge(&s.file_id(), &readings,
+                content.expect.get(&s.file_id()), made, &content.revisions);
+            Outcome { verdict, summary, notes, measured: readings.measured(), solidworks: Some(readings), internal: log }
+        }
+        Err(log) => Outcome { verdict: Verdict::Unchecked,
+            summary: "Got it. Our reader can't tell the volume, bounding box or sheet-metal settings from this file yet.".into(),
+            notes: vec![], measured: None, solidworks: None, internal: log },
+    }
+}
+
+async fn solidworks_uploads(State(st): St) -> R {
+    let c = st.conn()?;
+    let mut ids = Vec::new();
+    for v in db::volunteers(&c)? {
+        for u in db::uploads_for(&c, v.id)? {
+            if Step::parse(&u.step)
+                .is_some_and(|s| s.app.kind == Kind::SolidWorks && !s.is_drawing())
+            {
+                ids.push(u.id);
+            }
+        }
+    }
+    Ok(axum::Json(ids).into_response())
+}
+
+/// The pair worker has no access to recipe storage. Recheck one recipe in the portal's sandbox,
+/// holding neither the database lock nor a request thread while the decoder runs.
+async fn recheck_solidworks(State(st): St, Path(id): Path<i64>) -> R {
+    let _permit = st
+        .checks
+        .acquire()
+        .await
+        .map_err(|e| format!("check queue: {e}"))?;
+    let content = st.content();
+    let u = {
+        let c = st.conn()?;
+        db::upload(&c, id)?.ok_or_else(not_found)?
+    };
+    let s = Step::parse(&u.step)
+        .filter(|s| s.app.kind == Kind::SolidWorks && !s.is_drawing())
+        .ok_or_else(not_found)?;
+    let made = made_rev(&content, &s, &u);
+    let o = if s.is_assembly() {
+        Outcome {
+            verdict: Verdict::Unchecked,
+            summary: "Got it. Our reader has no assembly view yet, so we check assemblies by hand."
+                .into(),
+            notes: vec![],
+            measured: None,
+            solidworks: None,
+            internal: String::new(),
+        }
+    } else {
+        let input = st.data_dir.join(&u.stored_path);
+        let work = st
+            .data_dir
+            .join("work")
+            .join(format!("sw-recheck-{id}-{}", new_token()));
+        let tools = Tools {
+            cadmpeg_inventor: st.tools.cadmpeg_inventor.clone(),
+            cadmpeg_f3d: st.tools.cadmpeg_f3d.clone(),
+            solidcraft_cli: st.tools.solidcraft_cli.clone(),
+            timeout_secs: st.tools.timeout_secs,
+        };
+        let decoded = tokio::task::spawn_blocking(move || {
+            let result = check::solidworks::decode(&tools, &input, &work);
+            let _ = std::fs::remove_dir_all(&work);
+            result
+        })
+        .await
+        .map_err(|e| format!("check task: {e}"))?;
+        solidworks_outcome(&content, &s, made, decoded)
+    };
+    let name = serde_json::to_value(o.verdict)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    let json = serde_json::to_string(&o).map_err(|e| format!("outcome: {e}"))?;
+    db::set_outcome(&*st.conn()?, id, &name, &json)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 /// Judge every stored file again from its measurements (no decoding), by the recipe revision it
 /// was made from. Returns a line per file whose result changed.
 pub fn recheck(
@@ -6067,12 +6206,33 @@ pub fn recheck(
             let Some(s) = Step::parse(&u.step) else {
                 continue;
             };
-            if s.app.kind.mapped() || s.is_assembly() {
+            if (s.app.kind.mapped() && s.app.kind != Kind::SolidWorks) || s.is_assembly() {
                 continue;
             }
             let Ok(mut o) = serde_json::from_str::<Outcome>(&u.outcome) else {
                 continue;
             };
+            if let Some(readings) = &o.solidworks {
+                let made = made_rev(content, &s, &u);
+                let (verdict, summary, notes) = check::solidworks::judge(
+                    &s.file_id(),
+                    readings,
+                    content.expect.get(&s.file_id()),
+                    made,
+                    &content.revisions,
+                );
+                (o.verdict, o.summary, o.notes) = (verdict, summary, notes);
+                let json = serde_json::to_string(&o).map_err(|e| format!("outcome: {e}"))?;
+                if json != u.outcome {
+                    let name = serde_json::to_value(o.verdict)
+                        .ok()
+                        .and_then(|v| v.as_str().map(str::to_owned))
+                        .unwrap_or_default();
+                    db::set_outcome(c, u.id, &name, &json)?;
+                    changed.push(format!("{} {}: {} -> {name}", v.handle, u.step, u.verdict));
+                }
+                continue;
+            }
             let Some(m) = o.measured.clone() else {
                 continue;
             };
@@ -6142,6 +6302,7 @@ pub fn redecode(st: &AppState, only: Option<i64>) -> Result<Vec<String>, AppErro
                 summary,
                 notes,
                 measured: Some(m),
+                solidworks: None,
                 internal: log,
             };
             let name = serde_json::to_value(o.verdict)
@@ -6226,6 +6387,7 @@ pub fn dataset(
                 "verdict": u.verdict,
                 "summary": o.as_ref().map(|o| o.summary.clone()),
                 "notes": o.as_ref().map(|o| o.notes.clone()),
+                "solidworks": o.as_ref().and_then(|o| o.solidworks.clone()),
                 "measured": o.and_then(|o| o.measured),
                 "note": u.note,
             }));
@@ -14717,6 +14879,7 @@ mod tests {
                 bodies: 1,
                 faces: 10,
             }),
+            solidworks: None,
             internal: String::new(),
         };
         let json = serde_json::to_string(&o).unwrap();

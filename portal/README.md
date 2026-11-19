@@ -14,7 +14,7 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   system, 60 s limit, `nice 19`), `solidcraft-cli eval` measures it, and the result is compared
   with `../expect.json`. The volunteer sees "matches", or what differs plus a hint: it matches
   another twin (made from the wrong file), it's upside down, it's turned 90°, or a twin is identical
-  to its `a` (the change didn't save). Assemblies and SolidWorks files are received and checked by hand.
+  to its `a` (the change didn't save). SolidWorks parts use cadmpeg’s native B-rep measurements and typed sheet-metal parameters; assemblies are received and checked by hand.
 - **Drawings (D recipes):** a drawing goes in one drop with its exports, kept beside it under the
   same name: a DXF of its sheets (or a `.zip` of one DXF per sheet), and a PDF if the volunteer
   has one (optional), from Inventor (`D05a.idw`), SolidWorks (`D05a.slddrw`), and Fusion, whose
@@ -92,6 +92,22 @@ export FH_SOLIDCRAFT_CLI=~/.local/bin/solidcraft-cli
 ./target/release/fixture-portal invite testvol     # prints the volunteer link
 ./target/release/fixture-portal serve              # prints the admin link
 ```
+
+SolidWorks `.sldprt` recipes use the shared `FH_CADMPEG_INVENTOR` binary: `dump`
+provides typed sheet-metal parameters and `measure --json` provides native B-rep volume
+and bounds (verified with cadmpeg 0.6.12). Geometry uses the same answer-key tolerances
+as the other recipe checks. Sheet thickness and bend radius use 0.02 mm; K-factor uses
+0.0001. Per-flange radius and K-factor override the sheet defaults. Conflicting or unavailable
+parameters, missing geometry, and loose conservative boxes remain unchecked with a reason.
+Mesh volumes and saved mass properties never substitute for native measurements.
+The existing answer-key items requiring hand review still do; assemblies and drawings stay
+checked by hand. Outcomes retain partial geometry and sheet readings under `solidworks`,
+with the ordinary `measured` field present when both volume and bounds are available.
+
+For a local SolidWorks recipe check without storage or HTTP:
+`fixture-check --recipe /absolute/path/P01a.sldprt /absolute/path/expect.json P01a`
+uses `FIXTURE_CADMPEG` and the same bubblewrap sandbox as uploads and prints outcome JSON.
+Its internal log is private, just like a stored upload's decoder log.
 
 ## Answer from the command line
 
@@ -818,7 +834,7 @@ URLs and service tokens are never included in fetch logs or API responses.
 ## Checker pairs API
 
 `fixture-check` is the separate one-shot worker for this API. It checks 20 new rows per run;
-`--recheck` also lists partial, failed, and unknown rows. Its private system user downloads files over
+`--recheck` also lists partial, failed, and unknown pair rows, and re-decodes every stored SolidWorks recipe part through the portal so its `/me` result is updated; assembly results are refreshed as by-hand. Its private system user downloads files over
 loopback, verifies hashes, runs bounded cadmpeg checks and measurements, and posts sanitized
 numeric results without opening the portal store. See [Pair intake and checking](DEPLOY.md#pair-intake-and-checking)
 for one-time setup, the owner-created token, timers, and public synthetic analysis.

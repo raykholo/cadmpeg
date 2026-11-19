@@ -931,6 +931,7 @@
    ]
   },
   "S01a": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 12000,
    "bbox": [
     [
@@ -946,6 +947,7 @@
    ]
   },
   "S01b": {
+   "solidworks_sheet": {"thickness": 2.5, "bend_radius": 1, "k_factor": 0.44},
    "volume": 15000,
    "bbox": [
     [
@@ -961,6 +963,7 @@
    ]
   },
   "S02a": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 15428.32,
    "bbox": [
     [
@@ -976,6 +979,7 @@
    ]
   },
   "S02b": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 16428.32,
    "bbox": [
     [
@@ -991,15 +995,19 @@
    ]
   },
   "S02c": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "manual": "The volume depends on the option you picked; we compare it by hand."
   },
   "S02d": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "manual": "The volume depends on the option you picked; we compare it by hand."
   },
   "S02e": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "manual": "The volume depends on the option you picked; we compare it by hand."
   },
   "S02f": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "bbox": [
     [
      0,
@@ -1015,6 +1023,7 @@
    "manual": "A part-width flange adds bend reliefs at its ends; we compare it by hand."
   },
   "S02g": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "bbox": [
     [
      0,
@@ -1029,7 +1038,12 @@
    ],
    "manual": "A part-width flange adds bend reliefs at its ends; we compare it by hand."
   },
+  "S02i": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
+   "manual": "We check the bend transition by hand."
+  },
   "S03a": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "bbox": [
     [
      0,
@@ -1061,6 +1075,7 @@
    ]
   },
   "S03b": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "bbox": [
     [
      0,
@@ -1093,6 +1108,7 @@
    ]
   },
   "S03c": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "bbox": [
     [
      0,
@@ -1125,6 +1141,7 @@
    ]
   },
   "S03d": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "bbox": [
     [
      0,
@@ -1157,6 +1174,7 @@
    ]
   },
   "S03e": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "bbox": [
     [
      0,
@@ -1189,12 +1207,15 @@
    ]
   },
   "S04a": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 16970.8
   },
   "S04b": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 17027.88
   },
   "S05a": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "bbox": [
     [
      0,
@@ -1230,12 +1251,15 @@
    ]
   },
   "S06a": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 15428.32
   },
   "S06b": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 15428.32
   },
   "S07a": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 11996.14,
    "bbox": [
     [
@@ -1251,6 +1275,7 @@
    ]
   },
   "S07b": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 11989.27,
    "bbox": [
     [
@@ -1266,6 +1291,7 @@
    ]
   },
   "S07c": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 11984.55,
    "bbox": [
     [
@@ -1377,6 +1403,7 @@
    ]
   },
   "S13a": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 11943.45,
    "bbox": [
     [
@@ -1392,6 +1419,7 @@
    ]
   },
   "S13b": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 11830.35,
    "bbox": [
     [
@@ -1407,6 +1435,7 @@
    ]
   },
   "S13c": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 11660.71,
    "bbox": [
     [
@@ -1422,6 +1451,7 @@
    ]
   },
   "S13d": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 11660.71,
    "bbox": [
     [
@@ -2567,6 +2597,7 @@
    ]
   },
   "S02h": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 15428.32,
    "bbox": [
     [
@@ -2583,34 +2614,42 @@
    "manual": "The relief depth doesn't change this part's shape, so we check the setting in the file by hand."
   },
   "S04c": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "manual": "A double hem has values the recipe leaves as they come; we check it by hand.",
    "differs_from": "a"
   },
   "S04d": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "manual": "A teardrop hem has values the recipe leaves as they come; we check it by hand.",
    "differs_from": "a"
   },
   "S04e": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "manual": "A rolled hem has values the recipe leaves as they come; we check it by hand.",
    "differs_from": "a"
   },
   "S04g": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "manual": "A longer hem has values the recipe leaves as they come; we check it by hand.",
    "differs_from": "a"
   },
   "S04f": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 16970.8,
    "manual": "Folding the hem the other way keeps the same size and volume, so we check the direction in the file by hand."
   },
   "S06c": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 15428.32,
    "manual": "The relief width doesn't change this part's size or volume, so we check the setting in the file by hand."
   },
   "S06d": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "volume": 15428.32,
    "manual": "The relief shape doesn't change this part's size or volume, so we check the setting in the file by hand."
   },
   "S03f": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "bbox": [
     [
      0,
