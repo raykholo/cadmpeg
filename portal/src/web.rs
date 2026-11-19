@@ -6516,7 +6516,12 @@ mod tests {
         )
         .await;
         assert_eq!(single.status(), StatusCode::OK);
-        assert_eq!(pair_json(single).await, received);
+        assert!(upload_link_html(single).await.contains("chunk.prt"));
+        assert_eq!(received["name"], "chunk.prt");
+        assert_eq!(
+            received["size"],
+            br#"{"format":"creo","version":"1"}"#.len()
+        );
         assert_eq!(
             st.conn()
                 .unwrap()
