@@ -379,9 +379,30 @@ pub fn page_with(title: &str, top_right: &str, body: &str, wide: bool) -> String
 
 /// A page with extra tags in its head (the front page's social preview).
 pub fn page_full(title: &str, head: &str, top_right: &str, body: &str, wide: bool) -> String {
+    page_shell(title, head, top_right, body, wide, true)
+}
+
+/// Private progress cards use the portal tokens with system fonts and no external assets.
+pub fn progress_page(body: &str) -> String {
+    page_shell("Your file in Dutchman", "<style>.progress-card{max-width:760px;margin:auto;overflow-wrap:anywhere}.progress-preview{max-width:100%;max-height:320px;object-fit:contain}.progress-steps li{padding:10px 0}progress{width:100%;accent-color:var(--accent)}.progress-card table{width:100%;table-layout:fixed}.progress-card td{overflow-wrap:anywhere}</style>", "", body, false, false)
+}
+
+fn page_shell(
+    title: &str,
+    head: &str,
+    top_right: &str,
+    body: &str,
+    wide: bool,
+    external_fonts: bool,
+) -> String {
+    let fonts = if external_fonts {
+        r#"<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">"#
+    } else {
+        ""
+    };
     format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>{t}</title>{head}
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">
+{fonts}
 <style>{CSS}{WIDE}</style></head><body class="{cls}"><div class="wrap"><header class="top"><span><b>CAD Fixture Recipes</b> <span class="muted">· portal</span></span><span>{top_right}</span></header>
 {body}<footer class="foot">Fixtures, part of <a href="https://github.com/dutchman-cad">Dutchman CAD</a> · <a href="https://github.com/dutchman-cad/fixtures">About the project</a> · <a href="https://discord.gg/yTcseBEdeu">Discord</a></footer></div></body></html>"#,
         t = esc(title),

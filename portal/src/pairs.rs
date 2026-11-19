@@ -2008,7 +2008,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
     )
         .into_response())
 }
-async fn download(st: &AppState, id: i64, file: &str) -> R {
+pub(crate) async fn download(st: &AppState, id: i64, file: &str) -> R {
     let p = row(&*st.conn()?, id)?;
     let (path, name) = match file {
         "native" => {

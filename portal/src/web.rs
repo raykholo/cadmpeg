@@ -658,6 +658,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}/file/{uid}/{ext}", get(admin_file_export))
         .merge(crate::intercom::routes())
         .merge(crate::pairs::routes())
+        .merge(crate::progress::routes())
         .merge(crate::reports::routes())
         .layer(DefaultBodyLimit::max(MAX_CAD_BYTES + 1024 * 1024))
         .with_state(state)
@@ -838,6 +839,12 @@ async fn signin(
     }
     if path == "/owner" || path.starts_with("/owner/") {
         return crate::pairs::owner_gate(State(st), req, next).await;
+    }
+    if path.starts_with("/api/check/progress/") {
+        if !large {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return next.run(req).await;
     }
     if path.starts_with("/api/check/") {
         if large {
@@ -14716,5 +14723,389 @@ mod tests {
         );
         assert_eq!(p.name(&Step::parse("inventor:P01b").unwrap()), "P01b.ipt");
         assert_eq!(db::redos_for(&c, v.id).unwrap().len(), 2);
+    }
+    fn progress_fixture() -> serde_json::Value {
+        serde_json::json!({"schema":"dutchman.submission-progress/1","submission":1,"sha256":"a".repeat(64),"measured_at":"2026-11-18T23:30:00Z","trigger":"nightly","dutchman":{"version":"0.2.11","commit":"0475e435","released":false},"solidcraft":"0.44.1","steps":{"opens":{"ok":false},"converts":{"ok":true,"mode":"partial_history"},"step_match":{"status":"not_checked","has_step":true},"placements":{"placed":1,"total":29,"assumed":0},"history":{"mapped":4,"rebuilt":0,"total":4}},"features":[{"ordinal":1,"name":"Split 1","kind":"split_body","status":"blocked","reason":"Not supported yet","loss_codes":["fusion/history.profile-native"]},{"ordinal":2,"name":"Split 2","kind":"split_body","status":"geometry","reason":"Geometry only","loss_codes":[]},{"ordinal":3,"name":"Remove 1","kind":"remove_body","status":"blocked","reason":"Not supported yet","loss_codes":[]}],"losses":[{"code":"fusion/history.profile-native","count":1}]})
+    }
+
+    #[test]
+    fn progress_validation_changes_and_milestones() {
+        use crate::progress::{changes, milestones, validate};
+        let v = progress_fixture();
+        let old = validate(v.to_string().as_bytes()).unwrap();
+        let mut offset = v.clone();
+        offset["measured_at"] = serde_json::json!("2026-11-18T18:30:00-05:00");
+        assert!(validate(offset.to_string().as_bytes()).is_ok());
+        offset["measured_at"] = serde_json::json!("2026-11-18T18:30:00+99:00");
+        assert!(validate(offset.to_string().as_bytes()).is_err());
+        assert!(changes(Some(&old), &old).is_empty());
+        assert_eq!(
+            crate::progress::dated_changes(None, &old),
+            Vec::<String>::new()
+        );
+        assert!(milestones(&old).is_empty());
+        for (key, bad_value) in [
+            ("schema", serde_json::json!("bad")),
+            ("submission", serde_json::json!("pair-1")),
+            ("measured_at", serde_json::json!("2026-02-30T01:01:01Z")),
+            ("solidcraft", serde_json::json!("a".repeat(2049))),
+            ("sha256", serde_json::json!("x".repeat(64))),
+        ] {
+            let mut bad = v.clone();
+            bad[key] = bad_value;
+            assert!(validate(bad.to_string().as_bytes()).is_err(), "{key}");
+        }
+        let mut too_many = v.clone();
+        too_many["features"] = serde_json::json!(vec![v["features"][0].clone(); 5001]);
+        assert!(validate(too_many.to_string().as_bytes()).is_err());
+        assert!(validate(&vec![b' '; 2 * 1024 * 1024 + 1]).is_err());
+        let mut bad = v.clone();
+        bad["steps"]["history"]["rebuilt"] = serde_json::json!(5);
+        assert!(validate(bad.to_string().as_bytes()).is_err());
+        let mut bad = v.clone();
+        bad["features"][0]["status"] = serde_json::json!("unknown");
+        assert!(validate(bad.to_string().as_bytes()).is_err());
+        let mut bad = v.clone();
+        bad["features"][1]["ordinal"] = serde_json::json!(1);
+        assert!(validate(bad.to_string().as_bytes()).is_err());
+        let mut next = old.clone();
+        for f in &mut next.features {
+            f.status = "rebuilt".into();
+            f.reason.clear();
+        }
+        next.steps.opens.ok = true;
+        next.steps.step_match.status = "verified".into();
+        next.steps.placements.as_mut().unwrap().placed = 29;
+        next.steps.history.rebuilt = 4;
+        next.dutchman.released = true;
+        assert_eq!(
+            changes(Some(&old), &next),
+            [
+                "3 more features rebuild: Remove body, Split body ×2",
+                "Now opens in Dutchman",
+                "Shape now matches your STEP",
+                "All 29 parts placed",
+                "Now in Dutchman 0.2.11"
+            ]
+        );
+        assert_eq!(
+            milestones(&next),
+            [
+                "shape",
+                "placed",
+                "history25",
+                "history50",
+                "history75",
+                "history100",
+                "released"
+            ]
+        );
+        assert_eq!(changes(None, &next), changes(Some(&old), &next));
+        assert!(crate::progress::dated_changes(Some(&old), &next)
+            .iter()
+            .all(|line| line.starts_with("2026-11-18T23:30:00Z: ")));
+        assert!(changes(Some(&next), &next).is_empty());
+        for (rebuilt, expected) in [
+            (0, vec![]),
+            (1, vec!["history25"]),
+            (2, vec!["history25", "history50"]),
+            (3, vec!["history25", "history50", "history75"]),
+        ] {
+            let mut s = old.clone();
+            s.steps.history.rebuilt = rebuilt;
+            assert_eq!(milestones(&s), expected);
+        }
+        let mut single = next.clone();
+        single.steps.placements = None;
+        assert!(!milestones(&single).contains(&"placed"));
+        let mut empty = old.clone();
+        empty.steps.history.total = 0;
+        assert!(milestones(&empty).is_empty());
+        let mut release = next.clone();
+        release.dutchman.version = "0.2.12".into();
+        assert_eq!(changes(Some(&next), &release), ["Now in Dutchman 0.2.12"]);
+        let mut regressed = next.clone();
+        regressed.features[0].status = "geometry".into();
+        assert!(changes(Some(&next), &regressed).is_empty());
+        assert_eq!(
+            changes(Some(&regressed), &next),
+            ["1 more features rebuild: Split body"]
+        );
+    }
+
+    #[tokio::test]
+    async fn progress_worker_bot_and_private_card_contract() {
+        use tower::ServiceExt;
+        let mut st = bot_state(Some("bot-secret"));
+        let dir = std::env::temp_dir().join(format!("fx-progress-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir_all(dir.join("pairs/1")).unwrap();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.large_check_token = Some("worker-secret".into());
+        state.check_token = Some("vm-secret".into());
+        state.data_dir = dir.clone();
+        let volunteer = bot_volunteer(&st, "progress-maker", Some("maker"), "");
+        {
+            let c = st.conn().unwrap();
+            c.execute("INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,step_sha256,step_size,native_name,step_name,created,updated) VALUES(1,'12345678901234567','discord','Fusion','f3z',?1,3,?2,3,'Tripteron.f3z','Tripteron.step',0,0)",rusqlite::params!["a".repeat(64),"b".repeat(64)]).unwrap();
+            for (id, test) in [(2, 0), (3, 1)] {
+                c.execute("INSERT INTO pairs(id,volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated,is_test) VALUES(?1,?2,'portal','Fusion','f3d',?3,3,0,0,?4)",rusqlite::params![id,volunteer.id,id.to_string().repeat(64),test]).unwrap();
+            }
+        }
+        std::fs::write(dir.join("pairs/1/native.f3z"), b"CAD").unwrap();
+        std::fs::write(dir.join("pairs/1/step.step"), b"STEP").unwrap();
+        std::fs::write(dir.join("pairs/1/preview.png"), b"PNG").unwrap();
+        for token in [None, Some("bot-secret"), Some("vm-secret")] {
+            assert_eq!(
+                bot_call(&st, "/api/check/progress/pairs", token, None)
+                    .await
+                    .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        let pairs = pair_json(
+            bot_call(
+                &st,
+                "/api/check/progress/pairs",
+                Some("worker-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(pairs["pairs"].as_array().unwrap().len(), 2);
+        assert_eq!(pairs["pairs"][0]["created"], "1970-01-01T00:00:00Z");
+        for (file, expected) in [("native", b"CAD".as_slice()), ("step", b"STEP".as_slice())] {
+            let r = bot_call(
+                &st,
+                &format!("/api/check/progress/pairs/1/{file}"),
+                Some("worker-secret"),
+                None,
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::OK);
+            assert_eq!(
+                axum::body::to_bytes(r.into_body(), 4096)
+                    .await
+                    .unwrap()
+                    .as_ref(),
+                expected
+            );
+        }
+        let cards =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(cards["cards"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            cards["cards"][0]["steps"],
+            serde_json::json!({"received":true})
+        );
+        assert!(cards["cards"][0]["measured_at"].is_null());
+        let url = cards["cards"][0]["url"].as_str().unwrap();
+        let path = format!("/s/{}", url.rsplit('/').next().unwrap());
+        assert_eq!(path.len(), 46);
+        let again =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(again, cards);
+        let v = progress_fixture();
+        for _ in 0..2 {
+            assert_eq!(
+                bot_call(
+                    &st,
+                    "/api/check/progress/1",
+                    Some("worker-secret"),
+                    Some(&v.to_string())
+                )
+                .await
+                .status(),
+                StatusCode::NO_CONTENT
+            );
+        }
+        assert_eq!(
+            db::progress_snapshots(&st.conn().unwrap(), 1)
+                .unwrap()
+                .len(),
+            1
+        );
+        let mut bad = v.clone();
+        bad["schema"] = serde_json::json!("bad");
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/progress/1",
+                Some("worker-secret"),
+                Some(&bad.to_string())
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        bad = v.clone();
+        bad["sha256"] = serde_json::json!("c".repeat(64));
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/progress/1",
+                Some("worker-secret"),
+                Some(&bad.to_string())
+            )
+            .await
+            .status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/progress/999",
+                Some("worker-secret"),
+                Some(&v.to_string())
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/progress/1",
+                Some("worker-secret"),
+                Some(&" ".repeat(2 * 1024 * 1024 + 1))
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let request=axum::http::Request::builder().method("PUT").uri("/api/check/progress/loss-links").header(header::AUTHORIZATION,"Bearer worker-secret").body(axum::body::Body::from(r#"{"fusion/history":{"title":"Track support","url":"https://github.com/dutchman-cad/dutchman/issues/1"}}"#)).unwrap();
+        assert_eq!(
+            router(st.clone()).oneshot(request).await.unwrap().status(),
+            StatusCode::NO_CONTENT
+        );
+        let r = bot_call(&st, &path, None, None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(r.headers()["X-Robots-Tag"], "noindex, nofollow");
+        assert_eq!(r.headers()[header::CACHE_CONTROL], "private, no-store");
+        assert_eq!(r.headers()["Referrer-Policy"], "no-referrer");
+        let html = String::from_utf8(
+            axum::body::to_bytes(r.into_body(), 100000)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("Track support"));
+        assert!(html.contains("data:image/png;base64,"));
+        assert!(html.contains("❌ not yet"));
+        assert!(html.contains("🟡 geometry only"));
+        assert!(!html.contains("fonts.googleapis.com"));
+        let malformed = bot_call(&st, "/s/%FF", None, None).await;
+        assert_eq!(malformed.status(), StatusCode::NOT_FOUND);
+        assert!(axum::body::to_bytes(malformed.into_body(), 1000)
+            .await
+            .unwrap()
+            .is_empty());
+        let wrong = bot_call(&st, &format!("/s/{}", "z".repeat(43)), None, None).await;
+        let unknown = bot_call(&st, "/unknown-progress-route", None, None).await;
+        assert_eq!(wrong.status(), unknown.status());
+        assert_eq!(
+            axum::body::to_bytes(wrong.into_body(), 100000)
+                .await
+                .unwrap(),
+            axum::body::to_bytes(unknown.into_body(), 100000)
+                .await
+                .unwrap()
+        );
+        // Updated snapshots drive the card, reached milestones, and plain latest change.
+        let mut next = v.clone();
+        next["measured_at"] = serde_json::json!("2026-11-19T00:00:00Z");
+        next["steps"]["placements"] = serde_json::Value::Null;
+        next["steps"]["step_match"]["status"] = serde_json::json!("verified");
+        next["steps"]["history"]["rebuilt"] = serde_json::json!(4);
+        next["dutchman"]["released"] = serde_json::json!(true);
+        next["features"][0]["name"] = serde_json::json!("<script>evil()</script>");
+        next["features"][0]["status"] = serde_json::json!("rebuilt");
+        next["features"][0]["reason"] = serde_json::json!("");
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/progress/1",
+                Some("worker-secret"),
+                Some(&next.to_string())
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        let cards =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(
+            cards["cards"][0]["milestones"],
+            serde_json::json!([
+                "shape",
+                "history25",
+                "history50",
+                "history75",
+                "history100",
+                "released"
+            ])
+        );
+        assert_eq!(
+            cards["cards"][0]["latest_change"],
+            "1 more features rebuild: Split body"
+        );
+        let page = bot_call(&st, &path, None, None).await;
+        let html = String::from_utf8(
+            axum::body::to_bytes(page.into_body(), 100000)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("✅ rebuilt"));
+        assert!(html.contains("&lt;script&gt;evil()&lt;/script&gt;"));
+        assert!(!html.contains("Every part placed"));
+        assert!(html.contains("In a released Dutchman (0.2.11)"));
+        assert_eq!(
+            db::progress_snapshots(&st.conn().unwrap(), 1)
+                .unwrap()
+                .len(),
+            2
+        );
+        // A replacement is atomic and removes obsolete loss-link entries.
+        for (body, status) in [
+            (
+                r#"{"bad":{"title":"unsafe","url":"javascript:alert(1)"}}"#,
+                StatusCode::BAD_REQUEST,
+            ),
+            ("{}", StatusCode::NO_CONTENT),
+        ] {
+            let request = axum::http::Request::builder()
+                .method("PUT")
+                .uri("/api/check/progress/loss-links")
+                .header(header::AUTHORIZATION, "Bearer worker-secret")
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            assert_eq!(
+                router(st.clone()).oneshot(request).await.unwrap().status(),
+                status
+            );
+        }
+        assert!(db::progress_loss_links(&st.conn().unwrap())
+            .unwrap()
+            .is_empty());
+        // Portal pairs become bot cards after their volunteer's Discord identity is known.
+        db::match_discord(&st.conn().unwrap(), "maker", "22345678901234567").unwrap();
+        let cards =
+            pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(cards["cards"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            cards["cards"][0]["steps"]["history"],
+            serde_json::json!([4, 4])
+        );
+        assert_eq!(cards["cards"][0]["measured_at"], next["measured_at"]);
+        assert_eq!(
+            bot_call(&st, "/api/bot/progress", None, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
