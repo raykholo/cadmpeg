@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.53 — 2026-11-19
+- New CAM section, Fusion Manufacture only, high priority: M01 to M11. Two small parts (the CAM plate and the CAM dome) with a setup (stock box and WCS), a three-tool library exported as a .tools file, and one recipe per operation family with exact values: Face, 2D Adaptive Clearing, 2D Pocket, 2D Contour, Drilling, 3D Adaptive Clearing, Parallel, Scallop, two setups, and an NC Program with a post processor chosen. Each has a twin that changes one value.
+
 ## v1.52 — 2026-11-17
 - New Onshape section with its own recipes, O01 to O09: a sketch, extrudes, extents, revolves, fillets and chamfers, holes, variables, a shell with a loft, and a small bracket, each made as its own document with one Part Studio. A note says how to send each one as an .onshape-bundle made by Dutchman.
 
