@@ -19,7 +19,7 @@ import gen
 from gen import App, Gui, V
 
 def verify_in_process(selected_family=None, selected_variant=None, manifest_path=None):
-    if selected_family is None or selected_family in ('P15', 'F11') or selected_family.startswith('A'):
+    if selected_family is None or selected_family in ('P15', 'F11') or selected_family.startswith(('A', 'M')):
         App.ParamGet('User parameter:BaseApp/Preferences/General').SetString('AutoloadModule', 'PartDesignWorkbench')
         Gui.showMainWindow()
         Gui.getMainWindow().hide()
@@ -30,10 +30,14 @@ def verify_in_process(selected_family=None, selected_variant=None, manifest_path
     manifest = json.loads((Path(manifest_path) if manifest_path else gen.OUT/'manifest.json').read_text())
     assert manifest['schema'] == 1
     assert manifest['freecad']['build'] == ' '.join(App.Version())
-    assert manifest['freecad']['addons']['SheetMetal'] == addon_version
+    if selected_family is None or selected_family.startswith('S'):
+        assert manifest['freecad']['addons']['SheetMetal'] == addon_version
     by_id = {f['id']: f for f in manifest['fixtures']}
     assert len(by_id) == len(manifest['fixtures'])
     all_ids = {r+v for r, variants in gen.twins('PASFN').items() for v in variants}
+    # The legacy sets predate the two design-only CAM references.
+    if any(ident.startswith('M') for ident in by_id):
+        all_ids.update({'M01a', 'M07a'})
     omitted = {ident for ident in all_ids if any(ident == o['recipe'] or ident.startswith(o['recipe'])
                                                for o in manifest['not_made'])}
     assert set(by_id).isdisjoint(omitted), 'a fixture is both made and omitted'

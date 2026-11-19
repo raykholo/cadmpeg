@@ -5276,6 +5276,241 @@
       "check": "pass"
     },
     {
+      "id": "M01a",
+      "recipe": "M01",
+      "variant": "a",
+      "file": "M01a.FCStd",
+      "kind": "part",
+      "twin_of": null,
+      "change": null,
+      "expected": {
+        "volume_mm3": 31410.840885362788,
+        "bbox_mm": [
+          [
+            -30,
+            -20,
+            0
+          ],
+          [
+            30,
+            20,
+            15
+          ]
+        ],
+        "flat_mm": null
+      },
+      "measured": {
+        "solids": 1,
+        "volume_mm3": 31410.84088536,
+        "bbox_mm": [
+          [
+            -30.0,
+            -20.0,
+            0.0
+          ],
+          [
+            30.0,
+            20.0,
+            15.0
+          ]
+        ],
+        "faces": 19,
+        "edges": 48,
+        "vertices": 32,
+        "features": [
+          {
+            "kind": "PartDesign::Pad",
+            "name": "Pad",
+            "label": "Pad"
+          },
+          {
+            "kind": "PartDesign::Pocket",
+            "name": "Pocket",
+            "label": "Pocket"
+          },
+          {
+            "kind": "PartDesign::Fillet",
+            "name": "PocketCorners",
+            "label": "PocketCorners"
+          },
+          {
+            "kind": "PartDesign::Hole",
+            "name": "Hole",
+            "label": "Hole"
+          },
+          {
+            "kind": "PartDesign::Hole",
+            "name": "Hole001",
+            "label": "Hole001"
+          },
+          {
+            "kind": "PartDesign::Hole",
+            "name": "Hole002",
+            "label": "Hole002"
+          },
+          {
+            "kind": "PartDesign::Hole",
+            "name": "Hole003",
+            "label": "Hole003"
+          }
+        ],
+        "sketches": [
+          {
+            "name": "Sketch",
+            "support": "XY_Plane",
+            "geometry": 4,
+            "constraints": 11,
+            "dof": 0,
+            "by_type": {
+              "Coincident": 4,
+              "Distance": 2,
+              "Horizontal": 2,
+              "Symmetric": 1,
+              "Vertical": 2
+            }
+          },
+          {
+            "name": "Sketch001",
+            "support": "XY_Plane",
+            "geometry": 4,
+            "constraints": 11,
+            "dof": 0,
+            "by_type": {
+              "Coincident": 4,
+              "Distance": 2,
+              "Horizontal": 2,
+              "Symmetric": 1,
+              "Vertical": 2
+            }
+          },
+          {
+            "name": "Sketch002",
+            "support": "PocketCorners.Face1",
+            "geometry": 1,
+            "constraints": 3,
+            "dof": 0,
+            "by_type": {
+              "Diameter": 1,
+              "DistanceX": 1,
+              "DistanceY": 1
+            }
+          },
+          {
+            "name": "Sketch003",
+            "support": "Hole.Face1",
+            "geometry": 1,
+            "constraints": 3,
+            "dof": 0,
+            "by_type": {
+              "Diameter": 1,
+              "DistanceX": 1,
+              "DistanceY": 1
+            }
+          },
+          {
+            "name": "Sketch004",
+            "support": "Hole001.Face1",
+            "geometry": 1,
+            "constraints": 3,
+            "dof": 0,
+            "by_type": {
+              "Diameter": 1,
+              "DistanceX": 1,
+              "DistanceY": 1
+            }
+          },
+          {
+            "name": "Sketch005",
+            "support": "Hole002.Face1",
+            "geometry": 1,
+            "constraints": 3,
+            "dof": 0,
+            "by_type": {
+              "Diameter": 1,
+              "DistanceX": 1,
+              "DistanceY": 1
+            }
+          }
+        ],
+        "parameters": []
+      },
+      "check": "pass"
+    },
+    {
+      "id": "M07a",
+      "recipe": "M07",
+      "variant": "a",
+      "file": "M07a.FCStd",
+      "kind": "part",
+      "twin_of": null,
+      "change": null,
+      "expected": {
+        "volume_mm3": 44091.444627436045,
+        "bbox_mm": [
+          [
+            -30,
+            -20,
+            0
+          ],
+          [
+            30,
+            20,
+            20
+          ]
+        ],
+        "flat_mm": null
+      },
+      "measured": {
+        "solids": 1,
+        "volume_mm3": 44091.44462737,
+        "bbox_mm": [
+          [
+            -30.0,
+            -20.0,
+            0.0
+          ],
+          [
+            30.0,
+            20.0,
+            20.0
+          ]
+        ],
+        "faces": 10,
+        "edges": 20,
+        "vertices": 12,
+        "features": [
+          {
+            "kind": "PartDesign::Pad",
+            "name": "Pad",
+            "label": "Pad"
+          },
+          {
+            "kind": "PartDesign::Fillet",
+            "name": "TopFillet",
+            "label": "TopFillet"
+          }
+        ],
+        "sketches": [
+          {
+            "name": "Sketch",
+            "support": "XY_Plane",
+            "geometry": 4,
+            "constraints": 11,
+            "dof": 0,
+            "by_type": {
+              "Coincident": 4,
+              "Distance": 2,
+              "Horizontal": 2,
+              "Symmetric": 1,
+              "Vertical": 2
+            }
+          }
+        ],
+        "parameters": []
+      },
+      "check": "pass"
+    },
+    {
       "id": "N01a",
       "recipe": "N01",
       "variant": "a",

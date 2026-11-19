@@ -1,7 +1,7 @@
 {
   "license": "CC0-1.0",
   "source": "generated/freecad-1.1.4/manifest.json",
-  "booklet": "1.52",
+  "booklet": "1.53",
   "source_booklet": "1.30",
   "not_drawn": [
     {
@@ -162,6 +162,42 @@
     },
     {
       "id": "F41a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "M02a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "M03a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "M04a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "M05a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "M06a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "M08a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "M09a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "M10a",
+      "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
+    },
+    {
+      "id": "M11a",
       "reason": "No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set."
     },
     {
@@ -1033,6 +1069,30 @@
         "Recipe F24a: Fusion onlyF01a + a Rectangular Pattern of the body: 3 along +X, spacing 30, so three blocks."
       ],
       "source_sha256": "3dbca2f3c987699676eff9f8aa5722571509f8bda12d1fc32ef9f48f2fb60284"
+    },
+    {
+      "id": "M01a",
+      "overall_mm": [
+        60.0,
+        40.0,
+        15.0
+      ],
+      "notes": [
+        "Recipe M01a: The CAM plate and one setup. The plate: a 60 (X) \u00d7 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 \u00d7 20 pocket centred on the top face, corners R5, 5 deep; and four \u00d86 holes through at (\u00b122, \u00b114). It spans x \u221230\u202630, y \u221220\u202620, z 0\u202615. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part."
+      ],
+      "source_sha256": "c79510ef7d55b3d7e55b0f79efde6349915cc3b77d0b176c40d371a121efc569"
+    },
+    {
+      "id": "M07a",
+      "overall_mm": [
+        60.0,
+        40.00000000000001,
+        20.0
+      ],
+      "notes": [
+        "Recipe M07a: The CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) \u00d7 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x \u221230\u202630, y \u221220\u202620, z 0\u202620."
+      ],
+      "source_sha256": "3b4b3d3b4c8928bfa3a2cf5dcab5b2283fe91b337611e04ce7067539eafdc477"
     },
     {
       "id": "N01a",

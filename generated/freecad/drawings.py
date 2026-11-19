@@ -38,6 +38,7 @@ def recipes():
     pattern = r'<td class="id">([A-Z]\d\d)(?:<span.*?</span>)?</td><td>(.*?)</td><td class="twin">(.*?)</td>'
     for ident, make, twins in re.findall(pattern, source, re.S):
         make = make.split('<span class="how">')[0]
+        make = re.sub(r'<span class="(?:only|prio)">.*?</span>', '', make, flags=re.S)
         # Links are presentation, never recipe instructions.
         make = re.sub(r'<span class="drawing"[^>]*>.*?</span>', '', make, flags=re.S)
         result[ident] = (plain(make), {m[1]: plain(m[2]) for m in
@@ -254,18 +255,20 @@ def main():
     args=parser.parse_args()
     Gui.showMainWindow();Gui.getMainWindow().hide()
     sys.stdout,sys.stderr=sys.__stdout__,sys.__stderr__
-    gen.sheetmetal_installation()
-    # Preload trusted, local add-on proxies before restoration. Geometry is
-    # read from disk without recomputation or writing the source documents.
-    import SheetMetalCmd, SheetMetalCornerReliefCmd, SheetMetalBaseCmd
-    import SheetMetalUnfoldCmd, SheetMetalFoldCmd
-    import Assembly
     manifest=json.loads((gen.OUT/'manifest.json').read_text())
     selected=[f for f in manifest['fixtures'] if f['id'].endswith('a') or f['id'].startswith('S')]
     selected.sort(key=lambda f:(not f['id'].startswith('S'),f['id']))
     if args.only:
         selected=[f for f in selected if f['id'] in args.only]
         assert {f['id'] for f in selected}==set(args.only), 'Unknown/unsupported drawing ID'
+    # Preload only the proxies the selected documents need. A part-only subset
+    # can be drawn without installing unrelated workbenches.
+    if any(f['id'].startswith('S') for f in selected):
+        gen.sheetmetal_installation()
+        import SheetMetalCmd, SheetMetalCornerReliefCmd, SheetMetalBaseCmd
+        import SheetMetalUnfoldCmd, SheetMetalFoldCmd
+    if any(f['kind'] == 'assembly' for f in selected):
+        import Assembly
     OUT.mkdir(exist_ok=True)
     rows=recipes(); made=[]; failures=[]
     for fixture in selected:
@@ -284,23 +287,28 @@ def main():
             for name in list(App.listDocuments()):
                 App.closeDocument(name)
         assert before==hashlib.sha256((gen.OUT/fixture['file']).read_bytes()).hexdigest()
-    if not args.only:
-        requested = {recipe+'a' for recipe in rows}
-        requested.update(recipe+variant for recipe,(_,twins) in rows.items()
-                         if recipe.startswith('S') for variant in twins)
-        modeled = {f['id'] for f in manifest['fixtures']}
-        missing = []
-        for ident in sorted(requested-modeled):
-            reason = next((item['reason'] for item in manifest['not_made']
-                           if ident == item['recipe'] or ident[:3] == item['recipe']),
-                          'No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set.')
-            missing.append(dict(id=ident,reason=reason))
-        report=dict(license='CC0-1.0',source='generated/freecad-1.1.4/manifest.json',
-                    booklet=gen.BOOKLET, source_booklet=manifest['booklet'], not_drawn=missing,
-                    drawn=made,failed=failures,not_modeled=manifest['not_made'],
-                    scope='Every available a model and every available S twin; non-S twins share the base reference.')
-        (OUT/'manifest.json').write_text(json.dumps(report,indent=2)+'\n')
-    if failures:
+    current_failures = failures[:]
+    if args.only and (OUT/'manifest.json').exists():
+        previous = json.loads((OUT/'manifest.json').read_text())
+        made = [f for f in previous['drawn'] if f['id'] not in args.only] + made
+        failures = [f for f in previous['failed'] if f['id'] not in args.only] + failures
+    made.sort(key=lambda f: (not f['id'].startswith('S'), f['id']))
+    requested = {recipe+'a' for recipe in rows}
+    requested.update(recipe+variant for recipe,(_,twins) in rows.items()
+                     if recipe.startswith('S') for variant in twins)
+    modeled = {f['id'] for f in manifest['fixtures']}
+    missing = []
+    for ident in sorted(requested-modeled):
+        reason = next((item['reason'] for item in manifest['not_made']
+                       if ident == item['recipe'] or ident[:3] == item['recipe']),
+                      'No reference model in the FreeCAD 1.1.4 set; the current booklet includes recipes added after that set.')
+        missing.append(dict(id=ident,reason=reason))
+    report=dict(license='CC0-1.0',source='generated/freecad-1.1.4/manifest.json',
+                booklet=gen.BOOKLET, source_booklet=manifest['booklet'], not_drawn=missing,
+                drawn=made,failed=failures,not_modeled=manifest['not_made'],
+                scope='Every available a model and every available S twin; non-S twins share the base reference.')
+    (OUT/'manifest.json').write_text(json.dumps(report,indent=2)+'\n')
+    if current_failures:
         raise SystemExit(1)
 
 
