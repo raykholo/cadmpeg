@@ -5274,6 +5274,12 @@
     "booklet": "1.6",
     "kind": "wording",
     "what": "Fig. 2 shows how to keep the ring above XY."
+   },
+   {
+    "rev": 4,
+    "booklet": "1.54",
+    "kind": "wording",
+    "what": "SolidWorks: how to get a Z axis for the revolve."
    }
   ],
   "P04": [
@@ -5316,6 +5322,12 @@
     "booklet": "1.32",
     "kind": "added",
     "what": "d: a variable-radius fillet, R1 at the bottom end of the edge and R3 at the top. e: the same fillet flipped, R3 at the bottom end and R1 at the top."
+   },
+   {
+    "rev": 5,
+    "booklet": "1.54",
+    "kind": "wording",
+    "what": "SolidWorks: d and e are made by deleting the fillet and adding a Variable Size fillet."
    }
   ],
   "P05": [
@@ -5330,6 +5342,12 @@
     "booklet": "1.32",
     "kind": "added",
     "what": "c and d: a chamfer with two distances (1 and 2), as it comes and flipped; e and f: distance 2 and angle 30°, as it comes and flipped."
+   },
+   {
+    "rev": 4,
+    "booklet": "1.54",
+    "kind": "wording",
+    "what": "SolidWorks: chamfer wording, and d swaps the two distances."
    }
   ],
   "P09": [
@@ -5389,6 +5407,12 @@
     "booklet": "1.26",
     "kind": "added",
     "what": "h: the bend relief depth alone."
+   },
+   {
+    "rev": 6,
+    "booklet": "1.54",
+    "kind": "wording",
+    "what": "SolidWorks: the bend-position map, and S02i is skipped."
    }
   ],
   "S03": [
@@ -5641,6 +5665,46 @@
     "booklet": "1.49",
     "kind": "remake",
     "what": "Starts on the edge at y = 0 with the lip folded back over the plate, the version that builds in Inventor."
+   }
+  ],
+  "P14": [
+   {
+    "rev": 2,
+    "booklet": "1.54",
+    "kind": "wording",
+    "what": "SolidWorks: the volume check allows up to about 299.5."
+   }
+  ],
+  "S01": [
+   {
+    "rev": 2,
+    "booklet": "1.54",
+    "kind": "wording",
+    "what": "SolidWorks: how to set thickness, K-factor, and bend radius."
+   }
+  ],
+  "A06": [
+   {
+    "rev": 2,
+    "booklet": "1.54",
+    "kind": "wording",
+    "what": "SolidWorks: says which side a and b are."
+   }
+  ],
+  "A07": [
+   {
+    "rev": 2,
+    "booklet": "1.54",
+    "kind": "wording",
+    "what": "SolidWorks: start with Save As, not Insert Component."
+   }
+  ],
+  "A08": [
+   {
+    "rev": 2,
+    "booklet": "1.54",
+    "kind": "wording",
+    "what": "SolidWorks: start with Save As, and how to make the configuration."
    }
   ]
  }
