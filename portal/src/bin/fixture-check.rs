@@ -829,7 +829,10 @@ fn mesh_only_step(path: &Path) -> Result<bool> {
     }
     // Remove literals and comments before looking at section or entity names.
     let stripped = regex::Regex::new(r"(?s)'(?:''|[^'])*'|/\*.*?\*/")
-        .expect("fixed regex")
+        .map_err(|e| {
+            eprintln!("fixture-check: invalid STEP regex: {e}");
+            Error::Retry("regex")
+        })?
         .replace_all(std::str::from_utf8(&bytes).unwrap_or(""), " ")
         .to_ascii_uppercase();
     if !stripped.trim_start().starts_with("ISO-10303-21;")
@@ -837,10 +840,19 @@ fn mesh_only_step(path: &Path) -> Result<bool> {
     {
         return Ok(false);
     }
-    let sections = regex::Regex::new(r"(?s)\bDATA\s*(?:\([^;]*\))?\s*;(.*?)\bENDSEC\s*;")
-        .expect("fixed regex");
-    let records = regex::Regex::new(r"(?s)#\s*[0-9]+\s*=([^;]*);").expect("fixed regex");
-    let names = regex::Regex::new(r"\b([A-Z][A-Z0-9_]*)\s*\(").expect("fixed regex");
+    let sections =
+        regex::Regex::new(r"(?s)\bDATA\s*(?:\([^;]*\))?\s*;(.*?)\bENDSEC\s*;").map_err(|e| {
+            eprintln!("fixture-check: invalid STEP regex: {e}");
+            Error::Retry("regex")
+        })?;
+    let records = regex::Regex::new(r"(?s)#\s*[0-9]+\s*=([^;]*);").map_err(|e| {
+        eprintln!("fixture-check: invalid STEP regex: {e}");
+        Error::Retry("regex")
+    })?;
+    let names = regex::Regex::new(r"\b([A-Z][A-Z0-9_]*)\s*\(").map_err(|e| {
+        eprintln!("fixture-check: invalid STEP regex: {e}");
+        Error::Retry("regex")
+    })?;
     let mut mesh = false;
     let mut exact = false;
     for section in sections.captures_iter(&stripped) {

@@ -750,10 +750,9 @@ async fn push_to(
         let (key, public) = crate::push::vapid(&c)?;
         (subs, key, public)
     };
-    let subject =
-        std::env::var("FH_BASE_URL").unwrap_or_else(|_| "https://fixtures.invalid".into());
+    let subject = crate::base_url();
     let payload =
-        serde_json::json!({"title": "Team chat", "body": body, "url": "/me/"}).to_string();
+        serde_json::json!({"title": "Team chat", "body": body, "url": format!("{}/me/", crate::base_url())}).to_string();
     let (sent, gone) = crate::push::notify(subs, &key, &public, &subject, &payload).await;
     let c = c.lock().map_err(|_| "database lock".to_string())?;
     for g in gone {

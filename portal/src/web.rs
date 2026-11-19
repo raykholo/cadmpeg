@@ -582,6 +582,10 @@ pub fn router(state: Arc<AppState>) -> Router {
     // routing.
     Router::new()
         .fallback_service(routes(state.clone()))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::chunks::receive,
+        ))
         .layer(axum::middleware::from_fn_with_state(state, signin))
 }
 
@@ -704,8 +708,9 @@ fn booklet_link(st: &AppState) -> String {
         String::new()
     };
     format!(
-        r#"<p class="booklet"><a href="/booklet.pdf" download>Download the latest booklet (PDF)</a> <span class="muted">· v{}{date}</span></p>"#,
-        esc(&ver)
+        r#"<p class="booklet"><a href="{base}/booklet.pdf" download>Download the latest booklet (PDF)</a> <span class="muted">· v{}{date}</span></p>"#,
+        esc(&ver),
+        base = esc(&crate::base_url()),
     )
 }
 
@@ -1020,10 +1025,7 @@ const OG_CARD: &[u8] = include_bytes!("../assets/og-card.png");
 
 /// Link-preview tags for the front page (Discord, chat apps, social sites).
 fn preview_tags() -> String {
-    let base = std::env::var("FH_BASE_URL")
-        .unwrap_or_default()
-        .trim_end_matches('/')
-        .to_string();
+    let base = crate::base_url();
     let (title, desc) = (
         "CAD Fixture Recipes",
         "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, or Onshape. Each one is checked in seconds and helps test open readers for native CAD files.",
@@ -1529,9 +1531,10 @@ fn vurl(_v: &Volunteer, rest: &str) -> String {
 
 fn top_right(v: &Volunteer) -> String {
     format!(
-        r#"<a href="/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a> · <a href="/me/files">Your own files</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
+        r#"<a href="{base}/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a> · <a href="/me/files">Your own files</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
         vurl(v, ""),
-        crate::intercom::loader(v)
+        crate::intercom::loader(v),
+        base = esc(&crate::base_url()),
     )
 }
 
@@ -2264,7 +2267,10 @@ fn coverage_data(c: &Connection, b: &Booklet) -> db::Res<CoverageData> {
             let mut series: BTreeMap<char, CoverageCounts> = BTreeMap::new();
             let mut core_missing = false;
             for step in steps::steps_for(b, &[a]) {
-                let group = b.recipe(&step.recipe).unwrap().group;
+                let group = b
+                    .recipe(&step.recipe)
+                    .ok_or_else(|| format!("Missing recipe: {}", step.recipe))?
+                    .group;
                 let series_counts = series.entry(group).or_default();
                 let received = latest.get(&step.key());
                 for n in [&mut counts, series_counts] {
@@ -4020,7 +4026,7 @@ var ext=extOf(f);
 if(exts.indexOf(ext)<0){{err.textContent="This screen needs a ."+exts.join(" or .")+" file; that one is ."+ext+".";return}}
 busy=true;err.textContent="";zone.classList.add("busy");zone.querySelector(".big").textContent="Uploading and checking…";
 var fd=new FormData();fd.append("file",f,f.name);got.forEach(function(g){{fd.append(g[0],g[1],g[1].name)}});if(note.value.trim())fd.append("note",note.value.trim());
-fetch(upUrl,{{method:"POST",body:fd}}).then(function(r){{if(r.ok){{location.href=here+"?t="+Date.now()+"#result";return}}
+portalUpload(upUrl,fd).then(function(r){{if(r.ok){{location.href=here+"?t="+Date.now()+"#result";return}}
 return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/html").querySelector("p");throw new Error(p?p.textContent:"Upload failed.")}})}})
 .catch(function(x){{busy=false;zone.classList.remove("busy");zone.querySelector(".big").textContent="Drop";err.textContent=x.message+" Your copy in the folder is safe; try again."}})}}
 }})();
@@ -5605,7 +5611,7 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
     let qs = db::questions_for(&c, v.id, None)?;
     let all = db::uploads_for(&c, v.id)?;
     drop(c);
-    let base = std::env::var("FH_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+    let base = crate::base_url();
     let mut body = format!(
         r#"<p><a href="{}">← Admin</a></p><h1>{}</h1>
 <div class="panel"><b>Their link</b> (send it privately):<br><code>{}/v/{}</code></div>"#,
@@ -6343,6 +6349,361 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn chunk_post(
+        st: &Arc<AppState>,
+        path: &str,
+        id: &str,
+        index: usize,
+        total: usize,
+        size: usize,
+        bytes: Vec<u8>,
+        sha: Option<&str>,
+        cookie: Option<&str>,
+    ) -> Response {
+        use tower::ServiceExt;
+        let digest = hex(&Sha256::digest(&bytes));
+        let mut req = axum::http::Request::post(format!("{path}/part"))
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .header(header::ACCEPT, "application/json")
+            .header("x-upload-id", id)
+            .header("x-upload-index", index.to_string())
+            .header("x-upload-total", total.to_string())
+            .header("x-upload-size", size.to_string())
+            .header("x-upload-sha256", sha.unwrap_or(&digest));
+        if let Some(cookie) = cookie {
+            req = req.header(header::COOKIE, cookie);
+        }
+        router(st.clone())
+            .oneshot(req.body(axum::body::Body::from(bytes)).unwrap())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn chunk_routes_reject_malformed_requests_and_report_storage_errors() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let path = format!("{}/files", upload_link_path(&st).await);
+        for (route, index, expected) in [
+            (
+                format!("{path}/part"),
+                "not-a-number",
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                format!("{path}/part"),
+                "18446744073709551616",
+                StatusCode::BAD_REQUEST,
+            ),
+            ("/unknown/part".to_string(), "0", StatusCode::NOT_FOUND),
+            ("/unknown".to_string(), "0", StatusCode::NOT_FOUND),
+        ] {
+            let req = axum::http::Request::post(route)
+                .header("x-upload-id", "01234567-89ab-cdef-0123-456789abcdef")
+                .header("x-upload-index", index)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(
+                router(st.clone()).oneshot(req).await.unwrap().status(),
+                expected
+            );
+        }
+        // A storage failure is a server error, rather than a panic or a bad-input response.
+        std::fs::write(st.data_dir.join("chunks"), b"not a directory").unwrap();
+        let response = chunk_post(
+            &st,
+            &path,
+            "01234567-89ab-cdef-0123-456789abcdef",
+            0,
+            1,
+            1,
+            vec![1],
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(response.headers()["x-robots-tag"], "noindex");
+        assert!(pair_json(response).await["error"].is_string());
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn chunk_upload_checks_order_sizes_hash_auth_and_replays_normal_intake() {
+        let (st, second_instance) = bundle_copies();
+        let path = format!("{}/files", upload_link_path(&st).await);
+        let id = "01234567-89ab-cdef-0123-456789abcdef";
+        let body = pair_body(
+            &[("native", "chunk.prt", r#"{"format":"creo","version":"1"}"#)],
+            &[("consent", "private"), ("note", "from chunks")],
+        )
+        .into_bytes();
+        let cut = body.len() / 2;
+        let first = body[..cut].to_vec();
+        let last = body[cut..].to_vec();
+        // No unauthenticated staging, including the session-based route.
+        for (path, status) in [
+            ("/u/unknown/files", StatusCode::GONE),
+            ("/v/unknown/files", StatusCode::NOT_FOUND),
+            ("/me/files", StatusCode::UNAUTHORIZED),
+        ] {
+            assert_eq!(
+                chunk_post(&st, path, id, 0, 2, body.len(), first.clone(), None, None)
+                    .await
+                    .status(),
+                status
+            );
+        }
+        assert!(!st.data_dir.join("chunks").exists());
+        assert_eq!(
+            chunk_post(&st, &path, id, 1, 2, body.len(), last.clone(), None, None)
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            chunk_post(
+                &st,
+                &path,
+                id,
+                0,
+                2,
+                640 * 1024 * 1024 + 1,
+                first.clone(),
+                None,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            chunk_post(
+                &st,
+                &path,
+                id,
+                0,
+                2,
+                body.len(),
+                first.clone(),
+                Some(&"0".repeat(64)),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        // The raw part cap is enforced independently of the declared assembly size.
+        assert_eq!(
+            chunk_post(
+                &st,
+                &path,
+                id,
+                0,
+                2,
+                128 * 1024 * 1024,
+                vec![0; crate::chunks::PART_BYTES + 1],
+                None,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let partial = chunk_post(&st, &path, id, 0, 2, body.len(), first.clone(), None, None).await;
+        assert_eq!(partial.status(), StatusCode::OK);
+        assert_eq!(pair_json(partial).await["partial"], true);
+        // A repeated or skipped index cannot silently append or replace bytes.
+        assert_eq!(
+            chunk_post(&st, &path, id, 0, 2, body.len(), first, None, None)
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            chunk_post(
+                &st,
+                &path,
+                id,
+                1,
+                2,
+                body.len(),
+                vec![0; body.len()],
+                None,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let response = chunk_post(
+            &second_instance,
+            &path,
+            id,
+            1,
+            2,
+            body.len(),
+            last,
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let received = pair_json(response).await;
+        assert_eq!(received["ok"], true);
+        let pair_id: i64 = st.conn().unwrap().query_row("SELECT id FROM pairs WHERE native_name='chunk.prt' AND note='from chunks' AND consent='private'", [], |r| r.get(0)).unwrap();
+        assert_eq!(
+            std::fs::read(st.data_dir.join(format!("pairs/{pair_id}/native.prt"))).unwrap(),
+            br#"{"format":"creo","version":"1"}"#
+        );
+        let single = upload_link_files(
+            &st,
+            path.strip_suffix("/files").unwrap(),
+            &[("native", "chunk.prt", r#"{"format":"creo","version":"1"}"#)],
+            &[("consent", "private"), ("note", "from chunks")],
+        )
+        .await;
+        assert_eq!(single.status(), StatusCode::OK);
+        assert!(upload_link_html(single).await.contains("chunk.prt"));
+        assert_eq!(received["name"], "chunk.prt");
+        assert_eq!(
+            received["size"],
+            br#"{"format":"creo","version":"1"}"#.len()
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM pairs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert!(!std::fs::read_dir(st.data_dir.join("chunks"))
+            .unwrap()
+            .flatten()
+            .any(|e| e
+                .path()
+                .extension()
+                .is_some_and(|ext| ext == "body" || ext == "json")));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn chunk_upload_works_with_volunteer_session_and_bundle_intake() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "chunk-helper", Some("helper"), "");
+        let sid = new_token();
+        db::session_create(&st.conn().unwrap(), v.id, &sid).unwrap();
+        let cookie = format!("{COOKIE}={sid}");
+        let zip = bundle_zip(&[("part.prt", br#"{"format":"creo","version":"2"}"#)]);
+        let mut body = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"chunk.zip\"\r\n\r\n".to_vec();
+        body.extend(zip);
+        body.extend(b"\r\n--pairs-boundary\r\nContent-Disposition: form-data; name=\"consent\"\r\n\r\nprivate\r\n--pairs-boundary--\r\n");
+        let cut = body.len() / 2;
+        let id = "01234567-89ab-cdef-0123-456789abcdef";
+        assert_eq!(
+            chunk_post(
+                &st,
+                "/me/files/bundle",
+                id,
+                0,
+                2,
+                body.len(),
+                body[..cut].to_vec(),
+                None,
+                Some(&cookie)
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        let response = chunk_post(
+            &st,
+            "/me/files/bundle",
+            id,
+            1,
+            2,
+            body.len(),
+            body[cut..].to_vec(),
+            None,
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let result = pair_json(response).await;
+        assert_eq!(result["ok"], true);
+        let bundle: i64 = st
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT id FROM bundles WHERE original_name='chunk.zip'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(bundle_finished(&st, bundle).await.0, "done");
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM pairs WHERE bundle_id=?1 AND volunteer_id=?2",
+                    rusqlite::params![bundle, v.id],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            1
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn public_pages_and_bot_links_use_public_base_even_behind_origin_host() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let v = bot_volunteer(&st, "public-helper", Some("helper"), "");
+        let link = pair_json(upload_link_create(&st, "12345678901234567").await).await;
+        let url = link["url"].as_str().unwrap();
+        assert!(url.starts_with(&format!("{}/u/", crate::base_url())));
+        assert!(!link.to_string().contains("tailb5574c"));
+        let private_path = &url[url.find("/u/").unwrap()..];
+        for path in [
+            "/".to_string(),
+            format!("/v/{}", v.token),
+            format!("/v/{}/files", v.token),
+            private_path.to_string(),
+        ] {
+            let request = axum::http::Request::get(&path)
+                .header(header::HOST, "untrusted-origin.invalid")
+                .header("x-forwarded-host", "attacker.invalid")
+                .body(axum::body::Body::empty())
+                .unwrap();
+            let r = router(st.clone()).oneshot(request).await.unwrap();
+            assert_eq!(r.status(), StatusCode::OK, "{path}");
+            let html = String::from_utf8(
+                axum::body::to_bytes(r.into_body(), 1_000_000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert!(!html.contains("tailb5574c"), "{path}");
+            assert!(!html.contains("untrusted-origin.invalid"));
+            assert!(!html.contains("attacker.invalid"));
+            assert!(
+                html.contains("window.portalUpload = async function"),
+                "{path}"
+            );
+            if path == "/" {
+                assert!(html.contains(&format!("content=\"{}/og.png", crate::base_url())));
+            }
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
 
     #[tokio::test]
     async fn reports_routes_are_private_and_claim_failures_are_identical() {
@@ -15075,6 +15436,8 @@ mod tests {
         );
         assert!(cards["cards"][0]["measured_at"].is_null());
         let url = cards["cards"][0]["url"].as_str().unwrap();
+        assert!(url.starts_with(&format!("{}/s/", crate::base_url())));
+        assert!(!cards.to_string().contains("tailb5574c"));
         let path = format!("/s/{}", url.rsplit('/').next().unwrap());
         assert_eq!(path.len(), 46);
         let again =
@@ -15244,6 +15607,7 @@ mod tests {
         )
         .unwrap();
         assert!(html.contains("Track support"));
+        assert!(!html.contains("tailb5574c"));
         assert!(html.contains("data:image/png;base64,"));
         assert!(html.contains("❌ not yet"));
         assert!(html.contains("🟡 geometry only"));

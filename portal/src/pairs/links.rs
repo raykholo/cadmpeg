@@ -30,9 +30,15 @@ async fn private_response(req: axum::extract::Request, next: axum::middleware::N
         response = (StatusCode::GONE, Html(send_page::inactive(INACTIVE))).into_response();
     }
     let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
-    headers.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
-    headers.insert("x-robots-tag", "noindex".parse().unwrap());
+    headers.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("no-referrer"),
+    );
+    headers.insert("x-robots-tag", header::HeaderValue::from_static("noindex"));
     response
 }
 fn inactive() -> Error {
@@ -500,4 +506,9 @@ async fn volunteer_requests(
         Json(json!({"requests":requests,"next":next})),
     )
         .into_response())
+}
+
+pub(super) fn chunk_link(st: &AppState, token: &str) -> Result<i64, Error> {
+    let c = st.conn()?;
+    lookup(&c, token).map(|link| link.id)
 }

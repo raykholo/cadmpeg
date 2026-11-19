@@ -2756,3 +2756,8 @@ mod bundle_tests {
             .all(|g| classify(&entries, g).is_err()));
     }
 }
+
+/// Validate the same bearer link before accepting transport chunks. Final intake rechecks it.
+pub(crate) fn chunk_link(st: &AppState, token: &str) -> Result<i64, Error> {
+    links::chunk_link(st, token)
+}

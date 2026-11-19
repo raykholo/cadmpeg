@@ -17,7 +17,7 @@
 	}
 }
 
-# Public front, reached through Funnel on fixtures.<tailnet>.ts.net:443 (TLS ends in the
+# Public Worker origin, reached through Funnel on fixtures.<tailnet>.ts.net:443 (TLS ends in the
 # tailscale container). The public get the front page (exactly "/"), volunteers their own pages
 # (their link /v/<link>/..., which signs the browser in, then /me/...), the booklet PDF and the
 # preview card, and private progress pages (/s/<token>); everything else, /admin/ included,
@@ -30,9 +30,14 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	# Upload links (/u/<token>) for people who are not volunteers take the same two sizes.
 	@bundle path_regexp ^/((me|v/[^/]+)/files|u/[^/]+)/bundle$
 	@pairs path_regexp ^/((me|v/[^/]+)/files|u/[^/]+/files)$
+	@part path_regexp ^/((me|v/[^/]+)/(files(/bundle)?|step/[^/]+/upload)|u/[^/]+/(files|bundle))/part$
 	@other {
+		not path_regexp ^/((me|v/[^/]+)/(files(/bundle)?|step/[^/]+/upload)|u/[^/]+/(files|bundle))/part$
 		not path_regexp ^/((me|v/[^/]+)/files|u/[^/]+)/bundle$
 		not path_regexp ^/((me|v/[^/]+)/files|u/[^/]+/files)$
+	}
+	request_body @part {
+		max_size 70MB
 	}
 	request_body @bundle {
 		max_size 1650MB
