@@ -22,7 +22,7 @@ die() { echo "deploy: $*" >&2; exit 1; }
 
 cd "$repo"
 [[ $(git rev-parse --abbrev-ref HEAD) == main ]] || die "deploy from main"
-[[ -z $(git status --porcelain -- portal recipes.html expect.json '*.pdf') ]] || die "uncommitted changes"
+[[ -z $(git status --porcelain -- portal recipes.html expect.json drawings '*.pdf') ]] || die "uncommitted changes"
 rev=$(git rev-parse --short HEAD)
 
 sync_checkout() {
@@ -37,6 +37,9 @@ install_content() {
 	local dst=$1 pdfs
 	pdfs=$(cd "$repo" && ls -1 cad-fixture-recipes-v*.pdf)
 	ssh "$host" "rm -rf '$dst/content.new' && mkdir -p '$dst/content.new'"
+	# Reference drawings are public release assets beside the booklet. rsync
+	# renames complete files into place before recipes.html starts linking them.
+	rsync -a --delete "$repo/drawings/" "$host:$dst/drawings/"
 	# shellcheck disable=SC2086 # one PDF name per word
 	(cd "$repo" && scp -q recipes.html expect.json $pdfs "$host:$dst/content.new/")
 	# shellcheck disable=SC2086

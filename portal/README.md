@@ -999,3 +999,11 @@ and native file, sets `pairs.note_of`, and records `pair_notes.source_pair_id` s
 attachment download continues to reach the original file. It deletes nothing.
 Both submissions must belong to the same person, and neither may already be a note.
 The target's `updated` advances.
+
+Reference drawings are public under `/drawings/<ID>.pdf` and `.png`, beside
+`/booklet.pdf`. Links come from the booklet's `drawing` spans and appear on file
+screens and recipe lists. A sheet-metal twin has its own sheet where available;
+other twins explicitly link their base reference. Drawing links are kept out of
+recipe instructions and checks. Release installation copies `drawings/` beside
+`recipes.html`; Caddy allows `/drawings/*` publicly. See
+[`../drawings/README.md`](../drawings/README.md) for generation and coverage.
