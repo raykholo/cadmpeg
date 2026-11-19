@@ -4860,6 +4860,358 @@
      40
     ]
    ]
+  },
+  "M01a": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M01b": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M01c": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M02a": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M02b": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M03a": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M03b": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M04a": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M04b": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M05a": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M05b": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M06a": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M06b": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M07a": {
+   "volume": 44091.444627436045,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     20
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M07b": {
+   "volume": 44091.444627436045,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     20
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M08a": {
+   "volume": 44091.444627436045,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     20
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M08b": {
+   "volume": 44091.444627436045,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     20
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M09a": {
+   "volume": 44091.444627436045,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     20
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M09b": {
+   "volume": 44091.444627436045,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     20
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M10a": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M11a": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M11b": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
   }
  },
  "revisions": {

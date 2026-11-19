@@ -1543,7 +1543,7 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
     OUT.mkdir(parents=True, exist_ok=True)
     App.ParamGet('User parameter:BaseApp/Preferences/Document').SetInt('CountBackupFiles', 0)
     App.ParamGet('User parameter:BaseApp/Preferences/Document').SetBool('SaveThumbnail', False)
-    if selected is None or selected in ('P15', 'F11') or selected.startswith('A'):
+    if selected is None or selected in ('P15', 'F11') or selected.startswith(('A', 'M')):
         App.ParamGet('User parameter:BaseApp/Preferences/General').SetString('AutoloadModule', 'PartDesignWorkbench')
         Gui.showMainWindow()
         Gui.getMainWindow().hide()
@@ -1583,6 +1583,17 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
                     close_documents()
         else:
             make_family(recipe, variants, build, change, record_part, {}, manifest, errors)
+
+    # CAM references contain just the two design parts, with no CAM data.
+    import cam
+    for recipe, builder in [('M01', cam.build_plate), ('M07', cam.build_dome)]:
+        if selected and recipe != selected:
+            continue
+        try:
+            manifest['fixtures'].append(record_part(builder(), recipe, 'a', None, errors))
+        except Exception:
+            errors.append(recipe+'a: '+traceback.format_exc())
+            close_documents()
 
     f_omit = f_omissions()
     for recipe, variants in sorted(twins('F').items()):
@@ -1685,6 +1696,7 @@ def recipe_jobs(manifest):
                 jobs.extend((recipe, v) for v in variants if recipe+v not in omissions)
             else:
                 jobs.append((recipe, None))
+    jobs.extend([('M01', 'a'), ('M07', 'a')])
     return jobs
 
 
