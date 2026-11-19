@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.54 — 2026-11-19
+- SolidWorks wording only, same geometry: P02 says how to make a Z axis and to write which quarter P02b removes; P04d and e are made by deleting the fillet and adding a Variable Size fillet; P05d swaps the two distances because there is no Flip, and the chamfer type is named; P14 allows a volume up to about 299.5; S01 says where to set thickness, K-factor, and bend radius, and that round relief 4 and gap 0.5 are not available; S02e gets a picture map and S02i is skipped; A06 says which side a and b are; A07 and A08 start with Save As, and A08 says how to make the configuration.
+- Revisions bumped (wording): P02 r4, P04 r5, P05 r4, P14 r2, S01 r2, S02 r6, A06 r2, A07 r2, A08 r2.
+
 ## v1.53 — 2026-11-19
 - New CAM section, Fusion Manufacture only, high priority: M01 to M11. Two small parts (the CAM plate and the CAM dome) with a setup (stock box and WCS), a three-tool library exported as a .tools file, and one recipe per operation family with exact values: Face, 2D Adaptive Clearing, 2D Pocket, 2D Contour, Drilling, 3D Adaptive Clearing, Parallel, Scallop, two setups, and an NC Program with a post processor chosen. Each has a twin that changes one value.
 
