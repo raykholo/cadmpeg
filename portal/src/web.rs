@@ -14215,8 +14215,12 @@ mod tests {
 
     #[test]
     fn recipe_drawings_follow_each_variant_without_changing_instructions() {
-        let b = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
-        assert_eq!(b.drawings.len(), 96);
+        // buildq transfers this Cargo package, not its parent booklet/assets.
+        // Keep the parser/view regression self-contained so it cannot read an
+        // older recipes.html belonging to another worktree on the worker.
+        let b = crate::booklet::parse(include_str!("../tests/fixtures/reference-drawings.html"))
+            .unwrap();
+        assert_eq!(b.drawings.len(), 3);
         for (key, expected) in [
             ("inventor:S02a", "S02a.pdf"),
             ("inventor:S02b", "S02b.pdf"),
@@ -14239,16 +14243,19 @@ mod tests {
                 .iter()
                 .all(|t| !t.html.contains("Reference drawing")));
         }
-        for id in b.drawings.keys() {
-            for ext in ["png", "pdf"] {
-                assert!(
-                    std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../drawings"))
-                        .join(format!("{id}.{ext}"))
-                        .is_file(),
-                    "{id}.{ext}"
-                );
-            }
-        }
+        let p01 = b.recipe("P01").unwrap();
+        assert_eq!(p01.rev, 2);
+        assert_eq!(
+            p01.make_html,
+            "Rectangle 20 × 30, extrude 10. <span class=\"fig\">Fig. 1</span>"
+        );
+        assert_eq!(p01.how_html, "Sketch on XY, dimension, then extrude.");
+        assert_eq!(p01.figs, [1]);
+        assert_eq!(p01.twins[0].html, "extrude 12");
+        let s02 = b.recipe("S02").unwrap();
+        assert_eq!(s02.twins[0].html, "height 25");
+        assert_eq!(s02.twins[1].html, "angle 60°");
+        assert!(drawing_link(&b, &Step::parse("inventor:S02c").unwrap()).contains("base S02a"));
     }
 
     #[test]
