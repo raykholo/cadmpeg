@@ -84,7 +84,7 @@ const USAGE: &str = "usage: fixture-portal <command>
 
 Environment (defaults in brackets):
   FH_DATA [./data]  FH_BOOKLET, FH_EXPECT [recipes.html / expect.json next to the binary, else ../]
-  FH_BASE_URL [http://127.0.0.1:8787]  FH_ADMIN_BASE_URL [FH_BASE_URL]
+  FH_BASE_URL [https://portal.dutchmancad.xyz]  FH_ADMIN_BASE_URL [FH_BASE_URL]
   FH_CADMPEG_INVENTOR, FH_CADMPEG_F3D [cadmpeg]  FH_SOLIDCRAFT_CLI [solidcraft-cli]
   FH_WAKE_CMD (run with the line 'intercom: HANDLE sent a message (thread N)' on a new intercom message;
     on failure the line goes to FH_DATA/intercom-wake.queue)
@@ -112,7 +112,7 @@ fn content_path(k: &str, name: &str) -> PathBuf {
 
 fn base_url() -> String {
     std::env::var("FH_BASE_URL")
-        .unwrap_or_else(|_| "http://127.0.0.1:8787".into())
+        .unwrap_or_else(|_| "https://portal.dutchmancad.xyz".into())
         .trim_end_matches('/')
         .to_string()
 }

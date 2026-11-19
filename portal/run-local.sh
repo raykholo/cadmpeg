@@ -9,7 +9,7 @@ export FH_CADMPEG_INVENTOR=${FH_CADMPEG_INVENTOR:-$HOME/Documents/GitHub/cadmpeg
 # cadmpeg-main.VERSION next to it.
 export FH_CADMPEG_F3D=${FH_CADMPEG_F3D:-$HOME/.local/share/fixture-portal/bin/cadmpeg-main}
 export FH_SOLIDCRAFT_CLI=${FH_SOLIDCRAFT_CLI:-$HOME/.local/bin/solidcraft-cli}
-export FH_BASE_URL=${FH_BASE_URL:-https://ray-aurora.tail2663b7.ts.net:10000}
+export FH_BASE_URL=${FH_BASE_URL:-http://127.0.0.1:8787}
 # A new intercom message wakes the "fixtures lead" session (one line, never the text).
 export FH_WAKE_CMD=${FH_WAKE_CMD:-$PWD/deploy/intercom-wake.sh}
 exec ./target/release/fixture-portal "${@:-serve}"

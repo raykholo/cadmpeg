@@ -52,7 +52,7 @@ Stored files are recorded relative to `FH_DATA`, so the data folder can move as 
 
 ## Install
 
-The box is on its own tailnet (`tailb5574c.ts.net`) and can't reach Forgejo, so the code goes
+The box is on its own tailnet and can't reach Forgejo, so the code goes
 over from aurora, which reaches the box on the LAN (`fixtures-vm` in aurora's ssh config, `ray@192.168.1.236`). `/bin` (the decoders) is left alone:
 
 ```sh
@@ -68,7 +68,7 @@ sudo deploy/install.sh --data /tmp/fx-move  # or: bring in a backup (see "Move")
 
 `install.sh` creates the `fixtures` user and the data folder, writes `/etc/fixture-portal.env` from
 the example if it isn't there, installs and starts the service, and prints `status`. Then set
-`FH_BASE_URL` (public name, used in volunteer links) and `FH_ADMIN_BASE_URL` (tailnet name, used in
+`FH_BASE_URL=https://portal.dutchmancad.xyz` (the public base for all shared links) and `FH_ADMIN_BASE_URL` (tailnet name, used in
 admin links) in the env file and `sudo systemctl restart fixture-portal`.
 
 For the Discord roster, optionally set `FIXTURE_BOT_TOKEN` in the env file. Set
@@ -86,7 +86,7 @@ and listen on loopback only, so nothing is open on the LAN.
 
 | Address | Goes to | Who |
 |---|---|---|
-| `https://fixtures.<tailnet>.ts.net` (443, Funnel) | Caddy 127.0.0.1:8080: the front page `/`, `/v/*`, `/u/*`, `/me/*` and `/booklet.pdf` only, 404 for the rest | everyone |
+| `https://portal.dutchmancad.xyz` (Worker → Funnel) | Caddy 127.0.0.1:8080: the front page `/`, `/v/*`, `/u/*`, `/me/*` and `/booklet.pdf` only, 404 for the rest | everyone |
 | `https://fixtures.<tailnet>.ts.net:8443` | Caddy 127.0.0.1:8081, then the portal, all paths | tailnet only |
 
 ```sh
@@ -96,6 +96,14 @@ cd /opt/stacks/fixtures && sudo cp .env.example .env && sudo chmod 600 .env   # 
 sudo docker compose up -d
 sudo docker compose exec tailscale tailscale funnel status
 ```
+
+The public address is **https://portal.dutchmancad.xyz**. A Cloudflare Worker sits in front
+of the Funnel origin `https://fixtures.tailb5574c.ts.net`; keep that origin out of messages
+and shared links. The Worker sets `X-Forwarded-Host` and `X-Forwarded-Proto` and rewrites
+`Location` headers. Set `FH_BASE_URL=https://portal.dutchmancad.xyz` in
+`/etc/fixture-portal.env` and restart both instances. The portal uses this configured base
+for absolute public URLs regardless of the origin request Host. Keep `FH_ADMIN_BASE_URL`
+pointing at the private admin port.
 
 Needs, from the tailnet owner: an auth key for the node, and the Funnel attribute for it in the
 tailnet policy. Funnel covers all of :443, which is why Caddy does the gating; :8443 is not in
@@ -178,7 +186,7 @@ machines.
 
 ## Monitoring
 
-- Uptime Kuma: `https://fixtures.tailb5574c.ts.net/booklet.pdf`, expect 200 (the public `/` is a 404
+- Uptime Kuma: `https://portal.dutchmancad.xyz/booklet.pdf`, expect 200 (the public `/` is a 404
   by design).
 - Beszel agent on the VM (the hub pulls).
 - Registered in server-setup `ops/satellite-services.json`.

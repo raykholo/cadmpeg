@@ -1020,10 +1020,7 @@ const OG_CARD: &[u8] = include_bytes!("../assets/og-card.png");
 
 /// Link-preview tags for the front page (Discord, chat apps, social sites).
 fn preview_tags() -> String {
-    let base = std::env::var("FH_BASE_URL")
-        .unwrap_or_default()
-        .trim_end_matches('/')
-        .to_string();
+    let base = crate::base_url();
     let (title, desc) = (
         "CAD Fixture Recipes",
         "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, or Onshape. Each one is checked in seconds and helps test open readers for native CAD files.",
@@ -5605,7 +5602,7 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
     let qs = db::questions_for(&c, v.id, None)?;
     let all = db::uploads_for(&c, v.id)?;
     drop(c);
-    let base = std::env::var("FH_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:8787".into());
+    let base = crate::base_url();
     let mut body = format!(
         r#"<p><a href="{}">← Admin</a></p><h1>{}</h1>
 <div class="panel"><b>Their link</b> (send it privately):<br><code>{}/v/{}</code></div>"#,
