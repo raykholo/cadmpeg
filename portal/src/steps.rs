@@ -245,7 +245,8 @@ impl Step {
             &[PDF_EXPORT, DRAWING_DXF]
         } else if self.recipe == "F41" {
             &[FLAT_DXF]
-        } else if self.recipe == "M02" {
+        } else if self.recipe == "M02" && self.variant == 'a' {
+            // The library is exported once; the twin only changes the Face stepover.
             &[TOOL_LIBRARY]
         } else if self.recipe == "M11" {
             &[NC_PROGRAM]
@@ -631,7 +632,9 @@ mod tests {
         let m02 = Step::parse("fusion:M02b").unwrap();
         assert_eq!(m02.file_name(1), "M02b.f3d");
         assert_eq!(m02.extensions(), ["f3d", "f3z"]);
-        assert_eq!(m02.companions(), &[("tools", &["tools"][..], true)]);
+        assert!(m02.companions().is_empty());
+        let m02a = Step::parse("fusion:M02a").unwrap();
+        assert_eq!(m02a.companions(), &[("tools", &["tools"][..], true)]);
         assert!(Step::companion_required("tools"));
         assert!(!Step::companion_required("nc"));
         assert!(!Step::companion_required("pdf"));
