@@ -125,8 +125,10 @@ export function crossings(kind, old, s) {
           model: null,
         },
       }));
+  // A model that joins a card later starts where it is: arriving at 50% is not progress.
+  // Only the very first snapshot announces what each model already reached.
   return s.models.flatMap((m) =>
-    (after[m.name] || [])
+    (old && !Object.hasOwn(before, m.name) ? [] : after[m.name] || [])
       .filter(
         (x) =>
           !(Object.hasOwn(before, m.name) ? before[m.name] : []).includes(x),
