@@ -119,6 +119,32 @@ pub fn format(ext: &str) -> Option<&'static Format> {
     })
 }
 
+/// Whether a native extension identifies a CAD design rather than a report or mesh.
+pub fn is_design(ext: &str) -> bool {
+    FORMATS.iter().any(|f| {
+        matches!(
+            f.program,
+            "Fusion"
+                | "Inventor"
+                | "SolidWorks"
+                | "Creo"
+                | "CATIA"
+                | "NX"
+                | "Solid Edge"
+                | "Alibre"
+                | "FreeCAD"
+                | "Onshape"
+                | "Rhino"
+                | "ACIS"
+                | "STEP"
+        ) && f
+            .extensions
+            .iter()
+            .chain(f.aliases)
+            .any(|e| e.eq_ignore_ascii_case(ext))
+    })
+}
+
 /// The program a file type comes from, whether or not a reader can open it ("Creo or NX" for .prt).
 pub fn program_for(ext: &str) -> Option<String> {
     let names: Vec<&str> = FORMATS
@@ -165,6 +191,62 @@ pub fn known_line() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn design_extensions() {
+        for ext in [
+            "f3d",
+            "f3z",
+            "ipt",
+            "iam",
+            "sldprt",
+            "sldasm",
+            "FCStd",
+            "prt",
+            "asm",
+            "CATPart",
+            "CATProduct",
+            "par",
+            "psm",
+            "AD_PRT",
+            "AD_SMP",
+            "AD_ASM",
+            "onshape-bundle",
+            "3dm",
+            "sat",
+            "sab",
+            "smt",
+            "smb",
+            "step",
+            "stp",
+        ] {
+            assert!(is_design(ext), "{ext}");
+        }
+        for ext in [
+            "jpg", "png", "txt", "json", "md", "log", "xlsx", "stl", "obj", "3mf", "gltf", "glb",
+            "zip", "unknown", "", "pvz", "igs", "iges",
+        ] {
+            assert!(!is_design(ext), "{ext}");
+        }
+        for (name, expected) in [
+            ("K12g.convert.json", false),
+            ("x.jpg", false),
+            ("x.png", false),
+            ("x.md", false),
+            ("x.log", false),
+            ("x.xlsx", false),
+            ("x.f3d", true),
+            ("x.SLDPRT", true),
+            ("x.step", true),
+        ] {
+            assert_eq!(
+                // formats.rs is also built into fixture-check, which has no pairs module.
+                is_design(name.rsplit('.').next().unwrap_or_default()),
+                expected,
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     fn known_line_and_reader_catalogue() {

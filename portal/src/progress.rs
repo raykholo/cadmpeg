@@ -564,7 +564,11 @@ async fn bot(State(st): State<Arc<AppState>>) -> R {
         let latest_change = latest
             .zip(history.iter().rev().nth(1))
             .and_then(|(new, old)| changes(Some(old), new).first().cloned());
-        cards.push(json!({"pair":p.id,"has_step":p.step_sha256.is_some(),"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::progress_base_url()),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"now":now,"latest_change":latest_change}));
+        let ext = p.native_ext.to_ascii_lowercase();
+        let submission = p
+            .bundle_id
+            .map_or_else(|| format!("pair:{}", p.id), |id| format!("bundle:{id}"));
+        cards.push(json!({"pair":p.id,"design":crate::formats::is_design(&ext),"submission":submission,"ext":ext,"has_step":p.step_sha256.is_some(),"discord_user_id":p.discord_user_id,"file":p.native_name,"url":format!("{}/s/{token}",crate::progress_base_url()),"measured_at":latest.map(|s|&s.measured_at),"steps":steps,"milestones":latest.map(milestones).unwrap_or_default(),"now":now,"latest_change":latest_change}));
     }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],

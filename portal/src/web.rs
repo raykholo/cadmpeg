@@ -15679,6 +15679,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn bot_progress_identifies_designs_and_submissions() {
+        let st = bot_state(Some("bot-secret"));
+        let owner = bot_volunteer(&st, "test", None, "");
+        {
+            let c = st.conn().unwrap();
+            c.execute("INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status) VALUES(5,?1,'designs.zip',6,'zip',0,'done')", [owner.id]).unwrap();
+            for (id, bundle, name, ext, is_test) in [
+                (1, Some(5), "x.f3d", "f3d", 0),
+                (2, Some(5), "x.SLDPRT", "SLDPRT", 0),
+                (3, None, "K12g.convert.json", "json", 0),
+                (4, None, "x.jpg", "jpg", 0),
+                (5, None, "test.f3d", "f3d", 1),
+            ] {
+                c.execute("INSERT INTO pairs(id,bundle_id,discord_user_id,source,program,native_ext,native_sha256,native_size,native_name,created,updated,is_test) VALUES(?1,?2,'12345678901234567','discord','Unknown',?3,?4,3,?5,0,0,?6)", rusqlite::params![id,bundle,ext,id.to_string().repeat(64),name,is_test]).unwrap();
+            }
+        }
+        let response = bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = pair_json(response).await;
+        let cards = body["cards"].as_array().unwrap();
+        assert_eq!(cards.len(), 4);
+        for (card, (id, design, submission, ext, file)) in cards.iter().zip([
+            (1, true, "bundle:5", "f3d", "x.f3d"),
+            (2, true, "bundle:5", "sldprt", "x.SLDPRT"),
+            (3, false, "pair:3", "json", "K12g.convert.json"),
+            (4, false, "pair:4", "jpg", "x.jpg"),
+        ]) {
+            assert_eq!(card["pair"], id);
+            assert_eq!(card["design"], design);
+            assert_eq!(card["submission"], submission);
+            assert_eq!(card["ext"], ext);
+            assert_eq!(card["file"], file);
+            assert_eq!(card["has_step"], false);
+            assert_eq!(card["discord_user_id"], "12345678901234567");
+            assert_eq!(card["steps"], serde_json::json!({"received":true}));
+            assert!(card["url"].as_str().unwrap().contains("/s/"));
+        }
+    }
+
+    #[tokio::test]
     async fn progress_snapshot_agrees_with_step_attached_later() {
         let mut st = bot_state(Some("bot-secret"));
         Arc::get_mut(&mut st).unwrap().large_check_token = Some("worker-secret".into());
