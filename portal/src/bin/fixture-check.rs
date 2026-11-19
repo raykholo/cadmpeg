@@ -907,7 +907,9 @@ async fn analyze(config: &Config, cwd: &Path, file: &str) -> Result<Analysis> {
     // A STEP reference is re-written for measuring. Name the dialect: cadmpeg keeps the input's
     // own dialect for a same-format conversion and refuses one it cannot name (an AP242 header
     // it does not know reads as step:unknown). AP214 is what every native file is measured in.
-    let mut args = vec!["convert", file, "-o", "measure.step", "--allow-errors"];
+    // cadmpeg 0.6.12 writes the output when its check finds errors (it reports them), and has
+    // no --allow-errors flag any more; an older cadmpeg would refuse instead.
+    let mut args = vec!["convert", file, "-o", "measure.step"];
     if is_step(file) {
         args.extend(["--to", "step:ap214"]);
     }

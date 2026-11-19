@@ -303,13 +303,7 @@ pub fn decode(
         work,
         tools.timeout_secs,
         cadmpeg,
-        &[
-            "convert",
-            &format!("input.{ext}"),
-            "-o",
-            "out.step",
-            "--allow-errors",
-        ],
+        &["convert", &format!("input.{ext}"), "-o", "out.step"],
     );
     log.push_str("\n== cadmpeg convert\n");
     log.push_str(&conv);
