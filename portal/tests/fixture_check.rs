@@ -123,11 +123,12 @@ case "$2" in preview.step|reference.step) ;; *) exit 1;; esac
 [ "$SOLIDCRAFT_GPU" = cpu ] || exit 1
 [ "$HOME" = "$PWD" ] && [ "$TMPDIR" = "$PWD" ] || exit 1
 [ "$(ulimit -v)" = 2097152 ] || exit 1
-[ "$(ps -o ni= -p $$ | tr -d ' ')" = 10 ] || exit 1
+[ "$(ps -o ni= -p $$ | tr -d ' ')" = {priority} ] || exit 1
 if [ "$(cat "$2")" = render_fail ]; then echo SECRET/PATH >&2; exit 1; fi
 cp '{}/valid.png' preview.png
 "#,
-            root.display()
+            root.display(),
+            priority = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) }.max(10)
         ),
     )
     .unwrap();
