@@ -1,7 +1,10 @@
 name = "dutchman-portal"
 main = "src/worker.js"
 compatibility_date = "2026-11-01"
-routes = [{ pattern = "portal.dutchmancad.xyz", custom_domain = true }]
+routes = [
+  { pattern = "fixtures.dutchmancad.xyz", custom_domain = true },
+  { pattern = "portal.dutchmancad.xyz", custom_domain = true },
+]
 
 [[d1_databases]]
 binding = "DB"

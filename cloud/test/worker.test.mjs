@@ -26,7 +26,7 @@ test("register idempotent; cards without snapshots and token format", async (t) 
     await call("/api/progress/register", "POST", registration)
   ).json();
   assert.match(a.token, /^[A-Za-z0-9_-]{43}$/);
-  assert.equal(a.url, `https://portal.dutchmancad.xyz/s/${a.token}`);
+  assert.equal(a.url, `https://fixtures.dutchmancad.xyz/s/${a.token}`);
   assert.deepEqual(
     await (await call("/api/progress/register", "POST", registration)).json(),
     a,
@@ -187,6 +187,11 @@ test("private page privacy; bad tokens match unknown-path 404; original proxy fo
   for (const bad of ["bad", "z".repeat(43), "%FF", "foo/bar"]) {
     const r = await call("/s/" + bad);
     assert.equal(r.status, 404);
+    // Cards issued by the home portal keep working: the origin sees the original path.
+    assert.equal(
+      calls.at(-1).url,
+      "https://fixtures.tailb5574c.ts.net/s/" + new URL("https://x/s/" + bad).pathname.slice(3),
+    );
     assert.deepEqual([...r.headers], headers);
     assert.equal(await r.text(), text);
   }

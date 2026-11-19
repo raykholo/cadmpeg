@@ -2,7 +2,7 @@ import proxy from "../worker.js";
 import { bounded, iso, validateSnapshot, validateLinks } from "./validation.js";
 import { card, crossings } from "./progress.js";
 import { render } from "./render.js";
-const BASE = "https://portal.dutchmancad.xyz";
+const BASE = "https://fixtures.dutchmancad.xyz";
 const privacy = {
   "X-Robots-Tag": "noindex, nofollow",
   "Cache-Control": "private, no-store",
@@ -87,14 +87,9 @@ export default {
     const u = new URL(req.url),
       path = u.pathname;
     if (path.startsWith("/s/")) {
-      // Use the exact same origin 404 response as other unknown paths.
-      const missing = () =>
-        proxy.fetch(
-          new Request(new URL("/__progress_not_found__", req.url), {
-            method: "GET",
-            headers: req.headers,
-          }),
-        );
+      // Tokens the cloud does not hold go to the home portal unchanged: it
+      // still serves cards issued before the move, and 404s everything else.
+      const missing = () => proxy.fetch(req);
       const t = path.slice(3);
       if (req.method !== "GET" || !/^[A-Za-z0-9_-]{43}$/.test(t))
         return missing();

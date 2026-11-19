@@ -1,7 +1,7 @@
 # Dutchman cloud progress
 
 The production `dutchman-portal` Worker serves private pair and project progress
-from D1 at `portal.dutchmancad.xyz`. It stores names, counts, feature summaries,
+from D1 at `fixtures.dutchmancad.xyz` (alias `portal.dutchmancad.xyz`). It stores names, counts, feature summaries,
 and public issue links, never CAD files. Every other path uses the original
 Tailscale Funnel proxy in `worker.js`, including its header forwarding and
 redirect rewriting. `src/worker.js` is the deployed entry point; Wrangler bundles
@@ -27,16 +27,16 @@ URL. The renderer escapes all data, uses system fonts and Dutchman colors, and
 supports phone widths and the system light/dark preference. Previews stay home;
 no image bytes are pushed to D1.
 
-Unknown private tokens use the origin's ordinary unknown-path response through
-the existing proxy. This keeps the public 404 response consistent without
-redirecting through the home portal's `/s/` route.
+A `/s/` token the cloud does not hold is passed to the home portal unchanged, so
+cards issued there before the move keep working and every other token gets the
+origin's ordinary 404.
 
 ## Tests
 
 Node 22 with `node:sqlite` is required. No dependencies or Rust builds are needed:
 
 ```sh
-cd ~/Documents/GitHub/portal-cloud/cloud
+cd <checkout>/cloud
 npm test
 ```
 
@@ -45,28 +45,30 @@ D1 methods used by the Worker. Production data is not checked into this tree.
 
 ## Deploy
 
-Run these commands from the worktree. Wrangler must already be installed and the
+Run these commands on aurora, which holds the API token and both progress secrets. The
 API token file must authorize this Worker, its custom domain, and D1. The command
-below assumes that token is stored at `~/.secrets/cloudflare-api-token`; substitute
-the actual file path if different. Never print or paste secret values into shell
+below uses aurora's `~/.secrets/cloudflare-dutchman-token`, the token that already
+deploys this Worker. It must also carry D1 edit permission; if `d1 create` answers
+with an authentication error, the token needs that permission added first. Never print or paste secret values into shell
 history; leave shell tracing disabled.
 
 ```sh
-cd ~/Documents/GitHub/portal-cloud/cloud
+cd <checkout>/cloud
 set +x
-export CLOUDFLARE_API_TOKEN="$(cat ~/.secrets/cloudflare-api-token)"
-wrangler d1 create dutchman-progress
+export CLOUDFLARE_API_TOKEN="$(cat ~/.secrets/cloudflare-dutchman-token)"
+npx --yes wrangler@4 d1 create dutchman-progress
 ${EDITOR:-vi} wrangler.toml
-wrangler d1 migrations apply dutchman-progress --remote
-wrangler secret put PUSH_SECRET < ~/.secrets/dutchman-progress-push
-wrangler secret put READ_SECRET < ~/.secrets/dutchman-progress-read
-wrangler deploy
+npx --yes wrangler@4 d1 migrations apply dutchman-progress --remote
+npx --yes wrangler@4 secret put PUSH_SECRET < ~/.secrets/dutchman-progress-push
+npx --yes wrangler@4 secret put READ_SECRET < ~/.secrets/dutchman-progress-read
+npx --yes wrangler@4 deploy
 unset CLOUDFLARE_API_TOKEN
 ```
 
 In the editor, replace `REPLACE_WITH_ID` with the database ID printed by
 `wrangler d1 create dutchman-progress`, then save and close. The configuration
 uses the existing custom domain and compatibility date from `meta.json`.
-Deploy the Worker before rolling out the home portal redirect. Do not deploy
+Both custom domains are listed in `wrangler.toml`; a deploy that lists only one
+detaches the other. Do not deploy
 `cloud/worker.js` directly: that file preserves the original proxy and is imported
 by the new entry point.
