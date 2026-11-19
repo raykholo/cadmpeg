@@ -26,6 +26,21 @@ function grouped(old, features, status) {
       .join(", "),
   ];
 }
+// Producer's placed count includes assumed positions; only the remainder is confirmed.
+export function placements(s) {
+  const p = s?.steps.placements;
+  return p
+    ? { confirmed: p.placed - p.assumed, assumed: p.assumed, total: p.total }
+    : null;
+}
+export function placementDone(s) {
+  const p = placements(s);
+  return (
+    !!p &&
+    p.confirmed === p.total &&
+    (p.assumed === 0 || s.steps.step_match.status === "verified")
+  );
+}
 export function changes(kind, old, s) {
   if (kind === "project")
     return s.models.flatMap((m) => {
@@ -53,14 +68,14 @@ export function changes(kind, old, s) {
     old?.steps.step_match.status !== "verified"
   )
     out.push("Shape now matches your STEP");
-  const p = s.steps.placements,
-    o = old?.steps.placements;
+  const p = placements(s),
+    o = placements(old);
   if (
     p?.total > 0 &&
-    p.placed === p.total &&
-    !(o?.placed === o?.total && o?.total === p.total)
+    placementDone(s) &&
+    !(placementDone(old) && o.total === p.total)
   )
-    out.push(`All ${p.total} parts placed`);
+    out.push(`All ${p.total} parts confirmed in place`);
   if (
     s.dutchman.released &&
     !(old?.dutchman.released && old.dutchman.version === s.dutchman.version)
@@ -85,11 +100,7 @@ export function milestones(kind, s) {
     );
   const out = [];
   if (s.steps.step_match.status === "verified") out.push("shape");
-  if (
-    s.steps.placements &&
-    s.steps.placements.placed === s.steps.placements.total
-  )
-    out.push("placed");
+  if (placementDone(s)) out.push("placed");
   out.push(
     ...thresholds(
       s.steps.history.rebuilt,
@@ -172,9 +183,7 @@ export function card(reg, history) {
           received: true,
           opens: s.steps.opens.ok,
           step_match: s.steps.step_match.status,
-          placed: s.steps.placements
-            ? [s.steps.placements.placed, s.steps.placements.total]
-            : null,
+          placements: placements(s),
           history: [s.steps.history.rebuilt, s.steps.history.total],
           released: s.dutchman.released ? s.dutchman.version : null,
         }

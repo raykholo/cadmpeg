@@ -153,6 +153,11 @@ export function validateSnapshot(kind, s) {
         "assumed",
       ]);
     }
+    if (
+      s.steps.placements &&
+      s.steps.placements.assumed > s.steps.placements.placed
+    )
+      throw Error("steps.placements.assumed: exceeds placed");
     obj(s.steps.history, "steps.history", ["mapped", "rebuilt", "total"]);
     counts(s.steps.history, "steps.history", ["mapped", "rebuilt", "total"]);
     features(s.features, "features");

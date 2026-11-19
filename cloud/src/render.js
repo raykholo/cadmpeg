@@ -1,4 +1,4 @@
-import { changes, label } from "./progress.js";
+import { changes, label, placements, placementDone } from "./progress.js";
 export const esc = (x) =>
   String(x ?? "").replace(
     /[&<>"']/g,
@@ -26,8 +26,8 @@ export function render(reg, history, links) {
     body += `<h2>${esc(reg.file_name)}</h2><p>Received ${esc(reg.received)}</p>${reg.has_step ? `<p>STEP reference: ${esc(reg.step_name)}</p>` : ""}<ol><li>✅ Received</li>`;
     if (s) {
       const h = s.steps.history,
-        p = s.steps.placements;
-      body += `<li>${s.steps.opens.ok ? "✅" : "❌"} Opens in Dutchman</li><li>${s.steps.step_match.status === "verified" ? "✅" : "🟡"} Shape matches your STEP (${esc(s.steps.step_match.status)})</li>${p ? `<li>Every part placed: ${p.placed} of ${p.total}</li>` : ""}<li>Editable history ${h.rebuilt} of ${h.total}${bar(h.rebuilt, h.total)}</li><li>${s.dutchman.released ? `✅ In a released Dutchman (${esc(s.dutchman.version)})` : "🟡 In a released Dutchman — awaiting release"}</li></ol>${features(s.features, links)}`;
+        p = placements(s);
+      body += `<li>${s.steps.opens.ok ? "✅" : "❌"} Opens in Dutchman</li><li>${s.steps.step_match.status === "verified" ? "✅" : "🟡"} Shape matches your STEP (${esc(s.steps.step_match.status)})</li>${p ? `<li>${placementDone(s) && p.assumed === 0 ? "✅" : "🟡"} ${p.confirmed} of ${p.total} parts confirmed in place, ${p.assumed} assumed</li>` : ""}<li>Editable history ${h.rebuilt} of ${h.total}${bar(h.rebuilt, h.total)}</li><li>${s.dutchman.released ? `✅ In a released Dutchman (${esc(s.dutchman.version)})` : "🟡 In a released Dutchman — awaiting release"}</li></ol>${features(s.features, links)}`;
     } else
       body += `<li>Opens in Dutchman — awaiting measurement</li><li>Shape matches your STEP — awaiting measurement</li><li>Editable history — awaiting measurement<progress value="0" max="1" aria-label="Editable history awaiting measurement"></progress></li><li>In a released Dutchman — awaiting measurement</li></ol>`;
   } else if (s)

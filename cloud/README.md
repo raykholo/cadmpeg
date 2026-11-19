@@ -16,6 +16,11 @@ milestone event writes share a transaction and retry on concurrent changes.
 
 Validation, changes, milestones, card projections, and HTML rendering are pure
 modules. Pair validation follows the home portal's closed schemas and bounds.
+Cloud cards expose `steps.placements` as `{confirmed, assumed, total}`: confirmed
+is the producer's placed count minus assumed positions. Assumed positions stay
+in progress and never count as confirmed placements or trigger a completed
+placement change line.
+
 Project validation follows the RailCore producer: repeated feature ordinals are
 allowed, unmeasured body counts are both null, and unlinked blockers use an empty
 URL. The renderer escapes all data, uses system fonts and Dutchman colors, and

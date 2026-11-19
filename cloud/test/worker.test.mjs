@@ -256,3 +256,50 @@ test("canonical duplicate snapshots, independent viewer tokens, and project priv
   assert.equal(page.status, 200);
   assert.match(await page.text(), /<section><h2>Synthetic<\/h2>/);
 });
+
+test("cards and events exclude assumed positions until all placements are confirmed", async (t) => {
+  const { call } = setup(t);
+  const reg = await (
+    await call("/api/progress/register", "POST", registration)
+  ).json();
+  const s = pair();
+  s.steps.placements = { placed: 29, total: 29, assumed: 21 };
+  assert.equal(
+    (
+      await call(
+        "/api/progress/snapshot",
+        "POST",
+        { kind: "pair", pair: 297, snapshot: s },
+        "push",
+      )
+    ).status,
+    204,
+  );
+  let result = await (await call("/api/progress/cards")).json();
+  assert.deepEqual(result.cards[0].steps.placements, {
+    confirmed: 8,
+    assumed: 21,
+    total: 29,
+  });
+  assert.ok(!result.cards[0].milestones.includes("placed"));
+  assert.ok(!result.events.some((e) => e.milestone === "placed"));
+  const page = await call("/s/" + reg.token);
+  assert.match(
+    await page.text(),
+    /🟡 8 of 29 parts confirmed in place, 21 assumed/,
+  );
+  s.steps.placements.assumed = 0;
+  await call(
+    "/api/progress/snapshot",
+    "POST",
+    { kind: "pair", pair: 297, snapshot: s },
+    "push",
+  );
+  result = await (await call("/api/progress/cards")).json();
+  assert.deepEqual(result.cards[0].steps.placements, {
+    confirmed: 29,
+    assumed: 0,
+    total: 29,
+  });
+  assert.equal(result.events.filter((e) => e.milestone === "placed").length, 1);
+});

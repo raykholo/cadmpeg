@@ -111,3 +111,30 @@ test("pair rename preserves identity; project special model names and exact thre
   const html = render({ kind: "project", title: "Synthetic" }, [p], {});
   assert.equal((html.match(/<section>/g) || []).length, 2);
 });
+
+test("29 placed including 21 assumed gives 8 confirmed and no placed milestone", () => {
+  const s = pair();
+  s.steps.placements = { placed: 29, total: 29, assumed: 21 };
+  validateSnapshot("pair", s);
+  assert.ok(!milestones("pair", s).includes("placed"));
+  assert.ok(!changes("pair", null, s).some((line) => /All 29/.test(line)));
+  let html = render(registration, [s], {});
+  assert.match(html, /🟡 8 of 29 parts confirmed in place, 21 assumed/);
+  s.steps.step_match.status = "verified";
+  assert.ok(!milestones("pair", s).includes("placed"));
+  html = render(registration, [s], {});
+  assert.match(html, /🟡 8 of 29 parts confirmed in place, 21 assumed/);
+  const done = structuredClone(s);
+  done.steps.placements.assumed = 0;
+  assert.ok(milestones("pair", done).includes("placed"));
+  assert.ok(
+    changes("pair", s, done).includes("All 29 parts confirmed in place"),
+  );
+  assert.match(
+    render(registration, [done], {}),
+    /✅ 29 of 29 parts confirmed in place, 0 assumed/,
+  );
+  done.steps.placements.placed = 1;
+  done.steps.placements.assumed = 2;
+  assert.throws(() => validateSnapshot("pair", done), /placements.assumed/);
+});
