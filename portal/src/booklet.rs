@@ -113,7 +113,8 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
     for c in drawing.captures_iter(src) {
         b.drawings.insert(
             c[1].to_string(),
-            c[0].replace("https://fixtures.dutchmancad.xyz/drawings/", "/drawings/"),
+            c[0].replace("https://portal.dutchmancad.xyz/drawings/", "/drawings/")
+                .replace("https://fixtures.dutchmancad.xyz/drawings/", "/drawings/"),
         );
     }
     let clean = drawing.replace_all(src, "");
@@ -327,7 +328,7 @@ mod tests {
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.54");
+        assert_eq!(b.version, "1.55");
         assert_eq!(b.date, "2026-11-19");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));

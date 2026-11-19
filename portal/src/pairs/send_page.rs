@@ -173,7 +173,13 @@ fn received_html(items: &[Received]) -> String {
         let progress = item
             .progress_token
             .as_deref()
-            .map(|token| format!("<a href=\"/s/{}\">View progress</a>", esc(token)))
+            .map(|token| {
+                format!(
+                    "<a href=\"{}/s/{}\">View progress</a>",
+                    esc(&crate::progress_base_url()),
+                    esc(token)
+                )
+            })
             .unwrap_or_default();
         html.push_str(&format!(
             "<li><strong>{}</strong><span class=\"received-meta\">{program}{} · {} · <span data-consent=\"{}\">{consent}</span></span>{left_out}{progress}<div class=\"received-status\">{}</div></li>",

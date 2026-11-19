@@ -1,7 +1,7 @@
 # Dutchman cloud progress
 
 The production `dutchman-portal` Worker serves private pair and project progress
-from D1 at `fixtures.dutchmancad.xyz` (alias `portal.dutchmancad.xyz`). It stores names, counts, feature summaries,
+from D1 at `portal.dutchmancad.xyz` (alias `portal.dutchmancad.xyz`). It stores names, counts, feature summaries,
 and public issue links, never CAD files. Every other path uses the original
 Tailscale Funnel proxy in `worker.js`, including its header forwarding and
 redirect rewriting. `src/worker.js` is the deployed entry point; Wrangler bundles

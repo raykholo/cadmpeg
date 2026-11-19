@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.55 — 2026-11-19
+- Links only: the portal and reference drawings are at portal.dutchmancad.xyz, and progress pages at progress.dutchmancad.xyz. Old fixtures.dutchmancad.xyz links keep working.
+
 ## v1.54 — 2026-11-19
 - SolidWorks wording only, same geometry: P02 says how to make a Z axis and to write which quarter P02b removes; P04d and e are made by deleting the fillet and adding a Variable Size fillet; P05d swaps the two distances because there is no Flip, and the chamfer type is named; P14 allows a volume up to about 299.5; S01 says where to set thickness, K-factor, and bend radius, and that round relief 4 and gap 0.5 are not available; S02e gets a picture map and S02i is skipped; A06 says which side a and b are; A07 and A08 start with Save As, and A08 says how to make the configuration.
 - Revisions bumped (wording): P02 r4, P04 r5, P05 r4, P14 r2, S01 r2, S02 r6, A06 r2, A07 r2, A08 r2.
