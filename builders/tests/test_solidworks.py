@@ -1,0 +1,283 @@
+"""Run with TMPDIR set to this lane's scratch directory; no CAD or pywin32 needed."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from builders.gen.emit_solidworks import emit, SUPPORTED_OPS, _designs
+from builders.mock.solidworks_com import Application, Body, Edge, Face, Document, install_pywin32, prepare_topology
+
+
+def source_spec():
+    real = ROOT / 'builders/spec/recipes/solidworks.json'
+    return json.loads((real if real.exists() else Path(__file__).with_name('fixtures_solidworks_sample.json')).read_text())
+
+
+def runtime(spec):
+    artifacts = emit(spec)
+    scope = {'__name__': 'solidworks_under_test'}
+    text = artifacts['builders/dist/solidworks/build_solidworks.py']
+    compile(text, '<generated SolidWorks Python>', 'exec')
+    exec(text, scope)
+    return scope, artifacts
+
+
+def lint_vba(text):
+    """VBA-aware block lint (VB.NET's vbnc cannot compile COM VBA modules)."""
+    if 'Option Explicit' not in text:
+        raise AssertionError('Option Explicit missing')
+    if '\t' in text:
+        raise AssertionError('tabs in generated macro')
+    stack = []
+    procedure = []
+    continuation = ''
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("'"):
+            continue
+        # Ignore strings and comments when recognizing syntax.
+        clean = re.sub(r'"(?:[^"]|"")*"', '""', line)
+        clean = clean.split("'", 1)[0].strip()
+        continuation += ' ' + clean.rstrip('_').strip()
+        if clean.endswith('_'):
+            continue
+        clean, continuation = continuation.strip(), ''
+        lower = clean.lower()
+        if re.match(r'(public |private )?(sub|function) ', lower):
+            stack.append('function' if 'function ' in lower else 'sub')
+            procedure = []
+        if stack:
+            procedure.append(clean)
+        closing = {'end sub':'sub', 'end function':'function', 'end if':'if',
+                   'end select':'select', 'end with':'with'}
+        token = closing.get(lower)
+        if lower.startswith('next'):
+            token = 'for'
+        if lower.startswith('loop'):
+            token = 'do'
+        if token:
+            if not stack or stack.pop() != token:
+                raise AssertionError('unbalanced VBA at line %d: %s' % (number, raw))
+            if token in ('sub', 'function'):
+                joined = '\n'.join(procedure)
+                for declaration in re.findall(r'(?im)^dim (.+)', joined):
+                    for name in re.findall(r'(?:^|,)\s*(\w+)\s+as\b', declaration, re.I):
+                        if len(re.findall(r'\b' + name + r'\b', joined, re.I)) < 2:
+                            raise AssertionError('unused Dim ' + name)
+        elif re.match(r'if .+ then$', lower):
+            stack.append('if')
+        elif lower.startswith('for '):
+            stack.append('for')
+        elif lower.startswith('do ') or lower == 'do':
+            stack.append('do')
+        elif lower.startswith('select case '):
+            stack.append('select')
+        elif lower.startswith('with '):
+            stack.append('with')
+    if stack or continuation:
+        raise AssertionError('unclosed VBA blocks: ' + repr(stack))
+
+
+class SolidWorksTests(unittest.TestCase):
+    def setUp(self):
+        self.assertTrue(os.environ.get('TMPDIR'), 'set lane TMPDIR before tests')
+        self.temp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.temp.cleanup)
+        self.modules = patch.dict(sys.modules, install_pywin32())
+        self.modules.start()
+        self.addCleanup(self.modules.stop)
+
+    def run_mock(self, spec=None, app=None):
+        scope, artifacts = runtime(spec or source_spec())
+        app = app or Application()
+        prepare_topology(scope, app)
+        rows = scope['run'](app, self.temp.name)
+        return scope, artifacts, app, rows
+
+    def test_every_recipe_and_twin_call_sequence(self):
+        scope, artifacts, app, rows = self.run_mock()
+        self.assertEqual([d['id'] for d in scope['DESIGNS']], [r['id'] for r in rows])
+        cursor = 0
+        for design, row in zip(scope['DESIGNS'], rows):
+            with self.subTest(design=design['id']):
+                try:
+                    scope['preflight'](design)
+                except scope['NotScripted']:
+                    self.assertEqual(row['status'], 'not_scripted', row)
+                    self.assertTrue(row['error'])
+                    self.assertEqual(row['files'], [])
+                    continue
+                self.assertEqual(row['status'], 'ok', row)
+                while app.calls[cursor][0] != 'NewDocument':
+                    cursor += 1
+                end = next(i for i in range(cursor, len(app.calls)) if app.calls[i][0] == 'CloseDoc')
+                calls = app.calls[cursor:end]
+                cursor = end + 1
+                is_assembly = any(o['kind'] == 'assembly' for o in design['ops'])
+                feature_names = {'extrude':'FeatureExtrusion2', 'revolve':'FeatureRevolve2',
+                    'fillet':'FeatureFillet3', 'chamfer':'InsertFeatureChamfer', 'shell':'InsertFeatureShell',
+                    'loft':'InsertProtrusionBlend2', 'sweep':'InsertProtrusionSwept4',
+                    'hole':'HoleWizard5', 'fillet_variable':'FeatureFillet3',
+                    'pattern_rect':'FeatureLinearPattern3', 'pattern_circ':'FeatureCircularPattern4',
+                    'app_specific':'InsertMirrorFeature', 'assembly':'AddComponent5'}
+                expected = []
+                feature_names_set = set(feature_names.values()) | {'FeatureCut3', 'AddMate5', 'MaterialPropertyValues'}
+                feature_ops = []
+                for op in design['ops']:
+                    kind = op['kind']
+                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] == 'sketch3d'):
+                        continue
+                    name = feature_names[kind]
+                    if kind == 'app_specific' and op['op'] == 'appearance':
+                        name = 'MaterialPropertyValues'
+                    if kind == 'assembly':
+                        if 'constraint' in op:
+                            if op['constraint']['type'] == 'insert':
+                                expected.append('AddMate5')
+                                feature_ops.append(op)
+                            name = 'AddMate5'
+                        elif 'pattern' in op:
+                            name = 'FeatureLinearPattern3'
+                        elif 'insert' not in op:
+                            continue
+                    feature_ops.append(op)
+                    if kind == 'extrude' and scope['operation'](op) == 'cut':
+                        name = 'FeatureCut3'
+                    expected.append(name)
+                self.assertEqual([c[0] for c in calls if c[0] in feature_names_set], expected)
+                for op, call in zip(feature_ops, [c for c in calls if c[0] in feature_names_set]):
+                    if op['kind'] == 'extrude':
+                        self.assertAlmostEqual(call[6], op['distance']*.001)
+                    elif op['kind'] == 'fillet':
+                        self.assertAlmostEqual(call[2], op['r']*.001)
+                    elif op['kind'] == 'shell':
+                        self.assertAlmostEqual(call[1], op['thickness']*.001)
+                    elif op['kind'] == 'chamfer':
+                        self.assertAlmostEqual(call[6 if op['mode'] == 'two_distances' else 3], op['d1']*.001)
+                        self.assertEqual(call[1],4 | (1 if op.get('flip') else 0))
+                    elif op['kind'] == 'revolve':
+                        self.assertAlmostEqual(call[9],op.get('angle',360)*3.141592653589793/180)
+                saves = [i for i,c in enumerate(calls) if c[0] == 'SaveAs']
+                self.assertEqual([calls[i][1] for i in saves], [design['id']+('.sldasm' if is_assembly else '.sldprt'), design['id']+'.step'])
+                start = 0
+                for save in saves:
+                    before = calls[start:save]
+                    self.assertEqual([c[1:] for c in before if c[0] == 'SummaryInfo'], [(2,''),(4,''),(5,'')])
+                    self.assertEqual([(c[1],c[2],c[4]) for c in before if c[0]=='Add3'],
+                        [(config,name,'') for config in ('','Default') for name in ('Author','Company','DrawnBy','CheckedBy')])
+                    start = save+1
+                if not is_assembly:
+                    self.assertTrue(any(c[0]=='DimensionValue' for c in calls))
+        self.assertEqual(app.preferences[78],203)
+        self.assertEqual(app.calls[0], ('RevisionNumber',))
+        archive = next(Path(self.temp.name).glob('*.zip'))
+        self.assertEqual(archive.name, 'SolidWorks-2018-5-0.zip')
+        with zipfile.ZipFile(archive) as bundle:
+            names = bundle.namelist()
+            for row in rows:
+                self.assertEqual(row['version'], '2018')
+                self.assertEqual(row['build'], '5-0')
+                for name in row['files']:
+                    self.assertIn('SolidWorks-2018-5-0/'+name,names)
+            stored = json.loads(bundle.read('SolidWorks-2018-5-0/results.json'))
+            self.assertEqual(stored, rows)
+            self.assertEqual(len(names),1+sum(len(r['files']) for r in rows))
+        self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))
+
+    def test_samples_are_still_executable(self):
+        spec=json.loads(Path(__file__).with_name('fixtures_solidworks_sample.json').read_text())
+        from builders.gen.core import validate_spec
+        validate_spec(spec)
+        _,_,_,rows=self.run_mock(spec)
+        self.assertEqual([r['status'] for r in rows],['ok','ok','ok','not_scripted'])
+
+    def test_vba_structure_and_tools(self):
+        _, artifacts = runtime(source_spec())
+        lint_vba(artifacts['builders/dist/solidworks/FixtureBuilder.bas'])
+        # vbnc compiles VB.NET, not VBA; record availability without claiming compilation.
+        self.assertIsInstance(bool(shutil.which('vbnc') and shutil.which('mono')),bool)
+
+    def test_lint_rejects_bad_blocks_and_unused_declarations(self):
+        for bad in ('Option Explicit\nSub main()\nIf True Then\nEnd Sub',
+                    'Option Explicit\nSub main()\nDim abandoned As Long\nEnd Sub'):
+            with self.assertRaises(AssertionError):
+                lint_vba(bad)
+
+    def test_selector_zero_and_ambiguous_matches_fail(self):
+        scope,_=runtime(source_spec()); app=Application(); doc=Document(app)
+        query={'edge':{'through':[0,0,0],'dir':'X'}}
+        for bodies,count in (([],0),([Body([Edge(app),Edge(app)])],2)):
+            app.bodies=bodies
+            with self.assertRaisesRegex(RuntimeError,'matched %d entities'%count):
+                scope['resolve'](doc,query)
+        app.bodies=[Body([Edge(app)])]
+        self.assertIs(scope['resolve'](doc,query),app.bodies[0].edges[0])
+        app.bodies=[Body([Edge(app,(1.0001e-7,0,0))])]
+        with self.assertRaisesRegex(RuntimeError,'matched 0'):
+            scope['resolve'](doc,query)
+
+    def test_unsupported_preflight_no_document_and_old_version(self):
+        spec=json.loads(Path(__file__).with_name('fixtures_solidworks_sample.json').read_text())
+        _,_,app,rows=self.run_mock(spec,Application('25.0.0'))
+        self.assertTrue(all(r['status']=='not_scripted' for r in rows))
+        self.assertFalse(any(c[0]=='NewDocument' for c in app.calls))
+
+    def test_save_failure_report_and_preference_restore(self):
+        spec=json.loads(Path(__file__).with_name('fixtures_solidworks_sample.json').read_text())
+        app=Application(); app.save_error=32
+        _,_,app,rows=self.run_mock(spec,app)
+        self.assertTrue(all(r['status']=='failed' for r in rows[:3]))
+        self.assertEqual(rows[0]['error'],'SolidWorks SaveAs error 32')
+        self.assertEqual(app.preferences[78],203)
+        with zipfile.ZipFile(next(Path(self.temp.name).glob('*.zip'))) as bundle:
+            self.assertEqual(len(bundle.namelist()),1)
+        self.assertEqual(list(Path(self.temp.name).rglob('*.sldprt')),[])
+
+    def test_privacy_failure_prevents_save(self):
+        spec=json.loads(Path(__file__).with_name('fixtures_solidworks_sample.json').read_text())
+        app=Application(); app.property_error=1
+        _,_,app,rows=self.run_mock(spec,app)
+        self.assertFalse(any(c[0]=='SaveAs' for c in app.calls))
+        self.assertTrue(all(r['status']=='failed' for r in rows[:3]))
+        self.assertEqual(rows[0]['error'],'custom property blanking failed: Author')
+
+    def test_unsupported_operations_each_have_reasons(self):
+        scope,_=runtime(source_spec())
+        for kind in ('hole','fillet_variable','pattern_rect','pattern_circ','thread',
+                     'sheetmetal','assembly','drawing','app_specific'):
+            with self.subTest(kind=kind):
+                with self.assertRaisesRegex(scope['NotScripted'],kind):
+                    scope['preflight']({'id':'unsupported','scripted':True,'ops':[{'kind':kind}]})
+
+    def test_error_privacy_and_face_ambiguity(self):
+        scope,_=runtime(source_spec())
+        self.assertEqual(scope['safe_error'](RuntimeError('failed C:\\Users\\private\\part.sldprt')), 'failed <path>')
+        app=Application();doc=Document(app)
+        selector={'face':{'contains':[0,0,0],'normal':'+Z'}}
+        for faces in ([Face(app,normal=(0,1,0))],[Face(app),Face(app)]):
+            app.bodies=[Body(faces=faces)]
+            with self.assertRaises(RuntimeError):scope['resolve'](doc,selector)
+
+    def test_generated_artifact_scope_and_determinism(self):
+        _,a=runtime(source_spec()); _,b=runtime(source_spec())
+        self.assertEqual(a,b)
+        self.assertEqual(len(a),2)
+        for key in a:self.assertTrue(key.startswith('builders/dist/solidworks/'))
+
+    def test_inheritance_and_replacement(self):
+        designs=_designs(source_spec()); byid={d['id']:d for d in designs}
+        if 'P04d' in byid:
+            self.assertEqual([o['kind'] for o in byid['P04d']['ops']],['sketch','extrude','fillet_variable'])
+            self.assertEqual(byid['P01b']['ops'][1]['distance'],12)
+
+
+if __name__ == '__main__':
+    unittest.main()

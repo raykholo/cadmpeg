@@ -1,0 +1,28 @@
+# Run the Fixture Builder in Inventor
+
+For volunteers with Inventor 2018 or newer on Windows. You do not need to write code. The builder makes the supported booklet recipes with real Inventor features, then saves native files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
+
+## Download and run
+
+Save and close your own work first. Start Inventor with the default metric templates available. Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave Inventor alone while it runs.
+
+Choose one route:
+
+- **Inside Inventor:** download [build_inventor.vb](https://fixtures.dutchmancad.xyz/builders/inventor/build_inventor.vb) and open it in a text editor. Open a new, empty metric part. Click **Manage > iLogic > iLogic Browser > Rules > Add rule**, name it `Fixture Builder`, and paste the downloaded rule text into the editor. iLogic accepts pasted rule text from any text file; `.vb` is the download extension. Click **Save & Run**. Use the builder's output-folder prompt when shown.
+- **With Python:** download [build_inventor.py](https://fixtures.dutchmancad.xyz/builders/inventor/build_inventor.py) and keep the filename `build_inventor.py`. You need Python 3 with **pywin32** installed (`python -m pip install pywin32`). Open Command Prompt in the folder containing the download and run `python build_inventor.py`. Keep Inventor open. This route puts the batch in a new `inventor-fixtures` folder beside the script; start in a fresh folder each time.
+
+Downloads come from **fixtures.dutchmancad.xyz/builders/**. Use the Inventor guide and builder files there.
+
+## What happens on your machine
+
+The builder makes a new output folder named for the app version and build, opens documents to make the fixtures, saves them, and closes the documents it created. It never changes or overwrites your existing files. Always choose a fresh location for each run so an earlier builder batch cannot be overwritten. It writes native files, `.step` copies, `results.json`, and one zip named for the Inventor version and build. Keep the matching native and STEP files together, including assembly parts.
+
+Open `results.json` in a text editor when it finishes. `ok` means that recipe was saved; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or a newer app. Partial batches help too. A saved file still needs the portal's checks.
+
+## Privacy and sending the zip
+
+Before saving, the builder blanks author, company, and related personal document properties where Inventor allows it. It keeps names, computer names, and personal paths out of its results. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
+
+Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “Inventor Fixture Builder” and give your Inventor version and build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
+
+Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharing link to **Dutchy in a DM**, with the same version and builder note. Keep your portal link private. Do not describe a scripted batch as made by hand or agree to a statement that does not describe your run.

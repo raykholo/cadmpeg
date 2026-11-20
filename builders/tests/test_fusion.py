@@ -1,0 +1,262 @@
+"""Run generated entry points with a recording Fusion API, without Fusion."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+emitter = load('emit_fusion', ROOT / 'builders/gen/emit_fusion.py')
+mock = load('fusion_api', ROOT / 'builders/mock/fusion_api.py')
+SAMPLE = Path(__file__).with_name('fixtures_fusion_sample.json')
+SPEC = ROOT / 'builders/spec/recipes/fusion.json'
+
+
+class FusionTests(unittest.TestCase):
+    def setUp(self):
+        if not os.environ.get('TMPDIR'):
+            raise RuntimeError('Set the Fusion lane TMPDIR before running tests')
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.tmp.cleanup)
+
+    def execute(self, spec, queue=False, fail=None):
+        outputs = emitter.emit(spec)
+        key = 'builders/dist/fusion/fixture_job.py' if queue else 'builders/dist/fusion/FixtureBuilder/FixtureBuilder.py'
+        api, app, design, log = mock.make_api()
+        design.exportManager.fail = fail
+        namespace = {'__name__': 'job' if queue else 'test', 'adsk': api, 'app': app,
+                     'FIXTURE_OUTPUT': self.tmp.name}
+        exec(compile(outputs[key], key, 'exec'), namespace)
+        if not queue:
+            namespace['main'](app, api)
+        folder = Path(self.tmp.name) / 'Fusion-2.0.12345-12345'
+        rows = json.loads((folder / 'results.json').read_text())
+        return namespace, rows, log, folder, design
+
+    def test_sample_every_variant(self):
+        spec = json.loads(SAMPLE.read_text())
+        _, rows, log, folder, _ = self.execute(spec)
+        self.assertEqual([r['id'] for r in rows], [r['id'] for r in emitter._recipes(spec)])
+        self.assertTrue(all(r['status'] == 'ok' for r in rows), rows)
+        self.assertEqual(sum(c[0] == 'close' for c in log), len(rows))
+        self.assertTrue(all(c == ('close', False) for c in log if c[0] == 'close'))
+        features = [c[1] for c in log if c[0] == 'feature']
+        self.assertEqual(features, ['extrude', 'extrude', 'revolve', 'revolve', 'extrude', 'hole',
+                                   'extrude', 'hole', 'extrude', 'fillet', 'extrude', 'fillet',
+                                   'extrude', 'chamfer', 'extrude', 'chamfer'])
+        self.assertIn(('extent', '12 mm', '+'), log)
+        self.assertIn(('angle', False, '270 deg'), log)
+        self.assertIn(('counterbore', '5 mm', '9 mm', '3 mm'), log)
+        self.assertIn(('variable_fillet', 1, '1 mm', '3 mm', True), log)
+        self.assertIn(('two_chamfer', 1, '1 mm', '2 mm', False, True), log)
+        self.assertIn(('angle_chamfer', 1, '2 mm', '30 deg', True, True), log)
+        for row in rows:
+            self.assertEqual(row['files'], [row['id']+'.f3d', row['id']+'.step'])
+            self.assertNotIn('PRIVATE', (folder / row['files'][1]).read_text())
+        with zipfile.ZipFile(folder.parent / (folder.name + '.zip')) as archive:
+            self.assertEqual(len(archive.namelist()), 2*len(rows)+1)
+        # Exports must occur in document lifetime and in native then STEP order.
+        groups = []
+        for call in log:
+            if call[0] == 'document':
+                groups.append([])
+            if call[0] in ('export', 'close'):
+                groups[-1].append(call[:2])
+        self.assertTrue(all(g == [('export', 'f3d'), ('export', 'step'), ('close', False)] for g in groups))
+
+    def test_actual_spec_every_recipe(self):
+        if not SPEC.exists():
+            self.skipTest('SPEC lane fusion.json has not arrived; sample suite covers supported operations')
+        spec = json.loads(SPEC.read_text())
+        ns, rows, log, _, _ = self.execute(spec)
+        self.assertEqual([r['id'] for r in rows], [r['id'] for r in emitter._recipes(spec)])
+        self.assertTrue(all(r['status'] in ('ok', 'not_scripted') for r in rows), rows)
+        self.assertTrue(all(r['error'] for r in rows if r['status'] == 'not_scripted'))
+        expected = set("""F01a F01b F02a F02b F03a F03b F03c F03d F04a F04b F04c F04d F04e
+            F05a F05b F06a F06b F10a F10b F10c F10d F10e F10f F10g F10h
+            F12a F12b F12c F12d F12e F12f F12g F12h F12i F12j F12k F12l
+            F15a F15b F15c F15d F15e F15f F16a F16b F16c F16d F16e F16f F16h
+            F17a F17b F17c F17d F17e F17f F17g F18a F18b F18c F18d F18e
+            F20a F20b F20c F22a F23a F24a F25a F25b F25c F25d F26a F27a F27b F27c
+            F28a F28b F35a F35b F35c F36a F36b""".split())
+        self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
+        self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
+        self.assertIn(('hole_depth', '6 mm', '118 deg'), log)
+        self.assertIn(('hole_to_face', 0, False), log)
+        self.assertIn(('variable_fillet', 1, '3 mm', '1 mm', True), log)
+        groups, current = [], None
+        for call in log:
+            if call[0] == 'document':
+                current = []
+                groups.append(current)
+            elif call[0] == 'feature':
+                current.append(call[1])
+        expected_groups = []
+        api_names = {'Extrude':'extrude','Revolve':'revolve','Hole':'hole','Fillet':'fillet',
+                     'Chamfer':'chamfer','Pattern_rect':'rectangularPattern','Pattern_circ':'circularPattern',
+                     'Thread':'thread','Shell':'shell','Joint':'joint','JointOrigin':'jointOrigin'}
+        def native_sequence(features):
+            result = []
+            for feature in features:
+                if feature['type'] == 'Component':
+                    result.extend(native_sequence(feature['recipe']['features']))
+                elif feature['type'] in api_names:
+                    result.append(api_names[feature['type']])
+            return result
+        for recipe, result in zip(emitter._recipes(spec), rows):
+            if result['status'] == 'ok':
+                expected_groups.append(native_sequence(ns['translate'](recipe['ops'])['features']))
+        self.assertEqual(groups, expected_groups)
+        # Compare our detached resolution with the SPEC lane's authoritative core.
+        core_path = ROOT / 'builders/gen/core.py'
+        if core_path.exists():
+            core = load('fixture_core_fusion_test', core_path)
+            ours = {r['id']:r['ops'] for r in emitter._recipes(spec)}
+            # core currently ignores variant base:null; schema.md explicitly allows
+            # this override. Test that override independently above and compare
+            # all other designs without changing another lane's implementation.
+            overrides = {r['id']+v for r in spec['recipes'] for v, data in r['variants'].items()
+                         if 'base' in data}
+            for r in core.iter_recipes(spec):
+                if r['id'] not in overrides:
+                    self.assertEqual(ours[r['id']], r['ops'], r['id'])
+
+    def test_distribution_matches_authoritative_spec(self):
+        if not SPEC.exists():
+            self.skipTest('SPEC lane fusion.json has not arrived')
+        for path, source in emitter.emit(json.loads(SPEC.read_text())).items():
+            self.assertEqual((ROOT / path).read_text(), source, path)
+
+
+    def test_queue_globals(self):
+        spec = json.loads(SAMPLE.read_text())
+        spec['recipes'] = spec['recipes'][:1]
+        _, rows, _, _, design = self.execute(spec, queue=True)
+        self.assertEqual(rows[0]['status'], 'ok')
+        self.assertEqual(design.rootComponent.description, '')
+
+    def test_failed_export_closes_and_removes_partial_files(self):
+        spec = json.loads(SAMPLE.read_text())
+        spec['recipes'] = spec['recipes'][:1]
+        _, rows, log, folder, _ = self.execute(spec, fail='step')
+        self.assertTrue(all(row['status'] == 'failed' for row in rows))
+        self.assertEqual(rows[0]['error'], 'STEP export failed')
+        self.assertFalse(list(folder.glob('*.f3d')))
+        self.assertEqual(log[-1], ('close', False))
+
+    def test_unsupported_never_opens_document(self):
+        spec = {'recipes': [dict(id='F99a', ops=[{'type': 'sheetmetal'}])]}
+        _, rows, log, _, _ = self.execute(spec)
+        self.assertEqual(rows[0]['status'], 'not_scripted')
+        self.assertFalse(log)
+
+    def test_selector_zero_and_multiple_are_errors(self):
+        outputs = emitter.emit({'recipes': []})
+        ns = {'__name__': 'test'}
+        exec(outputs['builders/dist/fusion/fixture_job.py'], ns)
+        spec = json.loads(SAMPLE.read_text())
+        fillet = emitter._recipes(spec)[6]
+        for duplicate in (False, True):
+            api, _, design, _ = mock.make_api()
+            recipe = ns['translate'](fillet['ops'])
+            ns['build'](design, {'features':recipe['features'][:-1]}, api)
+            if duplicate:
+                edges = design.rootComponent.bRepBodies[0].edges
+                edges.append(edges[3])
+            else:
+                recipe['features'][-1]['edges'][0]['edge']['through'] = [123, 456, 789]
+            with self.assertRaisesRegex(RuntimeError, 'not unique'):
+                ns['build'](design, {'features':recipe['features'][-1:]}, api)
+
+    def test_scripts_compile(self):
+        for path, source in emitter.emit(json.loads(SAMPLE.read_text())).items():
+            if not path.endswith('.py'):
+                self.assertEqual(json.loads(source)['author'], '')
+                continue
+            compile(source, path, 'exec')
+            self.assertNotIn('saveAs(', source)
+            self.assertNotIn('currentUser', source.replace('# Remove editable descriptions; do not access currentUser or the data service.', ''))
+
+class FusionSafetyTests(unittest.TestCase):
+    def namespace(self):
+        ns = {'__name__': 'test'}
+        source = emitter.emit({'recipes': []})['builders/dist/fusion/fixture_job.py']
+        exec(compile(source, 'fixture_job.py', 'exec'), ns)
+        return ns
+
+    def test_unimplemented_semantics_are_rejected(self):
+        ns = self.namespace()
+        cases = [
+            {'type':'extrude','distance':10,'thin':True,'thickness':2},
+            {'type':'extrude','distance':10,'start':'from_object'},
+            {'type':'revolve','axis':'Z','angle':90,'extent':'unsupported'},
+            {'type':'fillet','edges':[],'r':2,'continuity':'G3'},
+            {'type':'sketch','plane':'YZ','entities':[{'type':'text','value':'A'}]},
+            {'type':'chamfer','edge':{'edge':{'through':[0,0,0],'dir':'X'}},
+             'd1':1,'ref_face':{'face':{'contains':[0,0,0],'normal':'+Z'}}},
+            {'type':'fillet_variable','edge':{'edge':{'through':[0,0,0],'dir':'Z'}},
+             'intermediate_points':[{'at':[0,0,5],'r':2}]},
+        ]
+        for op in cases:
+            with self.subTest(op=op), self.assertRaises(ns['NotScripted']):
+                ns['translate']([op])
+
+    def test_resolver_edits_delete_replace_and_variant_base(self):
+        spec = {'recipes': [dict(id='F01', base=None, variants={
+            'a': {'ops': [{'type':'sketch','name':'s'}, {'type':'extrude','distance':10}]},
+            'b': {'from':'a', 'edit':[{'name':'s','set':{'dims':True}},
+                                      {'index':1,'replace':{'type':'revolve'}}],
+                  'ops':[{'type':'fillet'}]},
+            'c': {'from':'b', 'edit':[{'index':1,'delete':True}]}}),
+            dict(id='F02', base='F01a', variants={
+                'a':{'ops':[]}, 'b':{'base':None,'ops':[{'type':'hole'}]}})]}
+        rows = {r['id']:r for r in emitter._recipes(spec)}
+        self.assertEqual([o['type'] for o in rows['F01c']['ops']], ['sketch','fillet'])
+        self.assertTrue(rows['F01b']['ops'][0]['dims'])
+        self.assertNotIn('dims', rows['F01a']['ops'][0])
+        self.assertEqual(rows['F02a']['ops'], rows['F01a']['ops'])
+        self.assertEqual(rows['F02b']['ops'], [{'type':'hole'}])
+
+    def test_cyclic_and_unsafe_identifiers_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'Cyclic'):
+            emitter.emit({'recipes':[dict(id='F01',variants={'a':{'from':'b'},'b':{'from':'a'}})]})
+        with self.assertRaisesRegex(ValueError, 'Unsafe'):
+            emitter.emit({'recipes':[dict(id='../bad',ops=[])]})
+
+    def test_standalone_run_imports_fusion(self):
+        api, app, _, _ = mock.make_api()
+        package = types.ModuleType('adsk')
+        package.core, package.fusion = api.core, api.fusion
+        ns = {'__name__':'test', 'FIXTURE_OUTPUT':os.environ['TMPDIR']}
+        source = emitter.emit({'recipes':[]})['builders/dist/fusion/FixtureBuilder/FixtureBuilder.py']
+        exec(source, ns)
+        calls = []
+        ns['main'] = lambda a, d: calls.append((a, d))
+        previous = {key:sys.modules.get(key) for key in ('adsk','adsk.core','adsk.fusion')}
+        try:
+            sys.modules.update({'adsk':package, 'adsk.core':api.core, 'adsk.fusion':api.fusion})
+            ns['run'](None)
+        finally:
+            for key, value in previous.items():
+                if value is None:
+                    sys.modules.pop(key, None)
+                else:
+                    sys.modules[key] = value
+        self.assertEqual(calls, [(app, package)])
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -27,4 +27,7 @@ check /og.png 200
 # The public fixture history scoreboard (published since 2026-11-20).
 check /scoreboard 200 "fixture history scoreboard"
 check /scoreboard/score.json 200 '"rows"'
+# Fixture Builder downloads (generated into builders/dist, synced by deploy.sh).
+check /builders/inventor/README.md 200 "Inventor"
+check /builders/solidworks/FixtureBuilder.bas 200 "Sub "
 exit $fail

@@ -1,0 +1,239 @@
+{
+  "app": "fusion",
+  "recipes": [
+    {
+      "id": "F01",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ]
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "distance": 12
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "F06",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    20,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    30,
+                    0,
+                    40
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "revolve",
+              "axis": "Z",
+              "angle": 360,
+              "op": "new"
+            }
+          ]
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "angle": 270
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "F04",
+      "base": "F01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "hole",
+              "at": [
+                0,
+                0,
+                10
+              ],
+              "hole_type": "simple",
+              "dia": 5,
+              "through_all": true
+            }
+          ]
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "hole_type": "counterbore",
+                "cb_dia": 9,
+                "cb_depth": 3
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "F03",
+      "base": "F01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      10,
+                      15,
+                      5
+                    ],
+                    "dir": "Z"
+                  }
+                }
+              ],
+              "r": 2
+            }
+          ]
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "fillet_variable",
+              "edge": {
+                "edge": {
+                  "through": [
+                    10,
+                    15,
+                    5
+                  ],
+                  "dir": "Z"
+                }
+              },
+              "r_start": {
+                "at": [
+                  10,
+                  15,
+                  0
+                ],
+                "r": 1
+              },
+              "r_end": {
+                "at": [
+                  10,
+                  15,
+                  10
+                ],
+                "r": 3
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "F25",
+      "base": "F01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    0,
+                    15,
+                    10
+                  ],
+                  "dir": "X"
+                }
+              },
+              "mode": "two_distances",
+              "d1": 1,
+              "d2": 2,
+              "flip": false
+            }
+          ]
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    0,
+                    15,
+                    10
+                  ],
+                  "dir": "X"
+                }
+              },
+              "mode": "distance_angle",
+              "d1": 2,
+              "angle": 30,
+              "flip": true
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

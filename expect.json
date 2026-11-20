@@ -5302,6 +5302,7 @@
   }
  },
  "revisions": {
+  "F17": [{"rev": 2, "booklet": "1.69", "kind": "wording", "what": "e: the thread on the hole uses Class 6H (an internal class); 6g is external and Fusion does not offer it on a hole.", "files": {"F17e": {"redo": "Only if your F17e used another class than 6H: set the hole thread to Class 6H."}}}],
   "F39": [
    {
     "rev": 2,

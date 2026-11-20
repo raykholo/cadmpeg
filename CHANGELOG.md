@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.69 — 2026-11-20
+- Added Fixture Builders as a scripted option for Inventor, SolidWorks, and Fusion, with one-page run guides and instructions for volunteers’ AI agents.
+- Fusion wording: F17e's thread on the hole uses Class 6H, an internal class (6g is external, and Fusion doesn't offer it on a hole). F17 is r2.
+
 ## v1.68 — 2026-11-20
 - Licence wording, same recipes: files you send stay private, and are CC0 1.0 only if you tick the public dedication (the booklet's dedication line is now marked optional). The booklet itself stays CC BY 4.0.
 

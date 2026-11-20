@@ -622,6 +622,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/cam-recipes.json", get(bulk::recipes))
         .route("/agents.txt", get(bulk::guide))
         .route("/drawings/{file}", get(reference_drawing))
+        .route("/builders/{app}/{file}", get(builder_file))
         .route(
             "/og.png",
             get(|| async {
@@ -731,6 +732,47 @@ fn booklet_link(st: &AppState) -> String {
 }
 
 /// Only reference PNGs and PDFs beside recipes.html are public.
+/// A Fixture Builder script volunteers download (generated into builders/dist/<app>/ and synced beside the booklet
+/// by deploy.sh). Only the three apps and plain file names with the builder file types; served as downloads.
+async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) -> R {
+    let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    if !matches!(app.as_str(), "inventor" | "solidworks" | "fusion")
+        || file.is_empty()
+        || file.len() > 120
+        || file.starts_with('.')
+        || !file
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        || !matches!(ext, "vb" | "bas" | "py" | "md" | "txt" | "json" | "zip")
+    {
+        return Err(not_found());
+    }
+    let path = st
+        .booklet_path
+        .parent()
+        .ok_or_else(not_found)?
+        .join("builders")
+        .join(&app)
+        .join(&file);
+    let bytes = std::fs::read(path).map_err(|_| not_found())?;
+    let content_type = match ext {
+        "json" => "application/json",
+        "zip" => "application/zip",
+        _ => "text/plain; charset=utf-8",
+    };
+    let disposition = format!("attachment; filename=\"{file}\"");
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type.to_string()),
+            (header::CACHE_CONTROL, "no-cache".to_string()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+            (header::CONTENT_DISPOSITION, disposition),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
 async fn reference_drawing(State(st): St, Path(file): Path<String>) -> R {
     let (id, ext) = file.rsplit_once('.').ok_or_else(not_found)?;
     if id.len() != 4
@@ -14120,7 +14162,7 @@ mod tests {
         assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
         for upload in &uploads {
             assert!(st.data_dir.join(&upload.stored_path).is_file());
-            assert_eq!(upload.booklet.as_deref(), Some("1.68"));
+            assert_eq!(upload.booklet.as_deref(), Some("1.69"));
             assert!(upload.rev.unwrap() >= 1);
             let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
             assert_eq!(outcome.verdict, Verdict::Unchecked);
@@ -15887,6 +15929,45 @@ esac
             db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn builder_scripts_are_downloads_confined_to_three_apps_and_script_types() {
+        let mut st = pair_state();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.booklet_path = state.data_dir.join("recipes.html");
+        std::fs::create_dir_all(state.data_dir.join("builders/inventor")).unwrap();
+        std::fs::write(st.data_dir.join("recipes.html"), "booklet").unwrap();
+        std::fs::write(
+            st.data_dir.join("builders/inventor/FixtureBuilder.vb"),
+            "Sub Main()",
+        )
+        .unwrap();
+        let response = owner_call(&st, "/builders/inventor/FixtureBuilder.vb", None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/plain; charset=utf-8"
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"FixtureBuilder.vb\""
+        );
+        for path in [
+            "/builders/other/FixtureBuilder.vb",
+            "/builders/inventor/missing.vb",
+            "/builders/inventor/FixtureBuilder.exe",
+            "/builders/inventor/.hidden.py",
+            "/builders/inventor/%2e%2e%2f%2e%2e%2frecipes.html",
+            "/builders/inventor/..%2frecipes.html",
+        ] {
+            assert_eq!(
+                owner_call(&st, path, None).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
     #[tokio::test]
