@@ -20,7 +20,7 @@
 # Public Worker origin, reached through Funnel on fixtures.<tailnet>.ts.net:443 (TLS ends in the
 # tailscale container). The public get the front page (exactly "/"), volunteers their own pages
 # (their link /v/<link>/..., which signs the browser in, then /me/...), the booklet PDF and the
-# preview card, and private progress pages (/s/<token>); everything else, /admin/ included,
+# preview card, private progress pages (/s/<token>), and the public scoreboard; everything else, /admin/ included,
 # is a 404 here. Admin is on :8443, tailnet only.
 # Any host name on this port (requests arrive as fixtures.<tailnet>.ts.net); only loopback listens.
 http://:{$FIXTURES_PUBLIC_PORT:8080} {
@@ -48,7 +48,7 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	request_body @other {
 		max_size 211MB
 	}
-	@public path / /v/* /u/* /me /me/* /s/* /booklet.pdf /agents.txt /cam-recipes.json /drawings/* /og.png
+	@public path / /v/* /u/* /me /me/* /s/* /booklet.pdf /agents.txt /cam-recipes.json /drawings/* /og.png /scoreboard /scoreboard/*
 	handle @public {
 		import portal
 	}
