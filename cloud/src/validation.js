@@ -204,16 +204,26 @@ export function validateSnapshot(kind, s) {
       obj(m.variants, `${p}.variants`, ["main", "stacked"], ["stacked"]);
       for (const [k, v] of Object.entries(m.variants)) {
         const q = `${p}.variants.${k}`;
-        obj(v, q, [
-          "mapped",
-          "total",
-          "rebuilt",
-          "bodies_ok",
-          "bodies_total",
-          "features",
-          "blockers",
-        ]);
+        const extra = ["placed", "placements", "parts_with_history", "parts_total", "headline", "note"];
+        obj(
+          v,
+          q,
+          ["mapped", "total", "rebuilt", "bodies_ok", "bodies_total", "features", "blockers", ...extra],
+          extra,
+        );
         counts(v, q, ["mapped", "total", "rebuilt"]);
+        // Optional, from the convert lead's report: placements, parts that carry a timeline, which
+        // number the card leads with, and a plain note. Each pair comes together or not at all.
+        for (const [a, b] of [["placed", "placements"], ["parts_with_history", "parts_total"]]) {
+          if ((a in v) !== (b in v)) throw Error(`${q}.${a in v ? b : a}: required with ${a in v ? a : b}`);
+          if (a in v) counts(v, q, [a, b], b);
+        }
+        if ("headline" in v) choice(v.headline, `${q}.headline`, ["history", "placements"]);
+        if (v.headline === "placements" && !("placed" in v)) throw Error(`${q}.placed: required for headline placements`);
+        if ("note" in v) {
+          str(v.note, `${q}.note`, true);
+          if (v.note.length > 300 || /[\n\r]/.test(v.note)) throw Error(`${q}.note: one line, at most 300 characters`);
+        }
         if (v.bodies_ok !== null || v.bodies_total !== null)
           counts(v, q, ["bodies_ok", "bodies_total"], "bodies_total");
         features(v.features, `${q}.features`, false);
