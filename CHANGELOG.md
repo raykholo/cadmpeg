@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.68 — 2026-11-20
+- Licence wording, same recipes: files you send stay private, and are CC0 1.0 only if you tick the public dedication (the booklet's dedication line is now marked optional). The booklet itself stays CC BY 4.0.
+
 ## v1.67 — 2026-11-20
 - SolidWorks wording, same geometry: P03b's counterbore says to tick Show custom sizing (Ø5 through, counterbore Ø9, depth 3), since a standard M5 counterbore makes the through hole 5.5. P03 is r4.
 

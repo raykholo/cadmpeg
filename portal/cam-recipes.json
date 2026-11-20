@@ -223,10 +223,64 @@
             "M01c__<post>.txt"
           ],
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
+        },
+        "M01d": {
+          "required": [
+            {
+              "one_of": [
+                "M01d.f3d",
+                "M01d.f3z"
+              ]
+            }
+          ],
+          "optional": [
+            "M01d__<post>.nc",
+            "M01d__<post>.tap",
+            "M01d__<post>.txt"
+          ],
+          "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
+        },
+        "M01e": {
+          "required": [
+            {
+              "one_of": [
+                "M01e.f3d",
+                "M01e.f3z"
+              ]
+            }
+          ],
+          "optional": [
+            "M01e__<post>.nc",
+            "M01e__<post>.tap",
+            "M01e__<post>.txt"
+          ],
+          "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
+        },
+        "M01f": {
+          "required": [
+            {
+              "one_of": [
+                "M01f.f3d",
+                "M01f.f3z"
+              ]
+            }
+          ],
+          "optional": [
+            "M01f__<post>.nc",
+            "M01f__<post>.tap",
+            "M01f__<post>.txt"
+          ],
+          "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 × 20 pocket centred on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top centre of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1.",
-      "twin_instructions": "b: from a: Stock Top Offset 2 · c: from a: WCS Origin at the stock box point on the top face's front-left corner (x −32, y −22)"
+      "instructions": "The CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 × 20 pocket centred on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG) How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top centre of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1.",
+      "twin_instructions": "b: from a: Stock Top Offset 2 · c: from a: WCS Origin at the stock box point on the top face's front-left corner (x −32, y −22, z 16) · d: from a: WCS Origin at the top face's back-right corner (x 32, y 22, z 16) · e: from a: WCS Origin at the bottom face's front-left corner (x −32, y −22, z 0) · f: from a: WCS Origin at the top face's front-right corner (x 32, y −22, z 16)",
+      "reference_drawings": [
+        "https://portal.dutchmancad.xyz/drawings/M01a.pdf",
+        "https://portal.dutchmancad.xyz/drawings/M01a.png"
+      ],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M02",
@@ -397,8 +451,11 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityA tool library of three tools, and M01a with one Face operation that uses tool 1. Send the library too, exported as M02a.tools. Tool 1: flat end mill Ø6, 3 flutes. Tool 2: ball end mill Ø6, 2 flutes. Tool 3: drill Ø6, tip angle 118°.How: Manufacture → Manage → Tool Library. Under Local, right-click Library → New library, and name it CAM fixtures. In it, add three tools, units mm, with these Cutter values and the Post Processor Number shown. Tool 1, Flat end mill: Diameter 6, Number of flutes 3, Flute length 15, Shoulder length 20, Overall length 50, Shaft diameter 6, Length below holder 25; Number 1. Tool 2, Ball end mill: Diameter 6, Number of flutes 2, the same lengths; Number 2. Tool 3, Drill: Diameter 6, Tip angle 118°, Flute length 30, Overall length 60, Shaft diameter 6, Length below holder 40; Number 3. Right-click the library, Export, and save it as M02a.tools. Then open M01a, save it as M02a, and add 2D → Face: Tool 1, Cutting Feedrate 1000 mm/min; Passes: Stepover 4.5; everything else as it comes.",
-      "twin_instructions": "b: from a: Face Stepover 3"
+      "instructions": "A tool library of three tools, and M01a with one Face operation that uses tool 1. Send the library too, exported as M02a.tools. Tool 1: flat end mill Ø6, 3 flutes. Tool 2: ball end mill Ø6, 2 flutes. Tool 3: drill Ø6, tip angle 118°. How: Manufacture → Manage → Tool Library. Under Local, right-click Library → New library, and name it CAM fixtures. In it, add three tools, units mm, with these Cutter values and the Post Processor Number shown. Tool 1, Flat end mill: Diameter 6, Number of flutes 3, Flute length 15, Shoulder length 20, Overall length 50, Shaft diameter 6, Length below holder 25; Number 1. Tool 2, Ball end mill: Diameter 6, Number of flutes 2, the same lengths; Number 2. Tool 3, Drill: Diameter 6, Tip angle 118°, Flute length 30, Overall length 60, Shaft diameter 6, Length below holder 40; Number 3. Right-click the library, Export, and save it as M02a.tools. Then open M01a, save it as M02a, and add 2D → Face: Tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min; Passes: Stepover 4.5; everything else as it comes.",
+      "twin_instructions": "b: from a: Face Stepover 3",
+      "reference_drawings": [],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M03",
@@ -576,8 +633,11 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityM02a + a 2D Adaptive Clearing of the pocket with tool 1.How: Open M02a, save it as M03a. 2D → 2D Adaptive Clearing. Tool: tool 1, Cutting Feedrate 1000 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Optimal Load 1; Stock to Leave ticked, Radial Stock to Leave 0.3, Axial Stock to Leave 0.2; Multiple Depths ticked, Maximum Roughing Stepdown 2. OK, and let it generate.",
-      "twin_instructions": "b: from a: Optimal Load 1.5"
+      "instructions": "M02a + a 2D Adaptive Clearing of the pocket with tool 1. How: Open M02a, save it as M03a. 2D → 2D Adaptive Clearing. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Optimal Load 1; Stock to Leave ticked, Radial Stock to Leave 0.3, Axial Stock to Leave 0.2; Multiple Depths ticked, Maximum Roughing Stepdown 2. OK, and let it generate.",
+      "twin_instructions": "b: from a: Optimal Load 1.5",
+      "reference_drawings": [],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M04",
@@ -753,8 +813,11 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityM02a + a 2D Pocket of the pocket with tool 1.How: Open M02a, save it as M04a. 2D → 2D Pocket. Tool: tool 1, Cutting Feedrate 800 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Maximum Stepover 2.4; Multiple Depths ticked, Maximum Roughing Stepdown 2; Stock to Leave unticked.",
-      "twin_instructions": "b: from a: Maximum Stepover 3"
+      "instructions": "M02a + a 2D Pocket of the pocket with tool 1. How: Open M02a, save it as M04a. 2D → 2D Pocket. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 800 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Maximum Stepover 2.4; Multiple Depths ticked, Maximum Roughing Stepdown 2; Stock to Leave unticked.",
+      "twin_instructions": "b: from a: Maximum Stepover 3",
+      "reference_drawings": [],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M05",
@@ -941,8 +1004,11 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityM02a + a 2D Contour round the outside of the plate with tool 1, cutting 1 below its bottom.How: Open M02a, save it as M05a. 2D → 2D Contour. Tool: tool 1, Cutting Feedrate 1000 mm/min. Geometry: Contour Selections, the plate's bottom outer edge loop; Tabs unticked. Heights: Bottom Height Selected contour(s), Offset −1. Passes: Multiple Depths ticked, Maximum Roughing Stepdown 3; Stock to Leave unticked.",
-      "twin_instructions": "b: from a: Tabs ticked, Tab Shape Rectangular, Tab Width 5, Tab Height 2, Tab Positioning By distance, Tab Distance 50"
+      "instructions": "M02a + a 2D Contour round the outside of the plate with tool 1, cutting 1 below its bottom. How: Open M02a, save it as M05a. 2D → 2D Contour. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Geometry: Contour Selections, the plate's bottom outer edge loop; Tabs unticked. Heights: Bottom Height Selected contour(s), Offset −1. Passes: Multiple Depths ticked, Maximum Roughing Stepdown 3; Stock to Leave unticked.",
+      "twin_instructions": "b: from a: Tabs ticked, Tab Shape Rectangular, Tab Width 5, Tab Height 2, Tab Positioning By distance, Tab Distance 50",
+      "reference_drawings": [],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M06",
@@ -1122,8 +1188,11 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityM02a + Drilling of the four Ø6 holes with tool 3.How: Open M02a, save it as M06a. Drilling → Drilling. Tool: tool 3, Plunge Feedrate 200 mm/min. Geometry: Hole Mode Selected faces, and pick the four holes' walls. Heights: Bottom Height Hole bottom; Drill Tip Through Bottom ticked, Break-Through Depth 1. Cycle: Cycle Type Drilling - rapid out.",
-      "twin_instructions": "b: from a: Cycle Type Deep drilling - full retract, Pecking Depth 3"
+      "instructions": "M02a + Drilling of the four Ø6 holes with tool 3. How: Open M02a, save it as M06a. Drilling → Drilling. Tool: tool 3, Spindle Speed 10000 rpm, Plunge Feedrate 200 mm/min. Geometry: Hole Mode Selected faces, and pick the four holes' walls. Heights: Bottom Height Hole bottom; Drill Tip Through Bottom ticked, Break-Through Depth 1. Cycle: Cycle Type Drilling - rapid out.",
+      "twin_instructions": "b: from a: Cycle Type Deep drilling - full retract, Pecking Depth 3",
+      "reference_drawings": [],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M07",
@@ -1271,8 +1340,14 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top centre; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5.",
-      "twin_instructions": "b: from a: Maximum Stepdown 3"
+      "instructions": "The CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG) How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top centre; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5.",
+      "twin_instructions": "b: from a: Maximum Stepdown 3",
+      "reference_drawings": [
+        "https://portal.dutchmancad.xyz/drawings/M07a.pdf",
+        "https://portal.dutchmancad.xyz/drawings/M07a.png"
+      ],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M08",
@@ -1420,8 +1495,11 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityM07a + a Parallel finish with tool 2.How: Open M07a, save it as M08a. 3D → Parallel. Tool: tool 2, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.5, Pass Direction 0°; Stock to Leave unticked.",
-      "twin_instructions": "b: from a: Pass Direction 90°"
+      "instructions": "M07a + a Parallel finish with tool 2. How: Open M07a, save it as M08a. 3D → Parallel. Tool: tool 2, Spindle Speed 10000 rpm, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.5, Pass Direction 0°; Stock to Leave unticked.",
+      "twin_instructions": "b: from a: Pass Direction 90°",
+      "reference_drawings": [],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M09",
@@ -1568,8 +1646,11 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityM07a + a Scallop finish with tool 2.How: Open M07a, save it as M09a. 3D → Scallop. Tool: tool 2, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.3; Stock to Leave unticked.",
-      "twin_instructions": "b: from a: Stepover 0.5"
+      "instructions": "M07a + a Scallop finish with tool 2. How: Open M07a, save it as M09a. 3D → Scallop. Tool: tool 2, Spindle Speed 10000 rpm, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.3; Stock to Leave unticked.",
+      "twin_instructions": "b: from a: Stepover 0.5",
+      "reference_drawings": [],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M10",
@@ -1736,8 +1817,11 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the centre of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Cutting Feedrate 1000 mm/min, Stepover 4.5.",
-      "twin_instructions": "none"
+      "instructions": "Two setups: M04a, plus a second setup for the flipped part with a Face of the underside. How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the centre of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5.",
+      "twin_instructions": "none",
+      "reference_drawings": [],
+      "app": "Fusion",
+      "priority": "high"
     },
     {
       "id": "M11",
@@ -1913,8 +1997,11 @@
           "post_processor": "posts/<post>.cps; once per zip, linked by post slug"
         }
       },
-      "instructions": "Fusion onlyHigh priorityM05a with a post processor chosen in the setup, and its NC program. Send the NC file too if Fusion lets you post (M11a__fanuc.nc); it's welcome but optional.How: Open M05a, save it as M11a. Edit Setup1, Post Process tab: Program Name/Number 1001, Program Comment M11. Then right-click Setup1 → Create NC Program: Post Fanuc / fanuc from the Fusion library, Program name 1001, Program comment M11, Units Millimeters, Output folder anywhere. OK, so an NC Program appears in the browser and is saved with the design. Right-click it → Post Process to write M11a__fanuc.nc (some free plans can't post; then send just the design).",
-      "twin_instructions": "b: from a: Post Haas / haas instead"
+      "instructions": "M05a with a post processor chosen in the setup, and its NC program. Send the NC file too if Fusion lets you post (M11a__fanuc.nc); it's welcome but optional. How: Open M05a, save it as M11a. Edit Setup1, Post Process tab: Program Name/Number 1001, Program Comment M11. Then right-click Setup1 → Create NC Program: Post Fanuc / fanuc from the Fusion library, Program name 1001, Program comment M11, Units Millimeters, Output folder anywhere. OK, so an NC Program appears in the browser and is saved with the design. Right-click it → Post Process to write M11a__fanuc.nc (some free plans can't post; then send just the design).",
+      "twin_instructions": "b: from a: Post Haas / haas instead",
+      "reference_drawings": [],
+      "app": "Fusion",
+      "priority": "high"
     }
   ]
 }

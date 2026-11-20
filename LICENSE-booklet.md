@@ -10,7 +10,7 @@ You may copy, adapt, and share them, including for teaching, if you give this cr
 
 ## Files volunteers send
 
-Each file a volunteer sends through the portal or Dutchy is dedicated to the public domain under CC0 1.0 by its maker, as the booklet's dedication says: https://creativecommons.org/publicdomain/zero/1.0/
+Files volunteers send through the portal or Dutchy stay private. They are dedicated to the public domain under CC0 1.0 only if the volunteer ticks the public dedication: https://creativecommons.org/publicdomain/zero/1.0/
 
 ## Code
 

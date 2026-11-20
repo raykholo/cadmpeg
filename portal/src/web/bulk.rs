@@ -11,6 +11,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route_layer(axum::middleware::from_fn(bundles::pace_upload))
         .layer(DefaultBodyLimit::max(bundles::MAX_BUNDLE_BYTES + 16384))
         .route("/v/{token}/bulk/{id}", get(receipt))
+        .layer(axum::middleware::from_fn(json_errors))
 }
 
 pub(super) async fn recipes() -> Response {
@@ -30,7 +31,7 @@ pub(super) async fn guide() -> Response {
 fn bundle_error(e: crate::pairs::Error) -> AppError {
     AppError(e.0, e.1)
 }
-fn wants_json(headers: &HeaderMap) -> bool {
+pub(super) fn wants_json(headers: &HeaderMap) -> bool {
     headers
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
@@ -39,6 +40,81 @@ fn wants_json(headers: &HeaderMap) -> bool {
                 .any(|s| s.trim().split(';').next() == Some("application/json"))
         })
 }
+// Also covers extractor, method and body-limit rejections before a handler runs.
+async fn json_errors(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let headers = req.headers().clone();
+    let path = req.uri().path().to_string();
+    let mut response = next.run(req).await;
+    if wants_json(&headers)
+        && !response.status().is_success()
+        && !response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("application/json"))
+    {
+        let status = response.status();
+        let message = match status {
+            StatusCode::BAD_REQUEST => {
+                "Invalid bulk request. Check the multipart format or receipt ID in /agents.txt."
+            }
+            StatusCode::METHOD_NOT_ALLOWED => {
+                "Use POST to upload a bundle, or GET to read a batch receipt."
+            }
+            StatusCode::PAYLOAD_TOO_LARGE => {
+                "The request exceeds the bulk body limit. Use one ZIP up to 1.5 GiB."
+            }
+            _ => status.canonical_reason().unwrap_or("Invalid bulk request."),
+        };
+        let base = path
+            .split_once("/bulk")
+            .map(|(base, _)| base)
+            .unwrap_or(&path);
+        response = error_response(&headers, AppError(status, message.into()), base);
+    }
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
+fn error_value(error: &AppError, base: &str) -> Value {
+    let code = if error.0.is_server_error() {
+        "internal_error"
+    } else if error.0 == StatusCode::NOT_FOUND {
+        "not_found"
+    } else if error.0 == StatusCode::PAYLOAD_TOO_LARGE {
+        "payload_too_large"
+    } else if error.0 == StatusCode::METHOD_NOT_ALLOWED {
+        "method_not_allowed"
+    } else if error.1 == "Choose Fusion on your card first." {
+        "fusion_required"
+    } else if error.1.contains("5 GB limit") {
+        "storage_limit"
+    } else {
+        "request_rejected"
+    };
+    let fix_url = if code == "fusion_required" {
+        format!("{base}/apps")
+    } else if code == "not_found" {
+        "/agents.txt".into()
+    } else {
+        base.to_string()
+    };
+    json!({"status":error.0.as_u16(), "error":code,
+        "message":if error.0.is_server_error() { "The portal could not complete this request. Try again or ask a person." } else { &error.1 },
+        "fix_url":fix_url})
+}
+
+fn error_response(headers: &HeaderMap, error: AppError, base: &str) -> Response {
+    if wants_json(headers) {
+        (error.0, Json(error_value(&error, base))).into_response()
+    } else {
+        error.into_response()
+    }
+}
+
 fn render(headers: &HeaderMap, value: Value) -> Response {
     let response = if wants_json(headers) {
         Json(value).into_response()
@@ -69,7 +145,22 @@ fn render(headers: &HeaderMap, value: Value) -> Response {
     response
 }
 
-async fn receipt(State(st): St, Path((token, id)): Path<(String, i64)>, headers: HeaderMap) -> R {
+async fn receipt(
+    State(st): St,
+    Path((token, id)): Path<(String, i64)>,
+    headers: HeaderMap,
+) -> Response {
+    match receipt_inner(State(st), Path((token.clone(), id)), headers.clone()).await {
+        Ok(response) => response,
+        Err(error) => error_response(&headers, error, &format!("/v/{token}")),
+    }
+}
+
+async fn receipt_inner(
+    State(st): St,
+    Path((token, id)): Path<(String, i64)>,
+    headers: HeaderMap,
+) -> R {
     let v = st.volunteer(&token)?;
     let summary: String = st
         .conn()?
@@ -83,7 +174,28 @@ async fn receipt(State(st): St, Path((token, id)): Path<(String, i64)>, headers:
     Ok(render(&headers, value))
 }
 
-async fn upload(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp: Multipart) -> R {
+async fn upload(
+    State(st): St,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+    mp: Result<Multipart, axum::extract::multipart::MultipartRejection>,
+) -> Response {
+    let result = match mp {
+        Ok(mp) => upload_inner(State(st), Path(token.clone()), headers.clone(), mp).await,
+        Err(error) => Err(AppError(error.status(), error.body_text())),
+    };
+    match result {
+        Ok(response) => response,
+        Err(error) => error_response(&headers, error, &format!("/v/{token}")),
+    }
+}
+
+async fn upload_inner(
+    State(st): St,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+    mp: Multipart,
+) -> R {
     let v = st.volunteer(&token)?;
     let content = st.content();
     let own = steps::steps_for(&content.booklet, &steps::parse_apps(&v.apps));
@@ -113,11 +225,16 @@ async fn upload(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp
     let entries = match entries {
         Ok(entries) => entries,
         Err(error) => {
-            let value = json!({"kind":"cam","batch":id,"files":[],"summary":error.1,"error":"Archive rejected before storing any member."});
+            let mut value = error_value(&error, &format!("/v/{token}"));
+            value["error"] = json!("archive_rejected");
+            value["kind"] = json!("cam");
+            value["batch"] = json!(id);
+            value["files"] = json!([]);
+            value["summary"] = json!(error.1);
             finish(&st, &v, id, 0, &value)?;
             let _ = std::fs::remove_dir_all(files);
             let mut response = render(&headers, value);
-            *response.status_mut() = StatusCode::BAD_REQUEST;
+            *response.status_mut() = error.0;
             return Ok(response);
         }
     };
