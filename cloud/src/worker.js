@@ -108,7 +108,7 @@ export default {
     if (u.hostname === PROGRESS_HOST && ["/", "/tracker"].includes(path) &&
         (req.method === "GET" || req.method === "HEAD")) {
       const regs = await rows(env.DB.prepare(
-        "SELECT kind,key,title,public_title,show_name,public_name FROM registrations WHERE public=1 OR kind='project' ORDER BY kind,key,created,token",
+        "SELECT kind,key,title,public_title,show_name,public_name,has_step FROM registrations WHERE public=1 OR kind='project' ORDER BY kind,key,created,token",
       ));
       const recent = new Map();
       for (const s of await rows(env.DB.prepare(
