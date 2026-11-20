@@ -24,6 +24,12 @@ jobs:
       # From the root: the tests read recipes.html and expect.json there.
       - name: cargo test
         run: cargo test --manifest-path portal/Cargo.toml
+      # deploy.sh builds portal/ alone (only that folder is mounted), so build a copy of just
+      # portal/ the same way: an include_str! that reaches outside portal/ fails here, not at deploy.
+      - name: build portal/ alone, as deploy does
+        run: |
+          rm -rf /tmp/portal-only && cp -r portal /tmp/portal-only
+          cargo build --bins --manifest-path /tmp/portal-only/Cargo.toml --target-dir "$PWD/portal/target"
   worker:
     runs-on: dutchman-node
     timeout-minutes: 10

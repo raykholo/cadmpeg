@@ -413,7 +413,7 @@ mod tests {
         let source = include_str!("../../recipes.html");
         let booklet = parse(source).unwrap();
         let data: serde_json::Value =
-            serde_json::from_str(include_str!("../../cam-recipes.json")).unwrap();
+            serde_json::from_str(include_str!("../cam-recipes.json")).unwrap();
         let recipes = data["recipes"].as_array().unwrap();
         let ids = regex::Regex::new(r"M\d\d[a-z]?").unwrap();
         let numbers = regex::Regex::new(r"\d+(?:\.\d+)?").unwrap();
