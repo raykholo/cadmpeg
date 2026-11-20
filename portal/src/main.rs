@@ -66,6 +66,8 @@ const USAGE: &str = "usage: fixture-portal <command>
   pair-note-of ID TARGET  attach a submission as a note to another from the same person
   mark-test-pair ID       mark one of our own test pairs, so its card says it is not a submission
   requeue-large ID        give a pair the large-file worker stopped (time, memory, output, or tool limit) another run
+  verdict UPLOAD match|mismatch NOTE...
+                          record a hand check (drawings, assemblies, CAM content) on a recipe upload; shown on the volunteer's page and logged
   previews                make previews for stored pairs that have none, from the thumbnail their file carries
   mark-test-bundle ID     hide an internal test bundle and its pairs from the owner dashboard
   intercom list           threads with trusted volunteers, unread counts
@@ -846,6 +848,49 @@ async fn run() -> Result<(), String> {
                 .ok_or("give a target pair number")?;
             let note = pairs::pair_note_of(&mut conn, id, target)?;
             println!("pair {id} attached to {target} as note {note}");
+            Ok(())
+        }
+        "verdict" => {
+            let id: i64 = args
+                .get(1)
+                .and_then(|s| s.parse().ok())
+                .ok_or("give an upload number")?;
+            let verdict = match args.get(2).map(String::as_str) {
+                Some("match") => "match",
+                Some("mismatch") => "mismatch",
+                _ => return Err("say match or mismatch".into()),
+            };
+            let note = args.get(3..).map(|r| r.join(" ")).unwrap_or_default();
+            let note = note.trim();
+            if note.is_empty() || note.chars().count() > 500 {
+                return Err("give a note of at most 500 characters saying what was checked".into());
+            }
+            let u = db::upload(&conn, id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("no upload #{id}"))?;
+            let mut outcome: serde_json::Value =
+                serde_json::from_str(&u.outcome).unwrap_or_else(|_| serde_json::json!({}));
+            if !outcome.is_object() {
+                outcome = serde_json::json!({});
+            }
+            let summary = if verdict == "match" {
+                "Checked by hand: it matches the recipe."
+            } else {
+                "Checked by hand: it doesn't match the recipe yet."
+            };
+            outcome["verdict"] = serde_json::json!(verdict);
+            outcome["summary"] = serde_json::json!(summary);
+            outcome["notes"] = serde_json::json!([note]);
+            outcome["checked_by_hand"] = serde_json::json!(db::now());
+            db::set_outcome(&conn, id, verdict, &outcome.to_string()).map_err(|e| e.to_string())?;
+            db::log_event(
+                &conn,
+                u.volunteer_id,
+                "hand verdict",
+                &format!("{} upload {id}: {verdict}: {note}", u.step),
+            )
+            .map_err(|e| e.to_string())?;
+            println!("upload #{id} ({}) recorded as {verdict} by hand", u.step);
             Ok(())
         }
         "requeue-large" => {
