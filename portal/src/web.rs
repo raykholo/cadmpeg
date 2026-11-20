@@ -7748,7 +7748,7 @@ mod tests {
                     fields.push(("operator", "1"));
                 }
                 let body = pair_body(&[("native", "part.prt", &native)], &fields);
-                pair_call(
+                let response = pair_call(
                     &st,
                     "POST",
                     "/api/bot/pairs",
@@ -7756,19 +7756,26 @@ mod tests {
                     "multipart/form-data; boundary=pairs-boundary",
                     axum::body::Body::from(body),
                 )
-                .await
-                .status()
+                .await;
+                let status = response.status();
+                (status, pair_json(response).await.to_string())
             }
         };
         for version in 1..=10 {
-            assert_eq!(post(version, false).await, StatusCode::CREATED);
+            let (status, body) = post(version, false).await;
+            assert_eq!(status, StatusCode::CREATED, "post {version}: {body}");
         }
-        assert_eq!(post(11, false).await, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(post(11, false).await.0, StatusCode::TOO_MANY_REQUESTS);
         // Filed by the operator on their behalf: not the person uploading, so no cap.
         for version in 12..=16 {
-            assert_eq!(post(version, true).await, StatusCode::CREATED);
+            let (status, body) = post(version, true).await;
+            assert_eq!(
+                status,
+                StatusCode::CREATED,
+                "operator post {version}: {body}"
+            );
         }
-        assert_eq!(post(17, false).await, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(post(17, false).await.0, StatusCode::TOO_MANY_REQUESTS);
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 

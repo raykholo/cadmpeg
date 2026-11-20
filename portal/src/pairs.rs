@@ -555,10 +555,11 @@ async fn read_parts_budget(
                         | "discord_user_id"
                         | "discord_username"
                         | "discord_display_name"
+                        | "operator"
                 )
                 || (matches!(
                     name.as_str(),
-                    "discord_user_id" | "discord_username" | "discord_display_name"
+                    "discord_user_id" | "discord_username" | "discord_display_name" | "operator"
                 ) && !bot)
                 || fields.contains_key(&name)
             {
