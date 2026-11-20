@@ -42,6 +42,8 @@ export function placementDone(s) {
   );
 }
 export function changes(kind, old, s) {
+  // "1 more feature maps", "3 more features map": the count decides the noun and the verb.
+  const count = (n, verb) => `${n} ${n === 1 ? "feature" : "features"} ${n === 1 ? `${verb}s` : verb}`;
   if (kind === "project")
     return s.models.flatMap((m) => {
       const o = old?.models.find((x) => x.name === m.name)?.variants.main;
@@ -49,17 +51,17 @@ export function changes(kind, old, s) {
       const [n, k] = grouped(o?.features, v.features, "mapped");
       const delta = v.mapped - (o?.mapped || 0);
       return !old
-        ? [`Now: ${m.name}: ${v.mapped} of ${v.total} features map`]
+        ? [`Now: ${m.name}: ${v.mapped} of ${count(v.total, "map")}`]
         : delta > 0
-          ? [`${m.name}: ${delta} more features map${n ? ` (${k})` : ""}`]
+          ? [`${m.name}: ${delta} more ${count(delta, "map").replace(/^\d+ /, "")}${n ? ` (${k})` : ""}`]
           : [];
     });
   const [n, k] = grouped(old?.features, s.features, "rebuilt");
   const out = [];
-  if (n) out.push(`${old ? `${n} more` : `Now: ${n}`} features rebuild: ${k}`);
+  if (n) out.push(`${old ? `${n} more` : "Now:"} ${old ? count(n, "rebuild").replace(/^\d+ /, "") : count(n, "rebuild")}: ${k}`);
   if (!old && !n)
     out.push(
-      `Now: ${s.steps.history.rebuilt} of ${s.steps.history.total} features rebuild`,
+      `Now: ${s.steps.history.rebuilt} of ${count(s.steps.history.total, "rebuild")}`,
     );
   if (s.steps.opens.ok && !old?.steps.opens.ok)
     out.push("Now opens in Dutchman");
