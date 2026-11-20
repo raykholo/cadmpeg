@@ -5302,6 +5302,46 @@
   }
  },
  "revisions": {
+  "F39": [
+   {
+    "rev": 2,
+    "booklet": "1.65",
+    "kind": "wording",
+    "what": "The XZ check is now one rule under How to make them, plus an \"XZ: z up?\" mark at the step that sketches on XZ, instead of a warning sentence repeated in each recipe."
+   }
+  ],
+  "F15": [
+   {
+    "rev": 2,
+    "booklet": "1.65",
+    "kind": "wording",
+    "what": "The XZ check is now one rule under How to make them, plus an \"XZ: z up?\" mark at the step that sketches on XZ, instead of a warning sentence repeated in each recipe."
+   }
+  ],
+  "S08": [
+   {
+    "rev": 2,
+    "booklet": "1.65",
+    "kind": "wording",
+    "what": "The XZ check is now one rule under How to make them, plus an \"XZ: z up?\" mark at the step that sketches on XZ, instead of a warning sentence repeated in each recipe."
+   }
+  ],
+  "X13": [
+   {
+    "rev": 2,
+    "booklet": "1.65",
+    "kind": "wording",
+    "what": "The XZ check is now one rule under How to make them, plus an \"XZ: z up?\" mark at the step that sketches on XZ, instead of a warning sentence repeated in each recipe."
+   }
+  ],
+  "X11": [
+   {
+    "rev": 2,
+    "booklet": "1.65",
+    "kind": "wording",
+    "what": "The XZ check is now one rule under How to make them, plus an \"XZ: z up?\" mark at the step that sketches on XZ, instead of a warning sentence repeated in each recipe."
+   }
+  ],
   "P01": [
    {
     "rev": 2,
@@ -5328,6 +5368,12 @@
     "booklet": "1.54",
     "kind": "wording",
     "what": "SolidWorks: how to get a Z axis for the revolve."
+   },
+   {
+    "rev": 5,
+    "booklet": "1.65",
+    "kind": "wording",
+    "what": "The XZ check is now one rule under How to make them, plus an \"XZ: z up?\" mark at the step that sketches on XZ, instead of a warning sentence repeated in each recipe."
    }
   ],
   "P03": [
@@ -5575,6 +5621,12 @@
     "booklet": "1.6",
     "kind": "wording",
     "what": "Fig. 2 shows how to keep the ring above XY."
+   },
+   {
+    "rev": 4,
+    "booklet": "1.65",
+    "kind": "wording",
+    "what": "The XZ check is now one rule under How to make them, plus an \"XZ: z up?\" mark at the step that sketches on XZ, instead of a warning sentence repeated in each recipe."
    }
   ],
   "F08": [

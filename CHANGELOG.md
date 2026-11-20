@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.65 — 2026-11-20
+- Same geometry. The check that an XZ sketch points up (+Z), repeated as a warning sentence in nine places, is now one rule under How to make them, plus a short "XZ: z up?" mark at the step in each recipe that sketches on XZ: P02 r5, X11 r2, X13 r2, S08 r2, F06 r4, F15 r2, F39 r2. A volunteer pointed out that the repeated sentence read as boilerplate and got skipped where it mattered.
+
 ## v1.64 — 2026-11-20
 - Same geometry: S04 states the hem's Length 8, which the expected volumes always assumed (SolidWorks starts at 10). The SolidWorks row names the hem types (Open with Gap Distance 1, b 1.5; d Tear Drop; e Rolled) and says to skip S04c, since SolidWorks has no Double hem. S04 is r3.
 
