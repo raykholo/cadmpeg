@@ -1,5 +1,6 @@
 //! Private, single-design submissions shared by the portal and the bot.
 pub(crate) mod bundles;
+mod companions;
 pub(crate) mod fetches;
 mod links;
 mod owner;
@@ -153,6 +154,8 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/check/pairs/{id}/preview", post(check_preview))
         .route("/api/bot/pairs/{id}", get(bot_get))
         .route("/api/bot/pairs/{id}/step", post(bot_step))
+        .route("/api/bot/pairs/{id}/files", post(companions::upload))
+        .route("/v/{token}/files/{id}", get(companions::page))
         .route("/api/check/pairs", get(check_list))
         .route("/api/check/pairs/{id}/claim", post(check_claim))
         .route("/api/check/pairs/{id}/{file}", get(check_file))
@@ -195,6 +198,7 @@ struct Intake {
     temp: Temporary,
     native: File,
     step: Option<File>,
+    companions: Vec<File>,
     /// A drawing's part or assembly files, its sheets (DXF, or one zip), and its optional PDF.
     models: Vec<File>,
     sheets: Vec<File>,
@@ -368,7 +372,7 @@ async fn read_parts(
     step_only: bool,
     cap: usize,
 ) -> Result<UploadParts, Error> {
-    read_parts_budget(st, mp, bot, step_only, cap, None).await
+    read_parts_budget(st, mp, bot, step_only, cap, None, false).await
 }
 async fn read_parts_budget(
     st: &AppState,
@@ -377,6 +381,7 @@ async fn read_parts_budget(
     step_only: bool,
     cap: usize,
     mut budget: Option<&mut links::Budget<'_>>,
+    companions_only: bool,
 ) -> Result<UploadParts, Error> {
     let root = st.data_dir.join("pairs");
     tokio::fs::create_dir_all(&root).await?;
@@ -393,24 +398,39 @@ async fn read_parts_budget(
         .map_err(|e| Error(e.status(), "Could not read the upload.".into()))?
     {
         let name = f.name().unwrap_or("").to_string();
+        if companions_only && (name != "companion" || f.file_name().is_none()) {
+            return Err(bad(
+                "Send one or more files in repeated companion fields, with no other fields.",
+            ));
+        }
         if let Some(filename) = f.file_name() {
             if budget.is_some() && !matches!(name.as_str(), "native" | "step" | "model") {
                 return Err(bad(RULE));
             }
-            let repeat = matches!(name.as_str(), "model" | "dxf");
+            let repeat = matches!(name.as_str(), "model" | "dxf" | "companion");
             if (step_only && name != "step")
-                || !matches!(name.as_str(), "native" | "step" | "model" | "dxf" | "pdf")
+                || !matches!(
+                    name.as_str(),
+                    "native" | "step" | "model" | "dxf" | "pdf" | "companion"
+                )
                 || (!repeat && !seen_files.insert(name.clone()))
             {
                 return Err(bad(RULE));
             }
             // Browsers send an empty optional file input.
-            if !step_only && filename.is_empty() && name != "native" {
+            if !step_only && filename.is_empty() && !matches!(name.as_str(), "native" | "companion")
+            {
                 continue;
             }
             let count = many.iter().filter(|(n, _)| *n == name).count();
             if (name == "model" && count >= MAX_MODELS) || (name == "dxf" && count >= MAX_SHEETS) {
                 return Err(bad(DRAWING_RULE));
+            }
+            if name == "companion" {
+                companions::validate_name(filename)?;
+                if count >= companions::MAX_FILES {
+                    return Err(bad("Send at most 100 companion files per request."));
+                }
             }
             let saved_name = clean_name(filename);
             let filename = line(filename.rsplit(['/', '\\']).next().unwrap_or(""));
@@ -451,7 +471,18 @@ async fn read_parts_budget(
                     continue;
                 }
                 size = size.saturating_add(chunk.len());
-                if size > cap {
+                let file_cap = if name == "companion" {
+                    cap.min(crate::web::MAX_CAD_BYTES)
+                } else {
+                    cap
+                };
+                if size > file_cap {
+                    if name == "companion" {
+                        return Err(Error(
+                            StatusCode::PAYLOAD_TOO_LARGE,
+                            "Companion files must be at most 50 MiB.".into(),
+                        ));
+                    }
                     // An oversized STEP next to a CAD file is read through and discarded; the
                     // CAD file is still saved. Anywhere else the upload is refused.
                     if name == "step" && !step_only {
@@ -625,10 +656,13 @@ async fn read_budget(
         many,
         mut fields,
         step_dropped,
-    } = read_parts_budget(st, mp, bot, false, cap, budget).await?;
+    } = read_parts_budget(st, mp, bot, false, cap, budget, false).await?;
     let native = files.remove("native").ok_or_else(|| bad(RULE))?;
     let step = files.remove("step");
     let pdf = files.remove("pdf");
+    let (companions, many): (Vec<_>, Vec<_>) =
+        many.into_iter().partition(|(n, _)| n == "companion");
+    let companions = companions.into_iter().map(|(_, f)| f).collect();
     let (models, sheets): (Vec<_>, Vec<_>) = many.into_iter().partition(|(n, _)| n == "model");
     let models: Vec<File> = models.into_iter().map(|(_, f)| f).collect();
     let sheets: Vec<File> = sheets.into_iter().map(|(_, f)| f).collect();
@@ -710,6 +744,7 @@ async fn read_budget(
         temp,
         native,
         step,
+        companions,
         models,
         sheets,
         pdf,
@@ -992,7 +1027,12 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             }
         }
         Ok(v) }).map_err(sql)?.collect::<Result<Vec<_>,_>>().map_err(sql);
-    result
+    let mut result = result?;
+    for p in &mut result {
+        let id = p["id"].as_i64().unwrap_or(0);
+        p["companions"] = companions::metadata(c, id).map_err(|e| e.1)?;
+    }
+    Ok(result)
 }
 fn row(c: &Connection, id: i64) -> Result<Value, Error> {
     rows(c)?
@@ -1044,6 +1084,7 @@ fn public(st: &AppState, p: &Value) -> Value {
             "models",
             "sheets",
             "has_pdf",
+            "companions",
         ],
     );
     if let Some(kind) = p.get("duplicate") {
@@ -1242,10 +1283,13 @@ async fn save_checked_input(
                 None,
             )?;
         }
-        return Ok((
-            duplicate(st, tx, p, input.step.as_ref(), link.is_some())?,
-            false,
-        ));
+        let mut kept = companions::store(st, &tx, p, &input.companions)?;
+        let p = row(&tx, p["id"].as_i64().ok_or_else(missing)?)?;
+        let result = duplicate(st, tx, &p, input.step.as_ref(), link.is_some())?;
+        if let Some(guard) = &mut kept {
+            guard.0.clear();
+        }
+        return Ok((result, false));
     }
     let (program, version) = identity.ok_or_else(|| bad("Try again later."))?;
     if link.is_none()
@@ -1261,7 +1305,14 @@ async fn save_checked_input(
             "You can send at most 10 pairs in 24 hours.".into(),
         ));
     }
-    let extras = || input.models.iter().chain(&input.sheets).chain(&input.pdf);
+    let extras = || {
+        input
+            .models
+            .iter()
+            .chain(&input.sheets)
+            .chain(&input.pdf)
+            .chain(&input.companions)
+    };
     let size = native.size
         + input.step.as_ref().map(|s| s.size).unwrap_or(0)
         + extras().map(|f| f.size).sum::<i64>();
@@ -1332,6 +1383,7 @@ async fn save_checked_input(
         std::fs::rename(&f.path, dest.0.join("sheet.pdf"))?;
         add_file(&tx, id, "pdf", 0, &f.name, f)?;
     }
+    let mut kept = companions::store(st, &tx, &row(&tx, id)?, &input.companions)?;
     let result = row(&tx, id)?;
     if let Some(fetch_id) = fetch_id {
         tx.execute("UPDATE fetches SET owns_pair=1 WHERE id=?1", [fetch_id])
@@ -1339,6 +1391,9 @@ async fn save_checked_input(
         fetches::complete(&tx, fetch_id, Some(id), None)?;
     }
     tx.commit().map_err(sql)?;
+    if let Some(guard) = &mut kept {
+        guard.0.clear();
+    }
     // Committed files are retained; the incoming directory is still removed by its guard.
     // Disarm the guard without leaking the path allocation.
     let mut dest = dest;
@@ -2039,6 +2094,9 @@ pub(crate) async fn download(st: &AppState, id: i64, file: &str) -> R {
         }
         "step" if !p["step_sha256"].is_null() => ("step.step".into(), "step.step".into()),
         "pdf" if p["has_pdf"] == true => ("sheet.pdf".into(), "sheet.pdf".into()),
+        _ if file.starts_with("nc-") || file.starts_with("post-") => {
+            companions::download_path(&*st.conn()?, id, file)?
+        }
         _ => {
             // "model-1", "sheet-2": a drawing's files, numbered from 1 in the order sent.
             let (role, n) = file.split_once('-').ok_or_else(missing)?;
@@ -2220,16 +2278,44 @@ async fn portal_page(State(st): St, Path(token): Path<String>, Query(q): Query<P
         _ => None,
     };
     let received = send_page::received(&*st.conn()?, Some(v.id), None)?;
+    let mut companion_html = String::new();
+    for p in rows(&*st.conn()?)?.iter().filter(|p| {
+        volunteer_owns(
+            &v,
+            p["volunteer_id"].as_i64(),
+            p["discord_user_id"].as_str(),
+        )
+    }) {
+        let id = p["id"].as_i64().ok_or_else(missing)?;
+        if let Some(files) = p["companions"].as_array().filter(|f| !f.is_empty()) {
+            companion_html.push_str(&format!(
+                "<h3><a href=\"/me/files/{id}\">Submission {id}</a> companions</h3><ul>"
+            ));
+            for f in files {
+                companion_html.push_str(&format!(
+                    "<li><a href=\"/me/files/{id}/{}\">{}</a> ({}, {} bytes)</li>",
+                    text(f, "file"),
+                    text(f, "original_name"),
+                    text(f, "kind"),
+                    f["size"]
+                ));
+            }
+            companion_html.push_str("</ul>");
+        }
+    }
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
-        Html(send_page::render(
-            "/me/files",
-            "/me/files/bundle",
-            true,
-            &received,
-            message,
-            "",
-        )),
+        Html(
+            send_page::render(
+                "/me/files",
+                "/me/files/bundle",
+                true,
+                &received,
+                message,
+                "",
+            )
+            .replace("</main>", &format!("{companion_html}</main>")),
+        ),
     )
         .into_response())
 }
@@ -2251,13 +2337,16 @@ pub fn admin_html(st: &AppState, c: &Connection) -> Result<String, String> {
             String::new()
         };
         let mut drawing = notes_html(c, id, &base).map_err(|e| e.1)?;
-        for (role, seq, name, _) in pair_files(c, id).map_err(|e| e.1)? {
+        for (role, seq, name, size) in pair_files(c, id).map_err(|e| e.1)? {
             let file = if role == "pdf" {
                 "pdf".to_string()
             } else {
                 format!("{role}-{}", seq + 1)
             };
-            drawing.push_str(&format!(" · <a href=\"{base}/{file}\">{}</a>", esc(&name)));
+            drawing.push_str(&format!(
+                " · <a href=\"{base}/{file}\">{}</a> ({role}, {size} bytes)",
+                esc(&name)
+            ));
         }
         s.push_str(&format!("<tr><td>{id}</td><td>{}</td><td>{who}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td><a href=\"{base}/native\">Native</a>{}{drawing}{preview}</td></tr>",text(&p,"source"),text(&p,"program"),text(&p,"version"),text(&p,"consent"),text(&p,"status"),text(&p,"reason"),esc(p["step_schema"].as_str().unwrap_or("none")),p["native_size"],p["step_size"],text(&p,"note"),text(&p,"native_name"),text(&p,"step_name"),text(&p,"step_conflict"),if p["step_sha256"].is_null(){String::new()}else{format!(" · <a href=\"{base}/step\">STEP</a>")}));
     }

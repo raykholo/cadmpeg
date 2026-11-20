@@ -755,6 +755,7 @@ pub(crate) async fn run_next(st: Arc<AppState>, network: Network) -> Result<bool
                     temp,
                     native: file,
                     step: None,
+                    companions: vec![],
                     models: vec![],
                     sheets: vec![],
                     pdf: None,

@@ -6532,6 +6532,16 @@ pub fn dataset(
             }));
         }
     }
+    let mut q = c.prepare("SELECT p.id,p.volunteer_id,v.handle,p.consent,f.kind,f.original_name,f.stored_path,f.sha256,f.size,f.created FROM pair_files f JOIN pairs p ON p.id=f.pair_id LEFT JOIN volunteers v ON v.id=p.volunteer_id OR (p.volunteer_id IS NULL AND v.discord_user_id=p.discord_user_id) WHERE f.kind IS NOT NULL AND (?1 IS NULL OR v.id=?1) ORDER BY p.id,f.role,f.seq").map_err(|e| bad(&e.to_string()))?;
+    let companions = q.query_map([only], |r| {
+        let id: i64 = r.get(0)?;
+        let stored: String = r.get(6)?;
+        Ok(serde_json::json!({"pair":id,"volunteer":r.get::<_,Option<String>>(2)?,
+            "consent":r.get::<_,String>(3)?,"kind":r.get::<_,String>(4)?,
+            "original_name":r.get::<_,String>(5)?,"path":data_dir.join("pairs").join(id.to_string()).join(stored),
+            "sha256":r.get::<_,String>(7)?,"size":r.get::<_,i64>(8)?,"created":r.get::<_,i64>(9)?}))
+    }).map_err(|e| bad(&e.to_string()))?.collect::<Result<Vec<_>,_>>().map_err(|e| bad(&e.to_string()))?;
+    out.extend(companions);
     Ok(out)
 }
 
@@ -9308,7 +9318,7 @@ mod tests {
           CREATE INDEX bundles_volunteer ON bundles(volunteer_id,id);
           INSERT INTO bundles(id,volunteer_id,original_name,size,sha256,created,status) VALUES(1,1,'kept.zip',12,'zip',1,'done');
           INSERT INTO pairs(id,volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated,bundle_id,note) VALUES(1,1,'portal','Creo','prt','part',3,1,1,1,'Internal test upload, not a submission.');
-          INSERT INTO pair_files VALUES(1,'model',0,'part.prt','prt','part',3);").unwrap();
+          INSERT INTO pair_files(pair_id,role,seq,name,ext,sha256,size) VALUES(1,'model',0,'part.prt','prt','part',3);").unwrap();
         drop(c);
         for _ in 0..2 {
             let c = db::open(&path).unwrap();
@@ -9361,7 +9371,7 @@ mod tests {
           CREATE TABLE bundles(id INTEGER PRIMARY KEY,volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),original_name TEXT NOT NULL,size INTEGER NOT NULL,sha256 TEXT NOT NULL,created INTEGER NOT NULL,status TEXT NOT NULL,note TEXT NOT NULL DEFAULT '',summary TEXT NOT NULL DEFAULT '{}',extracted_size INTEGER NOT NULL DEFAULT 0,claimed_at INTEGER);
           INSERT INTO bundles VALUES(1,1,'original.zip',10,'ziphash',1,'done','old note','{}',20,NULL);
           INSERT INTO pairs(id,volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated,bundle_id) VALUES(1,1,'portal','Creo','prt','nativehash',20,1,1,1);
-          INSERT INTO pair_files VALUES(1,'model',0,'part.prt','prt','modelhash',1);").unwrap();
+          INSERT INTO pair_files(pair_id,role,seq,name,ext,sha256,size) VALUES(1,'model',0,'part.prt','prt','modelhash',1);").unwrap();
         drop(c);
         for _ in 0..2 {
             let c = db::open(&path).unwrap();
@@ -10324,6 +10334,241 @@ mod tests {
             axum::body::Body::from(pair_body(files, fields)),
         )
         .await
+    }
+
+    #[tokio::test]
+    async fn pair_cam_companions_upload_list_download_and_stay_private() {
+        let st = owner_state();
+        let v = bot_volunteer(&st, "cam-owner", Some("cam-owner"), "");
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE volunteers SET discord_user_id='11111111111111111' WHERE id=?1",
+                [v.id],
+            )
+            .unwrap();
+        let fields = [("discord_user_id", "11111111111111111")];
+        let r = pair_upload(
+            &st,
+            &[
+                ("native", "sample.prt", r#"{"format":"creo","version":"7"}"#),
+                ("companion", "sample__fanuc.nc", "G0 X0"),
+                ("companion", "fanuc.cps", "description = 'post';"),
+            ],
+            &fields,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let p = pair_json(r).await;
+        let id = p["id"].as_i64().unwrap();
+        assert_eq!(p["companions"].as_array().unwrap().len(), 2);
+        assert_eq!(p["consent"], "private");
+        let path = format!("/api/bot/pairs/{id}/files");
+        let upload = |files: &[(&str, &str, &str)]| pair_body(files, &[]);
+        for auth in [None, Some("wrong")] {
+            assert_eq!(
+                pair_call(
+                    &st,
+                    "POST",
+                    &path,
+                    auth,
+                    "multipart/form-data; boundary=pairs-boundary",
+                    upload(&[("companion", "a.tap", "G1 X1")]).into()
+                )
+                .await
+                .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        let r = pair_call(
+            &st,
+            "POST",
+            &path,
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            upload(&[
+                ("companion", "a.tap", "G1 X1"),
+                ("companion", "b.ngc", "G0"),
+                ("companion", "c.gcode", "G0"),
+                ("companion", "d.txt", "G0"),
+            ])
+            .into(),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let result = pair_json(r).await;
+        assert_eq!(result["pair_id"], id);
+        assert_eq!(result["files"].as_array().unwrap().len(), 6);
+        for (name, body) in [
+            ("bad.exe", "data"),
+            ("bad.sh", "data"),
+            ("bad.py", "data"),
+            ("../bad.nc", "G0"),
+            ("dir/bad.nc", "G0"),
+            ("dir\\bad.cps", "data"),
+            ("bad.nc", "MZpayload"),
+            ("bad.cps", "#!/bin/sh"),
+            ("empty.nc", ""),
+        ] {
+            let r = pair_call(
+                &st,
+                "POST",
+                &path,
+                Some("bot-secret"),
+                "multipart/form-data; boundary=pairs-boundary",
+                upload(&[("companion", "good.nc", "G0"), ("companion", name, body)]).into(),
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{name}");
+            assert!(pair_json(r).await["error"].is_string());
+        }
+        for body in [
+            pair_body(&[], &[]),
+            pair_body(&[("native", "a.nc", "G0")], &[]),
+            pair_body(&[("companion", "a.nc", "G0")], &[("consent", "cc0")]),
+        ] {
+            let r = pair_call(
+                &st,
+                "POST",
+                &path,
+                Some("bot-secret"),
+                "multipart/form-data; boundary=pairs-boundary",
+                body.into(),
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+            assert!(pair_json(r).await["error"].is_string());
+        }
+        let r = pair_upload(
+            &st,
+            &[
+                ("native", "other.prt", "other"),
+                ("companion", "bad.py", "data"),
+            ],
+            &fields,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let r = pair_call(
+            &st,
+            "POST",
+            "/api/bot/pairs/99999/files",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            upload(&[("companion", "a.nc", "G0")]).into(),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM pair_files WHERE pair_id=?1",
+                    [id],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            6
+        );
+        let owner_path = format!("/owner/pairs/{id}/nc-1");
+        assert_eq!(
+            owner_call(&st, &owner_path, None).await.status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            owner_text(owner_call(&st, &owner_path, Some("raykholo@github")).await).await,
+            "G0 X0"
+        );
+        let html = owner_text(
+            owner_call(&st, &format!("/owner/pairs/{id}"), Some("raykholo@github")).await,
+        )
+        .await;
+        assert!(html.contains("sample__fanuc.nc"));
+        assert!(html.contains("post · 21 bytes"));
+        let page = pair_call(
+            &st,
+            "GET",
+            &format!("/v/{}/files", v.token),
+            None,
+            "",
+            axum::body::Body::empty(),
+        )
+        .await;
+        assert!(owner_text(page).await.contains("sample__fanuc.nc"));
+        assert_eq!(
+            pair_call(
+                &st,
+                "GET",
+                &format!("/v/{}/files/{id}/nc-1", v.token),
+                None,
+                "",
+                axum::body::Body::empty()
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        let other = bot_volunteer(&st, "other-cam", None, "");
+        assert_eq!(
+            pair_call(
+                &st,
+                "GET",
+                &format!("/v/{}/files/{id}/nc-1", other.token),
+                None,
+                "",
+                axum::body::Body::empty()
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let c = st.conn().unwrap();
+        assert!(crate::pairs::admin_html(&st, &c)
+            .unwrap()
+            .contains("sample__fanuc.nc"));
+        let data = dataset(&c, &st.content(), &st.data_dir, None).unwrap();
+        let cam: Vec<_> = data.iter().filter(|r| r["pair"] == id).collect();
+        assert_eq!(cam.len(), 6);
+        for f in cam {
+            assert_eq!(f["consent"], "private");
+            assert!(std::path::Path::new(f["path"].as_str().unwrap()).is_file());
+        }
+        assert!(dataset(&c, &st.content(), &st.data_dir, Some(other.id))
+            .unwrap()
+            .iter()
+            .all(|r| r["pair"] != id));
+        assert_eq!(
+            dataset(&c, &st.content(), &st.data_dir, Some(v.id))
+                .unwrap()
+                .iter()
+                .filter(|r| r["pair"] == id)
+                .count(),
+            6
+        );
+        c.execute("UPDATE pairs SET consent='cc0' WHERE id=?1", [id])
+            .unwrap();
+        assert!(dataset(&c, &st.content(), &st.data_dir, None)
+            .unwrap()
+            .iter()
+            .filter(|r| r["pair"] == id)
+            .all(|r| r["consent"] == "cc0"));
+        drop(c);
+        // Repeating a native upload attaches its companions to the existing pair too.
+        let r = pair_upload(
+            &st,
+            &[
+                ("native", "sample.prt", r#"{"format":"creo","version":"7"}"#),
+                ("companion", "repeat.nc", "G1"),
+            ],
+            &fields,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(
+            pair_json(r).await["companions"].as_array().unwrap().len(),
+            7
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
     #[tokio::test]
@@ -12018,6 +12263,7 @@ mod tests {
             "models",
             "sheets",
             "has_pdf",
+            "companions",
             "source_program",
             "report_id",
             "report_group",

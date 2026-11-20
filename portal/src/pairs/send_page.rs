@@ -25,7 +25,8 @@ pub(super) fn summary(input: &Intake) -> (String, i64) {
         + input.step.as_ref().map_or(0, |f| f.size)
         + input.models.iter().map(|f| f.size).sum::<i64>()
         + input.sheets.iter().map(|f| f.size).sum::<i64>()
-        + input.pdf.as_ref().map_or(0, |f| f.size);
+        + input.pdf.as_ref().map_or(0, |f| f.size)
+        + input.companions.iter().map(|f| f.size).sum::<i64>();
     (input.native.name.clone(), size)
 }
 
