@@ -24,6 +24,7 @@ check /booklet.pdf 200 "%PDF"
 check /agents.txt 200 "cam-recipes.json"
 check /cam-recipes.json 200 '"recipes"'
 check /og.png 200
-# The externally generated scoreboard is absent until its first publication.
-check /scoreboard '200|404'
+# The public fixture history scoreboard (published since 2026-11-20).
+check /scoreboard 200 "fixture history scoreboard"
+check /scoreboard/score.json 200 '"rows"'
 exit $fail
