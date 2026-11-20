@@ -5282,6 +5282,14 @@
     "what": "SolidWorks: how to get a Z axis for the revolve."
    }
   ],
+  "P03": [
+   {
+    "rev": 2,
+    "booklet": "1.56",
+    "kind": "wording",
+    "what": "SolidWorks: P03a uses the Hole Wizard with Hole type Hole (not Counterbore); only P03b is a counterbore."
+   }
+  ],
   "P04": [
    {
     "rev": 2,
