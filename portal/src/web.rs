@@ -12718,7 +12718,7 @@ mod tests {
                 "{path}"
             );
         }
-        let report = serde_json::json!({"status":"pass","reason":"matches STEP reference","cadmpeg_rev":"cadmpeg 1","reader":"cadmpeg 1","renderer":"solidcraft-cli 1","metrics":{},"losses":[]}).to_string();
+        let report = serde_json::json!({"status":"pass","reason":"reads the same as its STEP reference (bodies, faces, volume, box)","cadmpeg_rev":"cadmpeg 1","reader":"cadmpeg 1","renderer":"solidcraft-cli 1","metrics":{},"losses":[]}).to_string();
         for (action, body) in [
             ("claim", ""),
             ("status", report.as_str()),
@@ -13014,7 +13014,7 @@ mod tests {
         )
         .await;
         let token = Some("large-secret");
-        let report = serde_json::json!({"status":"pass","reason":"matches STEP reference","cadmpeg_rev":"cadmpeg 1","reader":"cadmpeg 1","renderer":"solidcraft-cli 1","metrics":{},"losses":[]}).to_string();
+        let report = serde_json::json!({"status":"pass","reason":"reads the same as its STEP reference (bodies, faces, volume, box)","cadmpeg_rev":"cadmpeg 1","reader":"cadmpeg 1","renderer":"solidcraft-cli 1","metrics":{},"losses":[]}).to_string();
         let handed = serde_json::json!({"status":"public","reason":"waiting for the public runner","cadmpeg_rev":"cadmpeg 1","metrics":{},"losses":[]}).to_string();
         // A pair still waiting for the VM checker is out of the worker's reach.
         assert_eq!(

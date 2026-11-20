@@ -380,7 +380,10 @@ cp '{}/valid.png' preview.png
     server.join().unwrap();
     let posts = posts.lock().unwrap();
     let expected = [
-        ("pass", "matches STEP reference"),
+        (
+            "pass",
+            "reads the same as its STEP reference (bodies, faces, volume, box)",
+        ),
         ("partial", "volume_mm3:"),
         ("fail", "decode decode_failed"),
         ("pass", "no STEP reference"),
@@ -393,10 +396,22 @@ cp '{}/valid.png' preview.png
         ("large", "too large to check here"),
         ("large", "too large to check here"),
         ("partial", "tessellated STEP: no exact geometry to compare"),
-        ("pass", "matches STEP reference"),
-        ("pass", "matches STEP reference"),
-        ("pass", "matches STEP reference"),
-        ("pass", "matches STEP reference"),
+        (
+            "pass",
+            "reads the same as its STEP reference (bodies, faces, volume, box)",
+        ),
+        (
+            "pass",
+            "reads the same as its STEP reference (bodies, faces, volume, box)",
+        ),
+        (
+            "pass",
+            "reads the same as its STEP reference (bodies, faces, volume, box)",
+        ),
+        (
+            "pass",
+            "reads the same as its STEP reference (bodies, faces, volume, box)",
+        ),
     ];
     for (i, (status, reason)) in expected.iter().enumerate() {
         let row: Vec<_> = posts

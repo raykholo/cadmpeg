@@ -391,7 +391,7 @@ the shared per-run cap. Empty lists append `(no rows)`; stopping at the cap appe
 `cap reached`. HTTP errors and invalid lists log the HTTP status and response byte count
 before the existing error line. Response bodies are never logged.
 Each delivered row logs, for example,
-`fixture-check: pair #42 -> pass (matches STEP reference) in 1.2s, preview ok`.
+`fixture-check: pair #42 -> pass (reads the same as its STEP reference (bodies, faces, volume, box)) in 1.2s, preview ok`.
 The reason matches the sanitized posted reason; time includes claim, checking, status delivery,
 and preview. Preview is `skipped` for failed/requeued rows or a missing renderer, or
 `failed (CLASS)` with the existing short preview error class. Preview failures retain their
