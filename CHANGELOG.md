@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.61 — 2026-11-20
+- SolidWorks wording, same geometry: S03f's round bend relief ("the Bend tab" in other programs) is named, the Edge Flange's Custom Relief Type, Obround, sizes as they come, with the Corner Relief feature untouched. S03 is r7.
+
 ## v1.60 — 2026-11-20
 - SolidWorks wording, same geometry: the S03 corner gap is named, the Edge Flange's Gap distance (Flange Parameters, shown once two edges that meet are picked; Corners → Closed Corner also has it), 0.5, and 0.8 for S03e. S03 is r6.
 
