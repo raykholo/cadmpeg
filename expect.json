@@ -5509,6 +5509,12 @@
     "booklet": "1.60",
     "kind": "wording",
     "what": "SolidWorks: the corner gap is the Edge Flange's Gap distance."
+   },
+   {
+    "rev": 7,
+    "booklet": "1.61",
+    "kind": "wording",
+    "what": "SolidWorks: S03f's round bend relief is the Edge Flange's Custom Relief Type, Obround."
    }
   ],
   "A01": [
