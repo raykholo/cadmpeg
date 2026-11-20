@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.56 — 2026-11-19
+- SolidWorks wording only, same geometry: the Hole command row now says P03a, P07, P08, and D04 use the Hole Wizard with Hole type "Hole" (not Dowel), with the diameter and end condition the recipe gives (P03a: Ø5, Through All); only P03b uses Counterbore (Ø9, depth 3).
+- Revisions bumped (wording): P03 r2.
+
 ## v1.55 — 2026-11-19
 - Links only: the portal and reference drawings are at portal.dutchmancad.xyz, and progress pages at progress.dutchmancad.xyz. Old fixtures.dutchmancad.xyz links keep working.
 
