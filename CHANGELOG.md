@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.57 — 2026-11-20
+- CAM: every operation step names Spindle Speed 10000 rpm beside its feed (it was only in the section introduction, and Fusion's default is 5000).
+- New M01 twins d, e, and f put the WCS origin at three more stock corners (top back-right, bottom front-left, top front-right), with each corner's coordinates.
+
 ## v1.56 — 2026-11-19
 - SolidWorks wording only, same geometry: the Hole command row now says P03a, P07, P08, and D04 use the Hole Wizard with Hole type "Hole" (not Dowel), with the diameter and end condition the recipe gives (P03a: Ø5, Through All); only P03b uses Counterbore (Ø9, depth 3).
 - Revisions bumped (wording): P03 r2.

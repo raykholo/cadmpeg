@@ -628,7 +628,7 @@ mod tests {
                 .into_iter()
                 .filter(|s| s.is_cam())
                 .count();
-            assert_eq!(cam, if kind == Kind::Fusion { 22 } else { 0 });
+            assert_eq!(cam, if kind == Kind::Fusion { 25 } else { 0 });
         }
         let m02 = Step::parse("fusion:M02b").unwrap();
         assert_eq!(m02.file_name(1), "M02b.f3d");

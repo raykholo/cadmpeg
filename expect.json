@@ -4948,6 +4948,54 @@
    ],
    "manual": "We check CAM setups, tools, and operations by hand."
   },
+  "M01d": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M01e": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "M01f": {
+   "volume": 31410.840885362788,
+   "bbox": [
+    [
+     -30,
+     -20,
+     0
+    ],
+    [
+     30,
+     20,
+     15
+    ]
+   ],
+   "manual": "We check CAM setups, tools, and operations by hand."
+  },
   "M02a": {
    "volume": 31410.840885362788,
    "bbox": [
@@ -5713,6 +5761,86 @@
     "booklet": "1.54",
     "kind": "wording",
     "what": "SolidWorks: start with Save As, and how to make the configuration."
+   }
+  ],
+  "M01": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "added",
+    "what": "d, e, and f: the WCS origin at three more stock corners, with their coordinates."
+   }
+  ],
+  "M02": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "wording",
+    "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
+   }
+  ],
+  "M03": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "wording",
+    "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
+   }
+  ],
+  "M04": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "wording",
+    "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
+   }
+  ],
+  "M05": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "wording",
+    "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
+   }
+  ],
+  "M06": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "wording",
+    "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
+   }
+  ],
+  "M07": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "wording",
+    "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
+   }
+  ],
+  "M08": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "wording",
+    "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
+   }
+  ],
+  "M09": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "wording",
+    "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
+   }
+  ],
+  "M10": [
+   {
+    "rev": 2,
+    "booklet": "1.57",
+    "kind": "wording",
+    "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
    }
   ]
  }
