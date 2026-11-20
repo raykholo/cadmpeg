@@ -402,7 +402,10 @@ fn tessellated_step_verdict_and_bounded_fallback() {
     assert_eq!(report.metrics["step_bodies"], 0.);
     assert_eq!(
         verdict(&native, Some(&native)),
-        ("pass", "matches STEP reference".into())
+        (
+            "pass",
+            "reads the same as its STEP reference (bodies, faces, volume, box)".into()
+        )
     );
 
     for entity in [
@@ -505,7 +508,10 @@ fn pair_reports_keep_native_metrics_and_unreadable_reason() {
     assert_eq!(report.metrics["native_volume_mm3"], 1000.);
     let report = pair_report(&native, Some(Ok(native.clone())), &path, "test").unwrap();
     assert_eq!(report.status, "pass");
-    assert_eq!(report.reason, "matches STEP reference");
+    assert_eq!(
+        report.reason,
+        "reads the same as its STEP reference (bodies, faces, volume, box)"
+    );
 }
 
 #[test]
@@ -997,7 +1003,7 @@ mod public_worker {
             "tools": {"cadmpeg": VM_CADMPEG, "solidcraft_cli": VM_SOLIDCRAFT},
             "steps": [{"step": "native.check", "status": "ok"}],
             "preview": {"file": "preview.png", "source": "native"},
-            "report": {"status": "pass", "reason": "matches STEP reference", "cadmpeg_rev": "cadmpeg 0.4.1",
+            "report": {"status": "pass", "reason": "reads the same as its STEP reference (bodies, faces, volume, box)", "cadmpeg_rev": "cadmpeg 0.4.1",
                        "metrics": {"native_bodies": 1, "native_volume_mm3": 1000.5}, "losses": ["a.b"],
                        "reader": VM_CADMPEG, "renderer": VM_SOLIDCRAFT}
         })

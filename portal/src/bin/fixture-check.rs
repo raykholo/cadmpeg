@@ -1121,7 +1121,10 @@ fn verdict(native: &Analysis, step: Option<&Analysis>) -> (&'static str, String)
         }
         _ => return ("partial", "bbox: native or STEP unavailable".into()),
     }
-    ("pass", "matches STEP reference".into())
+    (
+        "pass",
+        "reads the same as its STEP reference (bodies, faces, volume, box)".into(),
+    )
 }
 #[derive(Debug, Serialize)]
 struct Report {
