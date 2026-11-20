@@ -29,8 +29,11 @@ async fn serve(data: &std::path::Path, path: &str) -> Result<Response, StatusCod
         Some("png") => "image/png",
         Some("json") => "application/json",
         Some("css") => "text/css; charset=utf-8",
+        // Released CC0 recipe files (listed in public-files.json): any extension, one level under files/, as a download.
+        _ if is_released_file(path) => "application/octet-stream",
         _ => return Err(StatusCode::NOT_FOUND),
     };
+    let download = is_released_file(path);
     let root = data.join("scoreboard");
     // The publication directory itself must be a directory, not a symlink to private data.
     let meta = tokio::fs::symlink_metadata(&root)
@@ -56,12 +59,62 @@ async fn serve(data: &std::path::Path, path: &str) -> Result<Response, StatusCod
     let bytes = tokio::fs::read(file)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
-    Ok((
+    let mut response = (
         [
             (header::CONTENT_TYPE, content_type),
             (header::CACHE_CONTROL, "public, max-age=300"),
         ],
         bytes,
     )
-        .into_response())
+        .into_response();
+    if download {
+        // The name was checked by is_released_file: ASCII letters, digits and ._-() only, so it is safe in a header.
+        let name = path.trim_start_matches("files/");
+        if let Ok(value) = format!("attachment; filename=\"{name}\"").parse() {
+            response
+                .headers_mut()
+                .insert(header::CONTENT_DISPOSITION, value);
+        }
+        response.headers_mut().insert(
+            header::X_CONTENT_TYPE_OPTIONS,
+            header::HeaderValue::from_static("nosniff"),
+        );
+    }
+    Ok(response)
+}
+
+/// `files/<name>` with a plain file name: no further directories, no hidden files, and only ASCII letters, digits,
+/// spaces and `._-()&` (the published names). Anything else is not a released file.
+fn is_released_file(path: &str) -> bool {
+    let Some(name) = path.strip_prefix("files/") else {
+        return false;
+    };
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name.len() <= 200
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " ._-()&".contains(c))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_released_file;
+
+    #[test]
+    fn only_plain_names_under_files_are_downloads() {
+        assert!(is_released_file("files/solidworks-2023_A01a.sldasm"));
+        assert!(is_released_file("files/a (v2).f3d"));
+        for bad in [
+            "files/",
+            "files/.secret",
+            "files/a/b.f3d",
+            "files/a\"b.f3d",
+            "files/a\nb",
+            "other/a.f3d",
+            "a.f3d",
+        ] {
+            assert!(!is_released_file(bad), "{bad:?}");
+        }
+    }
 }
