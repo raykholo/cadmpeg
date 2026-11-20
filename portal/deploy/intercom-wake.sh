@@ -5,8 +5,9 @@ set -euo pipefail
 line=${1:?usage: intercom-wake.sh LINE}
 intercom='^intercom: [A-Za-z0-9_-]+ sent a message \(thread [0-9]+\)$'
 upload='^upload: [A-Za-z0-9_-]+ sent [a-z]+(-[0-9]{4})?:[A-Z][0-9]{2}[a-z] \(upload [0-9]+\)$'
+batch='^upload: [A-Za-z0-9_-]+ sent a batch of [0-9]+ files \(batch [0-9]+\)$'
 canary='^canary: [0-9]{1,12}$'
-[[ $line =~ $intercom || $line =~ $upload || $line =~ $canary ]] || {
+[[ $line =~ $intercom || $line =~ $upload || $line =~ $batch || $line =~ $canary ]] || {
     echo 'validation: refused wake shape' >&2; exit 2;
 }
 

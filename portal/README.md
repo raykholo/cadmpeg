@@ -1,5 +1,7 @@
 # fixture-portal
 
+Public CAM instructions for assistants are at [/agents.txt](https://portal.dutchmancad.xyz/agents.txt), with recipe data at [/cam-recipes.json](https://portal.dutchmancad.xyz/cam-recipes.json). The source guide is [agents.txt](agents.txt). Private links accept a single ZIP at `POST /v/{token}/bulk` (multipart `bundle`); use `Accept: application/json` for file receipts, retained at `/v/{token}/bulk/{id}`.
+
 A guided website for the CAD fixture recipe volunteers. It replaces the Discord back-and-forth.
 
 - **One private link per volunteer** (`/v/<64 hex chars>`). No accounts or passwords.
@@ -325,7 +327,8 @@ volunteer chose. Gone subscriptions are dropped when the push service says so.
 
 **Waiting for a file.** `fixture-portal watch add F13a F13b` lists files the team is waiting for;
 an upload of one wakes `FH_WAKE_CMD` (and the puller) with `upload: HANDLE sent STEP (upload N)`.
-`watch list`, `watch remove F13a`.
+`watch list`, `watch remove F13a`. CAM ZIP uploads send one batch notice,
+`upload: HANDLE sent a batch of N files (batch ID)`, without per-file notices.
 
 **Waking whoever answers.** With `FH_WAKE_CMD` set, a new message runs that command with one line,
 `intercom: HANDLE sent a message (thread N)`, at most once per thread every 30 seconds; the text
@@ -486,9 +489,20 @@ When Creo and Solid Edge flows coexist, folder imports require `--flow` because 
 ### Fusion CAM
 
 Fusion alone includes CAM recipes M01 to M11. Send designs as `.f3d` or `.f3z`.
-M02 requires its tool library (`M02a.tools`, or `M02b.tools` for the twin); M11
-accepts an optional NC export (`.nc`, `.tap`, or `.txt`). Select the design and
-its companions together. Companion exports are stored beside the design and
+Only M02a requires the tool library (`M02a.tools`); its twin does not. Every M
+file accepts optional NC programs named `<ID>__<post>.nc`, `.tap`, or `.txt`,
+with a lower-case post slug using a–z, 0–9, and hyphen. Select the design and
+its companions together, or send individual CAM exports through the step upload.
+For a batch, send one ZIP to `POST /v/{token}/bulk` with a multipart `bundle`
+field; include shared processors as `posts/<post>.cps`, once per ZIP. Each program
+links to the processor with its slug. Names must match the contributor's Fusion
+steps. The receipt has one row per file and is retained at `/v/{token}/bulk/{id}`;
+`Accept: application/json` selects JSON, and other requests receive an HTML table.
+A batch sends one notice: `upload: HANDLE sent a batch of N files (batch ID)`.
+See [/agents.txt](https://portal.dutchmancad.xyz/agents.txt) for the complete
+naming sentence, public recipe data, limits, and a curl example.
+
+Companion exports are stored beside the design and
 listed with the upload, as drawing exports are. Folder imports use the same
 names and requirements. The answer key records the plate and dome geometry
 for every M file and compares them when the reader can measure the part. Setups,

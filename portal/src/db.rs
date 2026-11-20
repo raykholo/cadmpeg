@@ -1010,7 +1010,7 @@ pub fn step_helpers(c: &Connection, vid: i64) -> Res<std::collections::HashMap<S
     let mut s = c
         .prepare(
             "SELECT u.step, COUNT(DISTINCT u.volunteer_id) FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
-             WHERE u.volunteer_id != ?1 AND instr(',' || ?2 || ',', ',' || v.handle || ',') = 0 GROUP BY u.step",
+             WHERE u.volunteer_id != ?1 AND instr(',' || ?2 || ',', ',' || v.handle || ',') = 0 AND NOT (u.step GLOB 'fusion:M*' AND (lower(u.stored_path) GLOB '*.nc' OR lower(u.stored_path) GLOB '*.tap' OR lower(u.stored_path) GLOB '*.txt' OR lower(u.stored_path) GLOB '*.tools')) GROUP BY u.step",
         )
         .map_err(e)?;
     let rows = s
@@ -1046,7 +1046,7 @@ pub fn coverage_rows(c: &Connection) -> Res<(VolRows, Vec<CoverageUpload>)> {
         .prepare(
             "SELECT u.volunteer_id, u.step, (u.verdict = 'match' OR u.kept = 1)
              FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
-             WHERE instr(',' || ?1 || ',', ',' || v.handle || ',') = 0 ORDER BY u.id",
+             WHERE instr(',' || ?1 || ',', ',' || v.handle || ',') = 0 AND NOT (u.step GLOB 'fusion:M*' AND (lower(u.stored_path) GLOB '*.nc' OR lower(u.stored_path) GLOB '*.tap' OR lower(u.stored_path) GLOB '*.txt' OR lower(u.stored_path) GLOB '*.tools')) ORDER BY u.id",
         )
         .and_then(|mut s| {
             s.query_map([&tests], |r| {

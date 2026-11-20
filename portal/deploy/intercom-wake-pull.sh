@@ -15,7 +15,7 @@ url_file=${FIXTURES_ADMIN_URL_FILE:-$HOME/.config/fixture-portal/admin-url}
 state_dir=${FIXTURES_STATE_DIR:-$HOME/.local/state/fixture-portal}
 last_file=$state_dir/wake-last-id
 every=${FIXTURES_WAKE_EVERY:-15}
-shape='^(intercom: [A-Za-z0-9_-]+ sent a message \(thread [0-9]+\)|upload: [A-Za-z0-9_-]+ sent [a-z]+(-[0-9]{4})?:[A-Z][0-9]{2}[a-z] \(upload [0-9]+\)|canary: [0-9]{1,12})$'
+shape='^(intercom: [A-Za-z0-9_-]+ sent a message \(thread [0-9]+\)|upload: [A-Za-z0-9_-]+ sent [a-z]+(-[0-9]{4})?:[A-Z][0-9]{2}[a-z] \(upload [0-9]+\)|upload: [A-Za-z0-9_-]+ sent a batch of [0-9]+ files \(batch [0-9]+\)|canary: [0-9]{1,12})$'
 
 log() { echo "intercom-wake-pull: $*" >&2; }
 

@@ -247,8 +247,8 @@ impl Step {
             &[FLAT_DXF]
         } else if self.recipe == "M02" && self.variant == 'a' {
             // The library is exported once; the twin only changes the Face stepover.
-            &[TOOL_LIBRARY]
-        } else if self.recipe == "M11" {
+            &[TOOL_LIBRARY, NC_PROGRAM]
+        } else if self.is_cam() {
             &[NC_PROGRAM]
         } else {
             &[]
@@ -323,6 +323,59 @@ impl Step {
             recipe: recipe.to_string(),
             variant,
         })
+    }
+}
+
+/// A CAM batch member, parsed without guessing a recipe or post processor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CamName {
+    Design(String),
+    Library,
+    Program { id: String, post: String },
+    Post(String),
+}
+
+pub fn cam_name(name: &str) -> Option<CamName> {
+    fn slug(s: &str) -> bool {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    }
+    if let Some(post) = name
+        .strip_prefix("posts/")
+        .and_then(|s| s.strip_suffix(".cps"))
+    {
+        return slug(post).then(|| CamName::Post(post.into()));
+    }
+    if name.contains(['/', '\\', ':']) {
+        return None;
+    }
+    let (stem, ext) = name.rsplit_once('.')?;
+    let (id, post) = stem
+        .split_once("__")
+        .map_or((stem, None), |(id, post)| (id, Some(post)));
+    if id.len() != 4 || !id.is_ascii() {
+        return None;
+    }
+    let id = format!(
+        "{}{}",
+        id[..3].to_ascii_uppercase(),
+        id[3..].to_ascii_lowercase()
+    );
+    if !id.starts_with('M')
+        || !id.as_bytes()[1..3].iter().all(u8::is_ascii_digit)
+        || !id.as_bytes()[3].is_ascii_lowercase()
+    {
+        return None;
+    }
+    match (ext.to_ascii_lowercase().as_str(), post) {
+        ("f3d" | "f3z", None) => Some(CamName::Design(id)),
+        ("tools", None) if id == "M02a" => Some(CamName::Library),
+        ("nc" | "tap" | "txt", Some(post)) if slug(post) => Some(CamName::Program {
+            id,
+            post: post.into(),
+        }),
+        _ => None,
     }
 }
 
@@ -619,6 +672,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cam_names_match_only_the_published_rule() {
+        for (name, expected) in [
+            ("M03a.f3d", CamName::Design("M03a".into())),
+            ("m03A.F3Z", CamName::Design("M03a".into())),
+            ("m02A.TOOLS", CamName::Library),
+            (
+                "M03a__siemens-840d.nc",
+                CamName::Program {
+                    id: "M03a".into(),
+                    post: "siemens-840d".into(),
+                },
+            ),
+            (
+                "m01C__fanuc.TAP",
+                CamName::Program {
+                    id: "M01c".into(),
+                    post: "fanuc".into(),
+                },
+            ),
+            (
+                "M11b__haas.txt",
+                CamName::Program {
+                    id: "M11b".into(),
+                    post: "haas".into(),
+                },
+            ),
+            (
+                "posts/siemens-840d.cps",
+                CamName::Post("siemens-840d".into()),
+            ),
+        ] {
+            assert_eq!(cam_name(name), Some(expected), "{name}");
+        }
+        for name in [
+            "M03a.nc",
+            "M03a__Fanuc.nc",
+            "M03a__fanuc_1.nc",
+            "M03a__.nc",
+            "M02b.tools",
+            "M01a.tools",
+            "M03a__fanuc.f3d",
+            "folder/M03a.f3d",
+            "../M03a.f3d",
+            "posts/../fanuc.cps",
+            "posts/Fanuc.cps",
+            "fanuc.cps",
+            "M03aa.f3d",
+            "M03a.exe",
+            "P03a.f3d",
+            "M03a__fanuc__haas.nc",
+        ] {
+            assert_eq!(cam_name(name), None, "{name}");
+        }
+    }
+
+    #[test]
     fn cam_belongs_to_fusion_and_has_companions_and_dependencies() {
         let b =
             crate::booklet::parse(&std::fs::read_to_string("../recipes.html").unwrap()).unwrap();
@@ -633,9 +742,9 @@ mod tests {
         let m02 = Step::parse("fusion:M02b").unwrap();
         assert_eq!(m02.file_name(1), "M02b.f3d");
         assert_eq!(m02.extensions(), ["f3d", "f3z"]);
-        assert!(m02.companions().is_empty());
+        assert_eq!(m02.companions(), &[NC_PROGRAM]);
         let m02a = Step::parse("fusion:M02a").unwrap();
-        assert_eq!(m02a.companions(), &[("tools", &["tools"][..], true)]);
+        assert_eq!(m02a.companions(), &[TOOL_LIBRARY, NC_PROGRAM]);
         assert!(Step::companion_required("tools"));
         assert!(!Step::companion_required("nc"));
         assert!(!Step::companion_required("pdf"));

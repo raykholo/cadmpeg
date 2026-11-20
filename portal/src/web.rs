@@ -8,6 +8,7 @@ use crate::html::{ago, date, esc, esc_lines, page, page_with, strip_tags};
 use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
+mod bulk;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
@@ -612,6 +613,8 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/api/bot/roster/match", post(bot_match))
         .route("/healthz", get(healthz))
         .route("/booklet.pdf", get(booklet_pdf))
+        .route("/cam-recipes.json", get(bulk::recipes))
+        .route("/agents.txt", get(bulk::guide))
         .route("/drawings/{file}", get(reference_drawing))
         .route(
             "/og.png",
@@ -668,6 +671,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/admin/{atoken}/file/{uid}/{ext}", get(admin_file_export))
         .merge(crate::intercom::routes())
         .merge(crate::pairs::routes())
+        .merge(bulk::routes())
         .merge(crate::progress::routes())
         .merge(crate::reports::routes())
         .layer(DefaultBodyLimit::max(MAX_CAD_BYTES + 1024 * 1024))
@@ -1473,6 +1477,14 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
     steps.sort_by_key(|s| (pos.get(s.recipe.as_str()).copied(), s.variant));
     let mut latest: HashMap<String, Upload> = HashMap::new();
     for u in db::uploads_for(c, v.id)? {
+        if u.step.starts_with("fusion:M")
+            && matches!(
+                ext_of(&u.stored_path).as_str(),
+                "nc" | "tap" | "txt" | "tools"
+            )
+        {
+            continue;
+        }
         latest.insert(u.step.clone(), u);
     }
     let mut status = HashMap::new();
@@ -1642,6 +1654,9 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             label = app.label(),
             folder = esc(&folder_name(&v, app))
         ));
+        if app.kind == Kind::Fusion {
+            body.push_str(r#"<p>CAM: <a href="/agents.txt">Agent guide (plain text)</a> · <a href="/cam-recipes.json">Recipes (JSON)</a>. Send one ZIP to your private link's <span class="mono">/bulk</span> address.</p>"#);
+        }
         let core_only = p.plan.as_ref().is_some_and(|pl| pl.main != app.key());
         if core_only {
             body.push_str(&format!(
@@ -3115,7 +3130,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             items.push(b.fusion_history_intro.clone());
         }
         if r.group == 'M' && !b.cam_intro.is_empty() {
-            items.push(b.cam_intro.clone());
+            items.push(format!("{}<p><a href=\"/agents.txt\">Agent guide (plain text)</a> · <a href=\"/cam-recipes.json\">CAM recipes (JSON)</a></p>", b.cam_intro));
         }
         if r.group == 'D' && !b.drawings_intro.is_empty() {
             items.push(b.drawings_intro.clone());
@@ -4278,8 +4293,23 @@ pub async fn read_multipart(
 
 async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, mp: Multipart) -> R {
     let v = st.volunteer(&token)?;
+    let parts = read_multipart(mp, "file", MAX_CAD_BYTES).await?;
+    save_step_file(&st, &v, &key, parts, true).await?;
+    Ok(Redirect::to(&vurl(&v, &format!("/step/{key}#result"))).into_response())
+}
+
+async fn save_step_file(
+    st: &AppState,
+    v: &Volunteer,
+    key: &str,
+    mut parts: Parts,
+    notice: bool,
+) -> Result<i64, AppError> {
     let content = st.content();
     let s = step_of(&content, &key)?;
+    if !steps::parse_apps(&v.apps).contains(&s.app) {
+        return Err(bad("This file is not in your chosen apps."));
+    }
     {
         let c = st.conn()?;
         let p = progress(&c, &content, &v)?;
@@ -4299,21 +4329,43 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
             s.app.kind.label()
         )));
     }
-    let mut parts = read_multipart(mp, "file", MAX_CAD_BYTES).await?;
     let (orig, bytes) = parts
         .file
         .take()
         .ok_or_else(|| bad("Pick a file to upload."))?;
     let ext = ext_of(&orig);
-    if !s.extensions().contains(&ext.as_str()) {
+    let auxiliary = s.is_cam()
+        && (matches!(ext.as_str(), "nc" | "tap" | "txt")
+            || (s.file_id() == "M02a" && ext == "tools"));
+    if !s.extensions().contains(&ext.as_str()) && !auxiliary {
         return Err(bad(&format!(
             "This step needs a .{} file; that one is .{}.",
             s.extensions().join(" or ."),
             if ext.is_empty() { "?" } else { &ext }
         )));
     }
+    if bytes.is_empty() {
+        return Err(bad("Pick a file to upload."));
+    }
+    if bytes.len() > MAX_CAD_BYTES {
+        return Err(bad("That file is too large."));
+    }
+    if crate::upload_policy::blocked(&orig, &bytes[..bytes.len().min(1024)], &[]) {
+        return Err(bad("blocked: program or script"));
+    }
+    if auxiliary && ext == "tools" && steps::cam_name(&orig) != Some(steps::CamName::Library) {
+        return Err(bad("Name the tool library M02a.tools."));
+    }
+    if auxiliary
+        && ext != "tools"
+        && !matches!(steps::cam_name(&orig), Some(steps::CamName::Program { id, .. }) if id == s.file_id())
+    {
+        return Err(bad(
+            "Name the NC program <ID>__<post>.nc, .tap, or .txt, using a lower-case post slug.",
+        ));
+    }
     let mut extras: Vec<(String, Vec<u8>)> = Vec::new();
-    for (field, exts, _) in s.companions() {
+    for (field, exts, _) in s.companions().iter().filter(|_| !auxiliary) {
         let Some((xname, xbytes)) = parts.extras.remove(*field) else {
             if !Step::companion_required(field) {
                 continue;
@@ -4323,12 +4375,26 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
                 exts.join(" or .")
             )));
         };
+        if xbytes.is_empty() || xbytes.len() > MAX_CAD_BYTES {
+            return Err(bad("The export is empty or too large."));
+        }
         let xext = ext_of(&xname);
         let looks_right = match xext.as_str() {
             "pdf" => xbytes.starts_with(b"%PDF-"),
             "zip" => xbytes.starts_with(b"PK"),
             _ => true,
         };
+        if crate::upload_policy::blocked(&xname, &xbytes[..xbytes.len().min(1024)], &[]) {
+            return Err(bad("blocked: program or script"));
+        }
+        if *field == "nc"
+            && s.is_cam()
+            && !matches!(steps::cam_name(&xname), Some(steps::CamName::Program { id, .. }) if id == s.file_id())
+        {
+            return Err(bad(
+                "Name the NC program <ID>__<post>.nc, .tap, or .txt, using a lower-case post slug.",
+            ));
+        }
         if !exts.contains(&xext.as_str()) || !looks_right {
             return Err(bad(&format!(
                 "{xname} isn't a .{} export for this recipe.",
@@ -4341,7 +4407,7 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
     {
         let c = st.conn()?;
         let p = progress(&c, &content, &v)?;
-        if p.redos.contains_key(&s.key()) {
+        if !auxiliary && p.redos.contains_key(&s.key()) {
             // A redo saved under the old name has replaced their first file (and, for a part,
             // changed every assembly that uses it). Ask for the new name.
             if !same_name(&orig, &p.name(&s)) {
@@ -4371,7 +4437,7 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
     {
         return Err(bad("You've sent us a lot of files already, more than we have room for. Ask us in the help box and we'll make space."));
     }
-    let id = store_upload(
+    let id = store_upload_noticed(
         &st,
         &content,
         &v,
@@ -4383,6 +4449,7 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
             note,
             booklet: &content.booklet.version,
         },
+        notice,
     )
     .await?;
     if let Some(bot) = &st.bot {
@@ -4403,7 +4470,7 @@ async fn vol_upload(State(st): St, Path((token, key)): Path<(String, String)>, m
                 .unwrap_or_default()
         ),
     );
-    Ok(Redirect::to(&vurl(&v, &format!("/step/{}#result", s.key()))).into_response())
+    Ok(id)
 }
 
 /// Records a folder of files a volunteer sent before the portal, in booklet order (so a twin's
@@ -4615,6 +4682,17 @@ pub async fn store_upload(
     s: &Step,
     up: Incoming<'_>,
 ) -> Result<i64, AppError> {
+    store_upload_noticed(st, content, v, s, up, true).await
+}
+
+async fn store_upload_noticed(
+    st: &AppState,
+    content: &Content,
+    v: &Volunteer,
+    s: &Step,
+    up: Incoming<'_>,
+    notice: bool,
+) -> Result<i64, AppError> {
     let (orig, bytes) = (up.orig, up.bytes);
     // The recipe revision it was made from: today's, or the one an older booklet had.
     let rev = crate::changes::rev_at(&content.revisions, &s.recipe, up.booklet);
@@ -4629,15 +4707,27 @@ pub async fn store_upload(
     let dir = st.data_dir.join("uploads").join(safe_handle(&v.handle));
     std::fs::create_dir_all(&dir).map_err(|e| format!("storage: {e}"))?;
     let stored = dir.join(format!(
-        "{}-{}-{}.{}",
+        "{}-{}-{}-{:032x}.{}",
         db::now(),
         &sha[..8],
         s.file_id(),
+        rand::random::<u128>(),
         ext
     ));
     std::fs::write(&stored, bytes).map_err(|e| format!("storage: {e}"))?;
     for (e, x) in up.extras {
         std::fs::write(stored.with_extension(e), x).map_err(|e| format!("storage: {e}"))?;
+    }
+    if s.is_cam() && !matches!(ext.as_str(), "f3d" | "f3z") {
+        let outcome = Outcome {
+            verdict: Verdict::Unchecked,
+            summary: "Got it. We check CAM exports by hand.".into(),
+            notes: vec![],
+            measured: None,
+            solidworks: None,
+            internal: String::new(),
+        };
+        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice);
     }
     if s.app.kind == Kind::SolidWorks && !s.is_drawing() && !s.is_assembly() {
         let work = st
@@ -4659,7 +4749,7 @@ pub async fn store_upload(
         .await
         .map_err(|e| format!("check task: {e}"))?;
         let outcome = solidworks_outcome(content, s, rev, decoded);
-        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome);
+        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice);
     }
     // Drawings and mapped apps are taken as sent and reviewed by hand. In particular,
     // NX parts and assemblies share .prt with Creo parts; do not infer the app from it.
@@ -4682,7 +4772,7 @@ pub async fn store_upload(
             solidworks: None,
             internal: String::new(),
         };
-        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome);
+        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice);
     }
 
     let work = st
@@ -4767,7 +4857,7 @@ pub async fn store_upload(
             internal: log,
         },
     };
-    record_upload(st, v, s, &up, &stored, &sha, rev, &outcome)
+    record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice)
 }
 
 /// Saves a stored upload's row and wakes the team when it's a file they're waiting for.
@@ -4781,6 +4871,7 @@ fn record_upload(
     sha: &str,
     rev: u32,
     outcome: &Outcome,
+    notice: bool,
 ) -> Result<i64, AppError> {
     let verdict = serde_json::to_value(outcome.verdict)
         .ok()
@@ -4805,7 +4896,7 @@ fn record_upload(
         },
     )?;
     // A file the team is waiting for: wake them (handle, step, and upload number only).
-    if crate::intercom::watched(&*st.conn()?).contains(&s.file_id()) {
+    if notice && crate::intercom::watched(&*st.conn()?).contains(&s.file_id()) {
         crate::intercom::send_wake(st, &crate::intercom::upload_wake_line(v, &s.key(), id));
     }
     Ok(id)
@@ -13192,6 +13283,292 @@ mod tests {
         Arc::new(st)
     }
 
+    async fn cam_batch(st: &Arc<AppState>, token: &str, files: &[(&str, &[u8])]) -> Response {
+        use tower::ServiceExt;
+        let mut body = b"--batch-boundary\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"cam.zip\"\r\n\r\n".to_vec();
+        body.extend(bundle_zip(files));
+        body.extend(b"\r\n--batch-boundary--\r\n");
+        let chunks = body
+            .chunks(97)
+            .map(|c| Ok::<_, std::io::Error>(c.to_vec()))
+            .collect::<Vec<_>>();
+        let request = axum::http::Request::post(format!("/v/{token}/bulk"))
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=batch-boundary",
+            )
+            .header(header::ACCEPT, "application/json")
+            .body(axum::body::Body::from_stream(futures_util::stream::iter(
+                chunks,
+            )))
+            .unwrap();
+        router(st.clone()).oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn cam_bulk_multiple_posts_and_rejected_members_keep_their_own_receipts() {
+        let st = pair_state();
+        let mut v = bot_volunteer(&st, "test", None, "fusion");
+        v.card = Some(serde_json::json!({"checked":{"fusion":db::now()}}).to_string());
+        db::set_card(&st.conn().unwrap(), v.id, v.card.as_deref().unwrap()).unwrap();
+        let files: Vec<(&str, &[u8])> = vec![
+            ("M01a__fanuc.nc", b"G0 X0"),
+            ("M01a__haas.nc", b"G0 X0"),
+            ("posts/fanuc.cps", b"post"),
+            ("posts/haas.cps", b"post"),
+            ("M01a.f3d", b"dummy"),
+            ("M01a__missing.nc", b"G0 X0"),
+            ("posts/evil.cps", b"MZprogram"),
+            ("M01a__evil.nc", b"G0 X0"),
+            ("M99a.f3d", b"dummy"),
+            ("M03a.f3d", b"dummy"),
+            ("M01b.f3d", b""),
+            ("M01c.f3d", b"one"),
+            ("m01C.F3D", b"two"),
+            ("M01b__fanuc.txt", b"G0 X0"),
+            (".DS_Store", b"metadata"),
+        ];
+        let receipt = pair_json(cam_batch(&st, &v.token, &files).await).await;
+        let rows = receipt["files"].as_array().unwrap();
+        assert_eq!(rows.len(), files.len());
+        assert_eq!(receipt["summary"], "Stored 6 of 15 files.");
+        for i in 0..5 {
+            assert_eq!(rows[i]["stored"], true, "{}", rows[i]);
+        }
+        assert_eq!(rows[0]["post_processor"]["name"], "posts/fanuc.cps");
+        assert_eq!(rows[1]["post_processor"]["name"], "posts/haas.cps");
+        for i in 5..13 {
+            assert_eq!(rows[i]["stored"], false, "{}", rows[i]);
+            assert!(rows[i]["reason"].is_string());
+        }
+        assert_eq!(rows[6]["reason"], "blocked: program or script");
+        assert!(rows[9]["reason"].as_str().unwrap().contains("M02a"));
+        assert_eq!(rows[11]["reason"], "Duplicate file name in ZIP.");
+        assert_eq!(rows[13]["stored"], true);
+        assert_eq!(rows[14]["stored"], false);
+        assert_eq!(rows[14]["reason"], "Unknown name in your Fusion steps.");
+        assert_eq!(
+            progress(&st.conn().unwrap(), &st.content(), &v)
+                .unwrap()
+                .latest
+                .len(),
+            1
+        );
+        assert_eq!(db::coverage_rows(&st.conn().unwrap()).unwrap().1.len(), 1);
+        assert!(!db::step_helpers(&st.conn().unwrap(), -1)
+            .unwrap()
+            .contains_key("fusion:M01b"));
+        let uploads = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+        assert_eq!(uploads.len(), 4);
+        let paths: HashSet<_> = uploads.iter().map(|u| &u.stored_path).collect();
+        assert_eq!(paths.len(), 4); // Equal program bytes must not overwrite another post's file.
+        assert_eq!(
+            db::wakes_after(&st.conn().unwrap(), 0, 100).unwrap().len(),
+            1
+        );
+        // A stale build is refused by the same step check used for individual uploads.
+        db::set_card(&st.conn().unwrap(), v.id, "{}").unwrap();
+        let stale = pair_json(cam_batch(&st, &v.token, &[("M01a.f3d", b"dummy")]).await).await;
+        assert_eq!(stale["files"][0]["stored"], false);
+        assert!(stale["files"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("confirm"));
+        let other = bot_volunteer(&st, "other", None, "inventor-2025");
+        assert_eq!(
+            cam_batch(&st, &other.token, &[("M01a.f3d", b"dummy")])
+                .await
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn cam_bulk_thirty_files_share_single_upload_checks_and_private_receipts() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let mut v = bot_volunteer(&st, "test", None, "fusion");
+        v.card = Some(serde_json::json!({"checked":{"fusion":db::now()}}).to_string());
+        db::set_card(&st.conn().unwrap(), v.id, v.card.as_deref().unwrap()).unwrap();
+        db::set_setting(&st.conn().unwrap(), "watch_files", "M01a,M02a,M03a").unwrap();
+        let own = steps::steps_for(&st.content().booklet, &[App::from_key("fusion").unwrap()]);
+        assert_eq!(own.iter().filter(|s| s.is_cam()).count(), 25);
+        // Leave out the three extra WCS corners (M01d-f) so the zip stays at 30 files.
+        let mut names: Vec<String> = own
+            .iter()
+            .filter(|s| s.is_cam() && !["M01d", "M01e", "M01f"].contains(&s.file_id().as_str()))
+            .map(|s| s.file_name(1))
+            .collect();
+        assert_eq!(names.len(), 22);
+        names.extend(
+            [
+                "M02a.tools",
+                "M03a__fanuc.nc",
+                "m03A__fanuc.tap",
+                "M01c__fanuc.txt",
+                "posts/fanuc.cps",
+                "unknown.f3d",
+                "../M01a.f3d",
+                "bad.sh",
+            ]
+            .map(str::to_string),
+        );
+        assert_eq!(names.len(), 30);
+        names.reverse();
+        let files: Vec<_> = names
+            .iter()
+            .map(|name| (name.as_str(), b"dummy".as_slice()))
+            .collect();
+        let response = cam_batch(&st, &v.token, &files).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let receipt = pair_json(response).await;
+        let rows = receipt["files"].as_array().unwrap();
+        assert_eq!(rows.len(), 30);
+        assert_eq!(receipt["summary"], "Stored 27 of 30 files.");
+        for row in rows {
+            let name = row["name"].as_str().unwrap();
+            match name {
+                "unknown.f3d" => {
+                    assert_eq!(row["stored"], false);
+                    assert!(row["step"].is_null());
+                    assert_eq!(row["reason"], "Unknown name in your Fusion steps.");
+                }
+                "../M01a.f3d" => {
+                    assert_eq!(row["stored"], false);
+                    assert!(row["reason"].as_str().unwrap().contains("Unsafe ZIP path"));
+                }
+                "bad.sh" => {
+                    assert_eq!(row["stored"], false);
+                    assert_eq!(row["reason"], "blocked: program or script");
+                }
+                "posts/fanuc.cps" => {
+                    assert_eq!(row["stored"], true);
+                    assert!(row["step"].is_null());
+                }
+                _ => {
+                    assert_eq!(row["stored"], true, "{row}");
+                    assert_eq!(row["verdict"], "unchecked");
+                    assert!(row["step"].as_str().unwrap().starts_with("fusion:M"));
+                    if name.contains("__") {
+                        assert_eq!(row["post_processor"]["name"], "posts/fanuc.cps");
+                    }
+                }
+            }
+        }
+        let uploads = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+        assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
+        for upload in &uploads {
+            assert!(st.data_dir.join(&upload.stored_path).is_file());
+            assert_eq!(upload.booklet.as_deref(), Some("1.62"));
+            assert!(upload.rev.unwrap() >= 1);
+            let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
+            assert_eq!(outcome.verdict, Verdict::Unchecked);
+        }
+        let batch = receipt["batch"].as_i64().unwrap();
+        let wakes = db::wakes_after(&st.conn().unwrap(), 0, 100).unwrap();
+        assert_eq!(wakes.len(), 1);
+        assert_eq!(
+            wakes[0].1,
+            format!("upload: test sent a batch of 30 files (batch {batch})")
+        );
+        let p = progress(&st.conn().unwrap(), &st.content(), &v).unwrap();
+        assert_eq!(p.latest.len(), 22); // Exports never replace a design's outcome or finish a step.
+                                        // The same primary file produces the same outcome through the ordinary endpoint.
+        let before = uploads
+            .iter()
+            .find(|u| u.original_name == "M03a.f3d")
+            .unwrap();
+        let request = axum::http::Request::post(format!("/v/{}/step/fusion:M03a/upload", v.token))
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .body(axum::body::Body::from(pair_body(
+                &[("file", "M03a.f3d", "dummy")],
+                &[],
+            )))
+            .unwrap();
+        assert_eq!(
+            router(st.clone()).oneshot(request).await.unwrap().status(),
+            StatusCode::SEE_OTHER
+        );
+        let after = db::uploads_for(&st.conn().unwrap(), v.id)
+            .unwrap()
+            .pop()
+            .unwrap();
+        assert_eq!(before.outcome, after.outcome);
+        let path = format!("/v/{}/bulk/{batch}", v.token);
+        let get = |path: String, accept: &str| {
+            router(st.clone()).oneshot(
+                axum::http::Request::get(path)
+                    .header(header::ACCEPT, accept)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+        };
+        assert_eq!(
+            pair_json(get(path.clone(), "application/json").await.unwrap()).await,
+            receipt
+        );
+        let html_redirect = get(path, "text/html").await.unwrap();
+        assert_eq!(html_redirect.status(), StatusCode::SEE_OTHER);
+        let location = html_redirect.headers()[header::LOCATION].to_str().unwrap();
+        assert_eq!(location, format!("/me/bulk/{batch}"));
+        let cookie = html_redirect.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        let html_response = router(st.clone())
+            .oneshot(
+                axum::http::Request::get(location)
+                    .header(header::ACCEPT, "text/html")
+                    .header(header::COOKIE, cookie)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(html_response.status(), StatusCode::OK);
+        assert_eq!(html_response.headers()[header::CACHE_CONTROL], "no-store");
+        let html = String::from_utf8(
+            axum::body::to_bytes(html_response.into_body(), 1024 * 1024)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert_eq!(html.matches("<tr>").count(), 31);
+        assert!(html.contains("../M01a.f3d"));
+        let post_path = format!("/v/{}/bundles/{batch}/3", v.token);
+        let post = get(post_path, "application/octet-stream").await.unwrap();
+        assert_eq!(post.status(), StatusCode::OK);
+        assert_eq!(
+            &axum::body::to_bytes(post.into_body(), 1024).await.unwrap()[..],
+            b"dummy"
+        );
+        let other = bot_volunteer(&st, "other", None, "fusion");
+        assert_eq!(
+            get(
+                format!("/v/{}/bulk/{batch}", other.token),
+                "application/json"
+            )
+            .await
+            .unwrap()
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        for path in ["/agents.txt", "/cam-recipes.json"] {
+            assert_eq!(
+                get(path.into(), "application/json").await.unwrap().status(),
+                StatusCode::OK
+            );
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn cam_uploads_keep_required_tools_and_optional_nc_exports() {
         use tower::ServiceExt;
@@ -13256,7 +13633,7 @@ mod tests {
             StatusCode::SEE_OTHER
         );
         for ext in ["nc", "tap", "txt"] {
-            let name = format!("M11b.{ext}");
+            let name = format!("M11b__haas.{ext}");
             let design = format!("post {ext}");
             assert_eq!(
                 send(

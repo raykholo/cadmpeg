@@ -328,7 +328,7 @@ mod tests {
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.61");
+        assert_eq!(b.version, "1.62");
         assert_eq!(b.date, "2026-11-20");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
@@ -406,5 +406,79 @@ mod tests {
             b.onshape_intro.contains("Part Studio")
                 && b.mapping(crate::steps::Kind::Onshape).is_none()
         );
+    }
+
+    #[test]
+    fn cam_recipe_data_covers_booklet_numbers_and_twins() {
+        let source = include_str!("../../recipes.html");
+        let booklet = parse(source).unwrap();
+        let data: serde_json::Value =
+            serde_json::from_str(include_str!("../../cam-recipes.json")).unwrap();
+        let recipes = data["recipes"].as_array().unwrap();
+        let ids = regex::Regex::new(r"M\d\d[a-z]?").unwrap();
+        let numbers = regex::Regex::new(r"\d+(?:\.\d+)?").unwrap();
+        let tags = regex::Regex::new(r"<[^>]*>").unwrap();
+        assert_eq!(recipes.len(), 11);
+        for recipe in booklet.recipes.iter().filter(|r| r.group == 'M') {
+            let entry = recipes
+                .iter()
+                .find(|v| v["id"] == recipe.id)
+                .unwrap_or_else(|| panic!("{} missing", recipe.id));
+            for key in [
+                "title",
+                "part",
+                "setup",
+                "tools",
+                "operations",
+                "depends_on",
+                "twins",
+                "files",
+            ] {
+                assert!(!entry[key].is_null(), "{} missing {key}", recipe.id);
+            }
+            for twin in &recipe.twins {
+                assert!(
+                    entry["twins"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|t| t["id"] == format!("{}{}", recipe.id, twin.letter)),
+                    "{} twin {} missing",
+                    recipe.id,
+                    twin.letter
+                );
+            }
+            // Check the structured fields, excluding the supplemental prose instructions.
+            let mut structured = entry.clone();
+            structured.as_object_mut().unwrap().remove("instructions");
+            structured
+                .as_object_mut()
+                .unwrap()
+                .remove("twin_instructions");
+            let serialized = serde_json::to_string(&structured).unwrap();
+            let text = format!(
+                "{} {} {}",
+                recipe.make_html,
+                recipe.how_html,
+                recipe
+                    .twins
+                    .iter()
+                    .map(|t| t.html.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+            let plain = tags.replace_all(&text, " ");
+            let plain = ids.replace_all(&plain, "");
+            let present: std::collections::HashSet<_> =
+                numbers.find_iter(&serialized).map(|m| m.as_str()).collect();
+            for n in numbers.find_iter(&plain) {
+                assert!(
+                    present.contains(n.as_str()),
+                    "{} missing number {}",
+                    recipe.id,
+                    n.as_str()
+                );
+            }
+        }
     }
 }
