@@ -766,6 +766,7 @@ pub(crate) async fn run_next(st: Arc<AppState>, network: Network) -> Result<bool
                     discord: Some(discord),
                     discord_username: Some(username),
                     discord_display_name: None,
+                    operator: false,
                 };
                 save_fetched_input(&st, input, None, None, Some(id)).await?;
             }

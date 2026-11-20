@@ -7737,6 +7737,42 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn operator_pairs_skip_the_ten_a_day_cap_and_others_still_stop() {
+        let st = pair_state();
+        let post = |version: usize, operator: bool| {
+            let st = st.clone();
+            async move {
+                let native = format!(r#"{{"format":"creo","version":"{version}"}}"#);
+                let mut fields = vec![("discord_user_id", "12345678901234567")];
+                if operator {
+                    fields.push(("operator", "1"));
+                }
+                let body = pair_body(&[("native", "part.prt", &native)], &fields);
+                pair_call(
+                    &st,
+                    "POST",
+                    "/api/bot/pairs",
+                    Some("bot-secret"),
+                    "multipart/form-data; boundary=pairs-boundary",
+                    axum::body::Body::from(body),
+                )
+                .await
+                .status()
+            }
+        };
+        for version in 1..=10 {
+            assert_eq!(post(version, false).await, StatusCode::CREATED);
+        }
+        assert_eq!(post(11, false).await, StatusCode::TOO_MANY_REQUESTS);
+        // Filed by the operator on their behalf: not the person uploading, so no cap.
+        for version in 12..=16 {
+            assert_eq!(post(version, true).await, StatusCode::CREATED);
+        }
+        assert_eq!(post(17, false).await, StatusCode::TOO_MANY_REQUESTS);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn pairs_accept_complete_bodies_and_split_initial_boundaries() {
         let st = pair_state();
         for (version, cut) in [(1, None), (2, Some(1)), (3, Some(10))] {

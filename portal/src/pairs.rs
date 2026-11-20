@@ -211,6 +211,9 @@ struct Intake {
     discord: Option<String>,
     discord_username: Option<String>,
     discord_display_name: Option<String>,
+    /// Filed by the bot's operator on the person's behalf (`dutchy-submit`): not that person uploading,
+    /// so it is outside their 10-pairs-a-day cap. Only the authenticated bot API can set it.
+    operator: bool,
 }
 fn line(s: &str) -> String {
     s.chars()
@@ -739,7 +742,9 @@ async fn read_budget(
     }
     let discord_username = identity_field(fields.remove("discord_username"))?;
     let discord_display_name = identity_field(fields.remove("discord_display_name"))?;
+    let operator = bot && fields.remove("operator").as_deref() == Some("1");
     Ok(Intake {
+        operator,
         report_id: fields.remove("report_id").filter(|id| valid_report_id(id)),
         temp,
         native,
@@ -1293,6 +1298,7 @@ async fn save_checked_input(
     }
     let (program, version) = identity.ok_or_else(|| bad("Try again later."))?;
     if link.is_none()
+        && !input.operator
         && all
             .iter()
             .filter(own)
