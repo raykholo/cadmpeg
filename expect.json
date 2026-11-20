@@ -5723,6 +5723,12 @@
     "booklet": "1.26",
     "kind": "added",
     "what": "c to g: the hem types (double, teardrop, rolled), the hem folded the other way, and a longer hem."
+   },
+   {
+    "rev": 3,
+    "booklet": "1.64",
+    "kind": "wording",
+    "what": "The hem's Length 8 is stated (SolidWorks' default is 10), and the SolidWorks row names the hem types and says to skip S04c, since SolidWorks has no Double hem."
    }
   ],
   "S06": [

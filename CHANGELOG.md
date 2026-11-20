@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.64 — 2026-11-20
+- Same geometry: S04 states the hem's Length 8, which the expected volumes always assumed (SolidWorks starts at 10). The SolidWorks row names the hem types (Open with Gap Distance 1, b 1.5; d Tear Drop; e Rolled) and says to skip S04c, since SolidWorks has no Double hem. S04 is r3.
+
 ## v1.63 — 2026-11-20
 - The booklet is now licensed CC BY 4.0 (credit: "Dutchman CAD fixture recipes, dutchmancad.xyz, CC BY 4.0"), stated on its first and last page, in the portal footer, and in LICENSE-booklet.md. Files volunteers send stay CC0 1.0. Same recipes.
 
