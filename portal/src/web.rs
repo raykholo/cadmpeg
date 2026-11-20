@@ -15887,7 +15887,7 @@ mod tests {
             pair_json(bot_call(&st, "/api/bot/progress", Some("bot-secret"), None).await).await;
         assert_eq!(
             cards["cards"][0]["latest_change"],
-            "1 more features rebuild: Base feature"
+            "1 more feature rebuilds: Base feature"
         );
     }
 
@@ -16049,7 +16049,7 @@ mod tests {
         assert!(changes(Some(&next), &regressed).is_empty());
         assert_eq!(
             changes(Some(&regressed), &next),
-            ["1 more features rebuild: Split body"]
+            ["1 more feature rebuilds: Split body"]
         );
     }
 
@@ -16370,7 +16370,7 @@ mod tests {
         );
         assert_eq!(
             cards["cards"][0]["latest_change"],
-            "1 more features rebuild: Split body"
+            "1 more feature rebuilds: Split body"
         );
         let page = bot_call(&st, &path, None, None).await;
         let html = String::from_utf8(

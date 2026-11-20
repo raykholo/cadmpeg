@@ -371,10 +371,16 @@ pub fn changes(old: Option<&Snapshot>, new: &Snapshot) -> Vec<String> {
     }
     let n: usize = kinds.values().sum();
     if n > 0 {
-        let summary = if old.is_none() {
-            format!("Now: {n} features rebuild")
+        // "1 more feature rebuilds", "3 more features rebuild".
+        let noun = if n == 1 {
+            "feature rebuilds"
         } else {
-            format!("{n} more features rebuild")
+            "features rebuild"
+        };
+        let summary = if old.is_none() {
+            format!("Now: {n} {noun}")
+        } else {
+            format!("{n} more {noun}")
         };
         out.push(format!(
             "{summary}: {}",

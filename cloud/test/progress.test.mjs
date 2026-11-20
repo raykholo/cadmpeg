@@ -41,7 +41,7 @@ test("project source shape, null bodies, repeated ordinal, unlinked blockers, an
   );
   assert.match(
     changes("project", s, next)[0],
-    /1 more features map \(Split body\)/,
+    /1 more feature maps \(Split body\)/,
   );
   const html = render({ kind: "project", title: "RailCore" }, [s, next], {});
   assert.equal((html.match(/<section>/g) || []).length, 1);
