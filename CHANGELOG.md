@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.60 — 2026-11-20
+- SolidWorks wording, same geometry: the S03 corner gap is named, the Edge Flange's Gap distance (Flange Parameters, shown once two edges that meet are picked; Corners → Closed Corner also has it), 0.5, and 0.8 for S03e. S03 is r6.
+
 ## v1.59 — 2026-11-20
 - SolidWorks wording, same geometry: the S03 corner relief is its own Corner Relief feature (Sheet Metal → Corners, 2 Bend Corner: a Circular, b Rectangular, c Tear, size 4, d 5), not a setting inside the Edge Flange, which has none for a corner where two walls meet. S03 is r5.
 
