@@ -150,6 +150,32 @@ pub fn open(path: &Path) -> Res<Connection> {
           sha256 TEXT NOT NULL, size INTEGER NOT NULL,
           PRIMARY KEY(pair_id, role, seq));"
     ).map_err(e)?;
+    // Extend drawing attachments in place; preserve their keys and storage layout.
+    let has_kind = c
+        .prepare("SELECT 1 FROM pragma_table_info('pair_files') WHERE name='kind'")
+        .map_err(e)?
+        .exists([])
+        .map_err(e)?;
+    if !has_kind {
+        c.execute_batch("DROP VIEW IF EXISTS discord_storage;
+            BEGIN IMMEDIATE;
+            CREATE TABLE pair_files_cam(
+                pair_id INTEGER NOT NULL REFERENCES pairs(id),
+                role TEXT NOT NULL CHECK(role IN ('model','sheet','pdf','nc','post')),
+                seq INTEGER NOT NULL, name TEXT NOT NULL, ext TEXT NOT NULL,
+                sha256 TEXT NOT NULL, size INTEGER NOT NULL,
+                kind TEXT CHECK(kind IN ('nc','post')),
+                original_name TEXT, stored_path TEXT, created INTEGER,
+                CHECK((role IN ('nc','post') AND kind IS NOT NULL AND kind=role AND original_name IS NOT NULL
+                    AND stored_path IS NOT NULL AND created IS NOT NULL)
+                    OR (role IN ('model','sheet','pdf') AND kind IS NULL)),
+                PRIMARY KEY(pair_id,role,seq));
+            INSERT INTO pair_files_cam(pair_id,role,seq,name,ext,sha256,size)
+                SELECT pair_id,role,seq,name,ext,sha256,size FROM pair_files;
+            DROP TABLE pair_files;
+            ALTER TABLE pair_files_cam RENAME TO pair_files;
+            COMMIT;").map_err(e)?;
+    }
     c.execute_batch(
         "CREATE TABLE IF NOT EXISTS progress_tokens(
         pair_id INTEGER PRIMARY KEY REFERENCES pairs(id) ON DELETE CASCADE,
@@ -416,8 +442,11 @@ pub fn open(path: &Path) -> Res<Connection> {
           SELECT discord_user_id,SUM(bytes_used) AS bytes_used FROM (
             SELECT discord_user_id,bytes_used FROM upload_links
             UNION ALL
-            SELECT discord_user_id,CASE WHEN EXISTS(SELECT 1 FROM fetches WHERE pair_id=pairs.id AND owns_pair=1) THEN 0 ELSE native_size END+COALESCE(step_size,0)+COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
+            SELECT discord_user_id,CASE WHEN EXISTS(SELECT 1 FROM fetches WHERE pair_id=pairs.id AND owns_pair=1) THEN 0 ELSE native_size END+COALESCE(step_size,0)+COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id AND kind IS NULL),0)
               FROM pairs WHERE source='discord' AND link_id IS NULL AND bundle_id IS NULL
+            UNION ALL
+            SELECT p.discord_user_id,f.size FROM pair_files f JOIN pairs p ON p.id=f.pair_id
+              WHERE f.kind IS NOT NULL AND p.link_id IS NULL AND p.source='discord'
           ) GROUP BY discord_user_id;
 ").map_err(e)?;
 
@@ -1008,7 +1037,7 @@ pub fn bytes_for(c: &Connection, vid: i64) -> Res<i64> {
         "SELECT (SELECT COALESCE(SUM(size), 0) FROM uploads WHERE volunteer_id=?1)
               + (SELECT COALESCE(SUM(file_size), 0) FROM intercom WHERE volunteer_id=?1)
               + (SELECT COALESCE(SUM(native_size + COALESCE(step_size,0)),0) FROM pairs WHERE volunteer_id=?1 AND bundle_id IS NULL)
-              + (SELECT COALESCE(SUM(f.size),0) FROM pair_files f JOIN pairs p ON p.id=f.pair_id WHERE p.volunteer_id=?1 AND p.bundle_id IS NULL)
+              + (SELECT COALESCE(SUM(f.size),0) FROM pair_files f JOIN pairs p ON p.id=f.pair_id WHERE p.volunteer_id=?1 AND (p.bundle_id IS NULL OR f.kind IS NOT NULL))
               + (SELECT COALESCE(SUM(size + extracted_size),0) FROM bundles WHERE volunteer_id=?1)",
         [vid],
         |r| r.get(0),
@@ -1714,6 +1743,51 @@ pub fn set_setting(c: &Connection, key: &str, value: &str) -> Res<()> {
 #[cfg(test)]
 mod pair_format_tests {
     use super::*;
+
+    #[test]
+    fn cam_file_migration_preserves_drawings_and_is_repeatable() {
+        let path = std::env::temp_dir().join(format!(
+            "pair-cam-migration-{:032x}.db",
+            rand::random::<u128>()
+        ));
+        let c = open(&path).unwrap();
+        create_volunteer(&c, "cam-migration", "cam-token").unwrap();
+        c.execute_batch("DROP VIEW discord_storage;
+            DROP TABLE pair_files;
+            CREATE TABLE pair_files(pair_id INTEGER NOT NULL REFERENCES pairs(id),
+                role TEXT NOT NULL CHECK(role IN ('model','sheet','pdf')),seq INTEGER NOT NULL,
+                name TEXT NOT NULL,ext TEXT NOT NULL,sha256 TEXT NOT NULL,size INTEGER NOT NULL,
+                PRIMARY KEY(pair_id,role,seq));
+            INSERT INTO pairs(id,volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated)
+                VALUES(1,1,'portal','Creo','prt','native-hash',10,0,0);
+            INSERT INTO pair_files VALUES(1,'model',0,'part.prt','prt','model-hash',3);").unwrap();
+        drop(c);
+        let c = open(&path).unwrap();
+        assert_eq!(
+            c.query_row("SELECT name FROM pair_files WHERE role='model'", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap(),
+            "part.prt"
+        );
+        c.execute("INSERT INTO pair_files(pair_id,role,seq,name,ext,sha256,size,kind,original_name,stored_path,created) VALUES(1,'nc',0,'part.nc','nc','nc-hash',5,'nc','part.nc','companions/batch/0.nc',10)",[]).unwrap();
+        assert_eq!(bytes_for(&c, 1).unwrap(), 18);
+        drop(c);
+        let c = open(&path).unwrap();
+        assert_eq!(
+            c.query_row("SELECT COUNT(*) FROM pair_files", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert!(!c
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap());
+        drop(c);
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn unknown_status_migration_keeps_rows_indexes_and_foreign_keys() {

@@ -121,6 +121,7 @@ fn detail_html(
             format!("{role}-{}", seq + 1)
         };
         body.push_str(&download_button(&base, &file, name, *size));
+        body.push_str(&format!("<small>{} · {size} bytes</small>", esc(role)));
     }
     body.push_str("</div><dl class=\"facts\">");
     let program = format!("{} {}", text(p, "program"), text(p, "version"));
