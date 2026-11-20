@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.63 — 2026-11-20
+- The booklet is now licensed CC BY 4.0 (credit: "Dutchman CAD fixture recipes, dutchmancad.xyz, CC BY 4.0"), stated on its first and last page, in the portal footer, and in LICENSE-booklet.md. Files volunteers send stay CC0 1.0. Same recipes.
+
 ## v1.62 — 2026-11-20
 - Public CAM recipe data (/cam-recipes.json) and a plain-text agent guide (/agents.txt) describe every M recipe and the shared file naming rule, now also in the CAM introduction; M11's posted program is named M11a__fanuc.nc.
 - Private bulk ZIP uploads return a receipt for every file and one batch notice. NC programs are optional for every CAM file, and shared post processors are kept with the batch.
