@@ -138,7 +138,7 @@ cd /opt/stacks/fixtures
 # but 404 until a manual reload). A reload is graceful and cheap.
 if cmp -s /tmp/Caddyfile.deploy Caddyfile; then
   rm -f /tmp/Caddyfile.deploy
-  sudo docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+  sudo docker compose exec -T caddy caddy reload --force --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
   echo "deploy: Caddyfile unchanged; reloaded so the running config matches"
   exit 0
 fi
@@ -151,7 +151,7 @@ sudo sh -c 'cat /tmp/Caddyfile.deploy > Caddyfile'
 # the in-place write above keeps the inode. Confirm the container sees it before reloading.
 sudo docker compose exec -T caddy cat /etc/caddy/Caddyfile | cmp -s - /tmp/Caddyfile.deploy \
   || { echo "deploy: Caddy still sees the old Caddyfile"; exit 1; }
-sudo docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+sudo docker compose exec -T caddy caddy reload --force --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
 rm -f /tmp/Caddyfile.deploy
 echo "deploy: Caddyfile installed and reloaded"
 EOF2
