@@ -5382,6 +5382,12 @@
     "booklet": "1.56",
     "kind": "wording",
     "what": "SolidWorks: P03a uses the Hole Wizard with Hole type Hole (not Counterbore); only P03b is a counterbore."
+   },
+   {
+    "rev": 3,
+    "booklet": "1.66",
+    "kind": "wording",
+    "what": "SolidWorks wording, same geometry: the Hole Wizard's Type is \"Drill sizes\". Dowel Holes is another Type under the same Hole type, not a separate hole type."
    }
   ],
   "P04": [

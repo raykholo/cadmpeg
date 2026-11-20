@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.66 — 2026-11-20
+- SolidWorks wording, same geometry: the Hole Wizard row names Type "Drill sizes" (Standard any metric). Dowel Holes is another Type under the same Hole type, not a separate hole type as the row implied. P03 is r3.
+
 ## v1.65 — 2026-11-20
 - Same geometry. The check that an XZ sketch points up (+Z), repeated as a warning sentence in nine places, is now one rule under How to make them, plus a short "XZ: z up?" mark at the step in each recipe that sketches on XZ: P02 r5, X11 r2, X13 r2, S08 r2, F06 r4, F15 r2, F39 r2. A volunteer pointed out that the repeated sentence read as boilerplate and got skipped where it mattered.
 
