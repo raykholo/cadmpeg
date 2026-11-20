@@ -1,0 +1,153 @@
+//! Refresh stored measurements with today's sandboxed reader and recipe judging.
+
+use super::*;
+
+pub async fn remeasure(
+    st: &AppState,
+    only: Option<i64>,
+    recipe: Option<&str>,
+    dry_run: bool,
+) -> Result<Vec<String>, AppError> {
+    let content = st.content();
+    let volunteers = db::volunteers(&*st.conn()?)?;
+    let mut lines = Vec::new();
+    let mut fresh = HashMap::new();
+    let mut changed = 0;
+    let mut failed = 0;
+    let mut measured = 0;
+    for v in volunteers {
+        if only.is_some_and(|id| id != v.id) {
+            continue;
+        }
+        let uploads = db::uploads_for(&*st.conn()?, v.id)?;
+        for u in uploads {
+            let Some(s) = Step::parse(&u.step) else {
+                continue;
+            };
+            if s.is_drawing() || recipe.is_some_and(|p| !s.file_id().starts_with(p)) {
+                continue;
+            }
+            let _permit = st
+                .checks
+                .acquire()
+                .await
+                .map_err(|e| format!("check queue: {e}"))?;
+            let tools = st.tools.clone();
+            let stored = st.data_dir.join(&u.stored_path);
+            let ext = ext_of(&u.original_name);
+            let work = st.data_dir.join("work").join(format!(
+                "remeasure-{}-{:032x}",
+                u.id,
+                rand::random::<u128>()
+            ));
+            let decoded = tokio::task::spawn_blocking(move || {
+                let result = check::decode(&tools, &stored, &ext, &work);
+                let _ = std::fs::remove_dir_all(&work);
+                result
+            })
+            .await;
+            let result = (|| -> Result<Option<String>, AppError> {
+                let (m, log) = decoded
+                    .map_err(|e| format!("check task: {e}"))?
+                    .map_err(|e| format!("measurement failed: {e}"))?;
+                measured += 1;
+                // Keep unknown fields, especially the hand-review attribution and timestamp.
+                let mut json: serde_json::Value =
+                    serde_json::from_str(&u.outcome).map_err(|e| format!("stored outcome: {e}"))?;
+                if !json.is_object() {
+                    return Err("stored outcome is not an object".to_string().into());
+                }
+                let old = json
+                    .get("measured")
+                    .and_then(|m| serde_json::from_value::<Measured>(m.clone()).ok());
+                if old
+                    .as_ref()
+                    .is_some_and(|old| check::measurements_same(old, &m))
+                {
+                    return Ok(None);
+                }
+                let c = st.conn()?;
+                let name = if hand_checked(&u.outcome) {
+                    u.verdict.clone()
+                } else {
+                    let made = made_rev(&content, &s, &u);
+                    let (verdict, summary, notes) = if s.is_assembly() {
+                        (
+                            Verdict::Unchecked,
+                            "Got it. We check assemblies by hand for now.".into(),
+                            vec![],
+                        )
+                    } else {
+                        judge_upload_with_measurements(&c, &content, &v, &s, &m, made, &fresh)?
+                    };
+                    json["solidworks"] = serde_json::Value::Null;
+                    json["verdict"] = serde_json::to_value(verdict).map_err(|e| e.to_string())?;
+                    json["summary"] = summary.into();
+                    json["notes"] = serde_json::to_value(notes).map_err(|e| e.to_string())?;
+                    json["verdict"].as_str().unwrap_or("unchecked").to_string()
+                };
+                let numbers = |m: &Measured| {
+                    format!("{} bodies/{} faces/{} mm3", m.bodies, m.faces, m.volume)
+                };
+                let line = format!(
+                    "{} {} (upload {}): {} -> {}; {} -> {}",
+                    v.handle,
+                    u.step,
+                    u.id,
+                    u.verdict,
+                    name,
+                    old.as_ref()
+                        .map(numbers)
+                        .unwrap_or_else(|| "unmeasured".into()),
+                    numbers(&m)
+                );
+                let line = format!(
+                    "{line}; bbox {:?} -> {:?}",
+                    old.as_ref().map(|m| m.bbox),
+                    m.bbox
+                );
+                json["measured"] = serde_json::to_value(&m).map_err(|e| e.to_string())?;
+                json["internal"] = format!("{log}\n== remeasure\n{line}").into();
+                if !dry_run {
+                    let savepoint = c.unchecked_transaction().map_err(|e| e.to_string())?;
+                    db::set_outcome(&savepoint, u.id, &name, &json.to_string())?;
+                    db::log_event(&savepoint, v.id, "remeasure", &line)?;
+                    savepoint.commit().map_err(|e| e.to_string())?;
+                }
+                // Subsequent twins see the projected measurements in dry-run too.
+                fresh.insert(u.id, m);
+                Ok(Some(line))
+            })();
+            match result {
+                Ok(Some(line)) => {
+                    changed += 1;
+                    lines.push(line);
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    failed += 1;
+                    let line = format!(
+                        "{} {} (upload {}): skipped: {}",
+                        v.handle,
+                        u.step,
+                        u.id,
+                        e.1.split_whitespace().collect::<Vec<_>>().join(" ")
+                    );
+                    if !dry_run {
+                        if let Err(e) = st.conn().and_then(|c| {
+                            db::log_event(&c, v.id, "remeasure", &line).map_err(Into::into)
+                        }) {
+                            lines.push(format!("could not log upload {} failure: {}", u.id, e.1));
+                        }
+                    }
+                    lines.push(line);
+                }
+            }
+        }
+    }
+    lines.push(format!(
+        "remeasure: {changed} changed, {measured} measured, {failed} failed{}",
+        if dry_run { " (dry-run)" } else { "" }
+    ));
+    Ok(lines)
+}

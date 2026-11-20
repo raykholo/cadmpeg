@@ -9,6 +9,8 @@ use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 mod bulk;
+mod remeasure;
+pub use remeasure::remeasure;
 mod scoreboard;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -4932,6 +4934,18 @@ fn judge_upload(
     m: &Measured,
     made: u32,
 ) -> Result<(Verdict, String, Vec<String>), AppError> {
+    judge_upload_with_measurements(c, content, v, s, m, made, &HashMap::new())
+}
+
+fn judge_upload_with_measurements(
+    c: &Connection,
+    content: &Content,
+    v: &Volunteer,
+    s: &Step,
+    m: &Measured,
+    made: u32,
+    fresh: &HashMap<i64, Measured>,
+) -> Result<(Verdict, String, Vec<String>), AppError> {
     let expect = content.expect.get(&s.file_id());
     let base: Option<(String, Measured)> = match expect.and_then(|e| e.differs_from.clone()) {
         Some(letter) => {
@@ -4939,8 +4953,13 @@ fn judge_upload(
             let p = progress(c, content, v)?;
             p.latest
                 .get(&base_key)
-                .and_then(|u| serde_json::from_str::<Outcome>(&u.outcome).ok())
-                .and_then(|o| o.measured)
+                .and_then(|u| {
+                    fresh.get(&u.id).cloned().or_else(|| {
+                        serde_json::from_str::<Outcome>(&u.outcome)
+                            .ok()
+                            .and_then(|o| o.measured)
+                    })
+                })
                 .map(|m| (format!("{}{}", s.recipe, letter), m))
         }
         None => None,
@@ -14435,6 +14454,166 @@ mod tests {
             .collect();
         // M01a has no measurement; M01b has one; F01a isn't CAM.
         assert_eq!(picked, [true, false, false]);
+    }
+
+    // Exercise the real sandbox using executable stand-ins, as the worker's decode tests do.
+    #[tokio::test]
+    async fn remeasure_refreshes_geometry_preserves_hand_verdicts_and_dry_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let probe = std::process::Command::new("bwrap")
+            .args(["--ro-bind", "/", "/", "--unshare-all", "true"])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !probe {
+            assert_ne!(
+                std::env::var("FIXTURE_CHECK_REQUIRE_BWRAP").as_deref(),
+                Ok("1")
+            );
+            eprintln!("SKIP sandbox: bwrap cannot create namespaces here");
+            return;
+        }
+        let mut st = bot_state(None);
+        let state = Arc::get_mut(&mut st).unwrap();
+        // /tmp is hidden inside the sandbox; /var/tmp tools remain read-only and visible.
+        state.data_dir =
+            PathBuf::from("/var/tmp").join(format!("fx-remeasure-{:032x}", rand::random::<u128>()));
+        std::fs::create_dir_all(&state.data_dir).unwrap();
+        let reader = state.data_dir.join("reader");
+        let evaluator = state.data_dir.join("evaluator");
+        std::fs::write(
+            &reader,
+            r#"#!/bin/sh
+case "$1" in
+check) echo checked ;;
+convert)
+  case "$2" in *.step|*.stp) [ "$5 $6" = '--to step:ap214' ] || exit 1 ;; esac
+  cp "$2" "$4" ;;
+*) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        std::fs::write(&evaluator, "#!/bin/sh\n[ \"$*\" = 'eval out.step --json-out eval.json' ] || exit 1\ncp out.step eval.json\n").unwrap();
+        for tool in [&reader, &evaluator] {
+            std::fs::set_permissions(tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        state.tools = Tools {
+            cadmpeg_inventor: reader.clone(),
+            cadmpeg_f3d: reader,
+            solidcraft_cli: evaluator,
+            timeout_secs: 2,
+        };
+        let content = Arc::get_mut(state.content.get_mut().unwrap()).unwrap();
+        content.expect.insert(
+            "F01a".into(),
+            Expect {
+                volume: Some(6392.7),
+                ..Default::default()
+            },
+        );
+        content.expect.insert(
+            "F01d".into(),
+            Expect {
+                volume: Some(6392.7),
+                differs_from: Some("a".into()),
+                ..Default::default()
+            },
+        );
+        let v = bot_volunteer(&st, "remeasure-maker", None, "fusion");
+        let other = bot_volunteer(&st, "other-maker", None, "fusion");
+        let wrong = serde_json::json!({"verdict":"mismatch","summary":"old","notes":[],"internal":"old log","measured":{"bodies":1,"faces":6,"volume":392.66,"bbox":[[0,0,0],[1,1,1]]}});
+        let eval = r#"{"bodies":[{"volume_mm3":392.7,"faces":6,"bbox":{"min":[0,0,0],"max":[1,1,1]}},{"volume_mm3":6000,"faces":6,"bbox":{"min":[0,0,0],"max":[20,20,20]}}]}"#;
+        {
+            let c = st.conn().unwrap();
+            for (vid, step, name) in [
+                (v.id, "fusion:F01a", "native.f3d"),
+                (v.id, "fusion:F01b", "reference.step"),
+                (v.id, "fusion:F02a", "outside.f3d"),
+                (other.id, "fusion:F01a", "other.f3d"),
+                (v.id, "fusion:F01c", "missing.f3d"),
+                (v.id, "fusion:F01d", "twin.f3d"),
+            ] {
+                fake_upload(&c, vid, step);
+                let id = c.last_insert_rowid();
+                let mut outcome = wrong.clone();
+                if id == 2 {
+                    outcome["checked_by_hand"] = serde_json::json!({"by":"reviewer","at":123});
+                    outcome["verdict"] = "match".into();
+                }
+                c.execute("UPDATE uploads SET original_name=?1,stored_path=?1,verdict=?2,outcome=?3 WHERE id=?4", rusqlite::params![name,outcome["verdict"].as_str().unwrap(),outcome.to_string(),id]).unwrap();
+                if id != 5 {
+                    std::fs::write(st.data_dir.join(name), eval).unwrap();
+                }
+            }
+        }
+        let snapshot = || {
+            let c = st.conn().unwrap();
+            let rows = c
+                .prepare("SELECT id,verdict,outcome FROM uploads ORDER BY id")
+                .unwrap()
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            (rows, db::events(&c, None, 100).unwrap().len())
+        };
+        let before = snapshot();
+        let dry = remeasure(&st, Some(v.id), Some("F01"), true).await.unwrap();
+        assert_eq!(
+            snapshot(),
+            before,
+            "dry-run changes neither uploads nor events"
+        );
+        assert!(
+            dry.last()
+                .unwrap()
+                .contains("3 changed, 3 measured, 1 failed"),
+            "{dry:?}"
+        );
+        let live = remeasure(&st, Some(v.id), Some("F01"), false)
+            .await
+            .unwrap();
+        assert_eq!(&dry[..dry.len() - 1], &live[..live.len() - 1]);
+        let after = snapshot();
+        assert_eq!(after.0[0].1, "match");
+        let updated: Outcome = serde_json::from_str(&after.0[0].2).unwrap();
+        assert_eq!(updated.measured.unwrap().bodies, 2);
+        assert!(updated.internal.contains("392.66"));
+        let hand: serde_json::Value = serde_json::from_str(&after.0[1].2).unwrap();
+        assert_eq!(after.0[1].1, "match");
+        assert_eq!(hand["summary"], "old");
+        assert_eq!(hand["checked_by_hand"]["by"], "reviewer");
+        assert_eq!(hand["measured"]["volume"], 6392.7);
+        assert_eq!(
+            &after.0[2..5],
+            &before.0[2..5],
+            "filters and failures leave other uploads alone"
+        );
+        let twin: Outcome = serde_json::from_str(&after.0[5].2).unwrap();
+        assert!(
+            twin.notes.iter().any(|n| n.contains("identical")),
+            "{twin:?}"
+        );
+        assert_eq!(after.1, before.1 + 4);
+        let repeat = remeasure(&st, Some(v.id), Some("F01"), false)
+            .await
+            .unwrap();
+        assert!(repeat
+            .last()
+            .unwrap()
+            .contains("0 changed, 3 measured, 1 failed"));
+        assert_eq!(
+            std::fs::read_to_string(st.data_dir.join("native.f3d")).unwrap(),
+            eval
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
     #[test]

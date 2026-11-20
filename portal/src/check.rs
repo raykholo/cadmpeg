@@ -79,6 +79,7 @@ pub struct Outcome {
     pub internal: String,
 }
 
+#[derive(Clone)]
 pub struct Tools {
     pub cadmpeg_inventor: PathBuf,
     pub cadmpeg_f3d: PathBuf,
@@ -282,9 +283,9 @@ pub fn decode(
         bundle_step(file, &work.join("out.step"))?;
         return eval_step(tools, work, "== onshape bundle: export.step\n".into());
     }
-    let cadmpeg = match crate::formats::format(ext).map(|f| f.program) {
-        Some("Inventor") => &tools.cadmpeg_inventor,
-        Some("Fusion") => &tools.cadmpeg_f3d,
+    let cadmpeg = match crate::formats::format(ext) {
+        Some(f) if f.program == "Inventor" => &tools.cadmpeg_inventor,
+        Some(f) if !f.readers.is_empty() => &tools.cadmpeg_f3d,
         _ => return Err(format!("no reader for .{ext} yet")),
     };
     std::fs::create_dir_all(work).map_err(|e| format!("work folder: {e}"))?;
@@ -299,12 +300,12 @@ pub fn decode(
     );
     log.push_str("== cadmpeg check\n");
     log.push_str(&check);
-    let (ok, conv) = run_sandboxed(
-        work,
-        tools.timeout_secs,
-        cadmpeg,
-        &["convert", &format!("input.{ext}"), "-o", "out.step"],
-    );
+    let input_name = format!("input.{ext}");
+    let mut args = vec!["convert", &input_name, "-o", "out.step"];
+    if matches!(ext.to_ascii_lowercase().as_str(), "step" | "stp") {
+        args.extend(["--to", "step:ap214"]);
+    }
+    let (ok, conv) = run_sandboxed(work, tools.timeout_secs, cadmpeg, &args);
     log.push_str("\n== cadmpeg convert\n");
     log.push_str(&conv);
     if !ok || !work.join("out.step").exists() {
@@ -525,6 +526,11 @@ pub fn judge(
     )
 }
 
+/// Compare stored and fresh geometry with the same tolerances used for duplicate checks.
+pub(crate) fn measurements_same(a: &Measured, b: &Measured) -> bool {
+    a.bodies == b.bodies && a.faces == b.faces && vol_close(a.volume, b.volume) && bbox_same(a, b)
+}
+
 fn bbox_same(a: &Measured, b: &Measured) -> bool {
     (0..2).all(|k| (0..3).all(|i| close(a.bbox[k][i], b.bbox[k][i], 0.01)))
 }
@@ -567,6 +573,31 @@ mod tests {
         assert_eq!(o.stdout.len(), 300_000);
         assert!(o.stdout.iter().all(|b| *b == b'x'));
         assert_eq!(o.stderr, b"warning\n");
+    }
+
+    #[test]
+    fn stored_measurement_comparison_checks_counts_volume_and_bounds() {
+        let old = Measured {
+            volume: 6000.0,
+            bodies: 2,
+            faces: 12,
+            bbox: [[0.0; 3], [20.0; 3]],
+        };
+        let mut new = old.clone();
+        new.volume += 0.5;
+        new.bbox[1][0] += 0.005;
+        assert!(measurements_same(&old, &new));
+        new.volume += 1.0;
+        assert!(!measurements_same(&old, &new));
+        new = old.clone();
+        new.bbox[1][1] += 0.02;
+        assert!(!measurements_same(&old, &new));
+        new = old.clone();
+        new.faces += 1;
+        assert!(!measurements_same(&old, &new));
+        new = old.clone();
+        new.bodies += 1;
+        assert!(!measurements_same(&old, &new));
     }
 
     /// A cut log keeps its start and its end (where the failure is), says it was cut, and cuts
