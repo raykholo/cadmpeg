@@ -1184,19 +1184,19 @@
               "attributes": {
                 "family": "sw-objects",
                 "offset": "7345",
-                "sha256": "d4917336b280352be8ef07274af296cf9b16420fd73919fd4a91c977b0212ad8",
+                "sha256": "9b4563834dbffedbf804fc3bbc7a905897c46b3291a7d2bd1981b3a52f0603ca",
                 "type_id": "0xeced9468"
               },
               "expanded": 2325,
               "kind": "deflate",
               "name": "Contents/Config-0-ModelHeader",
               "role": "block",
-              "stored": 794
+              "stored": 720
             },
             {
               "attributes": {
                 "family": "parasolid",
-                "offset": "8198",
+                "offset": "8124",
                 "parasolid_description": ": TRANSMIT FILE (partition) created by modeller version 3401254",
                 "parasolid_schema": "SCH_3401254_34101_13006",
                 "sha256": "08225c051eeb5689c65b2f3ee8beba262039db406a2a91c9662eea898a0bfd34",
@@ -1211,7 +1211,7 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "12154",
+                "offset": "12080",
                 "sha256": "5bd31116137a6185245838bcd83c18c22bf6cd6de3254aa2fe8b4664e8c920e2",
                 "type_id": "0x953f1468"
               },
@@ -1224,7 +1224,7 @@
             {
               "attributes": {
                 "family": "sw-objects",
-                "offset": "15502",
+                "offset": "15428",
                 "sha256": "5ae2d7c626274723097dff87bf05c337c820647819ee369885bfd22f07f1bf01",
                 "type_id": "0x43e01468"
               },
@@ -1237,33 +1237,33 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "15624",
-                "sha256": "972e5f1e35ec0e787300084bcb1ab0b4430693e3790601e9e074822d302f9af3",
+                "offset": "15550",
+                "sha256": "8595f1f20d8f43abb35b8d55ca8ea51ae72a7bdf31d8d1f2db4ea5c93de06174",
                 "type_id": "0x44bb9468"
               },
               "expanded": 3815,
               "kind": "deflate",
               "name": "Contents/Definition",
               "role": "block",
-              "stored": 1205
+              "stored": 1077
             },
             {
               "attributes": {
                 "family": "tessellation",
-                "offset": "16878",
-                "sha256": "5a6c022d8ad6c6fd3a4fb947656a27a77c3090fdc751ae12dcbacb11a2e89b24",
+                "offset": "16676",
+                "sha256": "4f04dba45de48d750d0bb79db51d32322c8f3bbf9e2da0c1a3844db59ac90518",
                 "type_id": "0x43741468"
               },
               "expanded": 12340,
               "kind": "deflate",
               "name": "Contents/DisplayLists",
               "role": "block",
-              "stored": 2937
+              "stored": 2481
             },
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "19866",
+                "offset": "19208",
                 "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
                 "type_id": "0x43359468"
               },
@@ -1276,7 +1276,7 @@
             {
               "attributes": {
                 "family": "unqlite",
-                "offset": "20018",
+                "offset": "19360",
                 "sha256": "4ff24ffd5d93dc3d805ac2dd2a62ffd0db676ff7538975913105dbb4fc1baaf6",
                 "type_id": "0xeebb9468"
               },
@@ -1289,7 +1289,7 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "20647",
+                "offset": "19989",
                 "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
                 "type_id": "0x447d1468"
               },
@@ -1302,20 +1302,20 @@
             {
               "attributes": {
                 "family": "sw-objects",
-                "offset": "20701",
-                "sha256": "d4917336b280352be8ef07274af296cf9b16420fd73919fd4a91c977b0212ad8",
+                "offset": "20043",
+                "sha256": "9b4563834dbffedbf804fc3bbc7a905897c46b3291a7d2bd1981b3a52f0603ca",
                 "type_id": "0x22efe0b8"
               },
               "expanded": 2325,
               "kind": "deflate",
               "name": "Header2",
               "role": "block",
-              "stored": 794
+              "stored": 720
             },
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "21532",
+                "offset": "20800",
                 "sha256": "1e48dc2faf0e7bddcd8965b82dd49d71845228ae011bf5e02c1b690fe483fc93",
                 "type_id": "0x4c219468"
               },
@@ -1328,7 +1328,7 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "21585",
+                "offset": "20853",
                 "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
                 "type_id": "0x963e9468"
               },
@@ -1341,7 +1341,7 @@
             {
               "attributes": {
                 "family": "bmp-thumbnail",
-                "offset": "21653",
+                "offset": "20921",
                 "sha256": "d28fa7d43f4e01fe1fb964de7b93f8ab0877807dffa11da9f48e19bdda589e16",
                 "type_id": "0x7fffffdf"
               },
@@ -1354,7 +1354,7 @@
             {
               "attributes": {
                 "family": "png-preview",
-                "offset": "25871",
+                "offset": "25139",
                 "sha256": "d0fbb252b44a5899814f5dcabbe225e2b4ca9edb91a342f4f65826a6510f8db1",
                 "type_id": "0x4ca79468"
               },
@@ -1367,7 +1367,7 @@
             {
               "attributes": {
                 "family": "sw-objects",
-                "offset": "29321",
+                "offset": "28589",
                 "sha256": "72500dacbde7072cd00d6be64855c846a4dffb3585564cd70476ad02b700eec2",
                 "type_id": "0x95b31468"
               },
@@ -1380,7 +1380,7 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "29583",
+                "offset": "28851",
                 "sha256": "6a72803f75e66de637e758df3a72ae1e8185a5216ac7f23332d6dd63f8eed83e",
                 "type_id": "0x44621468"
               },
@@ -1393,7 +1393,7 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "29802",
+                "offset": "29070",
                 "sha256": "6fe33dbe7c73fe9371512c903cb9b5cf2536c4ba8882a00ffd632f70933d917b",
                 "type_id": "0xeae69468"
               },
@@ -1406,7 +1406,7 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "30007",
+                "offset": "29275",
                 "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
                 "type_id": "0xeaa19468"
               },
@@ -1419,7 +1419,7 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "30064",
+                "offset": "29332",
                 "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
                 "type_id": "0x43ec9468"
               },
@@ -1432,7 +1432,7 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "30118",
+                "offset": "29386",
                 "sha256": "1f8dbe7337ddaad7b3f04c8a7c8745c64b4c73c1a56b184bf832eeb322e1ef5b",
                 "type_id": "0xed609468"
               },
@@ -1445,7 +1445,7 @@
             {
               "attributes": {
                 "family": "xml",
-                "offset": "30667",
+                "offset": "29935",
                 "sha256": "a50ae48af011114c4a400111c09ca34e083c21db7e82a2f3e3c641c752b89f4d",
                 "type_id": "0x43e49468"
               },
@@ -1458,7 +1458,7 @@
             {
               "attributes": {
                 "family": "unknown",
-                "offset": "30948",
+                "offset": "30216",
                 "sha256": "09fb6800795ec158ed45138dfc46ba3e00375feb8f7c2947fd122e11a9368869",
                 "type_id": "0xeab19468"
               },
@@ -1471,20 +1471,20 @@
             {
               "attributes": {
                 "family": "sw-objects",
-                "offset": "31014",
-                "sha256": "01db4991abd6d2174b7e0ad75354aaa652cd0aec18c60f1ae98f92db7eea2053",
+                "offset": "30282",
+                "sha256": "d6e38401b085595739710a29635951e8d092585f9fc42e6aa7abf4da205f23a9",
                 "type_id": "0xeb259468"
               },
               "expanded": 1683,
               "kind": "deflate",
               "name": "_MO_VERSION_16000/Biography",
               "role": "block",
-              "stored": 541
+              "stored": 496
             },
             {
               "attributes": {
                 "family": "sw-objects",
-                "offset": "31612",
+                "offset": "30835",
                 "sha256": "4c17f032f96422e06dc8e5d4a0a3b949eef13c6ca831c8a6a9730601884ca425",
                 "type_id": "0xeaa59468"
               },
@@ -1497,7 +1497,7 @@
             {
               "attributes": {
                 "family": "xml",
-                "offset": "31737",
+                "offset": "30960",
                 "sha256": "8fae89749a8d95ff5996361cf8f7dedb7c74a374c6ed87285d3d8c9e5a48717b",
                 "type_id": "0x4cb39468"
               },
@@ -1510,7 +1510,7 @@
             {
               "attributes": {
                 "family": "xml",
-                "offset": "32012",
+                "offset": "31235",
                 "sha256": "74295bb0e2888c500a9e979eb21ea08e97fd1f1f597160d284be476d6f3144f6",
                 "type_id": "0x95621468"
               },
@@ -1523,20 +1523,20 @@
             {
               "attributes": {
                 "family": "xml",
-                "offset": "32405",
-                "sha256": "93a6b7f15388400fe5d27283cfae3b0625db47d2ac559243955f6561eb3a4916",
+                "offset": "31628",
+                "sha256": "a537b1ef9f6fd3e904178ad8b2dd548ff036e6fc4790c0a0c9921d3d900b36a3",
                 "type_id": "0x95351468"
               },
               "expanded": 10647,
               "kind": "deflate",
               "name": "docProps/ISolidWorksInformation.xml",
               "role": "block",
-              "stored": 1516
+              "stored": 1278
             },
             {
               "attributes": {
                 "family": "xml",
-                "offset": "34085",
+                "offset": "33070",
                 "sha256": "d4f8f737a68254a385bb281db7c44ec79d862e90b416d143ff8cdd941741ffec",
                 "type_id": "0x43e99468"
               },
@@ -1549,7 +1549,7 @@
             {
               "attributes": {
                 "family": "xml",
-                "offset": "34347",
+                "offset": "33332",
                 "sha256": "d69d246f37c251bb4a300d89745e66fbb6c19a4f6a23cf3dcb1cec93c24f6f51",
                 "type_id": "0x42ed9468"
               },
@@ -1562,20 +1562,20 @@
             {
               "attributes": {
                 "family": "xml",
-                "offset": "34720",
-                "sha256": "4ed2b2d3d89d72b6252a54fc7945f5ee12dee1842a18712f750661867b387daa",
+                "offset": "33705",
+                "sha256": "9a994a09c78e03ad36ca45dd1d25d2b3e4cdb4bc84d3718eca2c7ec98035f141",
                 "type_id": "0x43f11468"
               },
               "expanded": 524,
               "kind": "deflate",
               "name": "docProps/core.xml",
               "role": "block",
-              "stored": 285
+              "stored": 277
             },
             {
               "attributes": {
                 "family": "xml",
-                "offset": "35052",
+                "offset": "34029",
                 "sha256": "9e1eb86e90840d66d6dba6cf3fb53bdecf1972e3b18342d874eb30aff80e64d5",
                 "type_id": "0x437c1468"
               },
@@ -1588,7 +1588,7 @@
             {
               "attributes": {
                 "family": "xml",
-                "offset": "35436",
+                "offset": "34413",
                 "sha256": "fe89fdb55f5db06b4fc817ebcec510051e3eb0677bfe24fd2402ce70ec1c33b5",
                 "type_id": "0x44aa1468"
               },
@@ -1601,7 +1601,7 @@
             {
               "attributes": {
                 "family": "xml",
-                "offset": "35868",
+                "offset": "34845",
                 "sha256": "98469808cde6c8c4b1dab73cb7e19a644971a0dc1e8945260f49858579d02237",
                 "type_id": "0x44671468"
               },
@@ -1613,7 +1613,7 @@
             },
             {
               "attributes": {
-                "offset": "36525",
+                "offset": "35502",
                 "type_id": "0xecbe9468"
               },
               "kind": "none",
@@ -1626,7 +1626,7 @@
             },
             {
               "attributes": {
-                "offset": "36601",
+                "offset": "35578",
                 "type_id": "0x4cf39468"
               },
               "kind": "none",
@@ -1639,7 +1639,7 @@
             },
             {
               "attributes": {
-                "offset": "36660",
+                "offset": "35637",
                 "type_id": "0x442d1468"
               },
               "kind": "none",
@@ -1652,7 +1652,7 @@
             },
             {
               "attributes": {
-                "offset": "36723",
+                "offset": "35700",
                 "type_id": "0x446c1468"
               },
               "kind": "none",
@@ -1665,7 +1665,7 @@
             },
             {
               "attributes": {
-                "offset": "36786",
+                "offset": "35763",
                 "type_id": "0x44b19468"
               },
               "kind": "none",
@@ -1678,7 +1678,7 @@
             },
             {
               "attributes": {
-                "offset": "36849",
+                "offset": "35826",
                 "type_id": "0xedbd9468"
               },
               "kind": "none",
@@ -1691,7 +1691,7 @@
             },
             {
               "attributes": {
-                "offset": "36919",
+                "offset": "35896",
                 "type_id": "0xeced9468"
               },
               "kind": "none",
@@ -1699,12 +1699,12 @@
               "role": "directory-entry",
               "size": {
                 "kind": "payload_only",
-                "payload": 794
+                "payload": 720
               }
             },
             {
               "attributes": {
-                "offset": "36994",
+                "offset": "35971",
                 "type_id": "0xee709468"
               },
               "kind": "none",
@@ -1717,7 +1717,7 @@
             },
             {
               "attributes": {
-                "offset": "37067",
+                "offset": "36044",
                 "type_id": "0x953f1468"
               },
               "kind": "none",
@@ -1730,7 +1730,7 @@
             },
             {
               "attributes": {
-                "offset": "37147",
+                "offset": "36124",
                 "type_id": "0x43e01468"
               },
               "kind": "none",
@@ -1743,7 +1743,7 @@
             },
             {
               "attributes": {
-                "offset": "37210",
+                "offset": "36187",
                 "type_id": "0x44bb9468"
               },
               "kind": "none",
@@ -1751,12 +1751,12 @@
               "role": "directory-entry",
               "size": {
                 "kind": "payload_only",
-                "payload": 1205
+                "payload": 1077
               }
             },
             {
               "attributes": {
-                "offset": "37275",
+                "offset": "36252",
                 "type_id": "0x43741468"
               },
               "kind": "none",
@@ -1764,12 +1764,12 @@
               "role": "directory-entry",
               "size": {
                 "kind": "payload_only",
-                "payload": 2937
+                "payload": 2481
               }
             },
             {
               "attributes": {
-                "offset": "37342",
+                "offset": "36319",
                 "type_id": "0x43359468"
               },
               "kind": "none",
@@ -1782,7 +1782,7 @@
             },
             {
               "attributes": {
-                "offset": "37405",
+                "offset": "36382",
                 "type_id": "0xeebb9468"
               },
               "kind": "none",
@@ -1795,7 +1795,7 @@
             },
             {
               "attributes": {
-                "offset": "37477",
+                "offset": "36454",
                 "type_id": "0x447d1468"
               },
               "kind": "none",
@@ -1808,7 +1808,7 @@
             },
             {
               "attributes": {
-                "offset": "37541",
+                "offset": "36518",
                 "type_id": "0x22efe0b8"
               },
               "kind": "none",
@@ -1816,12 +1816,12 @@
               "role": "directory-entry",
               "size": {
                 "kind": "payload_only",
-                "payload": 794
+                "payload": 720
               }
             },
             {
               "attributes": {
-                "offset": "37594",
+                "offset": "36571",
                 "type_id": "0x4c219468"
               },
               "kind": "none",
@@ -1834,7 +1834,7 @@
             },
             {
               "attributes": {
-                "offset": "37651",
+                "offset": "36628",
                 "type_id": "0x963e9468"
               },
               "kind": "none",
@@ -1847,7 +1847,7 @@
             },
             {
               "attributes": {
-                "offset": "37729",
+                "offset": "36706",
                 "type_id": "0x7fffffdf"
               },
               "kind": "none",
@@ -1860,7 +1860,7 @@
             },
             {
               "attributes": {
-                "offset": "37782",
+                "offset": "36759",
                 "type_id": "0x4ca79468"
               },
               "kind": "none",
@@ -1873,7 +1873,7 @@
             },
             {
               "attributes": {
-                "offset": "37838",
+                "offset": "36815",
                 "type_id": "0x95b31468"
               },
               "kind": "none",
@@ -1886,7 +1886,7 @@
             },
             {
               "attributes": {
-                "offset": "37919",
+                "offset": "36896",
                 "type_id": "0x44621468"
               },
               "kind": "none",
@@ -1899,7 +1899,7 @@
             },
             {
               "attributes": {
-                "offset": "37982",
+                "offset": "36959",
                 "type_id": "0xeae69468"
               },
               "kind": "none",
@@ -1912,7 +1912,7 @@
             },
             {
               "attributes": {
-                "offset": "38053",
+                "offset": "37030",
                 "type_id": "0xeaa19468"
               },
               "kind": "none",
@@ -1925,7 +1925,7 @@
             },
             {
               "attributes": {
-                "offset": "38124",
+                "offset": "37101",
                 "type_id": "0x43ec9468"
               },
               "kind": "none",
@@ -1938,7 +1938,7 @@
             },
             {
               "attributes": {
-                "offset": "38192",
+                "offset": "37169",
                 "type_id": "0xed609468"
               },
               "kind": "none",
@@ -1951,7 +1951,7 @@
             },
             {
               "attributes": {
-                "offset": "38264",
+                "offset": "37241",
                 "type_id": "0x43e49468"
               },
               "kind": "none",
@@ -1964,7 +1964,7 @@
             },
             {
               "attributes": {
-                "offset": "38329",
+                "offset": "37306",
                 "type_id": "0xeab19468"
               },
               "kind": "none",
@@ -1977,7 +1977,7 @@
             },
             {
               "attributes": {
-                "offset": "38406",
+                "offset": "37383",
                 "type_id": "0xeb259468"
               },
               "kind": "none",
@@ -1985,12 +1985,12 @@
               "role": "directory-entry",
               "size": {
                 "kind": "payload_only",
-                "payload": 541
+                "payload": 496
               }
             },
             {
               "attributes": {
-                "offset": "38479",
+                "offset": "37456",
                 "type_id": "0xeaa59468"
               },
               "kind": "none",
@@ -2003,7 +2003,7 @@
             },
             {
               "attributes": {
-                "offset": "38550",
+                "offset": "37527",
                 "type_id": "0x4cb39468"
               },
               "kind": "none",
@@ -2016,7 +2016,7 @@
             },
             {
               "attributes": {
-                "offset": "38607",
+                "offset": "37584",
                 "type_id": "0x95621468"
               },
               "kind": "none",
@@ -2029,7 +2029,7 @@
             },
             {
               "attributes": {
-                "offset": "38685",
+                "offset": "37662",
                 "type_id": "0x95351468"
               },
               "kind": "none",
@@ -2037,12 +2037,12 @@
               "role": "directory-entry",
               "size": {
                 "kind": "payload_only",
-                "payload": 1516
+                "payload": 1278
               }
             },
             {
               "attributes": {
-                "offset": "38766",
+                "offset": "37743",
                 "type_id": "0x43e99468"
               },
               "kind": "none",
@@ -2055,7 +2055,7 @@
             },
             {
               "attributes": {
-                "offset": "38833",
+                "offset": "37810",
                 "type_id": "0x42ed9468"
               },
               "kind": "none",
@@ -2068,7 +2068,7 @@
             },
             {
               "attributes": {
-                "offset": "38895",
+                "offset": "37872",
                 "type_id": "0x43f11468"
               },
               "kind": "none",
@@ -2076,12 +2076,12 @@
               "role": "directory-entry",
               "size": {
                 "kind": "payload_only",
-                "payload": 285
+                "payload": 277
               }
             },
             {
               "attributes": {
-                "offset": "38958",
+                "offset": "37935",
                 "type_id": "0x437c1468"
               },
               "kind": "none",
@@ -2094,7 +2094,7 @@
             },
             {
               "attributes": {
-                "offset": "39023",
+                "offset": "38000",
                 "type_id": "0x44aa1468"
               },
               "kind": "none",
@@ -2107,7 +2107,7 @@
             },
             {
               "attributes": {
-                "offset": "39091",
+                "offset": "38068",
                 "type_id": "0x44671468"
               },
               "kind": "none",
@@ -2212,7 +2212,7 @@
             {
               "attributes": {
                 "logical_len": "891",
-                "offset": "15408"
+                "offset": "15334"
               },
               "kind": "none",
               "name": "Contents/DisplayLists",
@@ -2225,7 +2225,7 @@
             {
               "attributes": {
                 "logical_len": "1089",
-                "offset": "19926"
+                "offset": "19268"
               },
               "kind": "none",
               "name": "swXmlContents/KeyWords",
@@ -2238,7 +2238,7 @@
             {
               "attributes": {
                 "logical_len": "594",
-                "offset": "29910"
+                "offset": "29178"
               },
               "kind": "none",
               "name": "Preview",
@@ -2251,7 +2251,7 @@
             {
               "attributes": {
                 "logical_len": "1089",
-                "offset": "33993"
+                "offset": "32978"
               },
               "kind": "none",
               "name": "Preview",
@@ -2270,22 +2270,22 @@
                     "kind": "admitted"
                   },
                   "declared": {
-                    "carrier": "block@8198:Contents/Config-0-Partition+0",
+                    "carrier": "block@8124:Contents/Config-0-Partition+0",
                     "schema": "SCH_3401254_34101_13006"
                   },
                   "dialect": "parasolid:format-13006",
-                  "instance": "block@8198:Contents/Config-0-Partition+0"
+                  "instance": "block@8124:Contents/Config-0-Partition+0"
                 },
                 {
                   "admission": {
                     "kind": "admitted"
                   },
                   "declared": {
-                    "carrier": "block@8198:Contents/Config-0-Partition+3198",
+                    "carrier": "block@8124:Contents/Config-0-Partition+3198",
                     "schema": "SCH_3401254_34101_13006"
                   },
                   "dialect": "parasolid:format-13006",
-                  "instance": "block@8198:Contents/Config-0-Partition+3198"
+                  "instance": "block@8124:Contents/Config-0-Partition+3198"
                 }
               ],
               "primary": {
@@ -2342,6 +2342,6 @@
         "exit": 0
       }
     },
-    "sha256": "a0dac0ca43c6f83d12fb807a18b921a39e4d56ab343ace35f6cc95b69e10827a"
+    "sha256": "c2a95d9055a22e19a310796e1488354fc72d968ad526def0ee60d134fa08f989"
   }
 }
