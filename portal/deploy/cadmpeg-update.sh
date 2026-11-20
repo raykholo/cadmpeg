@@ -49,7 +49,7 @@ if ! result=$(python3 "$SMOKE/run.py" "$mode" "$work/cadmpeg" "$REFS" "$SMOKE" "
     refuse "$result"
 fi
 if [[ $mode == write ]]; then
-    say "baseline recorded from $candidate; no binary installed"
+    say "baseline recorded from $candidate; no binary installed${result:+; $result}"
     exit 0
 fi
 mkdir -p "$BIN"
@@ -68,8 +68,8 @@ staged=$(mktemp "$BIN/.cadmpeg.XXXXXX")
 trap 'rm -rf "$work"; rm -f "${staged:-}" "${note:-}"' EXIT
 install -m 755 "$work/cadmpeg" "$staged"
 note=$(mktemp "$BIN/.cadmpeg.VERSION.XXXXXX")
-printf '%s; sha256 %s; portal reference commands match; installed by cadmpeg-update; previous %s\n' \
-    "$version" "$(sha256sum "$work/cadmpeg" | cut -d' ' -f1)" "$old" >"$note"
+printf '%s; sha256 %s; portal reference commands match%s; installed by cadmpeg-update; previous %s\n' \
+    "$version" "$(sha256sum "$work/cadmpeg" | cut -d' ' -f1)" "${result:+ ($result)}" "$old" >"$note"
 chmod 644 "$note"
 mv -f -- "$staged" "$BIN/cadmpeg"
 mv -f -- "$note" "$BIN/cadmpeg.VERSION"

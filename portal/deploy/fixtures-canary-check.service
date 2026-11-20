@@ -3,6 +3,8 @@ Description=Check fixture portal canary delivery
 After=network-online.target
 
 [Service]
+# fleet say lives in ~/.local/bin; a user unit has no login PATH.
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin
 Type=oneshot
 ExecStart=%h/Documents/cad-fixture-recipes/portal/deploy/fixtures-canary-check.sh
 TimeoutStartSec=2min
