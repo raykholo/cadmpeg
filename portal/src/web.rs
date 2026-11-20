@@ -6245,6 +6245,10 @@ async fn recheck_solidworks(State(st): St, Path(id): Path<i64>) -> R {
     let s = Step::parse(&u.step)
         .filter(|s| s.app.kind == Kind::SolidWorks && !s.is_drawing())
         .ok_or_else(not_found)?;
+    // A hand verdict stands: re-reading the file must not replace it.
+    if hand_checked(&u.outcome) {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     let made = made_rev(&content, &s, &u);
     let o = if s.is_assembly() {
         Outcome {
@@ -6286,8 +6290,16 @@ async fn recheck_solidworks(State(st): St, Path(id): Path<i64>) -> R {
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
+/// Whether a person recorded this upload's verdict by hand (`fixture-portal verdict`). A hand
+/// verdict is the final word: rechecks and re-reads never replace it.
+fn hand_checked(outcome: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(outcome)
+        .map(|o| o.get("checked_by_hand").is_some_and(|t| !t.is_null()))
+        .unwrap_or(false)
+}
+
 /// Judge every stored file again from its measurements (no decoding), by the recipe revision it
-/// was made from. Returns a line per file whose result changed.
+/// was made from. Returns a line per file whose result changed. Hand verdicts are left alone.
 pub fn recheck(
     c: &Connection,
     content: &Content,
@@ -6302,7 +6314,10 @@ pub fn recheck(
             let Some(s) = Step::parse(&u.step) else {
                 continue;
             };
-            if (s.app.kind.mapped() && s.app.kind != Kind::SolidWorks) || s.is_assembly() {
+            if (s.app.kind.mapped() && s.app.kind != Kind::SolidWorks)
+                || s.is_assembly()
+                || hand_checked(&u.outcome)
+            {
                 continue;
             }
             let Ok(mut o) = serde_json::from_str::<Outcome>(&u.outcome) else {
@@ -6361,7 +6376,7 @@ pub fn recheck(
 /// sent to the by-hand check without a measurement (its geometry was never compared). Mapped apps
 /// and drawings are never read.
 fn needs_redecode(u: &db::Upload, s: &Step) -> bool {
-    if s.app.kind.mapped() || s.is_drawing() {
+    if s.app.kind.mapped() || s.is_drawing() || hand_checked(&u.outcome) {
         return false;
     }
     let unmeasured = || {
@@ -15322,6 +15337,50 @@ mod tests {
             "no handles"
         );
         assert!(!html.contains("helperq") && !html.contains("helperz"));
+    }
+
+    #[test]
+    fn a_hand_verdict_survives_a_recheck_and_is_never_redecoded() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "hand", &"8".repeat(64)).unwrap();
+        let v = db::volunteer_by_handle(&c, "hand").unwrap().unwrap();
+        db::set_apps(&c, v.id, "inventor-2025").unwrap();
+        // The measurements match P04c, so a recheck alone would say match; a person said mismatch.
+        let o = serde_json::json!({
+            "verdict": "mismatch",
+            "summary": "Checked by hand: it doesn't match the recipe yet.",
+            "notes": ["a reason only a person could see"],
+            "measured": {"volume": 5961.36, "bbox": [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], "bodies": 1, "faces": 10},
+            "internal": "",
+            "checked_by_hand": 1795000000
+        })
+        .to_string();
+        let u = db::NewUpload {
+            volunteer_id: v.id,
+            step: "inventor-2025:P04c",
+            original_name: "P04c.ipt",
+            stored_path: "x",
+            sha256: "x",
+            size: 1,
+            verdict: "mismatch",
+            outcome: &o,
+            note: None,
+            booklet: "1.2",
+            app_version: None,
+            rev: crate::changes::rev_at(&content.revisions, "P04", "1.2"),
+        };
+        let id = db::insert_upload(&c, &u).unwrap();
+        assert!(recheck(&c, &content, None).unwrap().is_empty());
+        let after = db::upload(&c, id).unwrap().unwrap();
+        assert_eq!(after.verdict, "mismatch");
+        assert_eq!(after.outcome, o, "outcome kept byte for byte");
+        let s = Step::parse(&after.step).unwrap();
+        assert!(!needs_redecode(&after, &s));
     }
 
     #[test]
