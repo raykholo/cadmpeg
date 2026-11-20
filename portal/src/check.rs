@@ -608,7 +608,7 @@ mod tests {
             .iter()
             .filter(|(id, _)| id.starts_with('M'))
             .collect();
-        assert_eq!(cam.len(), 22);
+        assert_eq!(cam.len(), 25);
         for (id, e) in cam {
             let dome = matches!(&id[..3], "M07" | "M08" | "M09");
             let volume = if dome {
