@@ -131,7 +131,14 @@ scp -q "$repo/portal/deploy/stack/Caddyfile" "$host:/tmp/Caddyfile.deploy"
 ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$host" 'timeout 120 bash -s' <<'EOF2'
 set -euo pipefail
 cd /opt/stacks/fixtures
-if cmp -s /tmp/Caddyfile.deploy Caddyfile; then rm -f /tmp/Caddyfile.deploy; exit 0; fi
+# Unchanged file: still reload, because the running config can lag the file (11-20: /scoreboard was in the file
+# but 404 until a manual reload). A reload is graceful and cheap.
+if cmp -s /tmp/Caddyfile.deploy Caddyfile; then
+  rm -f /tmp/Caddyfile.deploy
+  sudo docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+  echo "deploy: Caddyfile unchanged; reloaded so the running config matches"
+  exit 0
+fi
 image=$(sed -n 's/^ *image: *\(caddy:[^ #]*\).*/\1/p' compose.yaml)
 sudo docker run --rm -v /tmp/Caddyfile.deploy:/etc/caddy/Caddyfile:ro "$image" \
   caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
