@@ -18,6 +18,7 @@ export async function tracker() {
     discord_user_id: "synthetic-private-viewer",
   });
   const sample = pair();
+  sample.measured_at = "2026-11-18T22:30:00Z";
   sample.steps.placements = { placed: 9, total: 12, assumed: 2 };
   sample.losses = [{ code: "split_body.detail", count: 3 }];
   sample.features[0].name = "synthetic-private-feature";
