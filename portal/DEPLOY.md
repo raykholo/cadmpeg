@@ -315,7 +315,7 @@ Run them as `fixtures` with the env file loaded:
 sudo -u fixtures bash -c 'set -a; . /etc/fixture-portal.env; cd /opt/fixture-portal/portal; ./target/release/fixture-portal status'
 ```
 
-`status`, `invite HANDLE`, `relink HANDLE`, `admin-url`, `redo …`, `import …`, `redecode [HANDLE]`, `delete-upload ID`,
+`status`, `invite HANDLE`, `relink HANDLE`, `admin-url`, `redo …`, `import …`, `redecode [HANDLE]`, `remeasure [HANDLE] [--recipe PREFIX] [--dry-run]`, `delete-upload ID`,
 `backup DIR`; `fixture-portal` with no command lists them.
 
 ## Pair intake and checking

@@ -78,6 +78,9 @@ as redo suggestions on the admin page's Recipe revisions (or `fixture-portal cha
 `fixture-portal dataset` lists every stored file with its path, revision, and result. After a reader fix, `fixture-portal redecode [HANDLE]` reads the stored files our reader
 couldn't open again with today's cadmpeg and judges the ones that open now, like a new upload;
 files that still don't open keep their result.
+`fixture-portal remeasure [HANDLE] [--recipe PREFIX] [--dry-run]` measures stored uploads again
+with today's tools and re-judges changed measurements. Hand-checked verdicts stay fixed;
+changes and failures are logged. `--dry-run` reports changes without saving them.
 
 Public links use `FH_BASE_URL`, defaulting to `https://portal.dutchmancad.xyz`.
 Production setup and the Cloudflare Worker proxy are documented in [DEPLOY.md](DEPLOY.md).

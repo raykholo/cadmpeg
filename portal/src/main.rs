@@ -83,6 +83,8 @@ const USAGE: &str = "usage: fixture-portal <command>
   changes ask HANDLE FILE ask for one of them (FILE like P04c or inventor-2025:P04c)
   redecode [HANDLE]       read stored files our reader couldn't open again, with today's
                           cadmpeg (after a reader fix), and judge the ones that open now
+  remeasure [HANDLE] [--recipe PREFIX] [--dry-run]
+                          measure stored uploads with today's tools and re-judge changed files
   recheck [HANDLE]        judge stored files again from their measurements, by the recipe
                           revision each was made from (also runs by itself when expect.json changes)
   dataset [HANDLE]        every stored file as a JSON line: path, step, revision, result
@@ -268,14 +270,27 @@ fn app_state(
 async fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = env_path("FH_DATA", "data");
-    std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
+    let dry_remeasure =
+        args.first().is_some_and(|a| a == "remeasure") && args.iter().any(|a| a == "--dry-run");
+    if !dry_remeasure {
+        std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
+    }
     // Absolute, so the decoder sandbox can bind the work folder.
     let data = std::fs::canonicalize(&data).map_err(|e| format!("{}: {e}", data.display()))?;
-    let mut conn = db::open(&data.join("portal.db"))?;
-    db::relocate_paths(&conn, &data)?;
-    web::migrate_flow_years(&conn)?;
-    db::backfill_events(&conn)?;
-    db::relabel_preview_signins(&conn)?;
+    let mut conn = if dry_remeasure {
+        rusqlite::Connection::open_with_flags(
+            data.join("portal.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|e| format!("database: {e}"))?
+    } else {
+        let conn = db::open(&data.join("portal.db"))?;
+        db::relocate_paths(&conn, &data)?;
+        web::migrate_flow_years(&conn)?;
+        db::backfill_events(&conn)?;
+        db::relabel_preview_signins(&conn)?;
+        conn
+    };
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
         "canary-wake" | "canary-status" => {
@@ -554,6 +569,37 @@ async fn run() -> Result<(), String> {
                         );
                     }
                 }
+            }
+            Ok(())
+        }
+        "remeasure" => {
+            let mut handle = None;
+            let mut recipe = None;
+            let mut dry_run = false;
+            let mut rest = args.iter().skip(1);
+            while let Some(arg) = rest.next() {
+                match arg.as_str() {
+                    "--dry-run" => dry_run = true,
+                    "--recipe" => {
+                        recipe = Some(rest.next().ok_or("--recipe needs a prefix")?.as_str());
+                    }
+                    h if !h.starts_with('-') && handle.is_none() => handle = Some(h),
+                    _ => return Err(format!("unexpected remeasure argument: {arg}")),
+                }
+            }
+            let only = handle
+                .map(|h| {
+                    db::volunteer_by_handle(&conn, h)?
+                        .map(|v| v.id)
+                        .ok_or_else(|| format!("no volunteer {h}"))
+                })
+                .transpose()?;
+            let st = app_state(conn, data.clone(), String::new())?;
+            for line in web::remeasure(&st, only, recipe, dry_run)
+                .await
+                .map_err(|e| e.1)?
+            {
+                println!("{line}");
             }
             Ok(())
         }
