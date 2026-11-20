@@ -1,0 +1,27 @@
+{"schema_version":1,"app":"inventor","units":"mm","source":"inventor emitter development samples","recipes":[
+{"id":"P90","rev":1,"app":"inventor","title":"Plate and native finish features","base":null,"expect":{},"scripted":true,"variants":{"a":{"ops":[
+{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":40,"h":30}],"dims":true},
+{"type":"extrude","profile":"last","distance":10,"op":"new"},
+{"type":"hole","hole_type":"counterbore","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"dia":4,"cb_dia":8,"cb_depth":2,"depth":7,"tip":"angle","tip_angle":118,"name":"hole"},
+{"type":"pattern_rect","feature":"hole","dir1":{"axis":"X","count":2,"spacing":10},"dir2":{"axis":"Y","count":2,"spacing":10,"flip":true}},
+{"type":"pattern_circ","feature":"hole","axis":"Z","count":4,"angle":360},
+{"type":"fillet","edges":[{"edge":{"through":[20,15,5],"dir":"Z"}}],"r":1},
+{"type":"chamfer","edge":{"edge":{"through":[0,15,10],"dir":"X"}},"mode":"distance_angle","d1":1,"angle":30,"ref_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"flip":true},
+{"type":"shell","remove_faces":[{"face":{"contains":[0,0,10],"normal":"+Z"}}],"thickness":1}
+]},"b":{"from":"a","edit":[{"index":2,"set":{"hole_type":"countersink","cs_dia":8,"cs_angle":90,"tip":"flat"}}]}}},
+{"id":"P91","rev":1,"app":"inventor","title":"Revolve, variable radius and thread","base":null,"expect":{},"scripted":true,"variants":{"a":{"ops":[
+{"type":"sketch","plane":"XZ","entities":[{"type":"rect_2pt","p1":[10,0,0],"p2":[20,0,30]}],"dims":true},
+{"type":"revolve","axis":"Z","angle":270,"op":"new"},
+{"type":"fillet_variable","edge":{"edge":{"through":[20,0,10],"dir":"Z"}},"r_start":{"at":[20,0,0],"r":1},"r_end":{"at":[20,0,30],"r":2}},
+{"type":"thread","face":{"face":{"contains":[20,0,15],"normal":"+X"}},"spec":{"family":"ISO Metric profile","designation":"M40x2","class":"6g","start_edge":{"edge":{"through":[20,0,30]}}}}
+]},"b":{"ops":[
+{"type":"sketch","name":"bottom","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":20}],"dims":true},
+{"type":"sketch","name":"top","plane":{"base":"XY","offset":30},"entities":[{"type":"circle","c":[0,0,30],"r":5}],"dims":true},
+{"type":"loft","profiles":["bottom","top"]}
+]},"c":{"ops":[
+{"type":"sketch","name":"path","plane":"XY","entities":[{"type":"line","a":[0,0,0],"b":[10,0,0]},{"type":"arc","a":[10,0,0],"b":[20,10,0],"c":[10,10,0],"r":10}],"dims":true},
+{"type":"sketch","name":"profile","plane":{"normal":"X","origin":[0,0,0]},"entities":[{"type":"circle","c":[0,0,0],"r":1}],"dims":true},
+{"type":"sweep","profile":"profile","path":"path"}
+]}}},
+{"id":"P92","rev":1,"app":"inventor","title":"Explicit unsupported operations","base":null,"expect":{},"scripted":true,"variants":{"a":{"ops":[{"type":"app_specific","app":"inventor","op":"unimplemented_fixture","params":{}}]},"b":{"ops":[{"type":"drawing","views":[],"dims":true}]},"c":{"ops":[{"type":"sheetmetal","action":"hem","app":{}}]},"d":{"ops":[{"type":"assembly","insert":{"recipe":"P90a","at":[0,0,0]}}]}}}
+]}

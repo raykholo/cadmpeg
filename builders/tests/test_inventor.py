@@ -1,0 +1,506 @@
+"""Contract tests: generated Python executes against the recording COM model.
+
+Run: TMPDIR=/var/home/ray/builds/fixtures-lead/builders/inventor/tmp \
+     PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s builders/tests -p 'test_inventor*.py' -v
+"""
+import copy
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import types
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+LANE_TMP = Path(os.environ['TMPDIR'])
+LANE_TMP.mkdir(parents=True, exist_ok=True)
+
+
+def module_at(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+emitter = module_at('inventor_emitter', ROOT/'builders/gen/emit_inventor.py')
+mock = module_at('inventor_com_mock', ROOT/'builders/mock/inventor_com.py')
+SAMPLE = json.loads((ROOT/'builders/tests/fixtures_inventor_sample.json').read_text())
+REAL = ROOT/'builders/spec/recipes/inventor.json'
+
+
+def generated(spec):
+    result = emitter.emit(spec)
+    script = next(text for path, text in result.items() if path.endswith('.py'))
+    module = types.ModuleType('generated_inventor')
+    exec(compile(script, 'generated_inventor.py', 'exec'), module.__dict__)
+    return module
+
+
+FINAL_METHODS = {
+    'extrude': 'ExtrudeFeatures.Add', 'revolve': 'RevolveFeatures.AddByAngle',
+    'hole': None, 'fillet': 'FilletFeatures.AddSimple', 'fillet_variable': 'FilletFeatures.Add',
+    'chamfer': None, 'pattern_rect': 'RectangularPatternFeatures.AddByDefinition',
+    'pattern_circ': 'CircularPatternFeatures.AddByDefinition', 'shell': 'ShellFeatures.Add',
+    'loft': 'LoftFeatures.Add', 'sweep': 'SweepFeatures.Add', 'thread': 'ThreadFeatures.Add',
+}
+
+
+def feature_method(op):
+    if op['type'] == 'hole':
+        kind = {'simple':'Drilled','counterbore':'CBore','countersink':'CSink'}[op.get('hole_type','simple')]
+        return 'HoleFeatures.Add'+kind+('ByThroughAllExtent' if op.get('through_all') else 'ByDistanceExtent')
+    if op['type'] == 'chamfer':
+        return 'ChamferFeatures.' + {'distance':'AddUsingDistance','two_distances':'AddUsingTwoDistances','distance_angle':'AddUsingDistanceAndAngle'}[op.get('mode','distance')]
+    if op['type'] == 'app_specific':
+        if op.get('op') == 'coil':
+            return 'CoilFeatures.'+{'pitch_revolution':'AddByPitchAndRevolution','revolution_height':'AddByRevolutionAndHeight','pitch_height':'AddByPitchAndHeight','spiral':'AddSpiral'}[op['params']['size_type']]
+        if op.get('op') == 'split':
+            return 'SplitFeatures.'+{'solid':'SplitBody','trim':'TrimSolid','face':'SplitFaces'}[op['params']['method']]
+        return {'parameter':'UserParameters.AddByExpression','mirror':'MirrorFeatures.Add', 'sketch3d':'Sketches3D.Add', 'interpolation_spline_sketch':'SketchSplines.Add', 'view_representation':'DesignViewRepresentations.Add'}.get(op.get('op'))
+    if op['type'] == 'sheetmetal':
+        return {'base_flange':'FaceFeatures.Add','face':'FaceFeatures.Add','flange':'FlangeFeatures.Add','flat_pattern':'SheetMetal.Unfold', 'corner_round':'CornerRoundFeatures.Add', 'contour_flange':'ContourFlangeFeatures.Add', 'bend':'BendFeatures.Add', 'unfold':'UnfoldFeatures.Add', 'refold':'RefoldFeatures.Add', 'cut':'CutFeatures.Add'}.get(op.get('action'))
+    if op['type'] == 'assembly':
+        if 'insert' in op:
+            return 'Occurrences.Add'
+        if 'pattern' in op:
+            return 'OccurrencePatterns.AddRectangularPattern'
+        if 'constraint' in op:
+            return 'AssemblyConstraints.Add'+op['constraint']['type'].capitalize()+'Constraint'
+        return None
+    return FINAL_METHODS.get(op['type'])
+
+
+def lint_vb(text):
+    """Token-aware block lint, declarations used, whitespace and editor directives."""
+    errors, stack = [], []
+    if not text.startswith('Option Explicit On\n'):
+        errors.append('Option Explicit On missing')
+    if '\t' in text or any(line.rstrip() != line for line in text.splitlines()):
+        errors.append('tabs/trailing whitespace')
+    # Strip VB quoted strings (doubled quotes are escaped), then comments.
+    code = '\n'.join(re.sub(r'"(?:[^"]|"")*"', '""', line).split("'",1)[0] for line in text.splitlines())
+    for number, line in enumerate(code.splitlines(), 1):
+        line = line.strip()
+        close = re.match(r'End (Sub|Function|If|Select|Try|Using|With)\b', line, re.I)
+        if close or re.match(r'Next\b', line, re.I):
+            kind = close[1].lower() if close else 'for'
+            if not stack or stack[-1][0] != kind:
+                errors.append('unbalanced '+kind+' at '+str(number))
+            else:
+                stack.pop()
+            continue
+        opening = re.match(r'(?:Public |Private )?(Sub|Function)\b', line, re.I)
+        if not opening:
+            opening = re.match(r'(For|Select|Try|Using|With)\b', line, re.I)
+        if opening:
+            stack.append((opening[1].lower(), number))
+        elif re.match(r'If\b.*\bThen\s*$', line, re.I):
+            stack.append(('if', number))
+    errors += ['unclosed '+kind+' at '+str(n) for kind,n in stack]
+    for name in re.findall(r'\bDim\s+(\w+)', code, re.I):
+        if len(re.findall(r'\b'+re.escape(name)+r'\b',code,re.I)) < 2:
+            errors.append('unused Dim '+name)
+    return errors
+
+
+class InventorContractTests(unittest.TestCase):
+    def execute(self, module, design):
+        app = mock.Application(design)
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            mock.prepare_design(app, design, directory)
+            rows = module.run(app, directory, [design])
+            row = rows[0]
+            root = Path(directory)/'Inventor-2018-Build-171'
+            self.assertEqual(json.loads((root/'results.json').read_text()), rows)
+            self.assertEqual(row['id'], design['id'])
+            self.assertEqual((row['app'],row['version'],row['build']), ('Inventor','2018','Build-171'))
+            self.assertIsInstance(row['seconds'], (int,float))
+            with zipfile.ZipFile(Path(directory)/'Inventor-2018-Build-171.zip') as archive:
+                expected = {'Inventor-2018-Build-171/results.json'}
+                expected.update('Inventor-2018-Build-171/'+f for f in row['files'])
+                self.assertEqual(set(archive.namelist()), expected)
+            if row['status'] == 'not_scripted':
+                self.assertTrue(row['error'])
+                self.assertEqual(row['files'], [])
+                self.assertFalse(any(call[0] == 'Document.SaveAs' for call in app.calls))
+                return app, row
+            self.assertEqual(row['status'], 'ok', (design['id'], row['error']))
+            self.assertEqual(row['error'], '')
+            self.assertEqual(row['files'], [design['id']+('.iam' if any(o['type']=='assembly' for o in design['ops']) else '.ipt'), design['id']+'.step'])
+            self.assertTrue(all(Path(f).name == f for f in row['files']))
+            names = [call[0] for call in app.calls]
+            self.assertLess(names.index('Document.SaveAs'), names.index('STEP.SaveCopyAs'))
+            self.assertLess(names.index('STEP.SaveCopyAs'), names.index('Document.Close'))
+            blanks = [call for call in app.calls if call[0] == 'Property.Value']
+            self.assertEqual({call[1] for call in blanks}, set(module.PRIVACY))
+            self.assertTrue(all(call[2] == '' for call in blanks))
+            self.assertLess(max(i for i,c in enumerate(names) if c == 'Property.Value'), names.index('Document.SaveAs'))
+            actual = [c[0] for c in app.calls if c[0] in set(FINAL_METHODS.values()) or (c[0].startswith(('HoleFeatures.Add','ChamferFeatures.Add','AssemblyConstraints.Add','Occurrences.Add','OccurrencePatterns.Add','FaceFeatures.Add','FlangeFeatures.Add','SheetMetal.Unfold','UserParameters.AddByExpression','MirrorFeatures.Add','CornerRoundFeatures.Add','ContourFlangeFeatures.Add','CoilFeatures.Add','SplitFeatures.Split','SplitFeatures.Trim','BendFeatures.Add','UnfoldFeatures.Add','RefoldFeatures.Add','CutFeatures.Add','Sketches3D.Add','SketchSplines.Add','DesignViewRepresentations.Add')))]
+            expected = [feature_method(op) for op in design['ops'] if feature_method(op) is not None]
+            self.assertEqual(actual, expected)
+            if any(op['type']=='sketch' and op.get('dims',True) for op in design['ops']):
+                self.assertTrue(any(n.startswith('DimensionConstraints.Add') for n in names))
+            # Key physical parameters independently checked against the millimetre spec.
+            calls = iter(app.calls)
+            for op in design['ops']:
+                kind = op['type']
+                if kind == 'extrude' and op.get('extent','distance') == 'distance':
+                    call = next(c for c in calls if c[0] == 'ExtrudeDefinition.SetDistanceExtent')
+                    self.assertEqual(call[1], op.get('distance_expression',op['distance']/10))
+                    self.assertEqual(call[2], {'+':20993,'-':20994,'sym':20995,'two_sides':20993}[op.get('direction','+')])
+                elif kind == 'hole':
+                    call = next(c for c in calls if c[0] == feature_method(op))
+                    self.assertAlmostEqual(call[2], op['dia']/10)
+                    self.assertEqual(call[3] if op.get('through_all') else call[4], {'+':20993,'-':20994}[op.get('direction','-')])
+                    start = 4 if op.get('through_all') else 5
+                    if op['hole_type'] == 'counterbore':
+                        self.assertEqual(call[start:start+2], (op['cb_dia']/10,op['cb_depth']/10))
+                    if op['hole_type'] == 'countersink':
+                        self.assertEqual(call[start:start+2], (op['cs_dia']/10,str(op['cs_angle'])+' deg'))
+                    if not op.get('through_all'):
+                        self.assertEqual(call[-2:], (op.get('tip','angle')=='flat',str(op.get('tip_angle',118))+' deg'))
+                elif kind == 'fillet':
+                    call = next(c for c in calls if c[0] == 'FilletFeatures.AddSimple')
+                    self.assertEqual(call[2], op['r']/10)
+            self.assertEqual([c for c in app.calls if c[0]=='NameValueMap.Add'][-1][1:], ('ApplicationProtocolType',3))
+            return app, row
+
+    def test_three_sample_recipes(self):
+        self.assertEqual(len(SAMPLE['recipes']), 3)
+        module = generated(SAMPLE)
+        for design in module.DESIGNS:
+            with self.subTest(design=design['id']):
+                app, row = self.execute(module, design)
+                self.assertEqual(row['status'], 'not_scripted' if design['id'] in ('P92a','P92b','P92c') else 'ok')
+
+    @unittest.skipUnless(REAL.exists(), 'SPEC lane has not emitted inventor.json yet; sample recipes used')
+    def test_every_real_recipe_and_twin(self):
+        spec = json.loads(REAL.read_text())
+        module = generated(spec)
+        self.assertEqual([d['id'] for d in module.DESIGNS], [r['id']+v for r in spec['recipes'] for v in r['variants']])
+        statuses = {}
+        for design in module.DESIGNS:
+            with self.subTest(design=design['id']):
+                app, row = self.execute(module, design)
+                statuses[design['id']] = row['status']
+        self.assertTrue(statuses)
+        print('Inventor real spec:',len(statuses),'designs;',sum(v=='ok' for v in statuses.values()),'scripted;',sum(v=='not_scripted' for v in statuses.values()),'not_scripted')
+
+    def test_unsupported_is_explicit_and_preflighted(self):
+        module = generated(SAMPLE)
+        for kind in ('unrecognized_operation','sheetmetal','drawing','assembly','app_specific'):
+            design = {'id':'UNSUPPORTED','scripted':True,'ops':[{'type':kind}]}
+            app,row = self.execute(module,design)
+            self.assertEqual(row['status'],'not_scripted')
+            self.assertFalse(any(c[0]=='Document.SaveAs' for c in app.calls))
+
+    def test_exact_application_error_and_continue(self):
+        module = generated(SAMPLE)
+        design = {'id':'FAIL','ops':copy.deepcopy(module.DESIGNS[0]['ops'][:2])}
+        app = mock.Application(design)
+        app.fail_method = 'ExtrudeFeatures.Add'
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            rows = module.run(app,directory,[design,{'id':'NEXT','scripted':False,'why_not':'fixture unsupported','ops':[]}])
+        self.assertEqual(rows[0]['status'],'failed')
+        self.assertEqual(rows[0]['error'],'fixture application error')
+        self.assertEqual(rows[1]['status'],'not_scripted')
+        self.assertIn(('Document.Close',True),app.calls)
+
+    def test_selector_uniqueness_direction_and_tolerance(self):
+        module = generated(SAMPLE)
+        selector = {'edge':{'through':[1,2,3],'dir':'X'}}
+        app = mock.Application({'ops':[{'type':'fillet','edges':[selector]}]})
+        builder = module.Builder(app, app.add_document(12290,'fixture-template',True))
+        self.assertIs(builder.select(selector),app.edges[0])
+        app.edges[0].point.X += 0.000009
+        self.assertIs(builder.select(selector),app.edges[0])
+        app.edges[0].point.X += 0.000002
+        with self.assertRaisesRegex(ValueError,'matched 0'):
+            builder.select(selector)
+        app.edges[0].point.X -= 0.000011
+        builder.cd.SurfaceBodies.Item(1).Edges.Add(app.edges[0])
+        with self.assertRaisesRegex(ValueError,'matched 2'):
+            builder.select(selector)
+
+    def test_minimum_version_and_runtime_build(self):
+        module = generated(SAMPLE)
+        app = mock.Application(major=21)
+        app.SoftwareVersion.BuildIdentifier = 'Build-42'
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            rows = module.run(app,directory,[module.DESIGNS[0]])
+            self.assertTrue((Path(directory)/'Inventor-2018-Build-42.zip').exists())
+        self.assertEqual(rows[0]['status'],'not_scripted')
+        self.assertIn('2018+',rows[0]['error'])
+        self.assertEqual(app.calls,[])
+
+    def test_twin_edits_and_base_resolve(self):
+        spec = copy.deepcopy(SAMPLE)
+        spec['recipes'].append({'id':'P93','app':'inventor','base':'P90a','variants':{'a':{'edit':[{'index':2,'delete':True},{'index':0,'set':{'dims':False}},{'index':1,'replace':{'type':'extrude','distance':12}}],'ops':[{'type':'shell','thickness':2}]}}})
+        design = generated(spec).DESIGNS[-1]
+        self.assertFalse(design['ops'][0]['dims'])
+        self.assertEqual(design['ops'][1],{'type':'extrude','distance':12})
+        self.assertEqual(design['ops'][-1]['type'],'shell')
+        self.assertEqual(len(design['ops']),len(generated(SAMPLE).DESIGNS[0]['ops']))
+
+    def test_resolver_matches_shared_spec_core(self):
+        if not REAL.exists():
+            self.skipTest('SPEC lane output pending')
+        core_path = ROOT/'builders/gen/core.py'
+        if not core_path.exists():
+            self.skipTest('SPEC lane core pending')
+        core = module_at('inventor_shared_spec_core',core_path)
+        spec = json.loads(REAL.read_text())
+        self.assertEqual([(d['id'],d['ops']) for d in generated(spec).DESIGNS],
+                         [(d['id'],d['ops']) for d in core.iter_recipes(spec)])
+
+    def test_physical_parameters_and_flip(self):
+        module = generated(SAMPLE)
+        app, row = self.execute(module,module.DESIGNS[0])
+        calls = app.calls
+        rect = next(c for c in calls if c[0]=='RectangularPatternFeatures.CreateDefinition')
+        self.assertEqual(rect[2:],('X',True,2,1.0))
+        self.assertIn(('Definition.NaturalYDirection',False),calls)
+        self.assertIn(('Definition.YCount',2),calls)
+        self.assertIn(('Definition.YSpacing',1.0),calls)
+        chamfer = next(c for c in calls if c[0]=='ChamferFeatures.AddUsingDistanceAndAngle')
+        self.assertEqual(chamfer[2].query['normal'],'+Y')
+        self.assertEqual(chamfer[3:],(0.1,'30 deg'))
+        shell = next(c for c in calls if c[0]=='ShellFeatures.CreateShellDefinition')
+        self.assertEqual(shell[2:],(0.1,41217))
+        design = next(d for d in module.DESIGNS if d['id']=='P91a')
+        app, row = self.execute(module,design)
+        variable = next(c for c in app.calls if c[0]=='FilletDefinition.AddVariableRadiusEdgeSet')
+        self.assertEqual(variable[2:],(0.1,0.2))
+        thread = next(c for c in app.calls if c[0]=='ThreadFeatures.CreateStandardThreadInfo')
+        self.assertEqual(thread[1:],(False,True,'ISO Metric profile','M40x2','6g'))
+
+    def test_selector_face_normal_and_vertex(self):
+        module = generated(SAMPLE)
+        face = {'face':{'contains':[10,20,30],'normal':'-Y'}}
+        vertex = {'vertex':[10,20,30]}
+        app = mock.Application({'ops':[{'type':'fixture','a':face,'b':vertex}]})
+        builder = module.Builder(app,app.add_document(12290,'fixture-template',True))
+        self.assertIs(builder.select(face),app.faces[0])
+        self.assertIs(builder.select(vertex),app.vertices[0])
+        with self.assertRaisesRegex(ValueError,'matched 0'):
+            builder.select({'face':{'contains':[10,20,30],'normal':'+Y'}})
+
+    def real_design(self, did):
+        module = generated(json.loads(REAL.read_text()))
+        return module, next(d for d in module.DESIGNS if d['id'] == did)
+
+    def test_generation_freezes_every_known_gap_with_a_reason(self):
+        module = generated(json.loads(REAL.read_text()))
+        self.assertEqual(len(module.DESIGNS), 167)
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 138)
+        for design in module.DESIGNS:
+            if not design['scripted']:
+                self.assertTrue(design['why_not'])
+                self.assertNotEqual(design['why_not'], 'native adapter not implemented')
+                with self.assertRaisesRegex(module.NotScripted, re.escape(design['why_not'])):
+                    module.check(design)
+
+    def test_region_paths_selection_holes_and_selection_order(self):
+        cases = {'X01a':[True,True], 'X01b':[True,True], 'X01c':[True],
+                 'X02a':[True,False], 'X02b':[True], 'X02c':[True,True],
+                 'X03a':[True], 'X03b':[True,True], 'X03c':[True,True,True],
+                 'X07b':[True,True]}
+        for did, expected in cases.items():
+            with self.subTest(design=did):
+                module, design = self.real_design(did)
+                app, _ = self.execute(module, design)
+                profile = next(c[1] for c in app.calls if c[0]=='ExtrudeFeatures.CreateExtrudeDefinition')
+                self.assertEqual([p.AddsMaterial for p in profile.values], expected)
+                self.assertIn(('Profiles.AddForSolid',False), app.calls)
+                if did == 'X03a':
+                    # Intersection is the clipped 10 x 10 loop, not either
+                    # complete rectangle from which its edges originated.
+                    points = module.Builder.outline(profile.Item(1))
+                    self.assertEqual(module.Builder.area(points), 100)
+                if did == 'X01c':
+                    self.assertEqual(profile.Item(1).Item(1).Curve.StartPoint.X, 3)
+        module, design = self.real_design('X01c')
+        design = copy.deepcopy(design)
+        design['ops'][-1]['profile'] = {'pick':[1000,1000,0]}
+        app = mock.Application(design)
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            row = module.run(app, directory, [design])[0]
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('no closed region', row['error'])
+        self.assertFalse(any(c[0]=='Document.SaveAs' for c in app.calls))
+
+    def test_extrude_advanced_extent_sequences(self):
+        for did, expected in {
+            'E01c':[('ExtrudeDefinition.SetDistanceExtent',1.0,20993), ('ExtrudeDefinition.SetDistanceExtentTwo',0.4)],
+            'E01d':[('ExtrudeDefinition.SetToExtent','XY',False)],
+            'E01e':[('ExtrudeDefinition.SetFromToExtent','XY',False,'XY',False)],
+            'E01f':[('ExtrudeDefinition.SetDistanceExtent',1.0,20993), ('TaperAngle.Expression','-5 deg')],
+        }.items():
+            with self.subTest(design=did):
+                module, design = self.real_design(did)
+                app, _ = self.execute(module, design)
+                calls = [c for c in app.calls if c[0].startswith(('ExtrudeDefinition.', 'TaperAngle.'))]
+                self.assertEqual(calls, expected)
+                names = [c[0] for c in app.calls]
+                self.assertLess(names.index(expected[-1][0]), names.index('ExtrudeFeatures.Add'))
+
+    def test_coil_sizing_reversal_rotation_and_drawn_axis(self):
+        sizes = {'X10a':(0.5,4,False,False), 'X10b':(0.5,4,True,False),
+                 'X10c':(0.5,4,False,True), 'X10d':(4,2.0,False,False),
+                 'X10e':(0.5,2.0,False,False), 'X10f':(0.5,4,False,False),
+                 'X10g':(0.5,4,False,False)}
+        for did, (a,b,reversed_axis,clockwise) in sizes.items():
+            with self.subTest(design=did):
+                module, design = self.real_design(did)
+                app, _ = self.execute(module, design)
+                call = next(c for c in app.calls if c[0].startswith('CoilFeatures.Add'))
+                self.assertEqual(call[3:], (a,b,20481,reversed_axis,clockwise))
+                if did == 'X10g':
+                    self.assertTrue(call[2].Construction)
+                    self.assertEqual((call[2].EndSketchPoint.Geometry.X,call[2].EndSketchPoint.Geometry.Y), (3,4))
+
+    def test_sheetmetal_native_definition_and_unfold_history(self):
+        for did, sequence in {
+            'S07a':['CornerRoundFeatures.CreateCornerRoundDefinition','CornerRoundFeatures.Add'],
+            'S08a':['ContourFlangeFeatures.CreateContourFlangeDefinition','ContourFlangeDefinition.SetDistanceExtent','ContourFlangeFeatures.Add'],
+            'S10a':['BendFeatures.CreateBendDefinition','BendFeatures.Add'],
+            'S12a':['UnfoldFeatures.Add','CutFeatures.CreateCutDefinition','CutDefinition.SetThroughAllExtent','CutFeatures.Add','RefoldFeatures.Add'],
+        }.items():
+            with self.subTest(design=did):
+                module, design = self.real_design(did)
+                app, _ = self.execute(module, design)
+                self.assertEqual([c[0] for c in app.calls if c[0] in sequence], sequence)
+                if did == 'S07a':
+                    call = next(c for c in app.calls if c[0]==sequence[0])
+                    self.assertEqual((call[1].Count,call[2]), (1,0.3))
+                if did == 'S08a':
+                    self.assertIn(('ContourFlangeDefinition.SetDistanceExtent',4.0,20993),app.calls)
+                if did == 'S12a':
+                    unfold = next(c for c in app.calls if c[0]=='UnfoldFeatures.Add')
+                    refold = next(c for c in app.calls if c[0]=='RefoldFeatures.Add')
+                    self.assertIs(unfold[2].Item(1),refold[2].Item(1))
+                    self.assertIn(('CutDefinition.SetThroughAllExtent',20994), app.calls)
+
+    def test_split_modes_and_restored_view_representation(self):
+        for did, method, flag in [('E03a','SplitBody',None), ('E03b','TrimSolid',True),
+                                  ('E03c','TrimSolid',False), ('E03d','SplitFaces',False)]:
+            module, design = self.real_design(did)
+            app, _ = self.execute(module, design)
+            call = next(c for c in app.calls if c[0]=='SplitFeatures.'+method)
+            self.assertEqual(call[1], 'YZ')
+            if method == 'TrimSolid':
+                self.assertIs(call[3],flag)
+            if method == 'SplitFaces':
+                self.assertIs(call[2],False)
+                self.assertEqual(call[3].Count,1)
+        for did, expected in [('A09a',['View1','Default']), ('A09b',['View1'])]:
+            module, design = self.real_design(did)
+            app, _ = self.execute(module, design)
+            self.assertEqual([c[1] for c in app.calls if c[0]=='DesignViewRepresentation.Activate'],expected)
+            self.assertIn(('Occurrence.Visible','ring',False), app.calls)
+
+    def test_3d_path_closed_spline_and_sketch_fillet(self):
+        module, design = self.real_design('P14a')
+        app, _ = self.execute(module, design)
+        lines = [c for c in app.calls if c[0]=='SketchLines3D.AddByTwoPoints']
+        self.assertEqual(len(lines),2)
+        self.assertEqual((lines[1][2].X,lines[1][2].Y,lines[1][2].Z),(2,2,1))
+        path = next(c for c in app.calls if c[0]=='Features.CreatePath')
+        self.assertEqual((path[1].StartPoint.X,path[1].EndPoint.X),(0,2))
+        self.assertEqual(len([c for c in app.calls if c[0]=='GeometricConstraints3D.AddGround']),2)
+        module, design = self.real_design('X09a')
+        app, _ = self.execute(module, design)
+        self.assertIn(('SketchSpline.Closed',True),app.calls)
+        module, design = self.real_design('X08a')
+        app, _ = self.execute(module, design)
+        fillet = next(c for c in app.calls if c[0]=='SketchArcs.AddByFillet')
+        self.assertEqual(fillet[3],0.3)
+
+    def test_multi_point_holes_are_one_native_feature(self):
+        module, design = self.real_design('P03a')
+        design = copy.deepcopy(design)
+        hole = next(o for o in design['ops'] if o['type']=='hole')
+        hole['at'] = [[-5,0,10],[5,0,10]]
+        app, _ = self.execute(module, design)
+        placement = next(c for c in app.calls if c[0]=='HoleFeatures.CreateSketchPlacementDefinition')
+        self.assertEqual(placement[1].Count,2)
+        self.assertEqual(len([c for c in app.calls if c[0].startswith('HoleFeatures.Add')]),1)
+
+    def test_boundary_picks_and_ambiguous_bends_fail_before_save(self):
+        module, design = self.real_design('X02a')
+        for point in ([5,0,0], [5.00001,0,0], [20,0,0]):
+            case = copy.deepcopy(design)
+            case['ops'][-1]['profile'] = {'pick':point}
+            app = mock.Application(case)
+            with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+                row = module.run(app, directory, [case])[0]
+            self.assertEqual(row['status'],'failed')
+            self.assertIn('profile boundary',row['error'])
+            self.assertFalse(any(c[0]=='Document.SaveAs' for c in app.calls))
+        module, design = self.real_design('S11a')
+        app = mock.Application(design)
+        doc = app.add_document(12290,'fixture-template',True)
+        builder = module.Builder(app,doc)
+        for op in design['ops'][:-1]:
+            builder.run(op)
+        builder.cd.Bends.Add(types.SimpleNamespace(IsFlat=False))
+        with self.assertRaisesRegex(module.NotScripted,'exactly one bend'):
+            builder.run(design['ops'][-1])
+        self.assertFalse(any(c[0]=='UnfoldFeatures.Add' for c in app.calls))
+
+    def test_new_api_calls_are_present_in_both_front_ends(self):
+        outputs = emitter.emit(json.loads(REAL.read_text()))
+        py = next(t for p,t in outputs.items() if p.endswith('.py'))
+        vb = next(t for p,t in outputs.items() if p.endswith('.vb'))
+        calls = ('SetDistanceExtentTwo','SetToExtent','SetFromToExtent','TaperAngle.Expression',
+                 'CreateCornerRoundDefinition','CornerRoundFeatures.Add','CreateContourFlangeDefinition',
+                 'ContourFlangeFeatures.Add','CreateBendDefinition','BendFeatures.Add','UnfoldFeatures',
+                 'RefoldFeatures','CreateCutDefinition','CutFeatures.Add','SplitBody','TrimSolid','SplitFaces',
+                 'Sketches3D.Add','SketchLines3D.AddByTwoPoints','GeometricConstraints3D.AddGround',
+                 'SketchSplines.Add','spline.Closed','DesignViewRepresentations.Add','AddByFillet',
+                 'AddByPitchAndRevolution','AddByRevolutionAndHeight','AddByPitchAndHeight','AddSpiral')
+        for call in calls:
+            with self.subTest(call=call):
+                self.assertIn(call,py)
+                self.assertIn(call,vb)
+        self.assertIn('Dim direction As Integer',vb)
+        self.assertNotIn('intersect_direction',vb)
+        self.assertIn('profilePath.Item(i).CurveType = 5253',vb)
+        self.assertIn('Dim geometry As Object = profilePath.Item(i).Curve',vb)
+
+    def test_vb_structural_lint_and_payload_parity(self):
+        spec = json.loads(REAL.read_text()) if REAL.exists() else SAMPLE
+        outputs = emitter.emit(spec)
+        vb = next(t for p,t in outputs.items() if p.endswith('.vb'))
+        self.assertEqual(lint_vb(vb),[])
+        payload_expression = re.search(r'DeserializeObject\((String.Concat\(New String\(\) \{.*?\}\))\)',vb,re.S)[1]
+        chunks = re.findall(r'"((?:[^"]|"")*)"',payload_expression)
+        payload = ''.join(c.replace('""','"') for c in chunks)
+        self.assertEqual(json.loads(payload), generated(spec).DESIGNS)
+        for kind in emitter.SUPPORTED_OPS:
+            self.assertIn('Case "'+kind+'"',vb)
+        for bad in (vb.replace('End Sub','End If',1), vb+'\nDim unused As Integer\n'):
+            self.assertTrue(lint_vb(bad))
+
+    @unittest.skipUnless(shutil.which('vbnc') and shutil.which('mono'), 'vbnc/mono unavailable; token-aware VB structural lint used')
+    def test_vb_real_compiler_when_available(self):
+        vb = next(t for p,t in emitter.emit(SAMPLE).items() if p.endswith('.vb'))
+        lines = [line for line in vb.splitlines() if not line.startswith('AddReference ')]
+        header = [line for line in lines if line.startswith(('Option ','Imports '))]
+        body = [line for line in lines if not line.startswith(('Option ','Imports '))]
+        wrapped = '\n'.join(header+['Public Class GeneratedRule','Public ThisApplication As Object']+body+['End Class'])
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            source = Path(directory)/'Rule.vb'
+            source.write_text(wrapped)
+            process = subprocess.run(['vbnc','-target:library','-r:System.Web.Extensions.dll','-r:System.IO.Compression.dll','-r:System.IO.Compression.FileSystem.dll','-out:'+str(Path(directory)/'Rule.dll'),str(source)],capture_output=True,text=True)
+            self.assertEqual(process.returncode,0,process.stdout+process.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

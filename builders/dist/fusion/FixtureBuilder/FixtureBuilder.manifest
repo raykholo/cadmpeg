@@ -1,0 +1,12 @@
+{
+  "autodeskProduct": "Fusion",
+  "type": "script",
+  "id": "a71935ba-8ac8-42db-9d58-9510a9a53436",
+  "author": "",
+  "description": {
+    "": "Build local fixture archives and STEP files"
+  },
+  "version": "1.0.0",
+  "supportedOS": "mac|windows",
+  "editEnabled": true
+}

@@ -1,0 +1,129 @@
+{
+  "app": "solidworks",
+  "recipes": [
+    {
+      "id": "S01",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Plate",
+      "base": null,
+      "scripted": true,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                }
+              ],
+              "dims": true,
+              "type": "sketch"
+            },
+            {
+              "distance": 10,
+              "direction": "+",
+              "type": "extrude",
+              "op": "new",
+              "profile": "last",
+              "extent": "distance"
+            }
+          ]
+        }
+      },
+      "expect": {}
+    },
+    {
+      "id": "S02",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Round blank",
+      "base": null,
+      "scripted": true,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 10
+                }
+              ],
+              "dims": true,
+              "type": "sketch"
+            },
+            {
+              "distance": 20,
+              "direction": "sym",
+              "type": "extrude",
+              "op": "new",
+              "profile": "last",
+              "extent": "distance"
+            }
+          ]
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "distance": 30
+              }
+            }
+          ]
+        }
+      },
+      "expect": {}
+    },
+    {
+      "id": "S03",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Thread coverage",
+      "base": null,
+      "scripted": true,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "face": {
+                "face": {
+                  "contains": [
+                    10,
+                    0,
+                    5
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "designation": "M20x1.5"
+              },
+              "type": "thread"
+            }
+          ]
+        }
+      },
+      "expect": {}
+    }
+  ],
+  "schema_version": 1,
+  "units": "mm",
+  "source": "sample"
+}

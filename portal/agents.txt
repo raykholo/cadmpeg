@@ -5,6 +5,44 @@ The private link supplied by the contributor is the only credential. Keep its
 /v/<token> URL private. Never share it or post it in a channel, issue, or log.
 Use it only with the portal host that supplied it. Files are private by default.
 
+Fixture Builders
+================
+For volunteers who want to run a scripted batch in their own Inventor,
+SolidWorks, or Fusion. Builders create real CAD features, native files and STEP
+copies, plus results.json and one zip named for the app version and build.
+This is a separate route from making the booklet recipes by hand. Identify
+builder-made files accurately; never confirm manual construction for them.
+
+Read the matching one-page run guide before driving the app:
+- Inventor: https://fixtures.dutchmancad.xyz/builders/inventor/README.md
+- SolidWorks: https://fixtures.dutchmancad.xyz/builders/solidworks/README.md
+- Fusion: https://fixtures.dutchmancad.xyz/builders/fusion/README.md
+Download the builder files linked in the matching guide.
+
+Save and close the volunteer's own work first. The builder makes a fresh output
+folder and opens and closes its own documents; it never changes existing files.
+Allow roughly 10–30 minutes, possibly longer; this is an estimate. Do not drive
+the app while the builder is working. Run only the matching app's builder, read
+every results.json row, and report failed and not_scripted recipes with their
+reasons. Never present skipped recipes or a mock run as completed CAD work.
+
+Builders blank author/company and related personal properties before saving,
+and keep personal names, computer names and paths out of results. The portal's
+own privacy scan still runs. Files stay private unless the volunteer chooses
+CC0 when uploading; an agent must not make that choice for them.
+
+Send the generated zip through the portal's bulk upload page, with the real app
+version/build and a note naming the builder. Read the receipt; receipt of a file
+is not proof every check passed. If the page does not support the batch or asks
+for a statement that would be untrue, use the alternative: a Google Drive or
+Dropbox sharing link sent to Dutchy in a DM. Preparing a link does not authorize
+an agent to send a DM; let the volunteer send it unless they explicitly ask.
+Keep the contributor's private portal link and receipt private.
+
+The CAM-specific routes, metadata and limits below still apply where relevant;
+this section does not imply that every app's builder zip is accepted by the CAM
+bulk API. Do not invent CAM settings or edit geometry to force a match.
+
 Read GET /cam-recipes.json on that same host. It lists M01 through M11,
 dependencies, geometry, settings, twins, and required and optional files.
 Use millimetres, leave unnamed values at Fusion defaults, generate every operation,

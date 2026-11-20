@@ -1,0 +1,28 @@
+# Run the Fixture Builder in SolidWorks
+
+For volunteers with SolidWorks 2018 or newer on Windows. You do not need to write code. Windows PowerShell must be available to pack the zip. The builder makes the supported booklet recipes with real SolidWorks features, then saves native files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
+
+## Download and run
+
+Save and close your own work first. Start SolidWorks with the default metric templates available. Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave SolidWorks alone while it runs.
+
+1. Download [FixtureBuilder.bas](https://fixtures.dutchmancad.xyz/builders/solidworks/FixtureBuilder.bas).
+2. In SolidWorks, click **Tools > Macro > New**. Save the new macro as `FixtureBuilder.swp` in a new folder of your choice. The Visual Basic editor opens.
+3. In that editor, click **File > Import File…** (File > Import), and select the downloaded `.bas` file. Use the imported builder module, not the empty starter macro.
+4. Click inside the imported module's `main` procedure, then **Run > Run Sub/UserForm**. At **Existing output folder**, choose the fresh folder you made in step 2. If asked which macro to run, choose `FixtureBuilder.main`.
+
+Downloads come from **fixtures.dutchmancad.xyz/builders/**. Use the SolidWorks guide and builder files there. Keep the downloaded `.bas` separate from the `.swp` you create.
+
+## What happens on your machine
+
+The builder makes a new output folder named for the app version and build, opens documents to make the fixtures, saves them, and closes the documents it created. It never changes or overwrites your existing files. Always choose a fresh location for each run so an earlier builder batch cannot be overwritten. It writes native files, `.step` copies, `results.json`, and one zip named for the SolidWorks version and build. Keep assembly parts with their assemblies.
+
+Open `results.json` in a text editor when it finishes. `ok` means that recipe was saved; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or a newer app. Partial batches help too. A saved file still needs the portal's checks.
+
+## Privacy and sending the zip
+
+Before saving, the builder blanks author information and related summary fields, plus Author, Company, DrawnBy, and CheckedBy custom properties. It keeps names, computer names, and personal paths out of its results. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
+
+Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “SolidWorks Fixture Builder” and give your SolidWorks version and build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
+
+Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharing link to **Dutchy in a DM**, with the same version and builder note. Keep your portal link private. Do not describe a scripted batch as made by hand or agree to a statement that does not describe your run.

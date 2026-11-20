@@ -1,0 +1,30 @@
+# Run the Fixture Builder in Fusion
+
+For volunteers with a current Fusion installation on Windows or macOS. You do not need to write code or install Python separately. The builder makes the supported booklet recipes with real Fusion features and a timeline, then exports local `.f3d` files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
+
+## Download and run
+
+Save and close your own work first. Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave Fusion alone while it runs.
+
+1. Download [FixtureBuilder.zip](https://fixtures.dutchmancad.xyz/builders/fusion/FixtureBuilder.zip) and unzip it. Keep the extracted `FixtureBuilder` folder together: it contains `FixtureBuilder.py` and `FixtureBuilder.manifest`.
+2. In Fusion, open the **Design** workspace, then **Utilities > Scripts and Add-Ins**. On the **Scripts** tab, click **+** to add an existing script and select your `FixtureBuilder` folder.
+3. Select **FixtureBuilder** in the list and click **Run**. Use this script once for the whole batch, not once per recipe.
+4. When it finishes, look in `FixtureBuilder/out` inside your home folder for the new version-named folder and zip. On Windows, your home folder is normally `C:\Users\<you>`; on macOS it is `/Users/<you>`.
+
+Already using our local queue add-in? Start it from **Utilities > Scripts and Add-Ins > Add-Ins**, select it and click **Run**, then download [fixture_job.py](https://fixtures.dutchmancad.xyz/builders/fusion/fixture_job.py) into `CAMFixtures/queue` in your home folder. Queue the job once. This route needs that add-in already installed; the Scripts route above does not.
+
+Downloads come from **fixtures.dutchmancad.xyz/builders/**.
+
+## What happens on your machine
+
+The builder makes a new output folder named for the Fusion version and build, opens documents to make the fixtures, exports them locally, and closes the documents it created. It never changes or overwrites your existing files. If a previous run's folder is already there, move that batch elsewhere before running again. It writes `.f3d` files, `.step` copies, `results.json`, and one zip named for the app version and build.
+
+Open `results.json` in a text editor when it finishes. `ok` means that recipe was exported; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or another API feature. Partial batches help too. A saved file still needs the portal's checks.
+
+## Privacy and sending the zip
+
+The builder exports new, unsaved designs locally instead of saving them to a Fusion cloud project. It leaves author/company fields blank where available and clears editable descriptions and STEP author details. It does not collect your account name. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
+
+Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “Fusion Fixture Builder” and give your actual Fusion build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
+
+Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharing link to **Dutchy in a DM**, with the same build and builder note. Keep your portal link private. Do not describe a scripted batch as made by hand or agree to a statement that does not describe your run.

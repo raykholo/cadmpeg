@@ -1,0 +1,222 @@
+"""Booklet coverage, provenance, geometry and shared generation contract."""
+import copy
+from html.parser import HTMLParser
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from builders.gen import core
+from builders.gen.generate import generate
+
+
+class Booklet(HTMLParser):
+    """Read table IDs and twins independently of the spec's construction."""
+    def __init__(self):
+        super().__init__()
+        self.section = ''
+        self.cell = None
+        self.cells = []
+        self.rows = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == 'h2':
+            self.section = dict(attrs).get('id', '')
+        elif tag == 'tr':
+            self.cells = []
+        elif tag == 'td':
+            self.cell = ''
+
+    def handle_data(self, data):
+        if self.cell is not None:
+            self.cell += data
+
+    def handle_endtag(self, tag):
+        if tag == 'td':
+            self.cells.append(self.cell)
+            self.cell = None
+        elif tag == 'tr' and len(self.cells) == 4:
+            match = re.fullmatch(r'([A-Z]\d+)(?:r(\d+))?', self.cells[1])
+            if match:
+                self.rows.append((self.section, match[1], int(match[2] or 1), self.cells[2], self.cells[3]))
+
+
+def booklet_rows(app):
+    parser = Booklet()
+    parser.feed((ROOT/'recipes.html').read_text())
+    for section, rid, rev, text, twins in parser.rows:
+        include = section == app
+        if app == 'solidworks' and section == 'inventor':
+            include = rid[0] in 'PSA' and 'Inventor only' not in text
+        if section == 'drawings':
+            include = ((app == 'fusion' and 'Fusion only' in text) or
+                       (app in ('inventor', 'solidworks') and 'Inventor and SolidWorks only' in text) or
+                       (app == 'inventor' and 'Inventor only' in text))
+        if include:
+            letters = ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)
+            yield rid, rev, text, letters
+
+
+class SpecTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.specs = core.load_specs()
+
+    def test_every_booklet_recipe_and_twin_in_order(self):
+        for app, spec in self.specs.items():
+            wanted = list(booklet_rows(app))
+            self.assertEqual([r['id'] for r in spec['recipes']], [r[0] for r in wanted], app)
+            for recipe, (rid, rev, text, twins) in zip(spec['recipes'], wanted):
+                self.assertEqual(recipe['rev'], rev, rid)
+                self.assertEqual(list(recipe['variants']), twins, rid)
+                self.assertEqual(recipe['source_text'], text, rid)
+            self.assertEqual([d['id'] for d in core.iter_recipes(spec)],
+                             [rid+v for rid, _, _, vs in wanted for v in vs])
+
+    def test_exact_expectations_and_round_trip(self):
+        expected = json.loads((ROOT/'expect.json').read_text())['files']
+        for app, spec in self.specs.items():
+            self.assertEqual(core.validate_spec(json.loads(json.dumps(spec))), spec)
+            for design in core.iter_recipes(spec):
+                self.assertEqual(design['expect'], expected.get(design['id'], {}), (app, design['id']))
+
+    def test_geometry_and_twin_replacements(self):
+        s = self.specs['inventor']
+        p01 = core.resolve_variant(s, 'P01', 'b')
+        self.assertEqual(p01[0]['entities'][0], dict(type='rect_center',c=[0,0,0],w=20,h=30))
+        self.assertEqual(p01[1]['distance'], 12)
+        self.assertEqual(core.resolve_variant(s,'P02')[0]['entities'][0]['p2'], [30,0,40])
+        self.assertEqual(core.resolve_variant(s,'P04','d')[2]['r_start'],dict(at=[10,15,0],r=1))
+        self.assertEqual(core.resolve_variant(s,'P04','e')[2]['r_start']['r'],3)
+        self.assertEqual(core.resolve_variant(s,'P04','c')[2]['edges'][1]['edge']['through'],[-10,15,5])
+        self.assertTrue(core.resolve_variant(s,'P05','f')[2]['flip'])
+        self.assertEqual(core.resolve_variant(s,'P05','f')[2]['angle'],30)
+        self.assertEqual([o['type'] for o in core.resolve_variant(s,'X15','b')],['sketch','extrude','fillet'])
+        self.assertEqual(core.resolve_variant(s,'S13','d')[-1]['action'],'flat_pattern')
+
+    def test_fusion_feature_history_and_new_design_override(self):
+        s = self.specs['fusion']
+        self.assertEqual(len(core.resolve_variant(s,'F16','f')),3)
+        self.assertEqual(core.resolve_variant(s,'F16','f')[0]['entities'][0]['r'],10)
+        self.assertEqual(len(core.resolve_variant(s,'F36')),3)
+        self.assertEqual(len(core.resolve_variant(s,'F36','b')),4)
+        self.assertEqual(core.resolve_variant(s,'F04','e')[2]['tip_angle'],118)
+        self.assertEqual(core.resolve_variant(s,'F04','e')[2]['depth'],6)
+        self.assertEqual(len(core.resolve_variant(s,'F35')[3]['at']),4)
+        self.assertEqual(core.resolve_variant(s,'F35','c')[3]['at'],[10,10,10])
+        self.assertEqual(core.resolve_variant(s,'F37','f')[1]['component']['ops'][3]['start_face']['face']['contains'],[20,10,30])
+        self.assertEqual(core.resolve_variant(s,'F30','b')[-1]['params']['translation'],[20,30,50])
+
+    def test_resolved_ops_are_detached(self):
+        spec = copy.deepcopy(self.specs['inventor'])
+        baseline = copy.deepcopy(spec)
+        ops = core.resolve_variant(spec,'P04','e')
+        ops[0]['entities'][0]['w'] = 999
+        self.assertEqual(spec,baseline)
+        self.assertEqual(core.resolve_variant(spec,'P04','e')[0]['entities'][0]['w'],20)
+
+    def test_validation_rejects_invalid_data(self):
+        changes = [lambda s: s['recipes'][0]['variants']['a']['ops'][0].update(type='unknown'),
+                   lambda s: s['recipes'][0]['variants']['a']['ops'][1].update(distance='12'),
+                   lambda s: s['recipes'][0]['variants']['b']['edit'][0].update(index=999),
+                   lambda s: s['recipes'][0].update(base='P99a'),
+                   lambda s: s['recipes'][0]['variants']['b'].update(**{'from':'b'}),
+                   lambda s: s['recipes'].append(copy.deepcopy(s['recipes'][0])),
+                   lambda s: s['recipes'][0].update(scripted=False),
+                   lambda s: s['recipes'][0].update(app='fusion'),
+                   lambda s: s['recipes'][2]['variants']['a']['ops'][0].pop('dia'),
+                   lambda s: s['recipes'][0]['variants']['a']['ops'][0]['entities'][0].pop('w'),
+                   lambda s: s['recipes'][3]['variants']['a']['ops'][0]['edges'][0].update(face={}),
+                   lambda s: s['recipes'][0]['variants']['b']['edit'][0].update(delete=True)]
+        for change in changes:
+            spec = copy.deepcopy(self.specs['inventor'])
+            change(spec)
+            with self.assertRaises(ValueError):
+                core.validate_spec(spec)
+
+    def test_named_edits_and_cycle_detection(self):
+        spec = copy.deepcopy(self.specs['inventor'])
+        spec['recipes'][0]['variants']['a']['ops'][1]['name']='height'
+        spec['recipes'][0]['variants']['b']['edit']=[dict(name='height',set={'distance':13})]
+        self.assertEqual(core.resolve_variant(spec,'P01','b')[1]['distance'],13)
+        spec['recipes'][0]['base']='P02a'
+        spec['recipes'][1]['base']='P01a'
+        with self.assertRaisesRegex(ValueError,'cyclic'):
+            core.validate_spec(spec)
+
+    def test_coverage_is_current_and_reports_pending(self):
+        self.assertEqual((core.BUILDERS/'COVERAGE.md').read_text(),core.coverage_table(self.specs))
+        with patch.object(core,'load_emitter',return_value=None):
+            table = core.coverage_table(self.specs)
+        self.assertIn('| P01a | not yet: emitter pending | not yet: emitter pending |', table)
+        self.assertEqual(len([line for line in table.splitlines() if re.match(r'\| [A-Z]\d',line)]),
+                         len(set(d['id'] for s in self.specs.values() for d in core.iter_recipes(s))))
+
+    def test_generate_cli_and_every_emitter_design(self):
+        self.assertTrue(os.environ.get('TMPDIR'), 'set lane TMPDIR before testing')
+        with tempfile.TemporaryDirectory(prefix='spec-generation-') as folder:
+            result = subprocess.run([sys.executable,str(core.BUILDERS/'gen/generate.py'),'--output-dir',folder],
+                                    capture_output=True,text=True,cwd=ROOT)
+            self.assertEqual(result.returncode,0,result.stderr)
+            for app, spec in self.specs.items():
+                emitter = core.load_emitter(app)
+                if emitter is None:
+                    self.assertIn('warning',result.stderr.lower())
+                    continue
+                output = emitter.emit(spec)
+                combined = '\n'.join(output.values())
+                for design in core.iter_recipes(spec):
+                    self.assertIn(design['id'],combined,(app,design['id']))
+                for relative, text in output.items():
+                    rel = Path(relative)
+                    if rel.parts[:2] == ('builders','dist'):
+                        rel=Path(*rel.parts[2:])
+                    self.assertEqual((Path(folder)/rel).read_text(),text)
+                    if rel.suffix == '.py':
+                        compile(text,str(rel),'exec')
+                self.assertEqual((Path(folder)/app/'README.md').read_bytes(),
+                                 (core.BUILDERS/'docs'/(app+'.md')).read_bytes())
+                self.assertEqual((core.BUILDERS/'dist'/app/'README.md').read_bytes(),
+                                 (core.BUILDERS/'docs'/(app+'.md')).read_bytes())
+            archive = Path(folder)/'fusion/FixtureBuilder.zip'
+            self.assertEqual(archive.read_bytes(), (core.BUILDERS/'dist/fusion/FixtureBuilder.zip').read_bytes())
+            with zipfile.ZipFile(archive) as bundle:
+                names = ['FixtureBuilder/FixtureBuilder.manifest', 'FixtureBuilder/FixtureBuilder.py']
+                self.assertEqual(bundle.namelist(), names)
+                for info in bundle.infolist():
+                    self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
+                    self.assertEqual(bundle.read(info), (Path(folder)/'fusion'/info.filename).read_bytes())
+
+    def test_download_urls_resolve_to_served_files(self):
+        sources = [*sorted((core.BUILDERS/'docs').glob('*.md')),
+                   ROOT/'recipes.html', ROOT/'portal/agents.txt']
+        pattern = r'https://fixtures\.dutchmancad\.xyz/builders/[^\s<>"\x27)\]]*'
+        for source in sources:
+            urls = re.findall(pattern, source.read_text())
+            self.assertTrue(urls, source)
+            for url in urls:
+                with self.subTest(source=source, url=url):
+                    relative = url.removeprefix('https://fixtures.dutchmancad.xyz/builders/')
+                    self.assertRegex(relative, r'\A(?:inventor|solidworks|fusion)/[A-Za-z0-9_-]+\.(?:vb|bas|py|md|txt|json|zip)\Z')
+                    self.assertTrue((core.BUILDERS/'dist'/relative).is_file(), url)
+
+    def test_unsafe_output_paths_rejected(self):
+        class Emitter:
+            def emit(self,spec):
+                return {'../escape.py':'bad'}
+        with tempfile.TemporaryDirectory(prefix='spec-paths-') as folder:
+            with patch.object(core,'load_emitter',return_value=Emitter()):
+                with self.assertRaisesRegex(ValueError,'unsafe'):
+                    generate(folder)
+
+
+if __name__ == '__main__':
+    unittest.main()

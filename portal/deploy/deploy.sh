@@ -22,7 +22,7 @@ die() { echo "deploy: $*" >&2; exit 1; }
 
 cd "$repo"
 [[ $(git rev-parse --abbrev-ref HEAD) == main ]] || die "deploy from main"
-[[ -z $(git status --porcelain -- portal recipes.html expect.json drawings '*.pdf') ]] || die "uncommitted changes"
+[[ -z $(git status --porcelain -- portal recipes.html expect.json drawings builders '*.pdf') ]] || die "uncommitted changes"
 rev=$(git rev-parse --short HEAD)
 
 sync_checkout() {
@@ -40,6 +40,9 @@ install_content() {
 	# Reference drawings are public release assets beside the booklet. rsync
 	# renames complete files into place before recipes.html starts linking them.
 	rsync -a --delete "$repo/drawings/" "$host:$dst/drawings/"
+	# Fixture Builder scripts (generated, committed) are public downloads beside the drawings.
+	ssh "$host" "mkdir -p '$dst/builders'"
+	rsync -a --delete "$repo/builders/dist/" "$host:$dst/builders/"
 	# shellcheck disable=SC2086 # one PDF name per word
 	(cd "$repo" && scp -q recipes.html expect.json $pdfs "$host:$dst/content.new/")
 	# shellcheck disable=SC2086

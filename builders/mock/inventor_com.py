@@ -1,0 +1,486 @@
+"""Recording, deliberately non-geometric Inventor COM fake.
+
+Only documented members used by the generated front end are exposed. Features
+record calls; they do not pretend to validate a CAD kernel. Seeded B-rep entities
+let tests exercise actual selector searches, including missing/ambiguous matches.
+"""
+from pathlib import Path
+from types import SimpleNamespace as NS
+import math
+
+PRIVACY = ("Author", "Company", "Manager", "Last Saved By", "Designer", "Engineer", "Checked By", "Creator")
+
+class Collection:
+    def __init__(self, values=()):
+        self.values = list(values)
+    @property
+    def Count(self):
+        return len(self.values)
+    def Item(self, index):
+        return self.values[index-1]
+    def Add(self, value):
+        self.values.append(value)
+
+class Point:
+    def __init__(self, x=0, y=0, z=0):
+        self.X, self.Y, self.Z = x, y, z
+    def DistanceTo(self, other):
+        return math.sqrt(sum((a-b)**2 for a, b in zip((self.X,self.Y,self.Z), (other.X,other.Y,other.Z))))
+
+class Geometry:
+    def CreatePoint(self, x, y, z):
+        return Point(x,y,z)
+    def CreatePoint2d(self, x, y):
+        return Point(x,y)
+    def CreateVector(self, x, y, z):
+        return Point(x,y,z)
+    def CreateMatrix(self):
+        return NS(SetTranslation=lambda vector, reset: None)
+
+class Property:
+    def __init__(self, app, name):
+        self.app, self.Name = app, name
+        self._value = "fixture-placeholder"
+    @property
+    def Value(self):
+        return self._value
+    @Value.setter
+    def Value(self, value):
+        self.app.calls.append(("Property.Value", self.Name, value))
+        self._value = value
+
+class NameValueMap:
+    def __init__(self, app):
+        self.app = app
+        self.values = {"ApplicationProtocolType": 2}
+    @property
+    def Count(self):
+        return len(self.values)
+    def Name(self, index):
+        return list(self.values)[index-1]
+    def Remove(self, name):
+        del self.values[name]
+    def Add(self, name, value):
+        self.app.calls.append(("NameValueMap.Add", name, value))
+        self.values[name] = value
+
+class TransientObjects:
+    def __init__(self, app):
+        self.app = app
+    def CreateObjectCollection(self):
+        return Collection()
+    CreateEdgeCollection = CreateObjectCollection
+    CreateFaceCollection = CreateObjectCollection
+    def CreateTranslationContext(self):
+        return NS(Type=None)
+    def CreateNameValueMap(self):
+        return NameValueMap(self.app)
+    def CreateDataMedium(self):
+        return NS(FileName="")
+
+class Entity:
+    def __init__(self, kind, query):
+        self.kind = kind
+        self.location = query if kind == "vertex" else query.get("through", query.get("contains"))
+        self.point = Point(*(v/10 for v in self.location))
+        self.Point = self.point
+        self.query = query
+        self.Geometry = NS(Direction=Point(1,0,0))
+        self.Evaluator = self
+        if kind == "edge":
+            axis = "XYZ".index(query.get("dir", "X"))
+            direction = [0,0,0]
+            direction[axis] = 1
+            self.Geometry.Direction = Point(*direction)
+            if "tangent" in query:
+                self.Geometry.Direction = Point(*query["tangent"])
+            end = [v/10 for v in self.location]
+            end[axis] += 1
+            self.StartVertex = NS(Point=self.point)
+            self.StopVertex = NS(Point=Point(*end))
+        self.Faces = Collection()
+    def GetNormalAtPoint(self, coordinates):
+        desired = self.query.get("normal", "+Z")
+        normal = [0,0,0]
+        normal["XYZ".index(desired[-1])] = -1 if desired.startswith("-") else 1
+        return tuple(normal)
+
+class Measure:
+    def __init__(self, app):
+        self.app = app
+    def GetMinimumDistance(self, entity, point):
+        self.app.calls.append(("Measure.GetMinimumDistance", entity.kind))
+        return entity.point.DistanceTo(point)
+
+class Definition:
+    def __init__(self, app, name, args):
+        self.app, self.name, self.args = app, name, args
+        if "DimensionConstraints" in name:
+            self.Parameter = Settings(app,"Parameter")
+        if "Flange" in name:
+            self.CornerOptions = Settings(app,"CornerOptions")
+        if "Extrude" in name:
+            self.TaperAngle = Settings(app, "TaperAngle")
+    def __setattr__(self,name,value):
+        if name in ("Direction","BendRadius","MiterGap","NaturalYDirection","YCount","YSpacing") and hasattr(self,"app"):
+            self.app.calls.append(("Definition."+name,value))
+        object.__setattr__(self,name,value)
+    def SetDistanceExtent(self, distance, direction):
+        self.app.calls.append((("ContourFlangeDefinition" if "ContourFlange" in self.name else "ExtrudeDefinition")+".SetDistanceExtent", distance, direction))
+    def SetDistanceExtentTwo(self, distance):
+        self.app.calls.append(("ExtrudeDefinition.SetDistanceExtentTwo", distance))
+    def SetToExtent(self, target, extend):
+        self.app.calls.append(("ExtrudeDefinition.SetToExtent", target, extend))
+    def SetFromToExtent(self, start, extend_start, end, extend_end):
+        self.app.calls.append(("ExtrudeDefinition.SetFromToExtent", start, extend_start, end, extend_end))
+    def SetThroughAllExtent(self, direction):
+        self.app.calls.append((("CutDefinition" if "CutFeatures" in self.name else "ExtrudeDefinition")+".SetThroughAllExtent", direction))
+    def AddVariableRadiusEdgeSet(self, edges, start, end):
+        self.app.calls.append(("FilletDefinition.AddVariableRadiusEdgeSet", edges, start, end))
+
+# Required arities exclude optional trailing parameters that this front end omits.
+METHODS = {
+    "ExtrudeFeatures": {"CreateExtrudeDefinition": 2, "Add": 1},
+    "RevolveFeatures": {"AddByAngle": 5},
+    "HoleFeatures": {"CreateSketchPlacementDefinition": 1,
+        "AddDrilledByDistanceExtent": 6, "AddDrilledByThroughAllExtent": 3,
+        "AddCBoreByDistanceExtent": 8, "AddCBoreByThroughAllExtent": 5,
+        "AddCSinkByDistanceExtent": 8, "AddCSinkByThroughAllExtent": 5},
+    "FilletFeatures": {"AddSimple": 2, "CreateFilletDefinition": 0, "Add": 1},
+    "ChamferFeatures": {"AddUsingDistance": 2, "AddUsingTwoDistances": 4, "AddUsingDistanceAndAngle": 4},
+    "RectangularPatternFeatures": {"CreateDefinition": 5, "AddByDefinition": 1},
+    "CircularPatternFeatures": {"CreateDefinition": 6, "AddByDefinition": 1},
+    "ShellFeatures": {"CreateShellDefinition": 3, "Add": 1},
+    "LoftFeatures": {"CreateLoftDefinition": 2, "Add": 1},
+    "SweepFeatures": {"CreateSweepDefinition": 4, "Add": 1},
+    "ThreadFeatures": {"CreateStandardThreadInfo": 5, "Add": 7},
+    "MirrorFeatures": {"Add": 2},
+    "UserParameters": {"AddByExpression": 3},
+    "FaceFeatures": {"CreateFaceFeatureDefinition": 1, "Add": 1},
+    "FlangeFeatures": {"CreateFlangeDefinition": 3, "Add": 1},
+    "ContourFlangeFeatures": {"CreateContourFlangeDefinition": 1, "Add": 1},
+    "CornerRoundFeatures": {"CreateCornerRoundDefinition": 2, "Add": 1},
+    "BendFeatures": {"CreateBendDefinition": 1, "Add": 1},
+    "UnfoldFeatures": {"Add": 2},
+    "RefoldFeatures": {"Add": 2},
+    "CutFeatures": {"CreateCutDefinition": 1, "Add": 1},
+    "SplitFeatures": {"SplitBody": 2, "TrimSolid": 3, "SplitFaces": 3},
+    "CoilFeatures": {"AddByPitchAndRevolution": 7, "AddByRevolutionAndHeight": 7, "AddByPitchAndHeight": 7, "AddSpiral": 7},
+    "AssemblyConstraints": {"AddMateConstraint": 3, "AddFlushConstraint": 3, "AddInsertConstraint": 4, "AddAngleConstraint": 3, "AddTangentConstraint": 4},
+    "DimensionConstraints": {"AddTwoPointDistance": 4, "AddDiameter": 2, "AddRadius": 2},
+    "GeometricConstraints": {"AddGround": 1},
+    "GeometricConstraints3D": {"AddGround": 1},
+}
+
+class Methods:
+    def __init__(self, app, name):
+        self.app, self.name = app, name
+    def __getattr__(self, name):
+        if name not in METHODS[self.name]:
+            raise AttributeError(self.name + "." + name)
+        def call(*args):
+            expected = METHODS[self.name][name]
+            if len(args) != expected:
+                raise TypeError("%s.%s expects %d arguments, got %d" % (self.name, name, expected, len(args)))
+            self.app.calls.append((self.name + "." + name, *args))
+            if self.app.fail_method == self.name + "." + name:
+                raise RuntimeError("fixture application error")
+            return Definition(self.app, self.name + "." + name, args)
+        return call
+
+class SketchLines:
+    def __init__(self, sketch):
+        self.sketch = sketch
+    def AddByTwoPoints(self, a, b):
+        self.sketch.app.calls.append(("SketchLines.AddByTwoPoints", a, b))
+        line = NS(StartSketchPoint=NS(Geometry=a), EndSketchPoint=NS(Geometry=b), Construction=False)
+        self.sketch.SketchEntities.Add(line)
+        line.Geometry = NS(StartPoint=a, EndPoint=b)
+        return line
+    def AddAsTwoPointRectangle(self, a, b):
+        self.sketch.app.calls.append(("SketchLines.AddAsTwoPointRectangle", a, b))
+        corners = [a, Point(b.X,a.Y), b, Point(a.X,b.Y)]
+        lines = [NS(StartSketchPoint=NS(Geometry=corners[i]), EndSketchPoint=NS(Geometry=corners[(i+1)%4])) for i in range(4)]
+        for line in lines:
+            line.Geometry = NS(StartPoint=line.StartSketchPoint.Geometry, EndPoint=line.EndSketchPoint.Geometry)
+            self.sketch.SketchEntities.Add(line)
+        self.sketch.loops.append([line.Geometry for line in lines])
+        return Collection(lines)
+
+class Sketch:
+    def __init__(self, app, plane):
+        self.app, self.plane = app, plane
+        normals = {"XY":Point(0,0,1),"XZ":Point(0,-1,0),"YZ":Point(1,0,0)}
+        self.PlanarEntityGeometry = NS(Normal=normals.get(plane,Point(0,0,1)) if isinstance(plane,str) else Point(0,0,1))
+        self.SketchEntities = Collection()
+        self.loops = []
+        self.SketchLines = SketchLines(self)
+        self.SketchArcs = NS(AddByThreePoints=self.arc_three, AddByCenterStartEndPoint=self.arc_center, AddByFillet=self.fillet)
+        self.SketchCircles = NS(AddByCenterRadius=self.circle)
+        self.SketchSplines = NS(Add=self.spline)
+        self.SketchPoints = NS(Add=self.point)
+        self.DimensionConstraints = Methods(app, "DimensionConstraints")
+        self.GeometricConstraints = Methods(app, "GeometricConstraints")
+        self.Profiles = NS(AddForSolid=self.profile)
+    def ModelToSketchSpace(self, point):
+        self.app.calls.append(("Sketch.ModelToSketchSpace", point))
+        if self.plane == "YZ":
+            return Point(point.Y, point.Z)
+        if self.plane == "XZ":
+            return Point(point.X, point.Z)
+        return Point(point.X, point.Y)
+    def AddByProjectingEntity(self, entity):
+        self.app.calls.append(("Sketch.AddByProjectingEntity", entity))
+        return entity
+    def arc_three(self, a, b, through):
+        self.app.calls.append(("SketchArcs.AddByThreePoints", a, b, through))
+        arc = NS(CenterSketchPoint=NS(Geometry=through))
+        self.SketchEntities.Add(arc)
+        return arc
+    def arc_center(self, center, a, b, ccw):
+        self.app.calls.append(("SketchArcs.AddByCenterStartEndPoint", center, a, b, ccw))
+        arc = NS(CenterSketchPoint=NS(Geometry=center))
+        self.SketchEntities.Add(arc)
+        return arc
+    def circle(self, center, radius):
+        self.app.calls.append(("SketchCircles.AddByCenterRadius", center, radius))
+        circle = NS(CenterSketchPoint=NS(Geometry=center))
+        self.SketchEntities.Add(circle)
+        circle.Geometry = NS(Center=center, Radius=radius)
+        self.loops.append([circle.Geometry])
+        return circle
+    def fillet(self, a, b, radius, pa, pb):
+        self.app.calls.append(("SketchArcs.AddByFillet", a, b, radius, pa, pb))
+        return NS()
+    def point(self, point, hole):
+        self.app.calls.append(("SketchPoints.Add", point, hole))
+        return NS(Geometry=point)
+    def spline(self, points):
+        self.app.calls.append(("SketchSplines.Add", points))
+        spline = Settings(self.app, "SketchSpline")
+        object.__setattr__(spline, "FitPointCount", points.Count)
+        object.__setattr__(spline, "FitPoint", lambda i: NS(Geometry=points.Item(i)))
+        return spline
+    def profile(self, combine=True):
+        self.app.calls.append(("Profiles.AddForSolid", combine))
+        loops = self.loops
+        if getattr(self.app, "region_loops", None) is not None:
+            loops = [[NS(StartPoint=Point(a[0]/10,a[1]/10), EndPoint=Point(b[0]/10,b[1]/10)) for a,b in zip(loop,loop[1:]+loop[:1])] for loop in self.app.region_loops]
+        profile = Collection()
+        for loop in loops:
+            path = ProfilePath(self.app, profile, [NS(Curve=curve) for curve in loop])
+            profile.Add(path)
+        return profile
+
+class ProfilePath(Collection):
+    def __init__(self, app, profile, curves):
+        super().__init__(curves)
+        self.app, self.profile = app, profile
+        self.AddsMaterial = True
+    def __setattr__(self, name, value):
+        if name == "AddsMaterial" and hasattr(self, "app"):
+            self.app.calls.append(("ProfilePath.AddsMaterial", self, value))
+        object.__setattr__(self, name, value)
+    def Delete(self):
+        self.app.calls.append(("ProfilePath.Delete", self))
+        self.profile.values.remove(self)
+
+class Sketches3D:
+    def __init__(self, app):
+        self.app = app
+    def Add(self):
+        self.app.calls.append(("Sketches3D.Add",))
+        def line(a,b):
+            self.app.calls.append(("SketchLines3D.AddByTwoPoints", a, b))
+            return NS(StartPoint=a, EndPoint=b)
+        return NS(SketchLines3D=NS(AddByTwoPoints=line), GeometricConstraints3D=Methods(self.app, "GeometricConstraints3D"))
+
+class Sketches:
+    def __init__(self, app):
+        self.app = app
+    def Add(self, plane):
+        self.app.calls.append(("Sketches.Add", plane))
+        return Sketch(self.app, plane)
+
+class Settings:
+    def __init__(self,app,name):
+        object.__setattr__(self,"app",app)
+        object.__setattr__(self,"name",name)
+    def __setattr__(self,name,value):
+        self.app.calls.append((self.name+"."+name,value))
+        object.__setattr__(self,name,value)
+    def Copy(self,name):
+        self.app.calls.append((self.name+".Copy",name))
+        return Settings(self.app,self.name)
+    def Activate(self):
+        self.app.calls.append((self.name+".Activate",))
+
+class Occurrence:
+    def __init__(self, app, component):
+        self.app = app
+        self.component = component
+        body = NS(**{kind:Collection(e for e in values if e.component in (None, component)) for kind, values in (("Edges",app.edges),("Faces",app.faces),("Vertices",app.vertices))})
+        self.Definition = NS(SurfaceBodies=Collection([body]))
+    def __setattr__(self, name, value):
+        if name in ("Grounded","Visible"):
+            self.app.calls.append(("Occurrence."+name, self.component, value))
+        object.__setattr__(self,name,value)
+    def CreateGeometryProxy(self, entity):
+        self.app.calls.append(("Occurrence.CreateGeometryProxy",self.component,entity.kind))
+        return entity
+    def Suppress(self):
+        self.app.calls.append(("Occurrence.Suppress",self.component))
+    def Unsuppress(self):
+        self.app.calls.append(("Occurrence.Unsuppress",self.component))
+
+class Occurrences:
+    def __init__(self, app):
+        self.app = app
+        self.index = 0
+    def Add(self, path, matrix):
+        inserts = [o["insert"] for o in self.app.design.get("ops",[]) if o["type"] == "assembly" and "insert" in o]
+        insert = inserts[self.index]
+        self.index += 1
+        self.app.calls.append(("Occurrences.Add",Path(path).name,matrix))
+        return Occurrence(self.app,insert.get("name",insert["recipe"]))
+
+class OccurrencePatterns:
+    def __init__(self, app):
+        self.app = app
+    def AddRectangularPattern(self,*args):
+        if len(args) not in (5,9):
+            raise TypeError("AddRectangularPattern expects 5 or 9 arguments")
+        self.app.calls.append(("OccurrencePatterns.AddRectangularPattern",*args))
+        return Definition(self.app,"OccurrencePattern",args)
+
+class WorkPlanes(Collection):
+    def __init__(self, app):
+        super().__init__(["YZ", "XZ", "XY"])
+        self.app = app
+    def AddByPlaneAndOffset(self, basis, offset):
+        self.app.calls.append(("WorkPlanes.AddByPlaneAndOffset", basis, offset))
+        return basis
+
+class Document:
+    def __init__(self, app):
+        self.app = app
+        features = NS(**{name: Methods(app,name) for name in METHODS if name.endswith("Features")})
+        def create_path(entity):
+            app.calls.append(("Features.CreatePath", entity))
+            return Definition(app,"Path",(entity,))
+        features.CreatePath = create_path
+        self.ComponentDefinition = NS(Features=features, Sketches=Sketches(app), Sketches3D=Sketches3D(app),
+            WorkPlanes=WorkPlanes(app), WorkAxes=Collection(["X","Y","Z"]),
+            SurfaceBodies=Collection([NS(IsSolid=True, Edges=Collection(app.edges), Faces=Collection(app.faces), Vertices=Collection(app.vertices))]))
+        self.ComponentDefinition.Bends = Collection([NS(IsFlat=False)])
+        def representation(name):
+            return NS(Activate=lambda: app.calls.append(("DesignViewRepresentation.Activate", name)))
+        def add_view(name):
+            app.calls.append(("DesignViewRepresentations.Add", name))
+            return representation(name)
+        self.ComponentDefinition.RepresentationsManager = NS(ActiveDesignViewRepresentation=representation("Default"), DesignViewRepresentations=NS(Add=add_view))
+        self.ComponentDefinition.Parameters = NS(UserParameters=Methods(app,"UserParameters"))
+        self.ComponentDefinition.ActiveSheetMetalStyle = Settings(app,"SheetMetalStyle")
+        self.ComponentDefinition.Thickness = Settings(app,"Thickness")
+        def unfold_method(name,value):
+            app.calls.append(("UnfoldMethods.AddLinearUnfoldMethod",name,value))
+            return NS(Name=name)
+        self.ComponentDefinition.UnfoldMethods = NS(AddLinearUnfoldMethod=unfold_method)
+        self.ComponentDefinition.Unfold = lambda: app.calls.append(("SheetMetal.Unfold",))
+        self.ComponentDefinition.FlatPattern = NS(ExitEdit=lambda: app.calls.append(("FlatPattern.ExitEdit",)))
+        self.ComponentDefinition.Occurrences = Occurrences(app)
+        self.ComponentDefinition.Constraints = Methods(app,"AssemblyConstraints")
+        self.ComponentDefinition.OccurrencePatterns = OccurrencePatterns(app)
+        self.PropertySets = Collection([Collection(Property(app,name) for name in PRIVACY)])
+    def Update2(self, accept_errors):
+        self.app.calls.append(("Document.Update2", accept_errors))
+        return True
+    def SaveAs(self, path, copy):
+        assert all(p.Value == "" for ps in self.PropertySets.values for p in ps.values)
+        self.app.calls.append(("Document.SaveAs", Path(path).name, copy))
+        Path(path).write_text("recording fake native file", encoding="utf-8")
+    def Close(self, skip_save):
+        self.app.calls.append(("Document.Close", skip_save))
+
+class Translator:
+    def __init__(self, app):
+        self.app = app
+    def HasSaveCopyAsOptions(self, doc, context, options):
+        self.app.calls.append(("STEP.HasSaveCopyAsOptions", context.Type))
+        return True
+    def SaveCopyAs(self, doc, context, options, medium):
+        assert options.values["ApplicationProtocolType"] == 3
+        self.app.calls.append(("STEP.SaveCopyAs", Path(medium.FileName).name, options.values.copy()))
+        Path(medium.FileName).write_text("recording fake STEP file", encoding="utf-8")
+
+class Application:
+    def __init__(self, design=None, major=22):
+        self.calls = []
+        self.design = design or {}
+        self.fail_method = None
+        self.SoftwareVersion = NS(DisplayVersion="2018", BuildIdentifier="Build-171", Major=major)
+        self.TransientGeometry = Geometry()
+        self.TransientObjects = TransientObjects(self)
+        self.MeasureTools = Measure(self)
+        self.edges, self.faces, self.vertices = [], [], []
+        seen = set()
+        def seed(value):
+            if isinstance(value, dict):
+                for kind in ("edge", "face", "vertex"):
+                    if kind in value and ((kind == "vertex" and isinstance(value[kind], list)) or (isinstance(value[kind], dict) and ("through" in value[kind] or "contains" in value[kind]))):
+                        import json
+                        key = json.dumps({kind:value[kind], "component":value.get("component")}, sort_keys=True)
+                        if key not in seen:
+                            seen.add(key)
+                            entity = Entity(kind, value[kind])
+                            entity.component = value.get("component")
+                            getattr(self, {"edge":"edges", "face":"faces", "vertex":"vertices"}[kind]).append(entity)
+                for child in value.values():
+                    seed(child)
+            elif isinstance(value, list):
+                for child in value:
+                    seed(child)
+        seed(design or {})
+        # Corner points describe the top endpoint of a thickness edge.
+        for op in (design or {}).get("ops", []):
+            if op["type"] == "sheetmetal" and op.get("action") == "corner_round":
+                for corner in op["app"]["corners"]:
+                    seed({"edge":{"through":corner,"dir":"Z"}})
+        for op in (design or {}).get("ops", []):
+            if op["type"] == "fillet_variable":
+                for edge in self.edges:
+                    if edge.query == op["edge"]["edge"]:
+                        edge.StartVertex = NS(Point=Point(*(v/10 for v in op["r_start"]["at"])))
+                        edge.StopVertex = NS(Point=Point(*(v/10 for v in op["r_end"]["at"])))
+        for edge in self.edges:
+            face = self.faces[0] if self.faces else Entity("face", {"contains":edge.location,"normal":"+Z"})
+            edge.Faces = Collection([face, Entity("face", {"contains":edge.location,"normal":"+Y"})])
+        self.Documents = NS(Add=self.add_document)
+        self.FileManager = NS(GetTemplateFile=lambda kind: "fixture-template")
+        self.ApplicationAddIns = NS(ItemById=self.translator)
+    def add_document(self, kind, template, visible):
+        self.calls.append(("Documents.Add", kind, template, visible))
+        return Document(self)
+    def translator(self, guid):
+        assert guid == "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
+        self.calls.append(("ApplicationAddIns.ItemById", guid))
+        return Translator(self)
+
+
+def prepare_design(app, design, directory):
+    """Seed the profile topology and assembly files used by contract runs."""
+    # Native profile topology fixtures: intersecting rectangles become three
+    # clipped paths, and a diagonal partitions a rectangle into two paths.
+    if design['id'].startswith('X03'):
+        app.region_loops = [
+            [[20,10],[30,10],[30,20],[20,20]],
+            [[0,0],[30,0],[30,10],[20,10],[20,20],[0,20]],
+            [[30,10],[50,10],[50,30],[20,30],[20,20],[30,20]],
+        ]
+    if design['id'] == 'X07b':
+        app.region_loops = [[[-10,-15],[10,15],[-10,15]], [[-10,-15],[10,-15],[10,15]]]
+    dependency_root = Path(directory)/'Inventor-2018-Build-171'
+    dependency_root.mkdir()
+    for op in design['ops']:
+        if op['type'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
+            (dependency_root/(op['insert']['recipe']+'.ipt')).write_text('fixture dependency', encoding='utf-8')

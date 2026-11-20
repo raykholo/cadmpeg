@@ -1,0 +1,1299 @@
+Option Explicit On
+Option Strict Off
+AddReference "System.Web.Extensions.dll"
+AddReference "System.IO.Compression.FileSystem.dll"
+AddReference "System.IO.Compression.dll"
+Imports System.Collections.Generic
+Imports System.Web.Script.Serialization
+Imports System.IO
+Imports System.IO.Compression
+Imports System.Text.RegularExpressions
+' Generated original iLogic rule. Paste the entire file in the iLogic editor.
+Private app As Object
+Private cd As Object
+Private tg As Object
+Private sk As Object
+Private last As Object
+Private lastProfile As Object
+Private refs As Dictionary(Of String, Object)
+Private opIndex As Integer
+Private outputRoot As String
+Private planes As Dictionary(Of String, Object)
+
+Sub Main()
+    app = ThisApplication
+    tg = app.TransientGeometry
+    Dim serializer As New JavaScriptSerializer()
+    serializer.MaxJsonLength = Integer.MaxValue
+    Dim designs As Object = serializer.DeserializeObject(String.Concat(New String() {"[{""id"":""P01a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""P01b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":12,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""P02a"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""rect_2pt"",""p1"":[20,0,0],""p2"":[30,0,40]}],""dims"":true},{""type"":""revolve"",""profile"":""last"",""axis"":""Z"",""angle"":360,""op"":""new""}],""scripted"":true,""why_not"":""""},{""id"":""P02b"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""rect_2pt"",""p1"":[20,0,0],""p2"":[30,0,40]}],""dims"":true},{""type"":""revolve"",""profile"":""last"",""axis"":",
+"""Z"",""angle"":270,""op"":""new""}],""scripted"":true,""why_not"":""""},{""id"":""P03a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[0,0,10],""on_face"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":5,""through_all"":true}],""scripted"":true,""why_not"":""""},{""id"":""P03b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[0,0,10],""on_face"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""}},""hole_type"":""counterbore"",""dia"":5,""through_all"":true,""cb_dia"":9,""cb_depth"":3}],""scripted"":true,""why_not"":""""},{""id"":""P04a"",""ops"":[{""type"":""sketch"",""pl",
+"ane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""fillet"",""edges"":[{""edge"":{""through"":[10,15,5],""dir"":""Z""}}],""r"":2}],""scripted"":true,""why_not"":""""},{""id"":""P04b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""fillet"",""edges"":[{""edge"":{""through"":[10,15,5],""dir"":""Z""}}],""r"":3}],""scripted"":true,""why_not"":""""},{""id"":""P04c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""fillet"",""edges"":[{""edge"":{""through"":[10,15,5],""dir"":""",
+"Z""}},{""edge"":{""through"":[-10,15,5],""dir"":""Z""}}],""r"":2}],""scripted"":true,""why_not"":""""},{""id"":""P04d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""fillet_variable"",""edge"":{""edge"":{""through"":[10,15,5],""dir"":""Z""}},""r_start"":{""at"":[10,15,0],""r"":1},""r_end"":{""at"":[10,15,10],""r"":3},""intermediate_points"":[],""transition"":""default""}],""scripted"":true,""why_not"":""""},{""id"":""P04e"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""fillet_variable"",""edge"":{""edge"":{""through"":[10,15,5],""dir"":""Z""}},""r_start"":{""at"":[10,15,0],""r"":3},""r_end"":{""at"":[10,15,10],""r"":1},""intermediat",
+"e_points"":[],""transition"":""default""}],""scripted"":true,""why_not"":""""},{""id"":""P05a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""chamfer"",""edge"":{""edge"":{""through"":[0,15,10],""dir"":""X""}},""mode"":""distance"",""d1"":1,""flip"":false}],""scripted"":true,""why_not"":""""},{""id"":""P05b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""chamfer"",""edge"":{""edge"":{""through"":[0,15,10],""dir"":""X""}},""mode"":""distance"",""d1"":1.5,""flip"":false}],""scripted"":true,""why_not"":""""},{""id"":""P05c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""d",
+"ims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""chamfer"",""edge"":{""edge"":{""through"":[0,15,10],""dir"":""X""}},""mode"":""two_distances"",""d1"":1,""flip"":false,""d2"":2}],""scripted"":true,""why_not"":""""},{""id"":""P05d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""chamfer"",""edge"":{""edge"":{""through"":[0,15,10],""dir"":""X""}},""mode"":""two_distances"",""d1"":1,""flip"":true,""d2"":2}],""scripted"":true,""why_not"":""""},{""id"":""P05e"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""chamfer"",""edge"":{""edge"":{""through"":[0,15,10]",
+",""dir"":""X""}},""mode"":""distance_angle"",""d1"":2,""flip"":false,""angle"":30,""ref_face"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""}}}],""scripted"":true,""why_not"":""""},{""id"":""P05f"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""chamfer"",""edge"":{""edge"":{""through"":[0,15,10],""dir"":""X""}},""mode"":""distance_angle"",""d1"":2,""flip"":true,""angle"":30,""ref_face"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""}}}],""scripted"":true,""why_not"":""""},{""id"":""P06a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""shell"",""remove_faces"":[{""face"":{""contains"":[0,0,10],""normal"":""+Z""}}],""thickness"":1.",
+"5,""direction"":""inside""}],""scripted"":true,""why_not"":""""},{""id"":""P06b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""shell"",""remove_faces"":[{""face"":{""contains"":[0,0,10],""normal"":""+Z""}}],""thickness"":2,""direction"":""inside""}],""scripted"":true,""why_not"":""""},{""id"":""P07a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[60,40,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[5,5,5],""on_face"":{""face"":{""contains"":[5,5,5],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":4,""through_all"":true,""name"":""hole""},{""type"":""pattern_rect"",""feature"":""hole"",""dir1"":{""axis"":""X"",""count"":3,""spacing"":10},""dir2"":{""axis"":""Y"",""count"":2,""",
+"spacing"":10}}],""scripted"":true,""why_not"":""""},{""id"":""P07b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[60,40,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[5,5,5],""on_face"":{""face"":{""contains"":[5,5,5],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":4,""through_all"":true,""name"":""hole""},{""type"":""pattern_rect"",""feature"":""hole"",""dir1"":{""axis"":""X"",""count"":4,""spacing"":10},""dir2"":{""axis"":""Y"",""count"":2,""spacing"":10}}],""scripted"":true,""why_not"":""""},{""id"":""P08a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[20,0,5],""on_face"":{""face"":{""contains"":[20,0,5],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":6,""through_a",
+"ll"":true,""name"":""hole""},{""type"":""pattern_circ"",""feature"":""hole"",""axis"":""Z"",""count"":6,""angle"":360}],""scripted"":true,""why_not"":""""},{""id"":""P08b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[20,0,5],""on_face"":{""face"":{""contains"":[20,0,5],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":6,""through_all"":true,""name"":""hole""},{""type"":""pattern_circ"",""feature"":""hole"",""axis"":""Z"",""count"":8,""angle"":360}],""scripted"":true,""why_not"":""""},{""id"":""P09a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,15,5],""w"":5,""h"":5",
+"}],""dims"":true,""name"":""boss_profile"",""on_face"":{""face"":{""contains"":[0,15,5],""normal"":""+Y""}}},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""join"",""extent"":""distance"",""axis"":""Y"",""name"":""boss""},{""type"":""app_specific"",""app"":""inventor"",""op"":""mirror"",""params"":{""features"":[""boss""],""plane"":""XZ""}}],""scripted"":true,""why_not"":""""},{""id"":""P09b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,15,5],""w"":6,""h"":5}],""dims"":true,""name"":""boss_profile"",""on_face"":{""face"":{""contains"":[0,15,5],""normal"":""+Y""}}},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""join"",""extent"":""distance"",""axis"":""Y"",""name"":""boss""},{""type"":""app_specific"",""app"":""",
+"inventor"",""op"":""mirror"",""params"":{""features"":[""boss""],""plane"":""XZ""}}],""scripted"":true,""why_not"":""""},{""id"":""P10a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[30,0,0]},{""type"":""arc"",""a"":[30,0,0],""b"":[40,10,0],""c"":[30,10,0],""r"":10},{""type"":""line"",""a"":[40,10,0],""b"":[40,30,0]}],""dims"":true,""name"":""path""},{""type"":""sketch"",""plane"":{""normal"":""X"",""origin"":[0,0,0]},""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":2}],""dims"":true,""name"":""profile""},{""type"":""sweep"",""profile"":""profile"",""path"":""path""}],""scripted"":true,""why_not"":""""},{""id"":""P10b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[30,0,0]},{""type"":""arc"",""a"":[30,0,0],""b"":[40,10,0],""c"":[30,10,0],""r"":10},{""type"":""line"",""a"":[40,10,0],""b"":[40,30,0]}],""dims"":true,""name"":""path""},{""type"":""sketch"",""plane"":{""normal"":""X"",""origin"":[0,0,0]},""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":2.5}",
+"],""dims"":true,""name"":""profile""},{""type"":""sweep"",""profile"":""profile"",""path"":""path""}],""scripted"":true,""why_not"":""""},{""id"":""P11a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":20}],""dims"":true,""name"":""bottom""},{""type"":""sketch"",""plane"":{""base"":""XY"",""offset"":30},""entities"":[{""type"":""circle"",""c"":[0,0,30],""r"":5}],""dims"":true,""name"":""top""},{""type"":""loft"",""profiles"":[""bottom"",""top""]}],""scripted"":true,""why_not"":""""},{""id"":""P11b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":20}],""dims"":true,""name"":""bottom""},{""type"":""sketch"",""plane"":{""base"":""XY"",""offset"":40},""entities"":[{""type"":""circle"",""c"":[0,0,40],""r"":5}],""dims"":true,""name"":""top""},{""type"":""loft"",""profiles"":[""bottom"",""top""]}],""scripted"":true,""why_not"":""""},{""id"":""P12a"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""parameter"",""params"":{""name"":""plate",
+"_w"",""value"":20,""units"":""mm""}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true,""width_expression"":""plate_w""},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance"",""distance_expression"":""plate_w/2""}],""scripted"":true,""why_not"":""""},{""id"":""P12b"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""parameter"",""params"":{""name"":""plate_w"",""value"":25,""units"":""mm""}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":25,""h"":30}],""dims"":true,""width_expression"":""plate_w""},{""type"":""extrude"",""profile"":""last"",""distance"":12.5,""direction"":""+"",""op"":""new"",""extent"":""distance"",""distance_expression"":""plate_w/2""}],""scripted"":true,""why_not"":""""},{""id"":""P13a"",""ops"":[{""type"":""sketch"",""plane"":{""base"":""XY"",""offset"":15},""entities"":[{""type"":""circle"",""c"":[0,0,15],""r"":5}],""dims"":true},{""type"":""ext",
+"rude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""P13b"",""ops"":[{""type"":""sketch"",""plane"":{""base"":""XY"",""offset"":20},""entities"":[{""type"":""circle"",""c"":[0,0,20],""r"":5}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""P14a"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""sketch3d"",""params"":{""name"":""path"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[20,0,0]},{""type"":""line"",""a"":[20,0,0],""b"":[20,20,10]}],""dims"":true}},{""type"":""sketch"",""plane"":{""normal"":""X"",""origin"":[0,0,0]},""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":1.5}],""dims"":true,""name"":""profile""},{""type"":""sweep"",""profile"":""profile"",""path"":""path""}],""scripted"":true,""why_not"":""""},{""id"":""P14b"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""sketch3d"",""params"":{""name""",
+":""path"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[20,0,0]},{""type"":""line"",""a"":[20,0,0],""b"":[20,20,15]}],""dims"":true}},{""type"":""sketch"",""plane"":{""normal"":""X"",""origin"":[0,0,0]},""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":1.5}],""dims"":true,""name"":""profile""},{""type"":""sweep"",""profile"":""profile"",""path"":""path""}],""scripted"":true,""why_not"":""""},{""id"":""P15a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""app_specific"",""app"":""inventor"",""op"":""appearance"",""params"":{""target"":""part"",""color"":""red""}}],""scripted"":false,""why_not"":""app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a plain colour""},{""id"":""P15b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_",
+"center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""app_specific"",""app"":""inventor"",""op"":""appearance"",""params"":{""target"":""part"",""color"":""red""}},{""type"":""app_specific"",""app"":""inventor"",""op"":""appearance"",""params"":{""target"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""}},""color"":""blue""}}],""scripted"":false,""why_not"":""app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a plain colour""},{""id"":""P16a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":2.5}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":20,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X01a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[20,10,0]},{",
+"""type"":""rect_2pt"",""p1"":[30,0,0],""p2"":[50,10,0]}],""dims"":true},{""type"":""extrude"",""profile"":[{""pick"":[10,5,0]},{""pick"":[40,5,0]}],""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X01b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[20,10,0]},{""type"":""rect_2pt"",""p1"":[30,0,0],""p2"":[50,10,0]}],""dims"":true},{""type"":""extrude"",""profile"":[{""pick"":[40,5,0]},{""pick"":[10,5,0]}],""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X01c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[20,10,0]},{""type"":""rect_2pt"",""p1"":[30,0,0],""p2"":[50,10,0]}],""dims"":true},{""type"":""extrude"",""profile"":{""pick"":[40,5,0]},""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X02a"",""ops"":[{""type"":""sketch"",""",
+"plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":40,""h"":30},{""type"":""circle"",""c"":[0,0,0],""r"":5}],""dims"":true},{""type"":""extrude"",""profile"":{""pick"":[10,0,0]},""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X02b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":40,""h"":30},{""type"":""circle"",""c"":[0,0,0],""r"":5}],""dims"":true},{""type"":""extrude"",""profile"":{""pick"":[0,0,0]},""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X02c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":40,""h"":30},{""type"":""circle"",""c"":[0,0,0],""r"":5}],""dims"":true},{""type"":""extrude"",""profile"":[{""pick"":[10,0,0]},{""pick"":[0,0,0]}],""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X03a"",""ops"":[{""t",
+"ype"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[30,20,0]},{""type"":""rect_2pt"",""p1"":[20,10,0],""p2"":[50,30,0]}],""dims"":true},{""type"":""extrude"",""profile"":{""pick"":[25,15,0]},""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X03b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[30,20,0]},{""type"":""rect_2pt"",""p1"":[20,10,0],""p2"":[50,30,0]}],""dims"":true},{""type"":""extrude"",""profile"":[{""pick"":[25,15,0]},{""pick"":[5,5,0]}],""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X03c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[30,20,0]},{""type"":""rect_2pt"",""p1"":[20,10,0],""p2"":[50,30,0]}],""dims"":true},{""type"":""extrude"",""profile"":[{""pick"":[25,15,0]},{""pick"":[5,5,0]},{""pick"":[45,25,0]}],""distance"":5,""direc",
+"tion"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X04a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[-5,15,10],""b"":[-5,5,10]},{""type"":""line"",""a"":[-5,5,10],""b"":[5,5,10]},{""type"":""line"",""a"":[5,5,10],""b"":[5,15,10]}],""dims"":true,""on_face"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""}},""project"":[{""edge"":{""through"":[0,15,10],""dir"":""X""}}]},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""join"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X04b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""directi",
+"on"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[-5,15,10],""b"":[-5,5,10]},{""type"":""line"",""a"":[-5,5,10],""b"":[5,5,10]},{""type"":""line"",""a"":[5,5,10],""b"":[5,15,10]}],""dims"":true,""on_face"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""}},""project"":[{""edge"":{""through"":[0,15,10],""dir"":""X""}}]},{""type"":""extrude"",""profile"":""last"",""distance"":3,""direction"":""-"",""op"":""cut"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X05a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[20,20,0]},{""type"":""rect_2pt"",""p1"":[30,0,0],""p2"":[50,20,0]}],""dims"":true,""name"":""shared""},{""type"":""extrude"",""profile"":{""sketch"":""shared"",""pick"":[10,10,0]},""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""extrude"",""profile"":{""sketch"":""shared"",""pick"":[40,10,0]},""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distanc",
+"e""}],""scripted"":true,""why_not"":""""},{""id"":""X05b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[20,20,0]},{""type"":""rect_2pt"",""p1"":[30,0,0],""p2"":[50,20,0]}],""dims"":true,""name"":""shared""},{""type"":""extrude"",""profile"":{""sketch"":""shared"",""pick"":[10,10,0]},""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""extrude"",""profile"":{""sketch"":""shared"",""pick"":[40,10,0]},""distance"":15,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X06a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[-10,0,0],""b"":[10,0,0]},{""type"":""arc"",""a"":[10,0,0],""through"":[0,10,0],""b"":[-10,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X06b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[-10",
+",0,0],""b"":[10,0,0]},{""type"":""arc"",""a"":[-10,0,0],""through"":[0,10,0],""b"":[10,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X06c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[-10,-5,0],""b"":[10,-5,0]},{""type"":""arc"",""a"":[10,-5,0],""through"":[15,0,0],""b"":[10,5,0]},{""type"":""line"",""a"":[10,5,0],""b"":[-10,5,0]},{""type"":""arc"",""a"":[-10,5,0],""through"":[-15,0,0],""b"":[-10,-5,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X07a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30},{""type"":""line"",""a"":[-10,-15,0],""b"":[10,15,0],""construction"":true},{""type"":""line"",""a"":[-10,15,0],""b"":[10,-15,0],""construction"":true}],""dims"":true},{""typ",
+"e"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X07b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30},{""type"":""line"",""a"":[-10,-15,0],""b"":[10,15,0],""construction"":false},{""type"":""line"",""a"":[-10,15,0],""b"":[10,-15,0],""construction"":true}],""dims"":true},{""type"":""extrude"",""profile"":[{""pick"":[-5,0,0]},{""pick"":[5,0,0]}],""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X08a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true,""fillets"":[{""at"":[10,15,0],""r"":3}]},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X08b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""re",
+"ct_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true,""fillets"":[{""at"":[10,15,0],""r"":5}]},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X09a"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""interpolation_spline_sketch"",""params"":{""plane"":""XY"",""points"":[[-20,0,0],[0,-10,0],[20,0,0],[0,10,0]],""closed"":true,""dims"":true}},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""X10a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[10,0,0],""r"":1}],""dims"":true},{""type"":""app_specific"",""app"":""inventor"",""op"":""coil"",""params"":{""axis"":""Y"",""direction"":""+"",""pitch"":5,""revolutions"":4,""taper"":0,""size_type"":""pitch_revolution"",""rotation"":""default"",""ends"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""X10b"",""ops"":[{""t",
+"ype"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[10,0,0],""r"":1}],""dims"":true},{""type"":""app_specific"",""app"":""inventor"",""op"":""coil"",""params"":{""axis"":""Y"",""direction"":""-"",""pitch"":5,""revolutions"":4,""taper"":0,""size_type"":""pitch_revolution"",""rotation"":""default"",""ends"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""X10c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[10,0,0],""r"":1}],""dims"":true},{""type"":""app_specific"",""app"":""inventor"",""op"":""coil"",""params"":{""axis"":""Y"",""direction"":""+"",""pitch"":5,""revolutions"":4,""taper"":0,""size_type"":""pitch_revolution"",""rotation"":""opposite_default"",""ends"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""X10d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[10,0,0],""r"":1}],""dims"":true},{""type"":""app_specific"",""app"":""inventor"",""op"":""coil"",""params"":{""axis"":""Y"",""direction"":""+"",""pitch"":5,""revolutions"":4,""taper",
+""":0,""size_type"":""revolution_height"",""rotation"":""default"",""ends"":""default"",""height"":20}}],""scripted"":true,""why_not"":""""},{""id"":""X10e"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[10,0,0],""r"":1}],""dims"":true},{""type"":""app_specific"",""app"":""inventor"",""op"":""coil"",""params"":{""axis"":""Y"",""direction"":""+"",""pitch"":5,""revolutions"":4,""taper"":0,""size_type"":""pitch_height"",""rotation"":""default"",""ends"":""default"",""height"":20}}],""scripted"":true,""why_not"":""""},{""id"":""X10f"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[10,0,0],""r"":1}],""dims"":true},{""type"":""app_specific"",""app"":""inventor"",""op"":""coil"",""params"":{""axis"":""Y"",""direction"":""+"",""pitch"":5,""revolutions"":4,""taper"":0,""size_type"":""spiral"",""rotation"":""default"",""ends"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""X10g"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[8,-6,0],""r"":1},{""ty",
+"pe"":""line"",""a"":[0,0,0],""b"":[30,40,0],""construction"":true}],""dims"":true},{""type"":""app_specific"",""app"":""inventor"",""op"":""coil"",""params"":{""axis"":{""line"":[[0,0,0],[30,40,0]]},""direction"":""+"",""pitch"":5,""revolutions"":4,""taper"":0,""size_type"":""pitch_revolution"",""rotation"":""default"",""ends"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""X11a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[-10,0,0],""b"":[10,0,0]},{""type"":""arc"",""a"":[10,0,0],""through"":[0,10,0],""b"":[-10,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":30,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":{""base"":""XZ"",""offset"":30},""entities"":[{""type"":""rect_2pt"",""p1"":[-3,30,12],""p2"":[3,30,18]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""direction"":""-"",""op"":""join"",""extent"":""to_face"",""axis"":""Y"",""to_face"":{""face"":{""contains"":[0,10,15],""normal"":""+Y""}}}],""scripted"":true,""why",
+"_not"":""""},{""id"":""X11b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[-10,0,0],""b"":[10,0,0]},{""type"":""arc"",""a"":[10,0,0],""through"":[0,10,0],""b"":[-10,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":30,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":{""base"":""XZ"",""offset"":30},""entities"":[{""type"":""rect_2pt"",""p1"":[-3,30,12],""p2"":[3,30,18]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""direction"":""-"",""op"":""join"",""extent"":""to_face"",""axis"":""Y"",""to_face"":{""face"":{""contains"":[0,0,15],""normal"":""-Y""}}}],""scripted"":true,""why_not"":""""},{""id"":""X12a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":60,""h"":40}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[0,0,5],""on_face"":{""face"":{""contains"":[0,0,5],""normal"":""+Z""}},""h",
+"ole_type"":""simple"",""dia"":4,""through_all"":true,""name"":""hole""},{""type"":""pattern_rect"",""feature"":""hole"",""dir1"":{""axis"":""X"",""count"":3,""spacing"":10},""dir2"":{""axis"":""Y"",""count"":2,""spacing"":10}}],""scripted"":true,""why_not"":""""},{""id"":""X12b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":60,""h"":40}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[0,0,5],""on_face"":{""face"":{""contains"":[0,0,5],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":4,""through_all"":true,""name"":""hole""},{""type"":""pattern_rect"",""feature"":""hole"",""dir1"":{""axis"":""X"",""count"":3,""spacing"":10,""flip"":true},""dir2"":{""axis"":""Y"",""count"":2,""spacing"":10}}],""scripted"":true,""why_not"":""""},{""id"":""X12c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":60,""h"":40}],""dims"":true},{""type"":""extrude"",""p",
+"rofile"":""last"",""distance"":5,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[0,0,5],""on_face"":{""face"":{""contains"":[0,0,5],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":4,""through_all"":true,""name"":""hole""},{""type"":""pattern_rect"",""feature"":""hole"",""dir1"":{""axis"":""X"",""count"":3,""spacing"":10},""dir2"":{""axis"":""Y"",""count"":2,""spacing"":10,""flip"":true}}],""scripted"":true,""why_not"":""""},{""id"":""X13a"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""rect_2pt"",""p1"":[20,0,0],""p2"":[30,0,40]}],""dims"":true},{""type"":""revolve"",""profile"":""last"",""axis"":""Z"",""angle"":270,""op"":""new""}],""scripted"":true,""why_not"":""""},{""id"":""X13b"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""rect_2pt"",""p1"":[20,0,0],""p2"":[30,0,40]}],""dims"":true},{""type"":""revolve"",""profile"":""last"",""axis"":""Z"",""angle"":270,""op"":""new"",""direction"":""-""}],""scripted"":true,""why_not"":""""},{""id"":""X14a"",""ops"":[{""type"":""sketch"",""pla",
+"ne"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,15,5],""w"":5,""h"":5}],""dims"":true,""name"":""boss_profile"",""on_face"":{""face"":{""contains"":[0,15,5],""normal"":""+Y""}}},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""join"",""extent"":""distance"",""axis"":""Y"",""name"":""boss""},{""type"":""fillet"",""edges"":[{""edge"":{""through"":[-2.5,17.5,2.5],""dir"":""Y""}},{""edge"":{""through"":[-2.5,17.5,7.5],""dir"":""Y""}},{""edge"":{""through"":[2.5,17.5,2.5],""dir"":""Y""}},{""edge"":{""through"":[2.5,17.5,7.5],""dir"":""Y""}}],""r"":1,""name"":""fillet""},{""type"":""app_specific"",""app"":""inventor"",""op"":""mirror"",""params"":{""features"":[""boss"",""fillet""],""plane"":""XZ""}}],""scripted"":true,""why_not"":""""},{""id"":""X14b"",""ops"":[{""type"":""sketch"",""pla",
+"ne"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,15,5],""w"":5,""h"":5}],""dims"":true,""name"":""boss_profile"",""on_face"":{""face"":{""contains"":[0,15,5],""normal"":""+Y""}}},{""type"":""extrude"",""profile"":""last"",""distance"":5,""direction"":""+"",""op"":""join"",""extent"":""distance"",""axis"":""Y"",""name"":""boss""},{""type"":""fillet"",""edges"":[{""edge"":{""through"":[-2.5,17.5,2.5],""dir"":""Y""}},{""edge"":{""through"":[-2.5,17.5,7.5],""dir"":""Y""}},{""edge"":{""through"":[2.5,17.5,2.5],""dir"":""Y""}},{""edge"":{""through"":[2.5,17.5,7.5],""dir"":""Y""}}],""r"":1,""name"":""fillet""},{""type"":""app_specific"",""app"":""inventor"",""op"":""mirror"",""params"":{""features"":[""boss""],""plane"":""XZ""}}],""scripted"":true,""why_not"":""""},{""id"":""X15a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",",
+"""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""chamfer"",""edge"":{""edge"":{""through"":[10,0,10],""dir"":""Y""}},""mode"":""distance"",""d1"":1,""flip"":false},{""type"":""fillet"",""edges"":[{""edge"":{""through"":[10,15,5],""dir"":""Z""}}],""r"":2}],""scripted"":true,""why_not"":""""},{""id"":""X15b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""fillet"",""edges"":[{""edge"":{""through"":[10,15,5],""dir"":""Z""}}],""r"":2}],""scripted"":true,""why_not"":""""},{""id"":""E01a"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offset"":12}},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane",
+""":""XY"",""offset"":-3}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""E01b"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offset"":12}},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offset"":-3}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""sym"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""E01c"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offset"":12}},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offs",
+"et"":-3}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""two_sides"",""op"":""new"",""extent"":""distance"",""distance2"":4}],""scripted"":true,""why_not"":""""},{""id"":""E01d"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offset"":12}},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offset"":-3}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""to_face"",""to_plane"":{""base"":""XY"",""offset"":12}}],""scripted"":true,""why_not"":""""},{""id"":""E01e"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offset"":12}},{""type"":""app_specific"",""app"":""inventor"",""o",
+"p"":""work_plane"",""params"":{""plane"":""XY"",""offset"":-3}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""between"",""from_plane"":{""base"":""XY"",""offset"":-3},""to_plane"":{""base"":""XY"",""offset"":12}}],""scripted"":true,""why_not"":""""},{""id"":""E01f"",""ops"":[{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offset"":12}},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XY"",""offset"":-3}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance"",""taper"":-5}],""scripted"":true,""why_not"":""""},{""id"":""E02a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""",
+"c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":8}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":15,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""E02b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":8}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":15,""direction"":""+"",""op"":""join"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""E02c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":",
+"20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":8}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":15,""direction"":""+"",""op"":""cut"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""E02d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":8}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":15,""direction"":""+"",""op"":""intersect"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""E02e"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}",
+"],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""circle"",""c"":[0,0,0],""r"":8}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":15,""direction"":""+"",""op"":""cut"",""extent"":""through_all""}],""scripted"":true,""why_not"":""""},{""id"":""E03a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""YZ"",""offset"":30}},{""type"":""app_specific"",""app"":""inventor"",""op"":""split"",""params"":{""method"":""solid"",""tool"":{""base"":""YZ"",""offset"":30}}}],""scripted"":true,""why_not"":""""},{""id"":""E03b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[10",
+"0,60,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""YZ"",""offset"":30}},{""type"":""app_specific"",""app"":""inventor"",""op"":""split"",""params"":{""tool"":{""base"":""YZ"",""offset"":30},""method"":""trim"",""remove"":""+X""}}],""scripted"":true,""why_not"":""""},{""id"":""E03c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""YZ"",""offset"":30}},{""type"":""app_specific"",""app"":""inventor"",""op"":""split"",""params"":{""tool"":{""base"":""YZ"",""offset"":30},""method"":""trim"",""remove"":""-X""}}],""scripted"":true,""why_not"":""""},{""id"":""E03d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",",
+"""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""YZ"",""offset"":30}},{""type"":""app_specific"",""app"":""inventor"",""op"":""split"",""params"":{""tool"":{""base"":""YZ"",""offset"":30},""method"":""face"",""faces"":[{""face"":{""contains"":[50,30,10],""normal"":""+Z""}}]}}],""scripted"":true,""why_not"":""""},{""id"":""E03e"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""YZ"",""offset"":30}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[30,-10,0],""b"":[30,70,0]}],""dims"":true},{""type"":""extr",
+"ude"",""profile"":""last"",""distance"":30,""direction"":""sym"",""op"":""new"",""extent"":""distance"",""surface"":true,""name"":""surface""},{""type"":""app_specific"",""app"":""inventor"",""op"":""split"",""params"":{""method"":""solid"",""tool"":""surface""}}],""scripted"":false,""why_not"":""extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented""},{""id"":""S01a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}}],""scripted"":true,""why_not"":""""},{""id"":""S01b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickn",
+"ess"":2.5,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}}],""scripted"":true,""why_not"":""""},{""id"":""S02a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""S02b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""she",
+"etmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":25,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""S02c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":60,""dir",
+"ection"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""S02d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""alternative_default_record_option"",""bend_position"":""default""}}],""scripted"":false,""why_not"":""sheetmetal flange overrides height_datum: relational width/offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S02e"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{",
+"""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""alternative_default_record_option""}}],""scripted"":false,""why_not"":""sheetmetal flange overrides bend_position: relational width/offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S02f"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,",
+"""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""width_type"":""width"",""offset"":20,""width"":50,""from_corner"":[0,60,2]}}],""scripted"":false,""why_not"":""sheetmetal flange overrides from_corner, offset, width, width_type: relational width/offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S02g"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""dire",
+"ction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""width_type"":""offset"",""offset1"":10,""offset2"":30}}],""scripted"":false,""why_not"":""sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S02h"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""",
+"X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_relief_depth"":1}}],""scripted"":false,""why_not"":""sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S02i"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_transition"":""arc_unless_default_then_straight_line""}}],""",
+"scripted"":false,""why_not"":""sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S03a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5}}],""scripted"":true,""why_not"":""""},{""id"":""S03b"",""ops"":[{""type"":""ske",
+"tch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""square"",""corner_relief_size"":4,""corner_gap"":0.5}}],""scripted"":true,""why_not"":""""},{""id"":""S03c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""rou",
+"nd"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""tear"",""corner_relief_size"":4,""corner_gap"":0.5}}],""scripted"":true,""why_not"":""""},{""id"":""S03d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""th",
+"rough"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":5,""corner_gap"":0.5}}],""scripted"":true,""why_not"":""""},{""id"":""S03e"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.8}}],""scrip",
+"ted"":true,""why_not"":""""},{""id"":""S03f"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""round"",""bend_relief_width"":""default""}}],""scripted"":false,""why_not"":""sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend position and relief ov",
+"errides are not implemented""},{""id"":""S04a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""hem"",""app"":{""edge"":{""edge"":{""through"":[50,60,22],""dir"":""X""},""feature"":""flange_free_edge""},""hem_type"":""single"",""direction"":""-Y"",""gap"":1,""length"":8}}],""scripted"":false,""why_not"":""sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented""},{""id"":""S04b"",""ops"":[{""ty",
+"pe"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""hem"",""app"":{""edge"":{""edge"":{""through"":[50,60,22],""dir"":""X""},""feature"":""flange_free_edge""},""hem_type"":""single"",""direction"":""-Y"",""gap"":1.5,""length"":8}}],""scripted"":false,""why_not"":""sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented""},{""id"":""S04c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_",
+"2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""hem"",""app"":{""edge"":{""edge"":{""through"":[50,60,22],""dir"":""X""},""feature"":""flange_free_edge""},""hem_type"":""double"",""direction"":""-Y"",""gap"":""default"",""length"":""default""}}],""scripted"":false,""why_not"":""sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented""},{""id"":""S04d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""d",
+"ims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""hem"",""app"":{""edge"":{""edge"":{""through"":[50,60,22],""dir"":""X""},""feature"":""flange_free_edge""},""hem_type"":""teardrop"",""direction"":""-Y"",""gap"":""default"",""length"":""default""}}],""scripted"":false,""why_not"":""sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented""},{""id"":""S04e"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""act",
+"ion"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""hem"",""app"":{""edge"":{""edge"":{""through"":[50,60,22],""dir"":""X""},""feature"":""flange_free_edge""},""hem_type"":""rolled"",""direction"":""-Y"",""gap"":""default"",""length"":""default""}}],""scripted"":false,""why_not"":""sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented""},{""id"":""S04f"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":",
+"2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""hem"",""app"":{""edge"":{""edge"":{""through"":[50,60,22],""dir"":""X""},""feature"":""flange_free_edge""},""hem_type"":""single"",""direction"":""+Y"",""gap"":1,""length"":8}}],""scripted"":false,""why_not"":""sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented""},{""id"":""S04g"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""rou",
+"nd"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""hem"",""app"":{""edge"":{""edge"":{""through"":[50,60,22],""dir"":""X""},""feature"":""flange_free_edge""},""hem_type"":""single"",""direction"":""-Y"",""gap"":1,""length"":12}}],""scripted"":false,""why_not"":""sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented""},{""id"":""S05a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_rel",
+"ief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5}},{""type"":""sheetmetal"",""action"":""flat_pattern"",""app"":{""save_state"":""folded""}}],""scripted"":true,""why_not"":""""},{""id"":""S06a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],",
+"""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_relief"":""round"",""bend_relief_width"":3}}],""scripted"":false,""why_not"":""sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S06b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_relief"":""strai",
+"ght"",""bend_relief_width"":3}}],""scripted"":false,""why_not"":""sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S06c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_relief"":""default"",""bend_relief_width"":3}}],""scripted"":false,""why_not"":""sheetmetal flange overrides bend_relief_width: relational width/",
+"offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S06d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_relief"":""round"",""bend_relief_width"":""default""}}],""scripted"":false,""why_not"":""sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend position and relief overrides are not implemented""},{""id"":""S07a"",""ops"":[{""type",
+""":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""corner_round"",""app"":{""corners"":[[100,60,2]],""r"":3}}],""scripted"":true,""why_not"":""""},{""id"":""S07b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""corner_round"",""app"":{""corners"":[[100,60,2]],""r"":5}}],""scripted"":true,""why_not"":""""},{""id"":",
+"""S07c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""corner_round"",""app"":{""corners"":[[0,0,2],[100,0,2],[100,60,2],[0,60,2]],""r"":3}}],""scripted"":true,""why_not"":""""},{""id"":""S08a"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[50,0,0]},{""type"":""line"",""a"":[50,0,0],""b"":[50,0,30]}],""dims"":true},{""type"":""sheetmetal"",""action"":""contour_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""profile"":""last"",""width"":40,""axis"":""Y"",""thickness_side"":""default""}}],""s",
+"cripted"":true,""why_not"":""""},{""id"":""S08b"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[50,0,0]},{""type"":""line"",""a"":[50,0,0],""b"":[50,0,30]}],""dims"":true},{""type"":""sheetmetal"",""action"":""contour_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""profile"":""last"",""width"":50,""axis"":""Y"",""thickness_side"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""S09a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sketch"",""plane"":""YZ"",""entities"":[{""type"":""line"",""a"":[0,0,2],""b"":[0,0,2",
+"2]},{""type"":""line"",""a"":[0,0,22],""b"":[0,10,22]}],""dims"":true},{""type"":""sheetmetal"",""action"":""contour_flange"",""app"":{""profile"":""last"",""edge"":{""edge"":{""through"":[50,0,2],""dir"":""X""}},""extent"":""edge"",""failure_policy"":""retry_other_material_side_then_preserve_failed_feature""}}],""scripted"":false,""why_not"":""sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preservation are not implemented""},{""id"":""S09b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sketch"",""plane"":""YZ"",""entities"":[{""type"":""line"",""a"":[0,0,2],""b"":[0,0,22]},{""type"":""line"",""a"":[0,0,22",
+"],""b"":[0,15,22]}],""dims"":true},{""type"":""sheetmetal"",""action"":""contour_flange"",""app"":{""profile"":""last"",""edge"":{""edge"":{""through"":[50,0,2],""dir"":""X""}},""extent"":""edge"",""failure_policy"":""retry_other_material_side_then_preserve_failed_feature""}}],""scripted"":false,""why_not"":""sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preservation are not implemented""},{""id"":""S10a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sketch"",""plane"":{""base"":""XZ"",""offset"":65},""entities"":[{""type"":""rect_2pt"",""p1"":[0,65,10],""p2"":[100,65,30]}],""dims"":true},{""type"":""s",
+"heetmetal"",""action"":""face"",""app"":{""profile"":""last"",""thickness"":2,""direction"":""-Y""}},{""type"":""sheetmetal"",""action"":""bend"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[50,65,10],""dir"":""X""}}],""options"":""default""}}],""scripted"":true,""why_not"":""""},{""id"":""S11a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""unfold"",""app"":{""stationary_face"":{""face"":{""contains"":[50,30",
+",2],""normal"":""+Z""}},""bend"":""flange_bend""}}],""scripted"":true,""why_not"":""""},{""id"":""S11b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""unfold"",""app"":{""stationary_face"":{""face"":{""contains"":[50,30,2],""normal"":""+Z""}},""bend"":""flange_bend""}},{""type"":""sheetmetal"",""action"":""refold"",""app"":{""bend"":""flange_bend""}}],""scripted"":true,""why_not"":""""},{""id"":""S12a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entiti",
+"es"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""sheetmetal"",""action"":""unfold"",""app"":{""stationary_face"":{""face"":{""contains"":[50,30,2],""normal"":""+Z""}},""bend"":""flange_bend""}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[40,50,2],""p2"":[60,66,2]}],""dims"":true,""on_face"":{""face"":{""contains"":[50,55,2],""normal"":""+Z""}}},{""type"":""sheetmetal"",""action"":""cut"",""app"":{""profile"":""last"",""extent"":""through_all""}},{""type"":""sheetmetal"",""action"":""refold"",""a",
+"pp"":{""bend"":""flange_bend""}}],""scripted"":true,""why_not"":""""},{""id"":""S13a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""hole"",""at"":[10,10,2],""on_face"":{""face"":{""contains"":[10,10,2],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":6,""through_all"":true,""name"":""hole""}],""scripted"":true,""why_not"":""""},{""id"":""S13b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""dire",
+"ction"":""+Z"",""profile"":""last""}},{""type"":""hole"",""at"":[10,10,2],""on_face"":{""face"":{""contains"":[10,10,2],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":6,""through_all"":true,""name"":""hole""},{""type"":""pattern_rect"",""feature"":""hole"",""dir1"":{""axis"":""X"",""count"":3,""spacing"":15},""dir2"":{""axis"":""Y"",""count"":1,""spacing"":15},""name"":""pattern""}],""scripted"":true,""why_not"":""""},{""id"":""S13c"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""hole"",""at"":[10,10,2],""on_face"":{""face"":{""contains"":[10,10,2],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":6,""through_all"":true,""name"":""hole""},{""type"":""pattern_rect"",""feature"":""hole"",""dir1"":{""a",
+"xis"":""X"",""count"":3,""spacing"":15},""dir2"":{""axis"":""Y"",""count"":1,""spacing"":15},""name"":""pattern""},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""YZ"",""offset"":50}},{""type"":""app_specific"",""app"":""inventor"",""op"":""mirror"",""params"":{""features"":[""hole"",""pattern""],""plane"":{""base"":""YZ"",""offset"":50}}}],""scripted"":true,""why_not"":""""},{""id"":""S13d"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""hole"",""at"":[10,10,2],""on_face"":{""face"":{""contains"":[10,10,2],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":6,""through_all"":true,""name"":""hole""},{""type"":""pattern_rect"",""feature"":""hole"",""dir1"":{""axis"":",
+"""X"",""count"":3,""spacing"":15},""dir2"":{""axis"":""Y"",""count"":1,""spacing"":15},""name"":""pattern""},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""YZ"",""offset"":50}},{""type"":""app_specific"",""app"":""inventor"",""op"":""mirror"",""params"":{""features"":[""hole"",""pattern""],""plane"":{""base"":""YZ"",""offset"":50}}},{""type"":""sheetmetal"",""action"":""flat_pattern"",""app"":{""save_state"":""folded""}}],""scripted"":true,""why_not"":""""},{""id"":""S14a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""flange"",""app"":{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}}],""height"":20,""angle"":90,""direction"":""",
+"+Z"",""height_datum"":""default"",""bend_position"":""default""}},{""type"":""app_specific"",""app"":""inventor"",""op"":""work_plane"",""params"":{""plane"":""XZ"",""offset"":30}},{""type"":""app_specific"",""app"":""inventor"",""op"":""mirror"",""params"":{""features"":[""flange""],""plane"":{""base"":""XZ"",""offset"":30}}}],""scripted"":true,""why_not"":""""},{""id"":""S15a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""corner_round"",""app"":{""corners"":[[100,60,2],[0,60,2]],""r"":3}}],""scripted"":true,""why_not"":""""},{""id"":""S15b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[0,0,0],""p2"":[100,60,0]}],""dims"":true},{",
+"""type"":""sheetmetal"",""action"":""base_flange"",""app"":{""thickness"":2,""bend_radius"":1,""k_factor"":0.44,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5,""bend_relief"":""default"",""direction"":""+Z"",""profile"":""last""}},{""type"":""sheetmetal"",""action"":""corner_round"",""app"":{""corners"":[[100,60,2],[0,60,2]],""r"":3}},{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_2pt"",""p1"":[-5,50,2],""p2"":[10,65,2]}],""dims"":true,""on_face"":{""face"":{""contains"":[50,30,2],""normal"":""+Z""}}},{""type"":""sheetmetal"",""action"":""cut"",""app"":{""profile"":""last"",""extent"":""through_all""}}],""scripted"":true,""why_not"":""""},{""id"":""A01a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}}],""scripted"":true,""why_not"":""""},{""id"":""A01b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a",
+""",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""assembly"",""component"":""block"",""grounded"":false}],""scripted"":true,""why_not"":""""},{""id"":""A01c"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""assembly"",""component"":""ring"",""grounded"":true}],""scripted"":true,""why_not"":""""},{""id"":""A01d"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""assembly"",""component"":""ring"",""visible"":false}],""scripted"":true,""why_not"":""""},{""id"":""A01e"",""ops"":[{""type"":""assembly"",""insert"":{""recip",
+"e"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""assembly"",""component"":""ring"",""suppressed"":true}],""scripted"":true,""why_not"":""""},{""id"":""A02a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""assembly"",""constraint"":{""type"":""mate"",""a"":{""face"":{""contains"":[25,0,0],""normal"":""-Z""},""component"":""ring""},""b"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""},""component"":""block""},""offset"":0}}],""scripted"":true,""why_not"":""""},{""id"":""A02b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":",
+"""ring""}},{""type"":""assembly"",""constraint"":{""type"":""mate"",""a"":{""face"":{""contains"":[25,0,0],""normal"":""-Z""},""component"":""ring""},""b"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""},""component"":""block""},""offset"":5}}],""scripted"":true,""why_not"":""""},{""id"":""A03a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""assembly"",""constraint"":{""type"":""flush"",""a"":{""face"":{""contains"":[25,0,0],""normal"":""-Z""},""component"":""ring""},""b"":{""face"":{""contains"":[0,0,0],""normal"":""-Z""},""component"":""block""},""offset"":0}}],""scripted"":true,""why_not"":""""},{""id"":""A03b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""t",
+"ype"":""assembly"",""constraint"":{""type"":""flush"",""a"":{""face"":{""contains"":[25,0,0],""normal"":""-Z""},""component"":""ring""},""b"":{""face"":{""contains"":[0,0,0],""normal"":""-Z""},""component"":""block""},""offset"":5}}],""scripted"":true,""why_not"":""""},{""id"":""A04a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""assembly"",""constraint"":{""type"":""angle"",""a"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""},""component"":""block""},""b"":{""face"":{""contains"":[25,0,40],""normal"":""+Z""},""component"":""ring""},""angle"":30}}],""scripted"":true,""why_not"":""""},{""id"":""A04b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""asse",
+"mbly"",""constraint"":{""type"":""angle"",""a"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""},""component"":""block""},""b"":{""face"":{""contains"":[25,0,40],""normal"":""+Z""},""component"":""ring""},""angle"":45}}],""scripted"":true,""why_not"":""""},{""id"":""A05a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P03a"",""at"":[0,0,0],""grounded"":true}},{""type"":""assembly"",""insert"":{""recipe"":""P16a"",""at"":""default""}},{""type"":""assembly"",""constraint"":{""type"":""insert"",""a"":{""edge"":{""through"":[2.5,0,0],""tangent"":[0,1,0]},""component"":""P16a""},""b"":{""edge"":{""through"":[2.5,0,10],""tangent"":[0,1,0]},""component"":""P03a""},""offset"":0}}],""scripted"":true,""why_not"":""""},{""id"":""A05b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P03a"",""at"":[0,0,0],""grounded"":true}},{""type"":""assembly"",""insert"":{""recipe"":""P16a"",""at"":""default""}},{""type"":""assembly"",""constraint"":{""type"":""insert"",""a"":{""edge"":{""through"":[2.5,0,0],""tangent"":[0,1,0]},""component"":""P16a""},""b"":{""ed",
+"ge"":{""through"":[2.5,0,10],""tangent"":[0,1,0]},""component"":""P03a""},""offset"":2}}],""scripted"":true,""why_not"":""""},{""id"":""A06a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true}},{""type"":""assembly"",""insert"":{""recipe"":""P16a"",""at"":""default""}},{""type"":""assembly"",""constraint"":{""type"":""tangent"",""a"":{""face"":{""contains"":[2.5,0,10],""normal"":""+X""},""component"":""P16a""},""b"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""},""component"":""P01a""},""solution"":""outside""}}],""scripted"":true,""why_not"":""""},{""id"":""A06b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true}},{""type"":""assembly"",""insert"":{""recipe"":""P16a"",""at"":""default""}},{""type"":""assembly"",""constraint"":{""type"":""tangent"",""a"":{""face"":{""contains"":[2.5,0,10],""normal"":""+X""},""component"":""P16a""},""b"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""},""component"":""P01a""},""solution"":""inside""}}],""scripted"":true,""why_n",
+"ot"":""""},{""id"":""A07a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""assembly"",""pattern"":{""component"":""ring"",""dir1"":{""axis"":""X"",""count"":3,""spacing"":70},""dir2"":{""axis"":""Y"",""count"":1,""spacing"":70}}}],""scripted"":true,""why_not"":""""},{""id"":""A07b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""assembly"",""pattern"":{""component"":""ring"",""dir1"":{""axis"":""X"",""count"":4,""spacing"":70},""dir2"":{""axis"":""Y"",""count"":1,""spacing"":70}}}],""scripted"":true,""why_not"":""""},{""id"":""A08a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""asse",
+"mbly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""app_specific"",""app"":""inventor"",""op"":""model_state"",""params"":{""name"":""second"",""suppress"":[""ring""],""active"":""master""}}],""scripted"":false,""why_not"":""needs Inventor 2022+; app_specific model_state: model states do not exist before 2022""},{""id"":""A08b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""app_specific"",""app"":""inventor"",""op"":""model_state"",""params"":{""name"":""second"",""suppress"":[""ring""],""active"":""second""}}],""scripted"":false,""why_not"":""needs Inventor 2022+; app_specific model_state: model states do not exist before 2022""},{""id"":""A09a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""",
+"}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""app_specific"",""app"":""inventor"",""op"":""view_representation"",""params"":{""name"":""View1"",""hide"":[""ring""],""active"":""Default""}}],""scripted"":true,""why_not"":""""},{""id"":""A09b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""app_specific"",""app"":""inventor"",""op"":""view_representation"",""params"":{""name"":""View1"",""hide"":[""ring""],""active"":""View1""}}],""scripted"":true,""why_not"":""""},{""id"":""A10a"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""app_specific"",""app"":""inventor"",""o",
+"p"":""appearance"",""params"":{""target"":{""component"":""block""},""color"":""blue""}}],""scripted"":false,""why_not"":""app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a plain colour""},{""id"":""A10b"",""ops"":[{""type"":""assembly"",""insert"":{""recipe"":""P01a"",""at"":[0,0,0],""grounded"":true,""name"":""block""}},{""type"":""assembly"",""insert"":{""recipe"":""P02a"",""at"":""off_to_side_default"",""grounded"":false,""name"":""ring""}},{""type"":""app_specific"",""app"":""inventor"",""op"":""appearance"",""params"":{""target"":{""component"":""block""},""color"":""green""}}],""scripted"":false,""why_not"":""app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a plain colour""},{""id"":""D04a"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[40,0,0]},{""type"":""line"",""a"":[40,0,0],""b"":[40,0,5]},{""type"":""line"",""a"":[40,0",
+",5],""b"":[5,0,5]},{""type"":""line"",""a"":[5,0,5],""b"":[5,0,30]},{""type"":""line"",""a"":[5,0,30],""b"":[0,0,30]},{""type"":""line"",""a"":[0,0,30],""b"":[0,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":30,""direction"":""+"",""op"":""new"",""extent"":""distance"",""axis"":""Y""},{""type"":""hole"",""at"":[25,15,5],""on_face"":{""face"":{""contains"":[25,15,5],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":6,""through_all"":true}],""scripted"":true,""why_not"":""""},{""id"":""D05a"",""ops"":[{""type"":""drawing"",""model"":""D04a"",""template"":""default_metric"",""title_block"":""default"",""views"":[{""type"":""base"",""orientation"":""show_L"",""scale"":""1:1""},{""type"":""projected"",""direction"":""vertical""},{""type"":""projected"",""direction"":""beside""}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":40,""between"":[[0,0,0],[40,0,0]]},{""type"":""linear"",""value"":30,""between"":[[0,0,0],[0,0,30]]},{""type"":""linear"",""value"":5,""between"":[[40,0,0],[40,0,5]]},{""type"":""linear"",",
+"""value"":25,""between"":[[0,15,5],[25,15,5]]}],""export"":{""format"":""DXF"",""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing views, associative dimensions and IDW export are not implemented""},{""id"":""D06a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[60,0,0]},{""type"":""line"",""a"":[60,0,0],""b"":[60,20,0]},{""type"":""line"",""a"":[60,20,0],""b"":[40,40,0]},{""type"":""line"",""a"":[40,40,0],""b"":[0,40,0]},{""type"":""line"",""a"":[0,40,0],""b"":[0,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[20,20,10],""on_face"":{""face"":{""contains"":[20,20,10],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":10,""through_all"":true}],""scripted"":true,""why_not"":""""},{""id"":""D07a"",""ops"":[{""type"":""drawing"",""model"":""D06a"",""title_block"":""default"",""sheets"":[{""size"":""A4"",""orientation""",
+":""portrait"",""views"":[{""type"":""base"",""scale"":""1:1"",""labels"":true},{""type"":""projected"",""direction"":""vertical"",""scale"":""1:2"",""labels"":true},{""type"":""projected"",""direction"":""beside"",""scale"":""2:1"",""labels"":true}],""dimensions"":[{""type"":""linear"",""value"":60},{""type"":""aligned"",""value"":28.28},{""type"":""radius"",""value"":5},{""type"":""angle"",""edges"":[[[60,20],[40,40]],[[40,40],[0,40]]]}]},{""size"":""Letter"",""orientation"":""landscape"",""views"":[{""type"":""base"",""scale"":""1:1"",""labels"":true},{""type"":""projected"",""direction"":""vertical"",""scale"":""1:2"",""labels"":true},{""type"":""projected"",""direction"":""beside"",""scale"":""2:1"",""labels"":true}]}],""dims"":true,""export"":{""format"":""DXF"",""all_sheets"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing views, associative dimensions and IDW export are not implemented""}]"}))
+    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "inventor-fixtures"))
+    If output = "" Then
+        Return
+    End If
+    Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
+    Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
+    Dim folderName As String = "Inventor-" & Token(version) & "-" & Token(build)
+    Dim root As String = Path.Combine(output, folderName)
+    Directory.CreateDirectory(root)
+    outputRoot = root
+    Dim results As New List(Of Object)()
+    Dim archiveFiles As New List(Of String)()
+    For Each design As Object In designs
+        Dim watch As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
+        Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}}
+        Dim doc As Object = Nothing
+        Try
+            If CInt(app.SoftwareVersion.Major) < 22 Then
+                Throw New NotSupportedException("needs Inventor 2018+")
+            End If
+            If Not Regex.IsMatch(CStr(design("id")), "^[A-Za-z0-9_-]+$") Then
+                Throw New Exception("Invalid recipe identifier")
+            End If
+            If Not CBool(G(design, "scripted", True)) Then
+                Throw New NotSupportedException(CStr(G(design, "why_not", "Recipe marked not scripted")))
+            End If
+            For Each operation As Object In design("ops")
+                Preflight(operation)
+            Next
+            Dim docType As Integer = 12290
+            For Each operation As Object In design("ops")
+                If CStr(operation("type")) = "assembly" Then
+                    docType = 12291
+                End If
+            Next
+            doc = app.Documents.Add(docType, app.FileManager.GetTemplateFile(docType), True)
+            For Each operation As Object In design("ops")
+                If CStr(operation("type")) = "sheetmetal" Then
+                    doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
+                    Exit For
+                End If
+            Next
+            cd = doc.ComponentDefinition
+            refs = New Dictionary(Of String, Object)()
+            last = Nothing
+            lastProfile = Nothing
+            sk = Nothing
+            opIndex = 0
+            planes = New Dictionary(Of String, Object)()
+            For Each operation As Object In design("ops")
+                BuildOp(operation)
+            Next
+            If Not doc.Update2(False) Then
+                Throw New Exception("Inventor document update failed")
+            End If
+            BlankProperties(doc)
+            Dim native As String = CStr(design("id")) & If(docType = 12291, ".iam", ".ipt")
+            Dim stepName As String = CStr(design("id")) & ".step"
+            doc.SaveAs(Path.Combine(root, native), False)
+            ExportStep(doc, Path.Combine(root, stepName))
+            row("files") = New String() {native, stepName}
+            archiveFiles.Add(native)
+            archiveFiles.Add(stepName)
+            row("status") = "ok"
+        Catch ex As NotSupportedException
+            row("status") = "not_scripted"
+            row("error") = SafeError(ex.Message, root)
+        Catch ex As Exception
+            row("error") = SafeError(ex.Message, root)
+        Finally
+            If doc IsNot Nothing Then
+                Try
+                    doc.Close(True)
+                Catch ex As Exception
+                    If CStr(row("status")) = "ok" Then
+                        row("status") = "failed"
+                        row("error") = SafeError(ex.Message, root)
+                    End If
+                End Try
+            End If
+        End Try
+        row("seconds") = watch.Elapsed.TotalSeconds
+        results.Add(row)
+    Next
+    File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(results), New System.Text.UTF8Encoding(False))
+    archiveFiles.Add("results.json")
+    Dim zipPath As String = Path.Combine(output, folderName & ".zip")
+    If File.Exists(zipPath) Then
+        File.Delete(zipPath)
+    End If
+    Using archive As ZipArchive = ZipFile.Open(zipPath, ZipArchiveMode.Create)
+        For Each fileName As String In archiveFiles
+            ZipFileExtensions.CreateEntryFromFile(archive, Path.Combine(root, fileName), folderName & "/" & fileName, CompressionLevel.Optimal)
+        Next
+    End Using
+End Sub
+
+Function G(o As Object, key As String, fallback As Object) As Object
+    If o.ContainsKey(key) Then
+        Return o(key)
+    End If
+    Return fallback
+End Function
+
+Function Token(value As String) As String
+    Return Regex.Replace(value, "[^A-Za-z0-9_.-]", "-")
+End Function
+
+Function SafeError(value As String, root As String) As String
+    Return Regex.Replace(value.Replace(root, "<output>"), "[A-Za-z]:[\\/][^\r\n""']+", "<path>")
+End Function
+
+Sub Preflight(o As Object)
+    Dim supported As String = "|sketch|extrude|revolve|hole|fillet|fillet_variable|chamfer|pattern_rect|pattern_circ|shell|loft|sweep|thread|assembly|sheetmetal|app_specific|"
+    If Not supported.Contains("|" & CStr(o("type")) & "|") Then
+        Throw New NotSupportedException(CStr(o("type")) & ": native adapter not implemented")
+    End If
+    If CStr(o("type")) = "app_specific" Then
+        If CStr(o("app")) <> "inventor" OrElse Not "|work_plane|parameter|mirror|coil|sketch3d|split|interpolation_spline_sketch|view_representation|".Contains("|" & CStr(o("op")) & "|") Then
+            Dim reason As String = If(CStr(o("op")) = "model_state", "needs Inventor 2022+; ", "")
+            Throw New NotSupportedException(reason & "app_specific " & CStr(o("op")) & ": native adapter not implemented")
+        End If
+    End If
+    If CStr(o("type")) = "app_specific" AndAlso CStr(o("op")) = "coil" Then
+        Dim p As Object = o("params")
+        If Not "|pitch_revolution|revolution_height|pitch_height|spiral|".Contains("|" & CStr(p("size_type")) & "|") Then
+            Throw New NotSupportedException("coil size type " & CStr(p("size_type")))
+        End If
+        If CDbl(G(p, "taper", 0)) <> 0 OrElse CStr(G(p, "ends", "default")) <> "default" Then
+            Throw New NotSupportedException("coil taper/ends overrides: not scripted")
+        End If
+    End If
+    If CStr(o("type")) = "app_specific" AndAlso CStr(o("op")) = "sketch3d" Then
+        For Each entity As Object In o("params")("entities")
+            If CStr(entity("type")) <> "line" Then
+                Throw New NotSupportedException("3D sketch entity " & CStr(entity("type")) & ": only 3D lines are scripted")
+            End If
+        Next
+    End If
+    If CStr(o("type")) = "app_specific" AndAlso CStr(o("op")) = "split" Then
+        Dim p As Object = o("params")
+        If Not TypeOf p("tool") Is Dictionary(Of String, Object) OrElse Not "|solid|trim|face|".Contains("|" & CStr(p("method")) & "|") Then
+            Throw New NotSupportedException("split requires a work-plane tool and solid, trim or face mode; surface-tool construction is not scripted")
+        End If
+    End If
+    If CStr(o("type")) = "fillet_variable" Then
+        If G(o, "intermediate_points", New Object() {}).Length > 0 OrElse CStr(G(o, "transition", "default")) <> "default" Then
+            Throw New NotSupportedException("variable fillet intermediate points/transition: native adapter not implemented")
+        End If
+    End If
+    If CStr(o("type")) = "sheetmetal" Then
+        Dim action As String = CStr(G(o, "action", "unknown"))
+        Dim parameters As Object = G(o, "app", New Dictionary(Of String, Object)())
+        If Not "|base_flange|face|flange|flat_pattern|corner_round|contour_flange|bend|unfold|refold|cut|".Contains("|" & action & "|") Then
+            Throw New NotSupportedException("sheetmetal " & action & ": native adapter not implemented")
+        End If
+        If action = "cut" AndAlso CStr(G(parameters, "extent", "")) <> "through_all" Then
+            Throw New NotSupportedException("sheetmetal cut: only through_all is scripted")
+        End If
+        If (action = "unfold" OrElse action = "refold") AndAlso CStr(G(parameters, "bend", "")) <> "flange_bend" Then
+            Throw New NotSupportedException("sheetmetal unfold/refold: requires an unambiguous flange_bend reference")
+        End If
+        If action = "corner_round" AndAlso G(parameters, "corners", New Object() {}).Length = 0 Then
+            Throw New NotSupportedException("sheetmetal corner_round needs corner points")
+        End If
+        If action = "contour_flange" AndAlso (CStr(G(parameters, "extent", "distance")) <> "distance" OrElse Not parameters.ContainsKey("width")) Then
+            Throw New NotSupportedException("sheetmetal contour_flange by edge extent: native adapter not implemented")
+        End If
+        If action = "flange" Then
+            Dim allowed As String = "|edges|height|angle|direction|height_datum|bend_position|bend_radius|corner_relief|corner_relief_size|corner_gap|bend_relief|"
+            For Each key As String In parameters.Keys
+                If Not allowed.Contains("|" & key & "|") Then
+                    Throw New NotSupportedException("sheetmetal flange width/datum/bend overrides: native adapter not implemented")
+                End If
+            Next
+            If CStr(G(parameters, "height_datum", "default")) <> "default" OrElse CStr(G(parameters, "bend_position", "default")) <> "default" OrElse CStr(G(parameters, "bend_relief", "default")) <> "default" Then
+                Throw New NotSupportedException("sheetmetal flange width/datum/bend overrides: native adapter not implemented")
+            End If
+        End If
+        If CStr(G(parameters, "save_state", "folded")) <> "folded" Then
+            Throw New NotSupportedException("sheetmetal flat pattern saved state: native adapter not implemented")
+        End If
+    End If
+    If CStr(o("type")) = "assembly" AndAlso Not (o.ContainsKey("insert") OrElse o.ContainsKey("constraint") OrElse o.ContainsKey("pattern") OrElse o.ContainsKey("component")) Then
+        Throw New NotSupportedException("assembly action: native adapter not implemented")
+    End If
+    If CStr(o("type")) = "sketch" Then
+        For Each entity As Object In o("entities")
+            If Not "|rect_center|rect_2pt|circle|line|arc|point|".Contains("|" & CStr(entity("type")) & "|") Then
+                Throw New NotSupportedException("sketch entity " & CStr(entity("type")) & ": native adapter not implemented")
+            End If
+        Next
+    End If
+    If CStr(o("type")) = "sketch" Then
+        For Each corner As Object In G(o, "fillets", New Object() {})
+            If Not corner.ContainsKey("at") OrElse Not corner.ContainsKey("r") Then
+                Throw New NotSupportedException("sketch fillets need at and r")
+            End If
+        Next
+    End If
+    If "|extrude|revolve|sweep|loft|".Contains("|" & CStr(o("type")) & "|") AndAlso o.ContainsKey("profile") Then
+        If TypeOf o("profile") Is Dictionary(Of String, Object) OrElse TypeOf o("profile") Is Object() Then
+            Dim picks As Object() = If(TypeOf o("profile") Is Object(), o("profile"), New Object() {o("profile")})
+            Dim names As New HashSet(Of String)()
+            For Each pick As Object In picks
+                If Not TypeOf pick Is Dictionary(Of String, Object) OrElse Not pick.ContainsKey("pick") OrElse pick("pick").Length <> 3 Then
+                    Throw New NotSupportedException("profile region picks need a world point per region")
+                End If
+                names.Add(CStr(G(pick, "sketch", "")))
+            Next
+            If picks.Length = 0 OrElse names.Count <> 1 Then
+                Throw New NotSupportedException("profile region picks across several sketches: one sketch per feature")
+            End If
+        End If
+    End If
+    If CStr(o("type")) = "extrude" Then
+        If CBool(G(o, "surface", False)) Then
+            Throw New NotSupportedException("extrude surface: surface output is not scripted")
+        End If
+        If CStr(G(o, "direction", "+")) = "two_sides" AndAlso Not o.ContainsKey("distance2") Then
+            Throw New NotSupportedException("extrude two_sides needs distance2")
+        End If
+        If o.ContainsKey("distance2") AndAlso CStr(G(o, "direction", "+")) <> "two_sides" Then
+            Throw New NotSupportedException("extrude distance2 without two_sides")
+        End If
+        If Not "|distance|through_all|to_face|between|".Contains("|" & CStr(G(o, "extent", "distance")) & "|") Then
+            Throw New NotSupportedException("extrude extent " & CStr(o("extent")) & ": native adapter not implemented")
+        End If
+        If CStr(G(o, "extent", "distance")) = "to_face" AndAlso Not (o.ContainsKey("to_face") OrElse o.ContainsKey("to_plane")) Then
+            Throw New NotSupportedException("extrude to_face needs to_face or to_plane")
+        End If
+        If CStr(G(o, "extent", "distance")) = "between" AndAlso Not (o.ContainsKey("from_plane") AndAlso o.ContainsKey("to_plane")) Then
+            Throw New NotSupportedException("extrude between needs from_plane and to_plane")
+        End If
+    End If
+End Sub
+
+Function P3(a As Object) As Object
+    Return tg.CreatePoint(CDbl(a(0))/10, CDbl(a(1))/10, CDbl(a(2))/10)
+End Function
+
+Function Local2(a As Object) As Double()
+    If a.Length = 3 Then
+        Dim point As Object = sk.ModelToSketchSpace(P3(a))
+        Return New Double() {point.X*10, point.Y*10}
+    End If
+    Return New Double() {CDbl(a(0)), CDbl(a(1))}
+End Function
+
+Function P2(a As Object) As Object
+    Dim local As Double() = Local2(a)
+    Return tg.CreatePoint2d(local(0)/10, local(1)/10)
+End Function
+
+Function Plane(value As Object) As Object
+    If TypeOf value Is String Then
+        Select Case CStr(value)
+            Case "YZ"
+                Return cd.WorkPlanes.Item(1)
+            Case "XZ"
+                Return cd.WorkPlanes.Item(2)
+            Case Else
+                Return cd.WorkPlanes.Item(3)
+        End Select
+    End If
+    Dim basis As String
+    Dim offset As Double
+    If value.ContainsKey("normal") Then
+        Dim bases As String() = {"YZ", "XZ", "XY"}
+        basis = bases("XYZ".IndexOf(CStr(value("normal"))))
+        offset = CDbl(value("origin")("XYZ".IndexOf(CStr(value("normal")))))
+    Else
+        basis = CStr(value("base"))
+        offset = CDbl(value("offset"))
+    End If
+    Dim key As String = basis & ":" & CStr(offset)
+    If planes.ContainsKey(key) Then
+        Return planes(key)
+    End If
+    If basis = "XZ" Then
+        offset = -offset
+    End If
+    Dim result As Object = cd.WorkPlanes.AddByPlaneAndOffset(Plane(basis), offset/10)
+    planes(key) = result
+    Return result
+End Function
+
+Function Axis(value As String) As Object
+    Return cd.WorkAxes.Item("XYZ".IndexOf(value)+1)
+End Function
+
+Function Collection(values As IEnumerable(Of Object), Optional kind As String = "Object") As Object
+    Dim result As Object
+    Select Case kind
+        Case "Edge"
+            result = app.TransientObjects.CreateEdgeCollection()
+        Case "Face"
+            result = app.TransientObjects.CreateFaceCollection()
+        Case Else
+            result = app.TransientObjects.CreateObjectCollection()
+    End Select
+    For Each value As Object In values
+        result.Add(value)
+    Next
+    Return result
+End Function
+
+Function Reference(value As Object) As Object
+    If value Is Nothing OrElse CStr(value) = "last" Then
+        Return last
+    End If
+    Return refs(CStr(value))
+End Function
+
+Function Profile(value As Object) As Object
+    If TypeOf value Is Dictionary(Of String, Object) OrElse TypeOf value Is Object() Then
+        Return RegionProfile(value)
+    End If
+    Dim result As Object = lastProfile
+    If value IsNot Nothing AndAlso CStr(value) <> "last" Then
+        result = Reference(value)
+    End If
+    Try
+        Return result.Profiles.AddForSolid()
+    Catch ex As System.MissingMemberException
+        Return result
+    End Try
+End Function
+
+Function Outline(profilePath As Object) As List(Of Double())
+    Dim points As New List(Of Double())()
+    For i As Integer = 1 To profilePath.Count
+        Dim geometry As Object = profilePath.Item(i).Curve
+        If profilePath.Item(i).CurveType = 5252 OrElse profilePath.Item(i).CurveType = 5253 Then
+            ' Circle2d / Arc2d. Geometry is clipped and oriented by the profile.
+            Dim start As Double = 0
+            Dim sweep As Double = 2*Math.PI
+            If profilePath.Item(i).CurveType = 5253 Then
+                start = geometry.StartAngle
+                sweep = geometry.SweepAngle
+            End If
+            Dim stepAngle As Double = Math.Min(0.001, 2*Math.Acos(Math.Max(-1, 1-0.000001/(geometry.Radius*10))))
+            Dim count As Integer = Math.Max(2, CInt(Math.Ceiling(Math.Abs(sweep)/stepAngle)))
+            For j As Integer = 0 To count-1
+                Dim angle As Double = start + sweep*j/count
+                points.Add(New Double() {(geometry.Center.X+geometry.Radius*Math.Cos(angle))*10, (geometry.Center.Y+geometry.Radius*Math.Sin(angle))*10})
+            Next
+        ElseIf profilePath.Item(i).CurveType = 5251 Then
+            points.Add(New Double() {geometry.StartPoint.X*10, geometry.StartPoint.Y*10})
+        Else
+            Throw New NotSupportedException("profile region picks over unsupported sketch curves")
+        End If
+    Next
+    Return points
+End Function
+
+Function Inside(polygon As List(Of Double()), point As Double()) As Boolean
+    Dim hit As Boolean = False
+    For i As Integer = 0 To polygon.Count-1
+        Dim a As Double() = polygon(i)
+        Dim b As Double() = polygon((i+polygon.Count-1) Mod polygon.Count)
+        If (a(1)>point(1)) <> (b(1)>point(1)) Then
+            If point(0) < (b(0)-a(0))*(point(1)-a(1))/(b(1)-a(1))+a(0) Then
+                hit = Not hit
+            End If
+        End If
+    Next
+    Return hit
+End Function
+
+Function OnBoundary(polygon As List(Of Double()), point As Double()) As Boolean
+    For i As Integer = 0 To polygon.Count-1
+        Dim a As Double() = polygon(i)
+        Dim b As Double() = polygon((i+polygon.Count-1) Mod polygon.Count)
+        Dim dx As Double = b(0)-a(0)
+        Dim dy As Double = b(1)-a(1)
+        Dim length2 As Double = dx*dx+dy*dy
+        Dim t As Double = 0
+        If length2 <> 0 Then
+            t = Math.Max(0, Math.Min(1, ((point(0)-a(0))*dx+(point(1)-a(1))*dy)/length2))
+        End If
+        If Math.Sqrt((point(0)-a(0)-t*dx)^2+(point(1)-a(1)-t*dy)^2) <= 0.000101 Then
+            Return True
+        End If
+    Next
+    Return False
+End Function
+
+Function PolygonArea(polygon As List(Of Double())) As Double
+    Dim total As Double = 0
+    For i As Integer = 0 To polygon.Count-1
+        Dim a As Double() = polygon(i)
+        Dim b As Double() = polygon((i+polygon.Count-1) Mod polygon.Count)
+        total += b(0)*a(1)-a(0)*b(1)
+    Next
+    Return Math.Abs(total)/2
+End Function
+
+Function RegionProfile(value As Object) As Object
+    Dim picks As Object() = If(TypeOf value Is Object(), value, New Object() {value})
+    Dim source As Object = lastProfile
+    If picks(0).ContainsKey("sketch") Then
+        source = Reference(picks(0)("sketch"))
+    End If
+    Dim previous As Object = sk
+    sk = source
+    Try
+        Dim result As Object = source.Profiles.AddForSolid(False)
+        Dim paths As New List(Of Object)()
+        Dim polygons As New List(Of List(Of Double()))()
+        For i As Integer = 1 To result.Count
+            paths.Add(result.Item(i))
+            polygons.Add(Outline(result.Item(i)))
+        Next
+        Dim keep As New Dictionary(Of Integer, Boolean)()
+        For Each pick As Object In picks
+            Dim point As Double() = Local2(pick("pick"))
+            Dim target As Integer = -1
+            For i As Integer = 0 To paths.Count-1
+                If OnBoundary(polygons(i), point) Then
+                    Throw New Exception("Region pick lies on or within tolerance of a profile boundary")
+                End If
+                If Inside(polygons(i), point) Then
+                    If target = -1 OrElse PolygonArea(polygons(i)) < PolygonArea(polygons(target)) Then
+                        target = i
+                    End If
+                End If
+            Next
+            If target = -1 Then
+                Throw New Exception("Region pick matched no closed region")
+            End If
+            keep(target) = True
+            For j As Integer = 0 To paths.Count-1
+                If j <> target AndAlso PolygonArea(polygons(j)) < PolygonArea(polygons(target)) AndAlso Not OnBoundary(polygons(target), polygons(j)(0)) AndAlso Inside(polygons(target), polygons(j)(0)) Then
+                    Dim immediate As Boolean = True
+                    For k As Integer = 0 To paths.Count-1
+                        If k <> j AndAlso PolygonArea(polygons(j)) < PolygonArea(polygons(k)) AndAlso PolygonArea(polygons(k)) < PolygonArea(polygons(target)) AndAlso Inside(polygons(k), polygons(j)(0)) AndAlso Inside(polygons(target), polygons(k)(0)) Then
+                            immediate = False
+                        End If
+                    Next
+                    If immediate AndAlso Not keep.ContainsKey(j) Then
+                        keep(j) = False
+                    End If
+                End If
+            Next
+        Next
+        For Each index As Integer In keep.Keys
+            paths(index).AddsMaterial = keep(index)
+        Next
+        For i As Integer = paths.Count-1 To 0 Step -1
+            If Not keep.ContainsKey(i) Then
+                paths(i).Delete()
+            End If
+        Next
+        Return result
+    Finally
+        sk = previous
+    End Try
+End Function
+
+Sub SketchFillet(corner As Object, lines As List(Of Object))
+    Dim at As Double() = Local2(corner("at"))
+    Dim touching As New List(Of Object)()
+    Dim points As New List(Of Object)()
+    For Each line As Object In lines
+        Dim a As Object = line.StartSketchPoint.Geometry
+        Dim b As Object = line.EndSketchPoint.Geometry
+        If (Math.Abs(a.X*10-at(0))<0.0001 AndAlso Math.Abs(a.Y*10-at(1))<0.0001) OrElse (Math.Abs(b.X*10-at(0))<0.0001 AndAlso Math.Abs(b.Y*10-at(1))<0.0001) Then
+            touching.Add(line)
+            points.Add(tg.CreatePoint2d((a.X+b.X)/2, (a.Y+b.Y)/2))
+        End If
+    Next
+    If touching.Count <> 2 Then
+        Throw New Exception("Sketch fillet corner must match exactly two lines")
+    End If
+    sk.SketchArcs.AddByFillet(touching(0), touching(1), CDbl(corner("r"))/10, points(0), points(1))
+End Sub
+
+Function SelectGeometry(selector As Object) As Object
+    Dim kind As String = ""
+    For Each key As String In selector.Keys
+        If "|edge|face|vertex|".Contains("|" & key & "|") Then
+            kind = key
+        End If
+    Next
+    If selector.ContainsKey("body") Then
+        Throw New NotSupportedException("body-scoped B-rep selectors: native adapter not implemented")
+    End If
+    Dim occurrence As Object = Nothing
+    Dim bodies As Object = Nothing
+    If selector.ContainsKey("component") Then
+        occurrence = Reference(selector("component"))
+        bodies = occurrence.Definition.SurfaceBodies
+    Else
+        bodies = cd.SurfaceBodies
+    End If
+    Dim query As Object = selector(kind)
+    Dim location As Object = query
+    If kind = "edge" Then
+        location = query("through")
+    ElseIf kind = "face" Then
+        location = query("contains")
+    End If
+    Dim point As Object = P3(location)
+    Dim matches As New List(Of Object)()
+    For i As Integer = 1 To bodies.Count
+        Dim body As Object = bodies.Item(i)
+        Dim entities As Object
+        Select Case kind
+            Case "edge"
+                entities = body.Edges
+            Case "face"
+                entities = body.Faces
+            Case Else
+                entities = body.Vertices
+        End Select
+        For j As Integer = 1 To entities.Count
+            Dim entity As Object = entities.Item(j)
+            If app.MeasureTools.GetMinimumDistance(entity, point) > 0.00001 Then
+                Continue For
+            End If
+            If kind = "edge" AndAlso query.ContainsKey("dir") Then
+                Dim vector As Object
+                Try
+                    vector = entity.Geometry.Direction
+                Catch
+                    Continue For
+                End Try
+                Dim components As Double() = {vector.X, vector.Y, vector.Z}
+                If Math.Abs(Math.Abs(components("XYZ".IndexOf(CStr(query("dir")))))-1) > 0.000001 Then
+                    Continue For
+                End If
+            End If
+            If kind = "edge" AndAlso query.ContainsKey("tangent") Then
+                Dim tangent As Double()
+                Try
+                    Dim vector As Object = entity.Geometry.Direction
+                    tangent = New Double() {vector.X, vector.Y, vector.Z}
+                Catch
+                    Dim normal As Object = entity.Geometry.Normal
+                    Dim center As Object = entity.Geometry.Center
+                    Dim radial As Double() = {point.X-center.X, point.Y-center.Y, point.Z-center.Z}
+                    tangent = New Double() {normal.Y*radial(2)-normal.Z*radial(1), normal.Z*radial(0)-normal.X*radial(2), normal.X*radial(1)-normal.Y*radial(0)}
+                End Try
+                Dim expected As Object = query("tangent")
+                Dim dot As Double = 0
+                Dim magA As Double = 0
+                Dim magB As Double = 0
+                For k As Integer = 0 To 2
+                    dot += tangent(k)*CDbl(expected(k))
+                    magA += tangent(k)*tangent(k)
+                    magB += CDbl(expected(k))*CDbl(expected(k))
+                Next
+                If magA*magB = 0 OrElse Math.Abs(Math.Abs(dot/Math.Sqrt(magA*magB))-1) > 0.000001 Then
+                    Continue For
+                End If
+            End If
+            If kind = "face" AndAlso query.ContainsKey("normal") Then
+                Dim coordinates As Double() = {CDbl(location(0))/10, CDbl(location(1))/10, CDbl(location(2))/10}
+                Dim normals() As Double = Nothing
+                entity.Evaluator.GetNormalAtPoint(coordinates, normals)
+                Dim desired As String = CStr(query("normal"))
+                Dim sign As Integer = If(desired.StartsWith("-"), -1, 1)
+                If Math.Abs(normals("XYZ".IndexOf(desired.Substring(desired.Length-1))) * sign - 1) > 0.000001 Then
+                    Continue For
+                End If
+            End If
+            matches.Add(entity)
+        Next
+    Next
+    If matches.Count <> 1 Then
+        Throw New Exception("Geometric selector matched " & matches.Count & " entities; expected exactly one")
+    End If
+    If occurrence IsNot Nothing Then
+        Dim proxy As Object = Nothing
+        occurrence.CreateGeometryProxy(matches(0), proxy)
+        Return proxy
+    End If
+    Return matches(0)
+End Function
+
+Function Relief(value As String) As Integer
+    Select Case value
+        Case "round"
+            Return 28417
+        Case "square"
+            Return 28418
+        Case "tear"
+            Return 28419
+        Case Else
+            Throw New NotSupportedException("sheetmetal corner relief " & value)
+    End Select
+End Function
+
+Function BuildSheetMetal(o As Object) As Object
+    Dim parameters As Object = o("app")
+    Dim action As String = CStr(o("action"))
+    If action = "bend" Then
+        Dim edges As New List(Of Object)()
+        For Each selector As Object In parameters("edges")
+            edges.Add(SelectGeometry(selector))
+        Next
+        Dim definition As Object = cd.Features.BendFeatures.CreateBendDefinition(Collection(edges, "Edge"))
+        Return cd.Features.BendFeatures.Add(definition)
+    End If
+    If action = "unfold" OrElse action = "refold" Then
+        If cd.Bends.Count <> 1 OrElse Not refs.ContainsKey("flange") Then
+            Throw New NotSupportedException("sheetmetal flange_bend requires exactly one bend in the part")
+        End If
+        If action = "unfold" Then
+            refs("stationary_selector") = parameters("stationary_face")
+        End If
+        If Not refs.ContainsKey("stationary_selector") Then
+            Throw New NotSupportedException("sheetmetal refold needs a preceding unfold stationary face")
+        End If
+        Dim face As Object = SelectGeometry(refs("stationary_selector"))
+        Dim bends As Object = Collection(New Object() {cd.Bends.Item(1)})
+        If action = "unfold" Then
+            Return cd.Features.UnfoldFeatures.Add(face, bends)
+        End If
+        Return cd.Features.RefoldFeatures.Add(face, bends)
+    End If
+    If action = "cut" Then
+        Dim definition As Object = cd.Features.CutFeatures.CreateCutDefinition(Profile(G(parameters, "profile", "last")))
+        definition.SetThroughAllExtent(20994)
+        Return cd.Features.CutFeatures.Add(definition)
+    End If
+    If action = "corner_round" Then
+        Dim edges As New List(Of Object)()
+        For Each corner As Object In parameters("corners")
+            edges.Add(SelectGeometry(New Dictionary(Of String, Object) From {{"edge", New Dictionary(Of String, Object) From {{"through", corner}, {"dir", "Z"}}}}))
+        Next
+        Dim definition As Object = cd.Features.CornerRoundFeatures.CreateCornerRoundDefinition(Collection(edges, "Edge"), CDbl(parameters("r"))/10)
+        Return cd.Features.CornerRoundFeatures.Add(definition)
+    End If
+    If action = "base_flange" OrElse action = "face" OrElse action = "contour_flange" Then
+        If action <> "face" Then
+            Dim style As Object = cd.ActiveSheetMetalStyle.Copy("FixtureRule")
+            style.Thickness = CStr(parameters("thickness")) & " mm"
+            style.BendRadius = CStr(G(parameters, "bend_radius", 1)) & " mm"
+            style.CornerReliefShape = Relief(CStr(G(parameters, "corner_relief", "round")))
+            style.CornerReliefSize = CStr(G(parameters, "corner_relief_size", 4)) & " mm"
+            style.GapSize = CStr(G(parameters, "corner_gap", 0.5)) & " mm"
+            style.UnfoldMethod = cd.UnfoldMethods.AddLinearUnfoldMethod("FixtureUnfold", CStr(G(parameters, "k_factor", 0.44)))
+            style.Activate()
+        End If
+        cd.UseSheetMetalStyleThickness = False
+        cd.Thickness.Expression = CStr(parameters("thickness")) & " mm"
+        If action = "contour_flange" Then
+            Dim contourPath As Object = cd.Features.CreatePath(sk.SketchEntities.Item(1))
+            Dim contourDefinition As Object = cd.Features.ContourFlangeFeatures.CreateContourFlangeDefinition(contourPath)
+            contourDefinition.SetDistanceExtent(CDbl(parameters("width"))/10, 20993)
+            Return cd.Features.ContourFlangeFeatures.Add(contourDefinition)
+        End If
+        Dim definition As Object = cd.Features.FaceFeatures.CreateFaceFeatureDefinition(Profile(G(parameters, "profile", "last")))
+        Dim desired As String = CStr(G(parameters, "direction", "+Z"))
+        Dim normal As Object = sk.PlanarEntityGeometry.Normal
+        Dim components As Double() = {normal.X, normal.Y, normal.Z}
+        Dim component As Double = components("XYZ".IndexOf(desired.Substring(desired.Length-1)))
+        If Math.Abs(component) < 0.999999 Then
+            Throw New NotSupportedException("sheetmetal face direction must be normal to its sketch")
+        End If
+        definition.Direction = If(component * If(desired.StartsWith("-"), -1, 1) > 0, 20993, 20994)
+        Return cd.Features.FaceFeatures.Add(definition)
+    End If
+    If action = "flange" Then
+        Dim edges As New List(Of Object)()
+        For Each selector As Object In parameters("edges")
+            edges.Add(SelectGeometry(selector))
+        Next
+        Dim definition As Object = cd.Features.FlangeFeatures.CreateFlangeDefinition(Collection(edges, "Edge"), CStr(parameters("angle")) & " deg", CDbl(parameters("height"))/10)
+        If CStr(G(parameters, "direction", "+Z")) <> "+Z" Then
+            Throw New NotSupportedException("sheetmetal flange direction override: native adapter not implemented")
+        End If
+        If parameters.ContainsKey("bend_radius") Then
+            definition.BendRadius = CDbl(parameters("bend_radius"))/10
+        End If
+        If parameters.ContainsKey("corner_relief") Then
+            Dim corners As Object = definition.CornerOptions
+            corners.CornerReliefShape = Relief(CStr(parameters("corner_relief")))
+            corners.CornerReliefSize = CDbl(parameters("corner_relief_size"))/10
+            definition.CornerOptions = corners
+        End If
+        If parameters.ContainsKey("corner_gap") Then
+            definition.MiterGap = CDbl(parameters("corner_gap"))/10
+        End If
+        Dim result As Object = cd.Features.FlangeFeatures.Add(definition)
+        refs("flange") = result
+        Return result
+    End If
+    cd.Unfold()
+    cd.FlatPattern.ExitEdit()
+    Return cd.FlatPattern
+End Function
+
+Function BuildAssembly(o As Object) As Object
+    If o.ContainsKey("insert") Then
+        Dim insert As Object = o("insert")
+        If insert.ContainsKey("file") Then
+            Throw New NotSupportedException("assembly external files: supply a generated recipe reference for privacy")
+        End If
+        Dim target As String = Path.Combine(outputRoot, CStr(insert("recipe")) & ".ipt")
+        If Not File.Exists(target) Then
+            Throw New NotSupportedException("assembly dependency unavailable: " & CStr(insert("recipe")))
+        End If
+        Dim matrix As Object = tg.CreateMatrix()
+        Dim at As Object = G(insert, "at", New Double() {0,0,0})
+        If TypeOf at Is String Then
+            at = If(CStr(at) = "off_to_side_default", New Double() {70,0,0}, New Double() {0,0,0})
+        End If
+        matrix.SetTranslation(tg.CreateVector(CDbl(at(0))/10, CDbl(at(1))/10, CDbl(at(2))/10), False)
+        Dim occurrence As Object = cd.Occurrences.Add(target, matrix)
+        occurrence.Grounded = CBool(G(insert, "grounded", False))
+        refs(CStr(G(insert, "name", insert("recipe")))) = occurrence
+        refs(CStr(insert("recipe"))) = occurrence
+        Return occurrence
+    End If
+    If o.ContainsKey("constraint") Then
+        Dim constraint As Object = o("constraint")
+        Dim a As Object = SelectGeometry(constraint("a"))
+        Dim b As Object = SelectGeometry(constraint("b"))
+        Dim offset As Double = CDbl(G(constraint, "offset", 0))/10
+        Select Case CStr(constraint("type"))
+            Case "mate"
+                Return cd.Constraints.AddMateConstraint(a, b, offset)
+            Case "flush"
+                Return cd.Constraints.AddFlushConstraint(a, b, offset)
+            Case "insert"
+                Return cd.Constraints.AddInsertConstraint(a, b, CBool(G(constraint, "axes_opposed", True)), offset)
+            Case "angle"
+                Return cd.Constraints.AddAngleConstraint(a, b, CStr(constraint("angle")) & " deg")
+            Case "tangent"
+                Return cd.Constraints.AddTangentConstraint(a, b, CStr(G(constraint, "solution", "outside")) = "inside", offset)
+            Case Else
+                Throw New NotSupportedException("assembly constraint " & CStr(constraint("type")))
+        End Select
+    End If
+    If o.ContainsKey("pattern") Then
+        Dim pattern As Object = o("pattern")
+        Dim d1 As Object = pattern("dir1")
+        If pattern.ContainsKey("dir2") Then
+            Dim d2 As Object = pattern("dir2")
+            Return cd.OccurrencePatterns.AddRectangularPattern(Collection(New Object() {Reference(pattern("component"))}), Axis(CStr(d1("axis"))), Not CBool(G(d1, "flip", False)), CDbl(d1("spacing"))/10, d1("count"), Axis(CStr(d2("axis"))), Not CBool(G(d2, "flip", False)), CDbl(d2("spacing"))/10, d2("count"))
+        End If
+        Return cd.OccurrencePatterns.AddRectangularPattern(Collection(New Object() {Reference(pattern("component"))}), Axis(CStr(d1("axis"))), Not CBool(G(d1, "flip", False)), CDbl(d1("spacing"))/10, d1("count"))
+    End If
+    If o.ContainsKey("component") Then
+        Dim occurrence As Object = Reference(o("component"))
+        If o.ContainsKey("grounded") Then
+            occurrence.Grounded = o("grounded")
+        End If
+        If o.ContainsKey("visible") Then
+            occurrence.Visible = o("visible")
+        End If
+        If o.ContainsKey("suppressed") Then
+            If CBool(o("suppressed")) Then
+                occurrence.Suppress()
+            Else
+                occurrence.Unsuppress()
+            End If
+        End If
+        Return occurrence
+    End If
+    Throw New NotSupportedException("assembly action: native adapter not implemented")
+End Function
+
+Sub BuildOp(o As Object)
+    Dim f As Object = cd.Features
+    Dim result As Object = Nothing
+    Dim operation As Integer = 20481
+    Select Case CStr(G(o, "op", "join"))
+        Case "new"
+            operation = 20485
+        Case "cut"
+            operation = 20482
+        Case "intersect"
+            operation = 20483
+    End Select
+    Dim direction As Integer = 20993
+    If CStr(G(o, "direction", "+")) = "-" Then
+        direction = 20994
+    ElseIf CStr(G(o, "direction", "+")) = "sym" Then
+        direction = 20995
+    End If
+    If CStr(o("type")) = "hole" AndAlso Not o.ContainsKey("direction") Then
+        direction = 20994
+    End If
+    Select Case CStr(o("type"))
+        Case "app_specific"
+            Dim app_specific_parameters As Object = o("params")
+            Select Case CStr(o("op"))
+                Case "work_plane"
+                    result = Plane(New Dictionary(Of String, Object) From {{"base", app_specific_parameters("plane")}, {"offset", app_specific_parameters("offset")}})
+                Case "split"
+                    Dim splitTool As Object = Plane(app_specific_parameters("tool"))
+                    If CStr(app_specific_parameters("method")) = "face" Then
+                        Dim faces As New List(Of Object)()
+                        For Each selector As Object In app_specific_parameters("faces")
+                            faces.Add(SelectGeometry(selector))
+                        Next
+                        result = f.SplitFeatures.SplitFaces(splitTool, False, Collection(faces))
+                    Else
+                        Dim solids As New List(Of Object)()
+                        For splitIndex As Integer = 1 To cd.SurfaceBodies.Count
+                            If cd.SurfaceBodies.Item(splitIndex).IsSolid Then
+                                solids.Add(cd.SurfaceBodies.Item(splitIndex))
+                            End If
+                        Next
+                        If solids.Count <> 1 Then
+                            Throw New NotSupportedException("split body selection requires exactly one solid")
+                        End If
+                        If CStr(app_specific_parameters("method")) = "solid" Then
+                            result = f.SplitFeatures.SplitBody(splitTool, solids(0))
+                        Else
+                            Dim positive As Boolean = CStr(app_specific_parameters("remove")).StartsWith("+")
+                            If CStr(G(app_specific_parameters("tool"), "base", "")) = "XZ" Then
+                                positive = Not positive
+                            End If
+                            result = f.SplitFeatures.TrimSolid(splitTool, solids(0), positive)
+                        End If
+                    End If
+                Case "view_representation"
+                    Dim manager As Object = cd.RepresentationsManager
+                    Dim initial As Object = manager.ActiveDesignViewRepresentation
+                    result = manager.DesignViewRepresentations.Add(app_specific_parameters("name"))
+                    result.Activate()
+                    For Each hidden As Object In app_specific_parameters("hide")
+                        Reference(hidden).Visible = False
+                    Next
+                    If CStr(app_specific_parameters("active")) = "Default" Then
+                        initial.Activate()
+                    End If
+                Case "interpolation_spline_sketch"
+                    result = cd.Sketches.Add(Plane(G(app_specific_parameters, "plane", "XY")))
+                    sk = result
+                    Dim fitPoints As New List(Of Object)()
+                    For Each fit As Object In app_specific_parameters("points")
+                        fitPoints.Add(P2(fit))
+                    Next
+                    Dim spline As Object = result.SketchSplines.Add(Collection(fitPoints))
+                    spline.Closed = CBool(G(app_specific_parameters, "closed", False))
+                    If CBool(G(app_specific_parameters, "dims", True)) Then
+                        For fitIndex As Integer = 1 To spline.FitPointCount
+                            result.GeometricConstraints.AddGround(spline.FitPoint(fitIndex))
+                        Next
+                    End If
+                    lastProfile = result
+                Case "sketch3d"
+                    result = cd.Sketches3D.Add()
+                    Dim firstLine As Object = Nothing
+                    For Each entity3D As Object In app_specific_parameters("entities")
+                        Dim line3D As Object = result.SketchLines3D.AddByTwoPoints(P3(entity3D("a")), P3(entity3D("b")))
+                        If CBool(G(app_specific_parameters, "dims", True)) Then
+                            result.GeometricConstraints3D.AddGround(line3D)
+                        End If
+                        If firstLine Is Nothing Then
+                            firstLine = line3D
+                        End If
+                    Next
+                    refs(CStr(app_specific_parameters("name"))) = result
+                    refs(CStr(app_specific_parameters("name")) & ".path") = firstLine
+                Case "coil"
+                    Dim coilAxis As Object = app_specific_parameters("axis")
+                    If TypeOf coilAxis Is String Then
+                        coilAxis = Axis(CStr(coilAxis))
+                    Else
+                        coilAxis = sk.SketchLines.AddByTwoPoints(P2(coilAxis("line")(0)), P2(coilAxis("line")(1)))
+                        coilAxis.Construction = True
+                    End If
+                    Dim coilProfile As Object = Profile("last")
+                    Dim reversed As Boolean = CStr(G(app_specific_parameters, "direction", "+")) = "-"
+                    Dim clockwise As Boolean = CStr(G(app_specific_parameters, "rotation", "default")) <> "default"
+                    Select Case CStr(app_specific_parameters("size_type"))
+                        Case "pitch_revolution"
+                            result = f.CoilFeatures.AddByPitchAndRevolution(coilProfile, coilAxis, CDbl(app_specific_parameters("pitch"))/10, app_specific_parameters("revolutions"), 20481, reversed, clockwise)
+                        Case "revolution_height"
+                            result = f.CoilFeatures.AddByRevolutionAndHeight(coilProfile, coilAxis, app_specific_parameters("revolutions"), CDbl(app_specific_parameters("height"))/10, 20481, reversed, clockwise)
+                        Case "pitch_height"
+                            result = f.CoilFeatures.AddByPitchAndHeight(coilProfile, coilAxis, CDbl(app_specific_parameters("pitch"))/10, CDbl(app_specific_parameters("height"))/10, 20481, reversed, clockwise)
+                        Case "spiral"
+                            result = f.CoilFeatures.AddSpiral(coilProfile, coilAxis, CDbl(app_specific_parameters("pitch"))/10, app_specific_parameters("revolutions"), 20481, reversed, clockwise)
+                    End Select
+                Case "parameter"
+                    result = cd.Parameters.UserParameters.AddByExpression(app_specific_parameters("name"), CStr(app_specific_parameters("value")) & " " & CStr(G(app_specific_parameters, "units", "mm")), G(app_specific_parameters, "units", "mm"))
+                Case "mirror"
+                    Dim app_specific_features As New List(Of Object)()
+                    For Each app_specific_value As Object In app_specific_parameters("features")
+                        app_specific_features.Add(Reference(app_specific_value))
+                    Next
+                    result = cd.Features.MirrorFeatures.Add(Collection(app_specific_features), Plane(app_specific_parameters("plane")))
+            End Select
+        Case "sheetmetal"
+            result = BuildSheetMetal(o)
+        Case "assembly"
+            result = BuildAssembly(o)
+        Case "sketch"
+            Dim sketch_plane As Object
+            If o.ContainsKey("on_face") Then
+                sketch_plane = SelectGeometry(o("on_face"))
+            Else
+                sketch_plane = Me.Plane(G(o, "plane", "XY"))
+            End If
+            sk = cd.Sketches.Add(sketch_plane)
+            Dim filletLines As New List(Of Object)()
+            If o.ContainsKey("project") Then
+                For Each sketch_selector As Object In o("project")
+                    sk.AddByProjectingEntity(SelectGeometry(sketch_selector))
+                Next
+            End If
+            For Each sketch_entity As Object In o("entities")
+                Select Case CStr(sketch_entity("type"))
+                    Case "rect_center", "rect_2pt"
+                        Dim sketch_a As Double()
+                        Dim sketch_b As Double()
+                        If CStr(sketch_entity("type")) = "rect_center" Then
+                            Dim sketch_c As Double() = Local2(sketch_entity("c"))
+                            Dim sketch_w As Double = CDbl(sketch_entity("w"))/2
+                            Dim sketch_h As Double = CDbl(sketch_entity("h"))/2
+                            sketch_a = New Double() {sketch_c(0)-sketch_w, sketch_c(1)-sketch_h}
+                            sketch_b = New Double() {sketch_c(0)+sketch_w, sketch_c(1)+sketch_h}
+                        Else
+                            sketch_a = Local2(sketch_entity("p1"))
+                            sketch_b = Local2(sketch_entity("p2"))
+                        End If
+                        Dim sketch_lines As Object = sk.SketchLines.AddAsTwoPointRectangle(P2(sketch_a), P2(sketch_b))
+                        For sketch_i As Integer = 1 To sketch_lines.Count
+                            filletLines.Add(sketch_lines.Item(sketch_i))
+                        Next
+                        If CBool(G(o, "dims", True)) Then
+                            Dim sketch_width As Object = sk.DimensionConstraints.AddTwoPointDistance(sketch_lines.Item(1).StartSketchPoint, sketch_lines.Item(1).EndSketchPoint, 19201, P2(New Double() {sketch_a(0), sketch_a(1)-5}))
+                            If o.ContainsKey("width_expression") Then
+                                sketch_width.Parameter.Expression = o("width_expression")
+                            End If
+                            sk.DimensionConstraints.AddTwoPointDistance(sketch_lines.Item(2).StartSketchPoint, sketch_lines.Item(2).EndSketchPoint, 19202, P2(New Double() {sketch_b(0)+5, sketch_a(1)}))
+                            sk.GeometricConstraints.AddGround(sketch_lines.Item(1).StartSketchPoint)
+                        End If
+                    Case "circle"
+                        Dim sketch_circle As Object = sk.SketchCircles.AddByCenterRadius(P2(sketch_entity("c")), CDbl(sketch_entity("r"))/10)
+                        If CBool(G(o, "dims", True)) Then
+                            sk.DimensionConstraints.AddDiameter(sketch_circle, P2(sketch_entity("c")))
+                            sk.GeometricConstraints.AddGround(sketch_circle.CenterSketchPoint)
+                        End If
+                    Case "line"
+                        Dim sketch_line As Object = sk.SketchLines.AddByTwoPoints(P2(sketch_entity("a")), P2(sketch_entity("b")))
+                        filletLines.Add(sketch_line)
+                        sketch_line.Construction = CBool(G(sketch_entity, "construction", False))
+                        If CBool(G(o, "dims", True)) Then
+                            sk.DimensionConstraints.AddTwoPointDistance(sketch_line.StartSketchPoint, sketch_line.EndSketchPoint, 19203, P2(sketch_entity("a")))
+                            sk.GeometricConstraints.AddGround(sketch_line.StartSketchPoint)
+                        End If
+                    Case "arc"
+                        Dim sketch_arc As Object
+                        If sketch_entity.ContainsKey("through") Then
+                            sketch_arc = sk.SketchArcs.AddByThreePoints(P2(sketch_entity("a")), P2(sketch_entity("b")), P2(sketch_entity("through")))
+                        ElseIf sketch_entity.ContainsKey("a") Then
+                            sketch_arc = sk.SketchArcs.AddByCenterStartEndPoint(P2(sketch_entity("c")), P2(sketch_entity("a")), P2(sketch_entity("b")), CBool(G(sketch_entity, "counterclockwise", True)))
+                        Else
+                            Dim sketch_c As Double() = Local2(G(sketch_entity, "c", G(sketch_entity, "centre", Nothing)))
+                            Dim sketch_radius As Double = CDbl(sketch_entity("r"))
+                            Dim sketch_angleA As Double = CDbl(sketch_entity("start_angle"))*Math.PI/180
+                            Dim sketch_angleB As Double = CDbl(sketch_entity("end_angle"))*Math.PI/180
+                            sketch_arc = sk.SketchArcs.AddByCenterStartEndPoint(P2(sketch_c), P2(New Double() {sketch_c(0)+sketch_radius*Math.Cos(sketch_angleA), sketch_c(1)+sketch_radius*Math.Sin(sketch_angleA)}), P2(New Double() {sketch_c(0)+sketch_radius*Math.Cos(sketch_angleB), sketch_c(1)+sketch_radius*Math.Sin(sketch_angleB)}), CBool(G(sketch_entity, "counterclockwise", True)))
+                        End If
+                        If CBool(G(o, "dims", True)) Then
+                            sk.DimensionConstraints.AddRadius(sketch_arc, P2(G(sketch_entity, "a", G(sketch_entity, "c", G(sketch_entity, "centre", Nothing)))))
+                            sk.GeometricConstraints.AddGround(sketch_arc.CenterSketchPoint)
+                        End If
+                    Case "point"
+                        sk.SketchPoints.Add(P2(sketch_entity("p")), True)
+                End Select
+            Next
+            For Each corner As Object In G(o, "fillets", New Object() {})
+                SketchFillet(corner, filletLines)
+            Next
+            lastProfile = sk
+            result = sk
+            If o.ContainsKey("name") Then
+                refs(CStr(o("name")) & ".profile") = sk
+            End If
+        Case "extrude"
+            Dim extrude_definition As Object = f.ExtrudeFeatures.CreateExtrudeDefinition(Profile(G(o, "profile", "last")), operation)
+            If CStr(G(o, "extent", "distance")) = "through_all" Then
+                extrude_definition.SetThroughAllExtent(direction)
+            ElseIf CStr(G(o, "extent", "distance")) = "to_face" Then
+                Dim target As Object
+                If o.ContainsKey("to_face") Then
+                    target = SelectGeometry(o("to_face"))
+                Else
+                    target = Plane(o("to_plane"))
+                End If
+                extrude_definition.SetToExtent(target, False)
+            ElseIf CStr(G(o, "extent", "distance")) = "between" Then
+                extrude_definition.SetFromToExtent(Plane(o("from_plane")), False, Plane(o("to_plane")), False)
+            ElseIf CStr(G(o, "direction", "+")) = "two_sides" Then
+                extrude_definition.SetDistanceExtent(CDbl(o("distance"))/10, 20993)
+                extrude_definition.SetDistanceExtentTwo(CDbl(o("distance2"))/10)
+            Else
+                extrude_definition.SetDistanceExtent(G(o, "distance_expression", CDbl(o("distance"))/10), direction)
+            End If
+            If o.ContainsKey("taper") Then
+                extrude_definition.TaperAngle.Expression = CStr(o("taper")) & " deg"
+            End If
+            result = f.ExtrudeFeatures.Add(extrude_definition)
+        Case "revolve"
+            result = f.RevolveFeatures.AddByAngle(Profile(G(o, "profile", "last")), Axis(CStr(G(o, "axis", "Z"))), CStr(G(o, "angle", 360)) & " deg", direction, operation)
+        Case "hole"
+            Dim hole_face As Object = SelectGeometry(G(o, "face", G(o, "on_face", Nothing)))
+            Dim hole_holeSketch As Object = cd.Sketches.Add(hole_face)
+            Dim hole_points As New List(Of Object)()
+            Dim hole_locations As Object() = If(TypeOf o("at")(0) Is Object(), o("at"), New Object() {o("at")})
+            For Each hole_at As Object In hole_locations
+                hole_points.Add(hole_holeSketch.SketchPoints.Add(hole_holeSketch.ModelToSketchSpace(P3(hole_at)), True))
+            Next
+            Dim hole_placement As Object = f.HoleFeatures.CreateSketchPlacementDefinition(Collection(hole_points))
+            Dim hole_diameter As Double = CDbl(o("dia"))/10
+            Dim hole_subtype As String = CStr(G(o, "hole_type", G(o, "kind", "simple")))
+            If CBool(G(o, "through_all", False)) Then
+                Select Case hole_subtype
+                    Case "simple"
+                        result = f.HoleFeatures.AddDrilledByThroughAllExtent(hole_placement, hole_diameter, direction)
+                    Case "counterbore"
+                        result = f.HoleFeatures.AddCBoreByThroughAllExtent(hole_placement, hole_diameter, direction, CDbl(o("cb_dia"))/10, CDbl(o("cb_depth"))/10)
+                    Case "countersink"
+                        result = f.HoleFeatures.AddCSinkByThroughAllExtent(hole_placement, hole_diameter, direction, CDbl(o("cs_dia"))/10, CStr(o("cs_angle")) & " deg")
+                End Select
+            Else
+                Dim hole_depth As Double = CDbl(o("depth"))/10
+                Dim hole_flat As Boolean = CStr(G(o, "tip", "angle")) = "flat"
+                Dim hole_tipAngle As String = CStr(G(o, "tip_angle", 118)) & " deg"
+                Select Case hole_subtype
+                    Case "simple"
+                        result = f.HoleFeatures.AddDrilledByDistanceExtent(hole_placement, hole_diameter, hole_depth, direction, hole_flat, hole_tipAngle)
+                    Case "counterbore"
+                        result = f.HoleFeatures.AddCBoreByDistanceExtent(hole_placement, hole_diameter, hole_depth, direction, CDbl(o("cb_dia"))/10, CDbl(o("cb_depth"))/10, hole_flat, hole_tipAngle)
+                    Case "countersink"
+                        result = f.HoleFeatures.AddCSinkByDistanceExtent(hole_placement, hole_diameter, hole_depth, direction, CDbl(o("cs_dia"))/10, CStr(o("cs_angle")) & " deg", hole_flat, hole_tipAngle)
+                End Select
+            End If
+        Case "fillet"
+            Dim fillet_edges As New List(Of Object)()
+            For Each fillet_selector As Object In o("edges")
+                fillet_edges.Add(SelectGeometry(fillet_selector))
+            Next
+            result = f.FilletFeatures.AddSimple(Collection(fillet_edges, "Edge"), CDbl(o("r"))/10)
+        Case "fillet_variable"
+            Dim fillet_variable_edge As Object = SelectGeometry(o("edge"))
+            If fillet_variable_edge.StartVertex Is Nothing OrElse fillet_variable_edge.StopVertex Is Nothing Then
+                Throw New NotSupportedException("variable fillet requires an open edge with endpoints")
+            End If
+            Dim fillet_variable_first As Object = o("r_start")
+            Dim fillet_variable_final As Object = o("r_end")
+            If fillet_variable_edge.StartVertex.Point.DistanceTo(P3(fillet_variable_first("at"))) > 0.00001 Then
+                Dim fillet_variable_swap As Object = fillet_variable_first
+                fillet_variable_first = fillet_variable_final
+                fillet_variable_final = fillet_variable_swap
+            End If
+            If fillet_variable_edge.StartVertex.Point.DistanceTo(P3(fillet_variable_first("at"))) > 0.00001 OrElse fillet_variable_edge.StopVertex.Point.DistanceTo(P3(fillet_variable_final("at"))) > 0.00001 Then
+                Throw New NotSupportedException("variable fillet radius locations must be the selected edge endpoints")
+            End If
+            Dim fillet_variable_definition As Object = f.FilletFeatures.CreateFilletDefinition()
+            fillet_variable_definition.AddVariableRadiusEdgeSet(Collection(New Object() {fillet_variable_edge}, "Edge"), CDbl(fillet_variable_first("r"))/10, CDbl(fillet_variable_final("r"))/10)
+            result = f.FilletFeatures.Add(fillet_variable_definition)
+        Case "chamfer"
+            Dim chamfer_edge As Object = SelectGeometry(o("edge"))
+            Dim chamfer_edges As Object = Collection(New Object() {chamfer_edge}, "Edge")
+            Dim chamfer_mode As String = CStr(G(o, "mode", "distance"))
+            If chamfer_mode = "distance" Then
+                result = f.ChamferFeatures.AddUsingDistance(chamfer_edges, CDbl(o("d1"))/10)
+            Else
+                Dim chamfer_face As Object = chamfer_edge.Faces.Item(1)
+                If o.ContainsKey("ref_face") Then
+                    chamfer_face = SelectGeometry(o("ref_face"))
+                End If
+                If CBool(G(o, "flip", False)) Then
+                    If chamfer_edge.Faces.Count <> 2 Then
+                        Throw New Exception("Chamfer flip requires exactly two adjacent faces")
+                    End If
+                    chamfer_face = If(chamfer_edge.Faces.Item(1) Is chamfer_face, chamfer_edge.Faces.Item(2), chamfer_edge.Faces.Item(1))
+                End If
+                If chamfer_mode = "two_distances" Then
+                    result = f.ChamferFeatures.AddUsingTwoDistances(chamfer_edges, chamfer_face, CDbl(o("d1"))/10, CDbl(o("d2"))/10)
+                ElseIf chamfer_mode = "distance_angle" Then
+                    result = f.ChamferFeatures.AddUsingDistanceAndAngle(chamfer_edges, chamfer_face, CDbl(o("d1"))/10, CStr(o("angle")) & " deg")
+                Else
+                    Throw New NotSupportedException("chamfer mode " & chamfer_mode)
+                End If
+            End If
+        Case "pattern_rect"
+            Dim pattern_rect_d As Object = o("dir1")
+            Dim pattern_rect_definition As Object = f.RectangularPatternFeatures.CreateDefinition(Collection(New Object() {Reference(G(o, "feature", "last"))}), Axis(CStr(pattern_rect_d("axis"))), Not CBool(G(pattern_rect_d, "flip", False)), pattern_rect_d("count"), CDbl(pattern_rect_d("spacing"))/10)
+            If o.ContainsKey("dir2") Then
+                Dim pattern_rect_d2 As Object = o("dir2")
+                pattern_rect_definition.YDirectionEntity = Axis(CStr(pattern_rect_d2("axis")))
+                pattern_rect_definition.NaturalYDirection = Not CBool(G(pattern_rect_d2, "flip", False))
+                pattern_rect_definition.YCount = pattern_rect_d2("count")
+                pattern_rect_definition.YSpacing = CDbl(pattern_rect_d2("spacing"))/10
+            End If
+            result = f.RectangularPatternFeatures.AddByDefinition(pattern_rect_definition)
+        Case "pattern_circ"
+            Dim pattern_circ_definition As Object = f.CircularPatternFeatures.CreateDefinition(Collection(New Object() {Reference(G(o, "feature", "last"))}), Axis(CStr(o("axis"))), True, o("count"), CStr(G(o, "angle", 360)) & " deg", True)
+            result = f.CircularPatternFeatures.AddByDefinition(pattern_circ_definition)
+        Case "shell"
+            Dim shell_faces As New List(Of Object)()
+            For Each shell_selector As Object In o("remove_faces")
+                shell_faces.Add(SelectGeometry(shell_selector))
+            Next
+            Dim shell_shellDirection As Integer = 41217
+            If CStr(G(o, "direction", "inside")) = "outside" Then
+                shell_shellDirection = 41218
+            ElseIf CStr(G(o, "direction", "inside")) = "both" Then
+                shell_shellDirection = 41219
+            End If
+            Dim shell_definition As Object = f.ShellFeatures.CreateShellDefinition(Collection(shell_faces, "Face"), CDbl(o("thickness"))/10, shell_shellDirection)
+            result = f.ShellFeatures.Add(shell_definition)
+        Case "loft"
+            Dim loft_profiles As New List(Of Object)()
+            For Each loft_value As Object In o("profiles")
+                loft_profiles.Add(Profile(loft_value))
+            Next
+            Dim loft_definition As Object = f.LoftFeatures.CreateLoftDefinition(Collection(loft_profiles), operation)
+            result = f.LoftFeatures.Add(loft_definition)
+        Case "sweep"
+            Dim sweep_definition As Object = f.SweepFeatures.CreateSweepDefinition(104449, Profile(o("profile")), f.CreatePath(If(refs.ContainsKey(CStr(o("path")) & ".path"), G(refs, CStr(o("path")) & ".path", Nothing), Reference(o("path")).SketchEntities.Item(1))), operation)
+            result = f.SweepFeatures.Add(sweep_definition)
+        Case "thread"
+            Dim thread_spec As Object = o("spec")
+            If Not TypeOf thread_spec Is Dictionary(Of String, Object) Then
+                Throw New NotSupportedException("thread.spec requires family, designation, class and internal")
+            End If
+            If Not thread_spec.ContainsKey("start_edge") Then
+                Throw New NotSupportedException("thread.spec.start_edge geometric selector is required")
+            End If
+            Dim thread_info As Object = f.ThreadFeatures.CreateStandardThreadInfo(CBool(G(thread_spec, "internal", False)), CBool(G(thread_spec, "right_handed", True)), thread_spec("family"), thread_spec("designation"), G(thread_spec, "class", "6g"))
+            result = f.ThreadFeatures.Add(SelectGeometry(o("face")), SelectGeometry(thread_spec("start_edge")), thread_info, CBool(G(thread_spec, "reversed", False)), CBool(G(thread_spec, "full_length", True)), CDbl(G(thread_spec, "length", 0))/10, CDbl(G(thread_spec, "offset", 0))/10)
+        Case Else
+            Throw New NotSupportedException(CStr(o("type")) & ": native adapter not implemented")
+    End Select
+    last = result
+    refs(CStr(o("type"))) = result
+    refs(CStr(opIndex)) = result
+    opIndex += 1
+    If o.ContainsKey("name") Then
+        refs(CStr(o("name"))) = result
+    End If
+End Sub
+
+Sub BlankProperties(doc As Object)
+    Dim names As String = "|Author|Company|Manager|Last Saved By|Designer|Engineer|Checked By|Creator|"
+    For i As Integer = 1 To doc.PropertySets.Count
+        Dim props As Object = doc.PropertySets.Item(i)
+        For j As Integer = 1 To props.Count
+            Dim prop As Object = props.Item(j)
+            If names.Contains("|" & CStr(prop.Name) & "|") Then
+                Try
+                    prop.Value = ""
+                Catch
+                    If CStr(prop.Name) <> "Last Saved By" Then
+                        Throw
+                    End If
+                End Try
+            End If
+        Next
+    Next
+End Sub
+
+Sub ExportStep(doc As Object, target As String)
+    Dim translator As Object = app.ApplicationAddIns.ItemById("{90AF7F40-0C01-11D5-8E83-0010B541CD80}")
+    Dim context As Object = app.TransientObjects.CreateTranslationContext()
+    context.Type = 13059
+    Dim options As Object = app.TransientObjects.CreateNameValueMap()
+    If Not translator.HasSaveCopyAsOptions(doc, context, options) Then
+        Throw New Exception("STEP translator has no save options")
+    End If
+    options.Value("ApplicationProtocolType") = 3
+    Dim medium As Object = app.TransientObjects.CreateDataMedium()
+    medium.FileName = target
+    translator.SaveCopyAs(doc, context, options, medium)
+End Sub
