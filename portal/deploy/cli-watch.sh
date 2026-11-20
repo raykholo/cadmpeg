@@ -9,6 +9,7 @@
 #   - a CLI more than one minor version behind SolidCraft's latest release, once per host and
 #     latest version.
 # It changes nothing on either host. Alerts go through ALERT_CMD (default: fleet say solidcraft).
+# cadmpeg-update refusals on both hosts are also reported once per candidate version.
 set -uo pipefail
 
 API=${SC_RELEASES_API:-https://api.github.com/repos/tangency-labs/solidcraft/releases/latest}
@@ -59,3 +60,17 @@ else
 	alert "unreachable $(date -u +%F)" "fixtures cli-watch: could not reach $VM_HOST to read its solidcraft-cli version."
 fi
 check "fleet's large-file worker" "$("$LARGE_BIN" --version 2>/dev/null | head -1)" "$(cat "$LARGE_STATUS" 2>/dev/null)"
+
+# cadmpeg candidates are supplied by operators; fleet reports refusals from both hosts.
+check_cadmpeg() {
+    local host=$1 status=$2 candidate reason
+    if [[ $status =~ refused\ ([a-zA-Z0-9.+_-]+):\ (.*)$ ]]; then
+        candidate=${BASH_REMATCH[1]}
+        reason=${BASH_REMATCH[2]}
+        alert "cadmpeg refused $host $candidate" "fixtures cli-watch: $host refused cadmpeg $candidate. $reason. The current binary was kept; review the reference checks before retrying."
+    fi
+}
+vm_cadmpeg=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$VM_HOST" \
+    'sudo -n cat /var/lib/cadmpeg-update/status 2>/dev/null' 2>/dev/null)
+check_cadmpeg "the portal VM" "$vm_cadmpeg"
+check_cadmpeg "fleet's large-file worker" "$(cat "${CLI_WATCH_LARGE_CADMPEG_STATUS:-$HOME/.local/state/cadmpeg-update-large/status}" 2>/dev/null)"

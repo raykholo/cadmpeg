@@ -22,11 +22,10 @@ server runs from a checkout of this repo.
     new install starts `fixture-check-recheck`. The last outcome is in
     `/var/lib/solidcraft-cli-update/status`; a release that measures differently is not installed
     until `baseline.json` changes (update it in a PR, then `deploy.sh --assets` syncs it).
-  - `cadmpeg`: the VM currently has 0.6.6 at `66550bbc598e`, with STEP, IGES, ACIS, and Creo View support.
-    For updates, use its GitHub release binary (`cadmpeg-x86_64-unknown-linux-gnu.tar.xz`) when the
-    fixes we need are released; otherwise main, built on aurora in a Debian 13 container
-    (`docker run --rm -v SRC:/b rust:1-trixie cargo build --release -p cadmpeg`) and copied over.
-    Building on the VM also works (rustup is there), only slower on 2 vCPU.
+  - `cadmpeg`: install only through `portal/deploy/cadmpeg-update.sh CANDIDATE_BINARY` on
+    both the VM and fleet. Build or fetch the candidate separately, with a glibc compatible
+    with the host. The updater never downloads anything. It runs the portal's exact argument
+    forms on host references before replacing the binary; see "Updating cadmpeg" below.
 
   Without them the site still runs, but every upload reads "couldn't open"; the service log and the
   admin page say which one is missing.
@@ -493,8 +492,8 @@ Defaults can be overridden in a systemd drop-in: `FIXTURE_CHECK_TOKEN_FILE`, `FI
 `FIXTURE_CHECK_SCRATCH`, `FIXTURE_CHECK_STATE` (default `/var/lib/fixture-check`), and
 `FIXTURE_CHECK_URL` (HTTP on literal 127.0.0.1 only). Keep scratch and state inside their
 respective service writable directories. Restart the timer units after changing schedules.
-For a pinned decoder update, install cadmpeg in `/opt/fixture-portal/bin/` and run
-`sudo systemctl start fixture-check-recheck.service`.
+For a pinned decoder update, use the guarded cadmpeg installation below. Its service starts
+`fixture-check-recheck.service` after a successful installation.
 
 To analyze two public synthetic STEP fixtures without a token or HTTP connection:
 
@@ -507,6 +506,147 @@ This mode copies both inputs into private scratch and prints the same sanitized 
 With `--out-dir DIR` it also writes `result.json` and attempts `preview.png` beside it. Without
 an output directory it logs that the preview is skipped. Preview failures remain nonfatal.
 Never use private submissions for local analysis outside the server.
+
+## Updating cadmpeg
+
+The only way to install cadmpeg on the portal VM or fleet's large-file worker is
+`portal/deploy/cadmpeg-update.sh CANDIDATE_BINARY`. This includes the first installation,
+release updates, local builds and rollback candidates. A candidate must pass the reference
+checks on each host. Copying a binary into a staging path is fine; the updater alone replaces
+`bin/cadmpeg`. Dependencies: Bash, Python 3, GNU coreutils (`timeout`, `install`, `sha256sum`),
+and util-linux (`flock`). No Python packages are needed.
+
+Configuration mirrors the CLI updater:
+
+| Variable | Default | Fleet setting |
+|---|---|---|
+| `CADMPEG_BIN_DIR` | `/opt/fixture-portal/bin` | `$HOME/.local/lib/fixtures-large` |
+| `STATE_DIRECTORY` | `/var/lib/cadmpeg-update` | `$HOME/.local/state/cadmpeg-update-large` |
+| `CADMPEG_REF_DIR` | `$STATE_DIRECTORY/refs` | same rule |
+| `CADMPEG_SMOKE_DIR` | `cadmpeg-smoke` beside the script | same rule |
+| `CADMPEG_TIMEOUT` | `300` seconds per command | raise only for a reviewed reference |
+
+The state directory holds a lock, `status` and, after installation, `recheck`. Scratch is
+removed at exit. Refusals exit nonzero and write `refused VERSION: REASON` to `status`.
+The current binary stays in place. Success keeps it as `cadmpeg-OLD_VERSION` beside the
+new binary (a hash suffix distinguishes earlier builds with the same version), atomically
+renames the tested copy over `cadmpeg`, and writes `cadmpeg.VERSION` with its version and
+SHA256. Keep the candidate's source commit in its `--version` output when building from source;
+the note preserves that complete first line for the portal's revision reader.
+
+### Seed the references and baseline once
+
+There are no native `.f3d`, `.ipt` or `.sldprt` reference parts of our own in this checkout.
+`generated/freecad` contains our FreeCAD-made fixtures, and `cli-smoke/01-box.step` is an
+existing reference we made ourselves. Native files must stay on the hosts. Never add upload
+files or third-party CAD files to Git, including public CC0 ones.
+
+On the host, select one small public upload in each native format, verify that each has
+explicit `cc0` consent and is approved for public use, and download/copy its native file into
+`refs/` under neutral names such as `box.f3d`, `block.ipt` and `plate.sldprt`. Consent alone
+is not publication: publishing remains manual. Use the owner download links for the selected
+public rows or the existing approved public download URLs. Do not seed from private uploads.
+Keep the selected row IDs, consent evidence and source URLs in a host-side receipt outside the
+checkout. For example, on the VM, with the three verified public URLs supplied by the operator:
+
+```sh
+sudo install -d -o "$USER" /var/lib/cadmpeg-update/refs
+refs=/var/lib/cadmpeg-update/refs
+curl -fL "$PUBLIC_CC0_F3D_URL" -o "$refs/box.f3d"
+curl -fL "$PUBLIC_CC0_IPT_URL" -o "$refs/block.ipt"
+curl -fL "$PUBLIC_CC0_SLDPRT_URL" -o "$refs/plate.sldprt"
+cp portal/deploy/cli-smoke/01-box.step "$refs/01-box.step"
+STATE_DIRECTORY=/var/lib/cadmpeg-update \
+  portal/deploy/cadmpeg-update.sh --write-baseline /absolute/path/to/trusted/cadmpeg
+```
+
+`--write-baseline` executes the same commands but installs nothing and creates no recheck
+marker. Use a trusted binary that supports every portal command exactly as the portal runs it
+(cadmpeg 0.6.12 or newer: `convert` writes its output when its check finds errors). Validate the
+parts and measurements by hand before trusting the result. Review the resulting
+`portal/deploy/cadmpeg-smoke/baseline.json`, keyed by reference file name, and commit only that
+JSON. It includes input SHA256s, exit codes, SolidWorks native bodies/faces/volume/bounds, and
+complete inspect summaries. `inspect` is container-only and supplies no decoded geometry;
+its identity and any codec counts are compared as reported. Body and face counts and exits
+must match exactly; volume tolerance is 1e-6 relative, bounds tolerance is 1e-6 mm per axis.
+A legitimate nonzero `check` finding can be recorded; usage errors, crashes, timeouts,
+missing outputs or invalid measurements cannot establish a baseline.
+
+The checked-in baseline starts empty because no approved native references are available in
+this worktree. Installation refuses until an operator seeds it. Do not invent expected
+measurements or regenerate a baseline just to make a refused candidate pass. Regenerate only
+after reviewing a deliberate result change, using the same `--write-baseline` command with a
+trusted binary. Copy the identical references and reviewed baseline to fleet; file hashes
+prevent silently comparing different inputs. A changed reference set also requires a reviewed
+baseline. Fleet can seed its own baseline with the environment settings above if needed.
+
+### Install on the VM and fleet
+
+From the deployed checkout on the VM, install the oneshot unit once, stage a separately built
+or fetched candidate, then start the unit. Its post-step consumes `recheck` and starts the
+existing `fixture-check-recheck.service`:
+
+```sh
+sudo install -m 644 portal/deploy/cadmpeg-update.service /etc/systemd/system/
+sudo systemctl daemon-reload
+install -m 755 /absolute/path/to/candidate /var/lib/cadmpeg-update/candidate
+sudo systemctl start cadmpeg-update.service
+cat /var/lib/cadmpeg-update/status
+```
+
+For a direct invocation on the VM (same guarded path):
+
+```sh
+STATE_DIRECTORY=/var/lib/cadmpeg-update \
+  portal/deploy/cadmpeg-update.sh /absolute/path/to/candidate
+# After success, consume its recheck request:
+sudo systemctl start fixture-check-recheck.service
+rm -f /var/lib/cadmpeg-update/recheck
+```
+
+On fleet, put the identical references in `$HOME/.local/state/cadmpeg-update-large/refs`
+and the reviewed baseline in the deployed checkout. The user unit uses the same checkout path
+as `fixtures-large-cli-update.service`; adjust `ExecStart` if the checkout is elsewhere:
+
+```sh
+mkdir -p ~/.local/state/cadmpeg-update-large/refs ~/.config/systemd/user
+cp portal/deploy/fixtures-large-cadmpeg-update.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+install -m 755 /absolute/path/to/candidate ~/.local/state/cadmpeg-update-large/candidate
+systemctl --user start fixtures-large-cadmpeg-update.service
+cat ~/.local/state/cadmpeg-update-large/status
+```
+
+Or invoke the script directly, then start the large worker after success:
+
+```sh
+CADMPEG_BIN_DIR="$HOME/.local/lib/fixtures-large" \
+STATE_DIRECTORY="$HOME/.local/state/cadmpeg-update-large" \
+  portal/deploy/cadmpeg-update.sh /absolute/path/to/candidate
+systemctl --user start fixtures-large-check.service
+rm -f ~/.local/state/cadmpeg-update-large/recheck
+```
+
+The VM cannot send fleet messages. Fleet's hourly `cli-watch.sh` also reads
+`/var/lib/cadmpeg-update/status` over SSH and its local cadmpeg status, and alerts once per
+host and refused candidate version. `CLI_WATCH_LARGE_CADMPEG_STATUS` overrides the local path.
+The existing SSH account needs `sudo -n cat /var/lib/cadmpeg-update/status` access, as it does
+for the SolidCraft status. Keep the hourly watcher enabled after installing the updated script.
+
+Check command coverage and the smoke tests without building Rust:
+
+```sh
+bash -n portal/deploy/cadmpeg-update.sh portal/deploy/cli-watch.sh
+python3 portal/deploy/cadmpeg-smoke/check-commands.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s portal/deploy/cadmpeg-smoke -p 'test_*.py' -v
+```
+
+The drift guard snapshots relevant Rust source files and the command inventory. It deliberately
+requires review even for unrelated edits in those files, rather than trying to parse Rust
+command builders with regular expressions. After a Rust change, review every invocation,
+update `commands.json`, the command comment in `cadmpeg-update.sh` and `out.md` as needed,
+then run `check-commands.py --record`. New files using cadmpeg, the process wrappers or
+command builders are included automatically. Never refresh the inventory without that review.
 
 ## Large-file worker on aurora
 
@@ -539,7 +679,8 @@ is missing or differs. The version check does not install tools. aurora's `solid
 follows releases the same way the VM's does: `fixtures-large-cli-update.timer` (a user unit,
 hourly) runs `solidcraft-cli-update.sh` against `~/.local/lib/fixtures-large`, with the same
 checksum and reference-file checks, so both hosts move to a release within the hour. cadmpeg
-changes by hand on both hosts (copy the VM's binary, same sha).
+is installed through `cadmpeg-update.sh` on both hosts, using the same candidate SHA256,
+reference files and baseline. Never copy a candidate over either live cadmpeg binary.
 
 ```sh
 cp portal/deploy/fixtures-large-cli-update.{service,timer} ~/.config/systemd/user/

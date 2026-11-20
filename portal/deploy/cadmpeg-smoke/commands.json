@@ -1,0 +1,12 @@
+{
+  "version": {"extensions": ["*"], "args": ["--version"]},
+  "portal-check": {"extensions": [".f3d", ".ipt"], "args": ["check", "{input}"]},
+  "portal-convert": {"extensions": [".f3d", ".ipt"], "args": ["convert", "{input}", "-o", "out.step"], "output": "out.step"},
+  "solidworks-dump": {"extensions": [".sldprt"], "args": ["dump", "{input}", "-o", "dump.json", "--limits", "service"], "output": "dump.json"},
+  "solidworks-measure": {"extensions": [".sldprt"], "args": ["measure", "--json", "{input}", "--limits", "service"], "json": "measure"},
+  "intake-inspect": {"extensions": ["*"], "args": ["inspect", "--json", "{absolute}"], "json": "inspect"},
+  "worker-preview": {"extensions": ["*"], "args": ["convert", "{input}", "-o", "preview.step"], "output": "preview.step"},
+  "worker-check": {"extensions": ["*"], "args": ["check", "--json", "{input}"]},
+  "worker-convert": {"extensions": [".f3d", ".ipt", ".sldprt"], "args": ["convert", "{input}", "-o", "measure.step"], "output": "measure.step"},
+  "worker-step-convert": {"extensions": [".step", ".stp"], "args": ["convert", "{input}", "-o", "measure.step", "--to", "step:ap214"], "output": "measure.step"}
+}
