@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.67 — 2026-11-20
+- SolidWorks wording, same geometry: P03b's counterbore says to tick Show custom sizing (Ø5 through, counterbore Ø9, depth 3), since a standard M5 counterbore makes the through hole 5.5. P03 is r4.
+
 ## v1.66 — 2026-11-20
 - SolidWorks wording, same geometry: the Hole Wizard row names Type "Drill sizes" (Standard any metric). Dowel Holes is another Type under the same Hole type, not a separate hole type as the row implied. P03 is r3.
 
