@@ -561,6 +561,24 @@ fn png_validation_bounds_and_dimensions() {
     assert!(!valid_png(&png));
 }
 
+/// Runs `f` until a just-written test script can be executed. Tests run in parallel threads, and a
+/// child forked by another test briefly inherits the script's write descriptor (fork happens before
+/// that child's exec closes it), so exec can fail with "Text file busy" for a moment. The code
+/// under test reports that as `Retry("io")`; retry it here, bounded, and return anything else.
+async fn settled<T, F, Fut>(mut f: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    for _ in 0..50 {
+        match f().await {
+            Err(Error::Retry("io")) => tokio::time::sleep(Duration::from_millis(20)).await,
+            other => return other,
+        }
+    }
+    f().await
+}
+
 #[tokio::test]
 async fn preview_child_has_its_own_budget_and_failures_are_optional() {
     use std::os::unix::fs::PermissionsExt;
@@ -596,7 +614,7 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
         running: Default::default(),
     };
     assert_eq!(
-        preview(&config, &scratch.0, "native.prt", true)
+        settled(|| preview(&config, &scratch.0, "native.prt", true))
             .await
             .unwrap(),
         png
@@ -623,9 +641,10 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
     .unwrap();
     for status in ["partial", "fail"] {
         report.status = status.into();
-        let (image, source) = pair_preview(&config, &scratch.0, "native.prt", true, &report)
-            .await
-            .unwrap();
+        let (image, source) =
+            settled(|| pair_preview(&config, &scratch.0, "native.prt", true, &report))
+                .await
+                .unwrap();
         assert_eq!(source, "step");
         assert_eq!(image, png);
     }
