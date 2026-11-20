@@ -1,5 +1,5 @@
 //! Private, single-design submissions shared by the portal and the bot.
-mod bundles;
+pub(crate) mod bundles;
 pub(crate) mod fetches;
 mod links;
 mod owner;
@@ -43,7 +43,7 @@ type Upload = Result<Multipart, axum::extract::multipart::MultipartRejection>;
 type R = Result<Response, Error>;
 
 #[derive(Debug)]
-pub struct Error(StatusCode, String);
+pub struct Error(pub(crate) StatusCode, pub(crate) String);
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let mut body = json!({"error": self.1});
@@ -173,15 +173,15 @@ impl Drop for Temporary {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
-struct File {
-    name: String,
-    path: PathBuf,
-    ext: String,
-    hash: String,
-    size: i64,
-    step_schema: Option<String>,
+pub(crate) struct File {
+    pub(crate) name: String,
+    pub(crate) path: PathBuf,
+    pub(crate) ext: String,
+    pub(crate) hash: String,
+    pub(crate) size: i64,
+    pub(crate) step_schema: Option<String>,
     /// The first bytes, for the signature checks.
-    head: Vec<u8>,
+    pub(crate) head: Vec<u8>,
 }
 fn valid_report_id(id: &str) -> bool {
     (1..=64).contains(&id.len())

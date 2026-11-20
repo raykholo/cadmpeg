@@ -6,7 +6,7 @@ use std::{
     path::Path as FsPath,
 };
 
-pub(super) const MAX_BUNDLE_BYTES: usize = 1536 * 1024 * 1024;
+pub(crate) const MAX_BUNDLE_BYTES: usize = 1536 * 1024 * 1024;
 const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5000;
 const LEASE_SECONDS: i64 = 10 * 60;
@@ -27,7 +27,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
 }
 // Multer drains every immediately-ready body frame into its internal buffer. Yield between
 // frames so even a fast sender cannot make it accumulate the whole ZIP before Field::chunk.
-pub(super) async fn pace_upload(
+pub(crate) async fn pace_upload(
     mut req: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
@@ -50,7 +50,7 @@ fn root(st: &AppState, id: i64) -> PathBuf {
 }
 
 // This reader deliberately never uses Field::bytes/text or web::read_multipart.
-pub(super) async fn receive(
+pub(crate) async fn receive(
     st: &AppState,
     mp: Multipart,
     volunteer: Option<i64>,
@@ -349,10 +349,11 @@ pub(super) fn recover(st: Arc<AppState>) -> Result<(), Error> {
     Ok(())
 }
 
-pub(super) struct Entry {
-    pub(super) original: String,
-    pub(super) blocked: bool,
-    pub(super) file: File,
+pub(crate) struct Entry {
+    pub(crate) original: String,
+    pub(crate) blocked: bool,
+    pub(crate) reason: Option<String>,
+    pub(crate) file: File,
 }
 fn zip_error(_: zip::result::ZipError) -> Error {
     bad("The ZIP is damaged, encrypted, or uses unsupported compression. The original zip is kept.")
@@ -480,6 +481,21 @@ impl std::io::Seek for MetadataReader {
     }
 }
 pub(super) fn unpack(path: &FsPath, dest: &FsPath, budget: u64) -> Result<Vec<Entry>, Error> {
+    unpack_mode(path, dest, budget, false)
+}
+pub(crate) fn unpack_receipts(
+    path: &FsPath,
+    dest: &FsPath,
+    budget: u64,
+) -> Result<Vec<Entry>, Error> {
+    unpack_mode(path, dest, budget, true)
+}
+fn unpack_mode(
+    path: &FsPath,
+    dest: &FsPath,
+    budget: u64,
+    receipts: bool,
+) -> Result<Vec<Entry>, Error> {
     check_directory(path)?;
     let remaining = Arc::new(std::sync::atomic::AtomicU64::new(32 * 1024 * 1024));
     let reader = MetadataReader {
@@ -521,23 +537,39 @@ pub(super) fn unpack(path: &FsPath, dest: &FsPath, budget: u64) -> Result<Vec<En
     let mut total = 0;
     for i in 0..archive.len() {
         let mut item = archive.by_index(i).map_err(zip_error)?;
-        let enclosed = item
-            .enclosed_name()
-            .ok_or_else(|| bad("Unsafe ZIP path rejected; the original zip is kept."))?;
-        // Backslashes and drive names also remain unsafe when moving the collection to Windows.
-        if item.name().contains(['\\', ':'])
-            || item.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
-        {
-            return Err(bad(
-                "Unsafe ZIP path or symlink rejected; the original zip is kept.",
-            ));
+        let unsafe_path = item.enclosed_name().is_none()
+            || item.name().contains(['\\', ':'])
+            || item.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000);
+        if unsafe_path {
+            if !receipts {
+                return Err(bad(
+                    "Unsafe ZIP path or symlink rejected; the original zip is kept.",
+                ));
+            }
+            entries.push(Entry {
+                original: item.name().to_string(),
+                blocked: true,
+                reason: Some("Unsafe ZIP path or symlink rejected.".into()),
+                file: File {
+                    name: String::new(),
+                    path: PathBuf::new(),
+                    ext: String::new(),
+                    hash: String::new(),
+                    size: 0,
+                    step_schema: None,
+                    head: vec![],
+                },
+            });
+            continue;
         }
-        if item.is_dir()
-            || enclosed.components().any(|c| c.as_os_str() == "__MACOSX")
+        let Some(enclosed) = item.enclosed_name() else {
+            continue;
+        };
+        let metadata = enclosed.components().any(|c| c.as_os_str() == "__MACOSX")
             || enclosed
                 .file_name()
-                .is_some_and(|n| n == ".DS_Store" || n == "Thumbs.db")
-        {
+                .is_some_and(|n| n == ".DS_Store" || n == "Thumbs.db");
+        if item.is_dir() || (!receipts && metadata) {
             continue;
         }
         let original = enclosed.to_string_lossy().to_string();
@@ -577,6 +609,7 @@ pub(super) fn unpack(path: &FsPath, dest: &FsPath, budget: u64) -> Result<Vec<En
         entries.push(Entry {
             original,
             blocked,
+            reason: None,
             file: File {
                 name,
                 path,

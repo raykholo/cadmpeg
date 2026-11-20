@@ -68,6 +68,15 @@ for kind in upload intercom; do
     [[ ! -e $FIXTURES_STATE_DIR/wake-failures ]]
 done
 
+reset_case batch
+line='upload: test sent a batch of 30 files (batch 1)'
+printf '[{"id":44,"line":"%s"}]\n' "$line" >"$RESPONSE"
+pull
+[[ $(cat "$FIXTURES_STATE_DIR/wake-last-id") == 44 ]]
+[[ $(cat "$CALLS") == "say fixtures lead $line" ]]
+count 0
+echo 'PASS: batch upload wake passes the puller and handler exactly once'
+
 reset_case never-fetched
 export NEWEST=1999999000
 check; check

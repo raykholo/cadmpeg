@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.62 — 2026-11-20
+- Public CAM recipe data (/cam-recipes.json) and a plain-text agent guide (/agents.txt) describe every M recipe and the shared file naming rule, now also in the CAM introduction; M11's posted program is named M11a__fanuc.nc.
+- Private bulk ZIP uploads return a receipt for every file and one batch notice. NC programs are optional for every CAM file, and shared post processors are kept with the batch.
+
 ## v1.61 — 2026-11-20
 - SolidWorks wording, same geometry: S03f's round bend relief ("the Bend tab" in other programs) is named, the Edge Flange's Custom Relief Type, Obround, sizes as they come, with the Corner Relief feature untouched. S03 is r7.
 

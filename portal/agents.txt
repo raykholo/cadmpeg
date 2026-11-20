@@ -1,0 +1,58 @@
+The CAD Fixture Recipes portal collects files made from the public recipe booklet.
+Fusion CAM recipes cover designs, setups, tools, toolpaths, and posted programs.
+
+The private link supplied by the contributor is the only credential. Keep its
+/v/<token> URL private. Never share it or post it in a channel, issue, or log.
+Use it only with the portal host that supplied it. Files are private by default.
+
+Read GET /cam-recipes.json on that same host. It lists M01 through M11,
+dependencies, geometry, settings, twins, and required and optional files.
+Use millimetres, leave unnamed values at Fusion defaults, generate every operation,
+and make each twin from its a design with only the named change. The booklet is
+available from the booklet link on the contributor's page.
+
+Name designs <ID>.f3d or <ID>.f3z, the library M02a.tools, posted programs <ID>__<post>.<ext> (lower-case a-z, 0-9, and hyphen post slug; nc, tap, or txt extension), and shared post processors posts/<post>.cps, sent once per zip.
+
+For example: M03a.f3d, M02a.tools, M03a__siemens-840d.nc, and
+posts/siemens-840d.cps. NC programs are optional for every M design. Include the
+matching post processor once for every post slug used in the zip. Multiple posts
+per design are welcome. IDs match without case; post slugs must be lower case.
+Keep files at the zip root, except for the posts/ directory. Unknown names are
+reported, never guessed. Include M02a.tools with M02a's design.
+
+First open the private page, complete the contributor card, choose Fusion, and
+confirm the Fusion build. Read the dedication and the statement about how the
+files were made, and record accurate answers.
+The bulk route uses the same dependency, build, redo, quota, and checking rules
+as individual uploads. Put prerequisites and twins together; zip order is ignored.
+
+With the contributor's private URL in PORTAL_LINK, send one zip in the bundle field:
+
+curl --fail-with-body -H 'Accept: application/json' \
+  -F 'bundle=@cam-files.zip;type=application/zip' "$PORTAL_LINK/bulk"
+
+Do not paste the expanded command or the private link into shared output.
+The response has batch, summary, and files. Every file row has name, step (or
+null), stored, verdict, and summary; a rejected file also has reason. A stored
+file was received; unchecked means its CAM settings need a person to review
+them. A match concerns the measurements the reader can check, not every CAM
+setting. Read every reason, fix rejected files, and submit another zip as needed.
+Programs link to their shared post processor in post_processor. Download it from
+"$PORTAL_LINK/bundles/<batch>/<file>" using those two numbers. Posts have no step.
+One summary notice is sent per zip.
+
+Read the receipt again at "$PORTAL_LINK/bulk/<batch>" with the same Accept
+header. Without it, the response is an HTML table. Another private link cannot
+read this receipt. Keep the receipt private too.
+
+Limits: one zip up to 1.5 GiB (1536 MiB), 5000 entries, 4 GiB unpacked, 50 MiB
+per recipe or post file, and 5 GiB total stored per contributor, including zips
+and repeated files. Zip reception and extraction stream to disk. Recipe
+files are read within the 50 MiB per-file limit. Unsafe paths, symlinks,
+programs, and scripts are refused. Fusion .cps post processors are accepted as
+shared data; the portal does not run them. Damaged archives and size-limit
+failures may reject the whole archive before any files are stored.
+
+For help, use the questions box on the private page and choose Ask a person,
+or contact the fixtures team privately. Never include the private link in the
+question or a screenshot.
