@@ -5761,6 +5761,12 @@
     "booklet": "1.54",
     "kind": "wording",
     "what": "SolidWorks: start with Save As, and how to make the configuration."
+   },
+   {
+    "rev": 3,
+    "booklet": "1.58",
+    "kind": "wording",
+    "what": "SolidWorks: A08 and A09 have separate steps."
    }
   ],
   "M01": [
@@ -5841,6 +5847,14 @@
     "booklet": "1.57",
     "kind": "wording",
     "what": "Every operation step names Spindle Speed 10000 rpm beside its feed."
+   }
+  ],
+  "A09": [
+   {
+    "rev": 2,
+    "booklet": "1.58",
+    "kind": "wording",
+    "what": "SolidWorks: Save As A09a and a Display State View1 with P02a hidden."
    }
   ]
  }
