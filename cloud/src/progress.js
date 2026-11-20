@@ -59,7 +59,8 @@ export function changes(kind, old, s) {
   const [n, k] = grouped(old?.features, s.features, "rebuilt");
   const out = [];
   if (n) out.push(`${old ? `${n} more` : "Now:"} ${old ? count(n, "rebuild").replace(/^\d+ /, "") : count(n, "rebuild")}: ${k}`);
-  if (!old && !n)
+  // Nothing to count (a design that doesn't open yet) gets no "0 of 0" line.
+  if (!old && !n && s.steps.history.total > 0)
     out.push(
       `Now: ${s.steps.history.rebuilt} of ${count(s.steps.history.total, "rebuild")}`,
     );
@@ -176,7 +177,8 @@ export function card(reg, history) {
             top_blocker: b ? { family: b.family, url: b.url } : null,
             placed: "placed" in v ? [v.placed, v.placements] : null,
             parts_with_history: "parts_with_history" in v ? [v.parts_with_history, v.parts_total] : null,
-            headline: v.headline ?? "history",
+            // null when the feed says nothing: a default would read as a claim.
+            headline: v.headline ?? null,
             note: v.note ?? null,
           };
         }) || [],

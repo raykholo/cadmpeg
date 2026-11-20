@@ -169,7 +169,7 @@ test("project variants take optional placements, parts with history, a headline,
   assert.equal(m.headline, "placements");
   assert.match(m.note, /bodies only/);
   const plain = card({ kind: "project", key: "railcore", title: "RailCore", discord_user_id: "1", token: "t" }, [project()]).models[0];
-  assert.equal(plain.headline, "history");
+  assert.equal(plain.headline, null);
   assert.equal(plain.placed, null);
   for (const [mutate, field] of [
     [(v) => { v.placed = 1; }, "placements"],
