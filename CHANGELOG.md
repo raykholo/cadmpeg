@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.58 — 2026-11-20
+- SolidWorks wording, same geometry: A08 and A09 each have their own steps (A09 is Save As A09a with a Display State View1 hiding P02a, not "Save As A08a"), the row says Display State, and the assemblies introduction no longer tells SolidWorks users that "Inventor grounds the first part".
+
 ## v1.57 — 2026-11-20
 - CAM: every operation step names Spindle Speed 10000 rpm beside its feed (it was only in the section introduction, and Fusion's default is 5000).
 - New M01 twins d, e, and f put the WCS origin at three more stock corners (top back-right, bottom front-left, top front-right), with each corner's coordinates.
