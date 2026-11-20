@@ -45,15 +45,16 @@ args = sys.argv[1:]
 if args == ['--version']:
     print('cadmpeg VERSION'); sys.exit(0)
 if behavior == 'usage':
-    print('Usage: unexpected argument --allow-errors', file=sys.stderr); sys.exit(2)
+    print('Usage: unexpected argument --json', file=sys.stderr); sys.exit(2)
 if behavior == 'stderr':
     print('Usage: unexpected argument', file=sys.stderr); sys.exit(0)
 if behavior == 'timeout': time.sleep(30)
 if behavior == 'crash':
     import signal, os
     os.kill(os.getpid(), signal.SIGKILL)
-if behavior == 'missing-flag' and '--allow-errors' in args:
-    print('unexpected argument --allow-errors', file=sys.stderr); sys.exit(2)
+if behavior == 'missing-flag' and '--json' in args:
+    # A release that dropped a flag the portal still passes (as 0.6.12 did with --allow-errors).
+    print('error: unexpected argument --json found', file=sys.stderr); sys.exit(2)
 if args[0] == 'inspect': print(json.dumps({'summary': {'identity': {'format': 'test'}}}))
 elif args[0] == 'measure':
     print(json.dumps({'status':'ok','measure':{'document':{'bodies':1,'faces':6,
@@ -178,7 +179,7 @@ else: print('{}')
         shutil.copytree(HERE, root / "portal/deploy/cadmpeg-smoke")
         shutil.copyfile(ROOT / "portal/deploy/cadmpeg-update.sh", root / "portal/deploy/cadmpeg-update.sh")
         source = root / "portal/src/check.rs"
-        source.write_text(source.read_text().replace('"--allow-errors"', '"--new-flag"'))
+        source.write_text(source.read_text().replace('"-o", "out.step"]', '"-o", "out.step", "--new-flag"]', 1))
         with self.assertRaises(ValueError):
             commands_check.check(root)
         shutil.copyfile(ROOT / "portal/src/check.rs", source)

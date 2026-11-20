@@ -2,14 +2,14 @@
 # Install only after the portal's exact cadmpeg argument forms pass in scratch:
 # cadmpeg --version
 # cadmpeg check input.{ext}
-# cadmpeg convert input.{ext} -o out.step --allow-errors
+# cadmpeg convert input.{ext} -o out.step
 # cadmpeg dump input.sldprt -o dump.json --limits service
 # cadmpeg measure --json input.sldprt --limits service
 # cadmpeg inspect --json INPUT
 # cadmpeg convert INPUT -o preview.step
 # cadmpeg check --json INPUT
-# cadmpeg convert INPUT -o measure.step --allow-errors
-# cadmpeg convert INPUT.step -o measure.step --allow-errors --to step:ap214
+# cadmpeg convert INPUT -o measure.step
+# cadmpeg convert INPUT.step -o measure.step --to step:ap214
 # INPUT is an absolute path for intake inspect and a scratch-relative name for the worker.
 # commands.json is the executable list; check-commands.py guards it against Rust source drift.
 set -euo pipefail

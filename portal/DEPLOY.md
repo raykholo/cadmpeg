@@ -561,8 +561,8 @@ STATE_DIRECTORY=/var/lib/cadmpeg-update \
 ```
 
 `--write-baseline` executes the same commands but installs nothing and creates no recheck
-marker. Use a trusted binary that supports every portal command, including
-`convert --allow-errors`; 0.6.12 without that flag cannot establish this baseline. Validate the
+marker. Use a trusted binary that supports every portal command exactly as the portal runs it
+(cadmpeg 0.6.12 or newer: `convert` writes its output when its check finds errors). Validate the
 parts and measurements by hand before trusting the result. Review the resulting
 `portal/deploy/cadmpeg-smoke/baseline.json`, keyed by reference file name, and commit only that
 JSON. It includes input SHA256s, exit codes, SolidWorks native bodies/faces/volume/bounds, and
