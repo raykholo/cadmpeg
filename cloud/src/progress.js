@@ -172,6 +172,10 @@ export function card(reg, history) {
             bodies: [v.bodies_ok, v.bodies_total],
             stacked_mapped: m.variants.stacked?.mapped ?? null,
             top_blocker: b ? { family: b.family, url: b.url } : null,
+            placed: "placed" in v ? [v.placed, v.placements] : null,
+            parts_with_history: "parts_with_history" in v ? [v.parts_with_history, v.parts_total] : null,
+            headline: v.headline ?? "history",
+            note: v.note ?? null,
           };
         }) || [],
     };

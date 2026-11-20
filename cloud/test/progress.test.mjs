@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { validateSnapshot, validateLinks } from "../src/validation.js";
-import { changes, milestones, crossings } from "../src/progress.js";
+import { changes, milestones, crossings, card } from "../src/progress.js";
 import { render } from "../src/render.js";
 import {
   pair,
@@ -151,4 +151,36 @@ test("a model added to a project later announces no milestones until it moves", 
     crossings("project", next, later).map((e) => [e.text_numbers.model, e.milestone]),
     [["Added later", "history75"]],
   );
+});
+test("project variants take optional placements, parts with history, a headline, and a note", () => {
+  const s = project();
+  Object.assign(s.models[0].variants.main, {
+    placed: 813,
+    placements: 845,
+    parts_with_history: 1,
+    parts_total: 220,
+    headline: "placements",
+    note: "History: 2 features; 1 of 220 parts has a timeline, the rest store bodies only.",
+  });
+  validateSnapshot("project", s);
+  const m = card({ kind: "project", key: "railcore", title: "RailCore", discord_user_id: "1", token: "t" }, [s]).models[0];
+  assert.deepEqual(m.placed, [813, 845]);
+  assert.deepEqual(m.parts_with_history, [1, 220]);
+  assert.equal(m.headline, "placements");
+  assert.match(m.note, /bodies only/);
+  const plain = card({ kind: "project", key: "railcore", title: "RailCore", discord_user_id: "1", token: "t" }, [project()]).models[0];
+  assert.equal(plain.headline, "history");
+  assert.equal(plain.placed, null);
+  for (const [mutate, field] of [
+    [(v) => { v.placed = 1; }, "placements"],
+    [(v) => { v.placed = 900; v.placements = 845; }, "placed"],
+    [(v) => { v.headline = "bodies"; }, "headline"],
+    [(v) => { v.headline = "placements"; }, "placed"],
+    [(v) => { v.note = "two\nlines"; }, "note"],
+    [(v) => { v.parts_with_history = 1; }, "parts_total"],
+  ]) {
+    const bad = project();
+    mutate(bad.models[0].variants.main);
+    assert.throws(() => validateSnapshot("project", bad), new RegExp(field));
+  }
 });
