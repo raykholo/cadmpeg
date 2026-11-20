@@ -5503,6 +5503,12 @@
     "booklet": "1.59",
     "kind": "wording",
     "what": "SolidWorks: the corner relief is its own Corner Relief feature (2 Bend Corner)."
+   },
+   {
+    "rev": 6,
+    "booklet": "1.60",
+    "kind": "wording",
+    "what": "SolidWorks: the corner gap is the Edge Flange's Gap distance."
    }
   ],
   "A01": [
