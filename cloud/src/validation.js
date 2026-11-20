@@ -261,3 +261,28 @@ export function validateLinks(v) {
   }
   return v;
 }
+
+// Form text is owner supplied; no identity or file metadata supplies a default.
+export function publicSettings(form) {
+  const text = (key, max) => {
+    const value = form.get(key) ?? "";
+    if (typeof value !== "string") throw Error(`${key}: expected text`);
+    const clean = value.replace(/[\x00-\x1f\x7f-\x9f]/gu, "").trim();
+    if ([...clean].length > max) throw Error(`${key}: at most ${max} characters`);
+    return clean;
+  };
+  const flag = (key) => {
+    const value = form.get(key);
+    if (value !== null && value !== "on" && value !== "off")
+      throw Error(`${key}: expected on or off`);
+    return value === "on";
+  };
+  const result = {
+    public: flag("public"),
+    title: text("title", 60),
+    show_name: flag("show_name"),
+    name: text("name", 40),
+  };
+  if (result.public && !result.title) throw Error("title: required to show publicly");
+  return result;
+}
