@@ -1,8 +1,10 @@
 # Dutchman cloud progress
 
-The production `dutchman-portal` Worker serves private pair and project progress
-from D1 at `portal.dutchmancad.xyz` (alias `portal.dutchmancad.xyz`). It stores names, counts, feature summaries,
-and public issue links, never CAD files. Every other path uses the original
+The production `dutchman-portal` Worker serves public and private progress
+from the `dutchman-progress` D1 database at `progress.dutchmancad.xyz`. The
+volunteer portal remains at `portal.dutchmancad.xyz`. The Worker stores names,
+counts, feature summaries,
+and public issue links, never CAD files. Other portal paths use the original
 Tailscale Funnel proxy in `worker.js`, including its header forwarding and
 redirect rewriting. `src/worker.js` is the deployed entry point; Wrangler bundles
 its ES modules without a separate build step.
@@ -31,13 +33,42 @@ A `/s/` token the cloud does not hold is passed to the home portal unchanged, so
 cards issued there before the move keep working and every other token gets the
 origin's ordinary 404.
 
+## Public tracker
+
+`https://progress.dutchmancad.xyz/` and `/tracker` show public progress cards.
+Pair cards start private. Open your private progress page from Dutchy's card,
+choose a public title, turn on **Show on the public tracker**, and save. Titles
+are required for sharing and limited to 60 characters. File names, STEP names,
+private links, tokens, Discord identifiers, and feature details never appear on
+public pair cards. The cards show conversion steps, an editable history
+percentage and bar, and the top blocker family when measured.
+
+**Show my name** starts off. Turning it on displays only the display name typed
+in the form, limited to 40 characters. No Discord name is looked up. Text is
+stripped of control characters, trimmed, and escaped when rendered. A private
+link authorizes its own HTML form, which posts to `/s/<token>/public`, requires
+the progress host's Origin or Referer, and redirects back with HTTP 303.
+Turning sharing off removes that card on the next public page load.
+
+Project cards, including RailCore, are always public and appear once per
+project, with each model's history, bodies, placements, and note. All cards
+share one ordering: newest latest-snapshot measurement first, with unmeasured
+cards last. The public page uses two database queries and `Cache-Control:
+no-store`. Private pages keep their privacy headers and existing progress
+content. Other progress-host paths keep their redirects to the portal.
+
+Migration `0002_public_tracker.sql` adds `public`, `public_title`, `show_name`,
+`public_name`, and `public_since` to registrations. The two switches default to
+zero. Apply migrations before deploying the updated Worker, using the command
+in the deploy section below.
+
 ## Tests
 
 Node 22 with `node:sqlite` is required. No dependencies or Rust builds are needed:
 
 ```sh
 cd <checkout>/cloud
-npm test
+node --test
 ```
 
 The tests use synthetic snapshots and an in-memory SQLite implementation of the
@@ -68,7 +99,7 @@ unset CLOUDFLARE_API_TOKEN
 The database already exists; its id is in `wrangler.toml`. For a fresh account, replace it with the id printed by
 `wrangler d1 create dutchman-progress`, then save and close. The configuration
 uses the existing custom domain and compatibility date from `meta.json`.
-Both custom domains are listed in `wrangler.toml`; a deploy that lists only one
-detaches the other. Do not deploy
+All three custom domains are listed in `wrangler.toml`; keep all three in the
+configuration when deploying. Do not deploy
 `cloud/worker.js` directly: that file preserves the original proxy and is imported
 by the new entry point.

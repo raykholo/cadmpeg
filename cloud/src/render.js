@@ -19,6 +19,10 @@ function features(fs, links) {
     })
     .join("")}</tbody></table>`;
 }
+// "2026-11-18T22:30:00Z" reads as "2026-11-18 22:30 UTC"; anything else is shown as given.
+const when = (t) => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?Z$/.exec(String(t ?? "")); return m ? `${m[1]} ${m[2]} UTC` : String(t ?? ""); };
+const SHAPE = { verified: "matches the STEP", partial: "partly matches the STEP", mismatch: "doesn't match the STEP yet", not_checked: "not checked yet" };
+
 export function render(reg, history, links) {
   const s = history.at(-1);
   let body = `<h1>${reg.kind === "pair" ? "Your file in Dutchman" : esc(reg.title)}</h1>`;
@@ -55,5 +59,43 @@ export function render(reg, history, links) {
           .join("")
       : "<li>Waiting for the first measurement.</li>"
   }</ul>`;
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Dutchman progress</title><style>:root{color-scheme:light dark;--bg:#f6f7f5;--panel:#fff;--fg:#1d2321;--muted:#5b6662;--line:#d9dfdb;--accent:#1f6f5c}@media(prefers-color-scheme:dark){:root{--bg:#141816;--panel:#1d2321;--fg:#e8ecea;--muted:#a3ada9;--line:#323a37;--accent:#5fbf9f}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:20px;overflow-wrap:anywhere}header{font-weight:750;color:var(--accent);font-size:1.4rem}a{color:var(--accent)}small{color:var(--muted)}li{padding:8px 0}table{width:100%;table-layout:fixed;border-collapse:collapse;background:var(--panel)}td,th{padding:10px;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}progress{display:block;width:100%;accent-color:var(--accent)}section{margin:28px 0}</style><main><header>Dutchman</header>${body}</main></html>`;
+  if (reg.kind === "pair") body += publicForm(reg);
+  return document(body);
+}
+function document(body, privatePage = true) {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${privatePage ? '<meta name="robots" content="noindex,nofollow">' : ""}<meta name="referrer" content="no-referrer"><title>Dutchman progress</title><style>:root{color-scheme:light dark;--bg:#f6f7f5;--panel:#fff;--fg:#1d2321;--muted:#5b6662;--line:#d9dfdb;--accent:#1f6f5c}@media(prefers-color-scheme:dark){:root{--bg:#141816;--panel:#1d2321;--fg:#e8ecea;--muted:#a3ada9;--line:#323a37;--accent:#5fbf9f}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:${privatePage ? "20px" : "20px 16px"};overflow-wrap:anywhere}header{font-weight:750;color:var(--accent);font-size:1.4rem}a{color:var(--accent)}small{color:var(--muted)}li{padding:8px 0}table{width:100%;table-layout:fixed;border-collapse:collapse;background:var(--panel)}td,th{padding:10px;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}progress{display:block;width:100%;accent-color:var(--accent)}section{margin:28px 0}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin:24px 0;min-width:0}label{display:block;margin:12px 0}input[type=text]{display:block;width:100%;max-width:100%;font:inherit;padding:8px}button{font:inherit;padding:8px 16px}</style><main><header>Dutchman</header>${body}</main></html>`;
+}
+
+function publicForm(reg) {
+  return `<section><h2>Public tracker</h2><p>Choose a public title that is safe to share. Only the title, progress, and optional display name appear publicly.</p><form method="POST" action="/s/${esc(reg.token)}/public"><label><input type="checkbox" name="public"${reg.public ? " checked" : ""}> Show on the public tracker</label><label>Public title (required when sharing, at most 60 characters)<input type="text" name="title" maxlength="60" value="${esc(reg.public_title)}"></label><label><input type="checkbox" name="show_name"${reg.show_name ? " checked" : ""}> Show my name</label><label>Display name (at most 40 characters)<input type="text" name="name" maxlength="40" value="${esc(reg.public_name)}"></label><button type="submit">Save</button></form></section>`;
+}
+const percent = (n, total) => total ? Math.round(n * 100 / total) : 0;
+function publicPair(s) {
+  if (!s) return `<ol><li>Opens in Dutchman — awaiting measurement</li><li>Shape check — awaiting measurement</li><li>Placements — awaiting measurement</li><li>Editable history — awaiting measurement${bar(0, 1)}</li><li>Released — awaiting measurement</li></ol>`;
+  const h = s.steps.history, p = placements(s);
+  // Only blocker families cross into this view: feature names and reasons can be private.
+  const families = new Map();
+  for (const loss of s.losses) {
+    const family = loss.code.split(".")[0];
+    if (loss.count > 0) families.set(family, (families.get(family) ?? 0) + loss.count);
+  }
+  const blocker = [...families].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return `<ol><li>${s.steps.opens.ok ? "✅" : "❌"} Opens in Dutchman</li><li>${s.steps.step_match.status === "verified" ? "✅" : "🟡"} Shape check: ${esc(SHAPE[s.steps.step_match.status] ?? "not checked yet")}</li><li>${p ? `${placementDone(s) && p.assumed === 0 ? "✅" : "🟡"} ${p.confirmed} of ${p.total} parts confirmed in place, ${p.assumed} assumed` : "Placements — awaiting measurement"}</li><li>Editable history: ${percent(h.rebuilt, h.total)}% (${h.rebuilt} of ${h.total})${bar(h.rebuilt, h.total)}</li><li>${s.dutchman.released ? "✅ Released" : "🟡 Awaiting release"}</li></ol>${blocker ? `<p>What's left: ${esc(label(blocker))}</p>` : ""}`;
+}
+function publicProject(s) {
+  if (!s) return `<p>Waiting for the first measurement.</p>`;
+  return s.models.map((m) => {
+    const v = m.variants.main;
+    return `<section><h3>${esc(m.name)}</h3><p>${v.mapped}/${v.total} features map; ${v.rebuilt} rebuild</p>${bar(v.mapped, v.total)}<p>Bodies within 0.1 mm: ${v.bodies_ok === null ? "awaiting measurement" : `${v.bodies_ok}/${v.bodies_total}`}</p>${"placed" in v ? `<p>Placements: ${v.placed}/${v.placements}</p>` : ""}${"parts_with_history" in v ? `<p>Parts with history: ${v.parts_with_history}/${v.parts_total}</p>` : ""}${m.variants.stacked ? `<p>With open fixes: ${m.variants.stacked.mapped}/${m.variants.stacked.total}</p>` : ""}${v.note ? `<p>${esc(v.note)}</p>` : ""}</section>`;
+  }).join("");
+}
+export function renderPublic(cards) {
+  let body = `<h1>Dutchman progress</h1>`;
+  if (!cards.some(({ reg }) => reg.kind === "pair"))
+    body += `<p>No shared pair cards yet. Open your private progress page from Dutchy's card and turn on Show on the public tracker.</p>`;
+  for (const { reg, history } of cards) {
+    const s = history.at(-1);
+    body += `<article class="card"><h2>${esc(reg.kind === "pair" ? reg.public_title : reg.title)}</h2>${reg.kind === "pair" && reg.show_name && reg.public_name ? `<p>Shared by ${esc(reg.public_name)}</p>` : ""}${reg.kind === "pair" ? publicPair(s) : publicProject(s)}${s ? `<p><small>Measured ${esc(when(s.measured_at))}</small></p>` : ""}</article>`;
+  }
+  return document(body, false);
 }

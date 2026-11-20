@@ -1,7 +1,7 @@
 import proxy from "../worker.js";
-import { bounded, iso, validateSnapshot, validateLinks } from "./validation.js";
+import { bounded, iso, validateSnapshot, validateLinks, publicSettings } from "./validation.js";
 import { card, crossings } from "./progress.js";
-import { render } from "./render.js";
+import { render, renderPublic } from "./render.js";
 // Progress pages live on their own host; the volunteer portal keeps portal.*. The old
 // fixtures.* name answered for both, so its GET links are moved permanently to the right one.
 export const PROGRESS_HOST = "progress.dutchmancad.xyz";
@@ -11,6 +11,7 @@ const BASE = `https://${PROGRESS_HOST}`;
 // A GET or HEAD for a page on the wrong host: where it belongs now, or null to serve it here.
 function moved(u, method) {
   if (method !== "GET" && method !== "HEAD") return null;
+  if (u.hostname === PROGRESS_HOST && ["/", "/tracker"].includes(u.pathname)) return null;
   const progress = u.pathname.startsWith("/s/");
   if (u.pathname.startsWith("/api/")) return null;
   const want = progress ? PROGRESS_HOST : PORTAL_HOST;
@@ -104,12 +105,39 @@ export default {
       path = u.pathname;
     const to = moved(u, req.method);
     if (to) return Response.redirect(to, 301);
+    if (u.hostname === PROGRESS_HOST && ["/", "/tracker"].includes(path) &&
+        (req.method === "GET" || req.method === "HEAD")) {
+      const regs = await rows(env.DB.prepare(
+        "SELECT kind,key,title,public_title,show_name,public_name FROM registrations WHERE public=1 OR kind='project' ORDER BY kind,key,created,token",
+      ));
+      const recent = new Map();
+      for (const s of await rows(env.DB.prepare(
+        "SELECT card,json FROM (SELECT card,json,id,ROW_NUMBER() OVER (PARTITION BY card ORDER BY id DESC) AS n FROM snapshots WHERE card IN (SELECT kind || ':' || key FROM registrations WHERE public=1 OR kind='project')) WHERE n<=2 ORDER BY card,id",
+      ))) {
+        if (!recent.has(s.card)) recent.set(s.card, []);
+        recent.get(s.card).push(JSON.parse(s.json));
+      }
+      const seen = new Set();
+      const cards = regs.filter((r) => {
+        if (r.kind !== "project") return true;
+        if (seen.has(r.key)) return false;
+        seen.add(r.key);
+        return true;
+      }).map((reg) => ({ reg, history: recent.get(`${reg.kind}:${reg.key}`) ?? [] }));
+      cards.sort((a, b) => (Date.parse(b.history.at(-1)?.measured_at) || 0) -
+        (Date.parse(a.history.at(-1)?.measured_at) || 0));
+      return new Response(req.method === "HEAD" ? null : renderPublic(cards), {
+        headers: { "Cache-Control": "no-store", "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
     if (path.startsWith("/s/")) {
       // Tokens the cloud does not hold go to the home portal unchanged: it
       // still serves cards issued before the move, and 404s everything else.
       const missing = () => proxy.fetch(req);
-      const t = path.slice(3);
-      if (req.method !== "GET" || !/^[A-Za-z0-9_-]{43}$/.test(t))
+      const match = /^\/s\/([A-Za-z0-9_-]{43})(\/public)?$/.exec(path);
+      const t = match?.[1];
+      const settings = match?.[2] && req.method === "POST";
+      if (!match || (!settings && (req.method !== "GET" || match[2])))
         return missing();
       const r = await env.DB.prepare(
         "SELECT * FROM registrations WHERE token=?",
@@ -117,6 +145,28 @@ export default {
         .bind(t)
         .first();
       if (!r || !(await equal(t, r.token))) return missing();
+      if (settings) {
+        const origin = req.headers.get("Origin");
+        let sameOrigin = origin === BASE;
+        if (origin === null) {
+          try { sameOrigin = new URL(req.headers.get("Referer")).origin === BASE; } catch {}
+        }
+        const formError = (message, status = 400) => Response.json({ error: message }, {
+          status, headers: privacy,
+        });
+        if (u.origin !== BASE || !sameOrigin) return formError("cross-origin form refused", 403);
+        if (r.kind !== "pair") return formError("pair settings only", 400);
+        if (req.headers.get("Content-Type")?.split(";")[0] !== "application/x-www-form-urlencoded")
+          return formError("expected form", 400);
+        try {
+          const v = publicSettings(await req.formData());
+          await env.DB.prepare(
+            "UPDATE registrations SET public=?,public_title=?,show_name=?,public_name=?,public_since=CASE WHEN ?=0 THEN NULL ELSE COALESCE(public_since,?) END WHERE token=?",
+          ).bind(Number(v.public), v.title, Number(v.show_name), v.name,
+            Number(v.public), new Date().toISOString(), t).run();
+          return new Response(null, { status: 303, headers: { ...privacy, Location: `/s/${t}` } });
+        } catch (e) { return formError(e.message); }
+      }
       const links = Object.fromEntries(
         (await rows(env.DB.prepare("SELECT * FROM loss_links"))).map((l) => [
           l.code,
