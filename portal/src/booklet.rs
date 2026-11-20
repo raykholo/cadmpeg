@@ -328,7 +328,7 @@ mod tests {
         assert!(b.sw_table.contains("Hole Wizard"));
         assert!(b.creo_table.contains("Hole tool") && !b.creo_table.contains("Hole Wizard"));
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.67");
+        assert_eq!(b.version, "1.68");
         assert_eq!(b.date, "2026-11-20");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
@@ -447,6 +447,62 @@ mod tests {
                     recipe.id,
                     twin.letter
                 );
+            }
+            let compact = |text: &str| {
+                crate::html::strip_tags(text)
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect::<String>()
+            };
+            for twin in &recipe.twins {
+                assert!(
+                    compact(entry["twin_instructions"].as_str().unwrap())
+                        .contains(&compact(&twin.html)),
+                    "{} twin {} instructions drifted",
+                    recipe.id,
+                    twin.letter
+                );
+            }
+            assert_eq!(entry["app"], "Fusion");
+            assert_eq!(entry["priority"], "high");
+            let files = entry["files"].as_object().unwrap();
+            let expected: std::collections::HashSet<_> = std::iter::once(format!("{}a", recipe.id))
+                .chain(
+                    recipe
+                        .twins
+                        .iter()
+                        .map(|t| format!("{}{}", recipe.id, t.letter)),
+                )
+                .collect();
+            assert_eq!(
+                files
+                    .keys()
+                    .cloned()
+                    .collect::<std::collections::HashSet<_>>(),
+                expected
+            );
+            for twin in entry["twins"].as_array().unwrap() {
+                let id = twin["id"].as_str().unwrap();
+                assert!(files.contains_key(id), "{id} needs a files entry");
+                assert!(entry["twin_instructions"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("{}:", &id[3..])));
+                assert!(files[id]["required"][0]["one_of"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&serde_json::json!(format!("{id}.f3d"))));
+            }
+            let instructions = entry["instructions"].as_str().unwrap();
+            assert!(!instructions.contains("onlyHigh") && !instructions.contains("priorityThe"));
+            if let Some(drawing) = booklet.drawings.get(&format!("{}a", recipe.id)) {
+                let links = regex::Regex::new(r#"href="([^"]+)""#).unwrap();
+                let urls = entry["reference_drawings"].as_array().unwrap();
+                for link in links.captures_iter(drawing) {
+                    let url = format!("https://portal.dutchmancad.xyz{}", &link[1]);
+                    assert!(urls.contains(&serde_json::json!(url)));
+                }
+                assert_eq!(urls.len(), 2);
             }
             // Check the structured fields, excluding the supplemental prose instructions.
             let mut structured = entry.clone();

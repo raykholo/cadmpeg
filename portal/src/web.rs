@@ -888,6 +888,8 @@ fn signed_out(status: StatusCode, msg: &str) -> Response {
 
 /// Volunteers sign in by opening their private link: `/v/<link>/…` makes a session, sets a
 /// cookie and redirects to the same page under `/me/…`, so the link leaves the address bar.
+/// Opening the bare link without an HTML Accept header also sets the cookie, so a CLI
+/// can submit the displayed /me forms using a cookie jar, without a pre-existing session.
 /// `/me/…` is then served as that volunteer's `/v/<link>/…`. Requests that aren't page loads
 /// (scripts, the chat's data, uploads from a page opened before) still work under `/v/`.
 async fn signin(
@@ -997,6 +999,7 @@ async fn signin(
             })
             .unwrap_or((after, String::new()));
         let page_load = req.method() == axum::http::Method::GET
+            && !bulk::wants_json(req.headers())
             && req
                 .headers()
                 .get(header::ACCEPT)
@@ -1010,7 +1013,7 @@ async fn signin(
             .and_then(|h| h.to_str().ok())
             .unwrap_or("")
             .to_string();
-        if let Some(bot) = preview_bot(&agent) {
+        if let Some(bot) = preview_bot(&agent).filter(|_| !bulk::wants_json(req.headers())) {
             if token.len() >= 32 {
                 if let Ok(c) = st.conn() {
                     if let Ok(Some(v)) = db::volunteer_by_token(&c, token) {
@@ -1032,7 +1035,9 @@ async fn signin(
             ))
             .into_response();
         }
-        if page_load && token.len() >= 32 {
+        if (page_load || (rest.is_empty() && req.method() == axum::http::Method::GET))
+            && token.len() >= 32
+        {
             let ua = browser(&req);
             let made = st.conn().ok().and_then(|c| {
                 let v = db::volunteer_by_token(&c, token).ok().flatten()?;
@@ -1042,10 +1047,13 @@ async fn signin(
                 Some(sid)
             });
             if let Some(sid) = made {
-                let mut r = Redirect::to(&format!("/me{rest}{query}")).into_response();
-                if let Ok(v) =
-                    format!("{COOKIE}={sid}; Max-Age=31536000; {}", cookie_attrs(&req)).parse()
-                {
+                let attrs = cookie_attrs(&req);
+                let mut r = if page_load {
+                    Redirect::to(&format!("/me{rest}{query}")).into_response()
+                } else {
+                    next.run(req).await
+                };
+                if let Ok(v) = format!("{COOKIE}={sid}; Max-Age=31536000; {attrs}").parse() {
                     r.headers_mut().insert(header::SET_COOKIE, v);
                 }
                 return r;
@@ -2191,7 +2199,11 @@ fn card_page(v: &Volunteer, b: &Booklet) -> String {
         checked = if cc0 { " checked" } else { "" },
         btn = if first { "Let's start" } else { "Save" }
     );
-    page(if first { "Welcome" } else { "About you" }, "", &body)
+    page(
+        if first { "Welcome" } else { "About you" },
+        &top_right(v),
+        &body,
+    )
 }
 
 #[derive(Deserialize)]
@@ -13335,6 +13347,177 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cam_onboarding_from_link_alone_sets_cookie_and_accepts_card_app_and_build() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let v = bot_volunteer(&st, "new-helper", None, "");
+        let response = router(st.clone())
+            .oneshot(
+                axum::http::Request::get(format!("/v/{}", v.token))
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_string();
+        let html = String::from_utf8(
+            axum::body::to_bytes(response.into_body(), 1024 * 1024)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        assert!(html.contains("action=\"/me/card\""));
+        assert!(html.contains("/booklet.pdf"));
+        assert!(html.contains(
+            "Files you send stay private; CC0 1.0 only if you tick the public dedication"
+        ));
+        assert!(html.contains("CC BY 4.0"));
+        let browser = router(st.clone())
+            .oneshot(
+                axum::http::Request::get(format!("/v/{}", v.token))
+                    .header(header::ACCEPT, "text/html")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(browser.status(), StatusCode::SEE_OTHER);
+        assert_eq!(browser.headers()[header::LOCATION], "/me");
+        assert!(browser.headers().contains_key(header::SET_COOKIE));
+        for (path, form, use_cookie) in [
+            ("/me/card".to_string(), "credit=", true),
+            (
+                format!("/v/{}/apps", v.token),
+                "fusion=yes&fusion_detail=2705.1.30&fusion_tpl=default+metric",
+                false,
+            ),
+            (
+                "/me/flow/fusion/check".to_string(),
+                "version=2705.1.30",
+                true,
+            ),
+        ] {
+            let mut request = axum::http::Request::post(path)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
+            if use_cookie {
+                request = request.header(header::COOKIE, &cookie);
+            }
+            let response = router(st.clone())
+                .oneshot(request.body(axum::body::Body::from(form)).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        }
+        let v = st.volunteer(&v.token).unwrap();
+        assert_eq!(v.apps, "fusion");
+        assert_eq!(card_json(&v)["cc0"], false);
+        assert!(!version_stale(&v, App::from_key("fusion").unwrap()));
+        let receipt = pair_json(cam_batch(&st, &v.token, &[("M01a.f3d", b"dummy")]).await).await;
+        assert_eq!(receipt["files"][0]["stored"], true);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn cam_bulk_errors_are_json_with_status_code_message_and_recovery_url() {
+        use tower::ServiceExt;
+        let st = pair_state();
+        let v = bot_volunteer(&st, "new-helper", None, "");
+        let response = cam_batch(&st, &v.token, &[("M01a.f3d", b"dummy")]).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let error = pair_json(response).await;
+        assert_eq!(error["status"], 400);
+        assert_eq!(error["error"], "fusion_required");
+        assert_eq!(error["fix_url"], format!("/v/{}/apps", v.token));
+        assert!(error["message"].as_str().unwrap().contains("Fusion"));
+        let v = bot_volunteer(&st, "fusion-helper", None, "fusion");
+        for (method, path, content_type, body, status, code) in [
+            ("POST", format!("/v/{}/bulk", v.token), "text/plain", "", 400, "request_rejected"),
+            ("POST", format!("/v/{}/bulk", v.token), "multipart/form-data; boundary=x", "--x--\r\n", 400, "request_rejected"),
+            ("POST", "/v/invalid/bulk".into(), "multipart/form-data; boundary=x", "--x--\r\n", 404, "not_found"),
+            ("GET", format!("/v/{}/bulk/999", v.token), "text/plain", "", 404, "not_found"),
+            ("GET", format!("/v/{}/bulk/not-a-number", v.token), "text/plain", "", 400, "request_rejected"),
+            ("PUT", format!("/v/{}/bulk", v.token), "text/plain", "", 405, "method_not_allowed"),
+            ("POST", format!("/v/{}/bulk", v.token), "multipart/form-data; boundary=x", "--x\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"bad.zip\"\r\n\r\nPK\x03\x04\r\n--x--\r\n", 400, "archive_rejected"),
+        ] {
+            let response = router(st.clone()).oneshot(axum::http::Request::builder()
+                .method(method).uri(&path).header(header::ACCEPT, "application/json, text/html")
+                .header(header::CONTENT_TYPE, content_type)
+                .body(axum::body::Body::from(body)).unwrap()).await.unwrap();
+            assert_eq!(response.status().as_u16(), status, "{path}");
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+            assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+            let error = pair_json(response).await;
+            assert_eq!(error["status"], status);
+            assert_eq!(error["error"], code);
+            assert!(include_str!("../agents.txt").contains(&format!("- {code} (")));
+            assert!(error["message"].is_string());
+            assert!(error["fix_url"].as_str().unwrap().starts_with('/'));
+            if code == "archive_rejected" {
+                let id = error["batch"].as_i64().unwrap();
+                let response = router(st.clone()).oneshot(axum::http::Request::get(format!("/v/{}/bulk/{id}", v.token))
+                    .header(header::ACCEPT, "application/json").body(axum::body::Body::empty()).unwrap()).await.unwrap();
+                assert_eq!(pair_json(response).await, error);
+            }
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn cam_bulk_quota_and_storage_failures_are_json() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "fusion-helper", None, "fusion");
+        fake_upload(&st.conn().unwrap(), v.id, "fusion:M01a");
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE uploads SET size=?1 WHERE volunteer_id=?2",
+                rusqlite::params![MAX_BYTES_PER_VOLUNTEER, v.id],
+            )
+            .unwrap();
+        let response = cam_batch(&st, &v.token, &[("M01a.f3d", b"dummy")]).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let error = pair_json(response).await;
+        assert_eq!(error["error"], "storage_limit");
+        assert_eq!(error["status"], 400);
+        assert_eq!(error["fix_url"], format!("/v/{}", v.token));
+        st.conn()
+            .unwrap()
+            .execute("UPDATE uploads SET size=0 WHERE volunteer_id=?1", [v.id])
+            .unwrap();
+        std::fs::write(st.data_dir.join("bundles"), b"not a directory").unwrap();
+        let response = cam_batch(&st, &v.token, &[("M01a.f3d", b"dummy")]).await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let error = pair_json(response).await;
+        assert_eq!(error["error"], "internal_error");
+        assert_eq!(error["status"], 500);
+        assert!(error["message"].as_str().unwrap().contains("Try again"));
+        assert_eq!(error["fix_url"], format!("/v/{}", v.token));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn booklet_and_licence_keep_private_files_separate_from_optional_cc0() {
+        for text in [
+            include_str!("../../recipes.html"),
+            include_str!("../../LICENSE-booklet.md"),
+        ] {
+            assert!(text.contains("stay private"));
+            assert!(text.contains("tick") && text.contains("public dedication"));
+            assert!(text.contains("CC BY 4.0"));
+            assert!(!text.contains("Files sent by volunteers: CC0 1.0"));
+            assert!(!text.contains("each is dedicated to the public domain"));
+        }
+    }
+
+    #[tokio::test]
     async fn cam_bulk_multiple_posts_and_rejected_members_keep_their_own_receipts() {
         let st = pair_state();
         let mut v = bot_volunteer(&st, "test", None, "fusion");
@@ -13489,7 +13672,7 @@ mod tests {
         assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
         for upload in &uploads {
             assert!(st.data_dir.join(&upload.stored_path).is_file());
-            assert_eq!(upload.booklet.as_deref(), Some("1.67"));
+            assert_eq!(upload.booklet.as_deref(), Some("1.68"));
             assert!(upload.rev.unwrap() >= 1);
             let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
             assert_eq!(outcome.verdict, Verdict::Unchecked);
