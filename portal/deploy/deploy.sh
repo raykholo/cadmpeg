@@ -124,6 +124,31 @@ if [[ $changed == 1 ]]; then sudo systemctl daemon-reload; fi
 sudo systemctl enable --now fixture-portal-canary.timer
 EOF
 
+# The front's Caddyfile (which paths are public) lives in the repo too; install it when it changed,
+# after validating it with the same Caddy image, and reload Caddy in place (no dropped requests).
+echo "deploy: checking the front's Caddyfile"
+scp -q "$repo/portal/deploy/stack/Caddyfile" "$host:/tmp/Caddyfile.deploy"
+ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$host" 'timeout 120 bash -s' <<'EOF2'
+set -euo pipefail
+cd /opt/stacks/fixtures
+if cmp -s /tmp/Caddyfile.deploy Caddyfile; then rm -f /tmp/Caddyfile.deploy; exit 0; fi
+image=$(sed -n 's/^ *image: *\(caddy:[^ #]*\).*/\1/p' compose.yaml)
+sudo docker run --rm -v /tmp/Caddyfile.deploy:/etc/caddy/Caddyfile:ro "$image" \
+  caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+sudo cp -p Caddyfile "Caddyfile.bak-$(date +%Y%m%d%H%M%S)"
+sudo sh -c 'cat /tmp/Caddyfile.deploy > Caddyfile'
+# The container bind-mounts this one file, so writing a new file (a new inode) would go unseen:
+# the in-place write above keeps the inode. Confirm the container sees it before reloading.
+sudo docker compose exec -T caddy cat /etc/caddy/Caddyfile | cmp -s - /tmp/Caddyfile.deploy \
+  || { echo "deploy: Caddy still sees the old Caddyfile"; exit 1; }
+sudo docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+rm -f /tmp/Caddyfile.deploy
+echo "deploy: Caddyfile installed and reloaded"
+EOF2
+
+# From outside, through Cloudflare and the Funnel, as a volunteer or their agent reaches it.
+"$repo/portal/deploy/smoke-public.sh" || die "a public path failed from outside (see above)"
+
 # Keep the last five releases.
 ssh "$host" 'cd /opt/fixture-portal/releases && ls -1t | tail -n +6 | xargs -r rm -rf'
 echo "deploy: $rev is live on both copies"
