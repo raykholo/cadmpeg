@@ -490,6 +490,611 @@
     },
     "sha256": "1acf84a7b5ce60c651375044c42f63e5a728b065a52d9d39db69794795efa4ec"
   },
+  "p01a.ipt": {
+    "commands": {
+      "intake-inspect": {
+        "exit": 0,
+        "summary": {
+          "container_kind": "cfb",
+          "entries": [
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "9",
+                "start_sector": "5"
+              },
+              "kind": "stored",
+              "name": "\u0005Eu3kgba0Kd1tu3k02ert4uyhAd",
+              "role": "stream",
+              "size": {
+                "kind": "exact",
+                "size": 428
+              }
+            },
+            {
+              "attributes": {
+                "directory_id": "1"
+              },
+              "kind": "storage",
+              "name": "RSeStorage",
+              "role": "rse-storage"
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "bulk_form": "0x0104",
+                "directory_id": "21",
+                "expanded_size": "2457",
+                "inner_framing": "zlib",
+                "start_sector": "209"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Bxiqoxiaqqeynwios4ud5uqmana",
+              "role": "rse-segment-bulk",
+              "size": {
+                "kind": "exact",
+                "size": 848
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "regular",
+                "bulk_form": "0x0104",
+                "directory_id": "15",
+                "expanded_size": "23996",
+                "inner_framing": "zlib",
+                "start_sector": "69"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Bt33bnoch36jepgxkmogu1qryjm",
+              "role": "rse-segment-bulk",
+              "size": {
+                "kind": "exact",
+                "size": 5301
+              }
+            },
+            {
+              "attributes": {
+                "directory_id": "2"
+              },
+              "kind": "storage",
+              "name": "RSeStorage/RSeEmbeddings",
+              "role": "storage"
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "35",
+                "start_sector": "439"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/RSeEmbeddings/Contents",
+              "role": "stream",
+              "size": {
+                "kind": "exact",
+                "size": 175
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "36",
+                "start_sector": "442"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/RSeEmbeddings/DatabaseInterfaces",
+              "role": "stream",
+              "size": {
+                "kind": "exact",
+                "size": 509
+              }
+            },
+            {
+              "attributes": {
+                "directory_id": "3"
+              },
+              "kind": "storage",
+              "name": "RSeStorage/Templates",
+              "role": "storage"
+            },
+            {
+              "attributes": {
+                "directory_id": "4"
+              },
+              "kind": "storage",
+              "name": "RSeStorage/RefdFiles",
+              "role": "storage"
+            },
+            {
+              "attributes": {
+                "directory_id": "5"
+              },
+              "kind": "storage",
+              "name": "RSeStorage/V3",
+              "role": "storage"
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "6",
+                "start_sector": "396"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/V3/RSeDb",
+              "role": "rse-database",
+              "size": {
+                "kind": "exact",
+                "size": 636
+              }
+            },
+            {
+              "attributes": {
+                "directory_id": "33"
+              },
+              "kind": "storage",
+              "name": "RSeStorage/V3/RSeEmbeddings",
+              "role": "storage"
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "31",
+                "start_sector": "342"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/RSeSegInfo",
+              "role": "rse-segment-registry",
+              "size": {
+                "kind": "exact",
+                "size": 3438
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "regular",
+                "bulk_form": "0x0104",
+                "directory_id": "23",
+                "expanded_size": "61303",
+                "inner_framing": "zlib",
+                "start_sector": "118"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Bd1u3qxdjun42xuh5nl1xjmnibe",
+              "role": "rse-segment-bulk",
+              "size": {
+                "kind": "exact",
+                "size": 6749
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "bulk_form": "0x0104",
+                "directory_id": "29",
+                "expanded_size": "59",
+                "inner_framing": "zlib",
+                "start_sector": "332"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/B5cs5fffg3oe1jdhmmensstcxjk",
+              "role": "rse-segment-bulk",
+              "size": {
+                "kind": "exact",
+                "size": 67
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "regular",
+                "directory_id": "32",
+                "start_sector": "165"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/RSeDbRevisionInfo",
+              "role": "rse-revision-table",
+              "size": {
+                "kind": "exact",
+                "size": 12855
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "bulk_form": "0x0104",
+                "directory_id": "27",
+                "expanded_size": "773",
+                "inner_framing": "zlib",
+                "start_sector": "309"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Bkszz6rcpzlgzpcocmw3t15ubjf",
+              "role": "rse-segment-bulk",
+              "size": {
+                "kind": "exact",
+                "size": 305
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "bulk_form": "0x0104",
+                "directory_id": "17",
+                "expanded_size": "12118",
+                "inner_framing": "zlib",
+                "start_sector": "99"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Bd4yahvhqs4tiiwyqum6yuy3lbb",
+              "role": "rse-segment-bulk",
+              "size": {
+                "kind": "exact",
+                "size": 2733
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "bulk_form": "0x0104",
+                "directory_id": "25",
+                "expanded_size": "59",
+                "inner_framing": "zlib",
+                "start_sector": "297"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Bsc4fc3gdpkpn6pi6f5nggf3xfk",
+              "role": "rse-segment-bulk",
+              "size": {
+                "kind": "exact",
+                "size": 57
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "regular",
+                "bulk_form": "0x0104",
+                "directory_id": "19",
+                "expanded_size": "19594",
+                "inner_framing": "zlib",
+                "start_sector": "95"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Byu1g5deifcubxqcovgkf2zvwjo",
+              "role": "rse-segment-bulk",
+              "size": {
+                "kind": "exact",
+                "size": 5214
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "18",
+                "display_name": "PmBRepSegment",
+                "expanded_size": "2070",
+                "inner_framing": "zlib",
+                "meta_marker": "RSe Meta Stream Version 8",
+                "meta_stream_version": "8",
+                "segment_kind": "pm_brep",
+                "start_sector": "142"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Md4yahvhqs4tiiwyqum6yuy3lbb",
+              "role": "rse-segment-metadata",
+              "size": {
+                "kind": "exact",
+                "size": 1020
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "24",
+                "display_name": "PmAppSegment",
+                "expanded_size": "7387",
+                "inner_framing": "zlib",
+                "meta_marker": "RSe Meta Stream Version 8",
+                "meta_stream_version": "8",
+                "segment_kind": "pm_app",
+                "start_sector": "245"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Md1u3qxdjun42xuh5nl1xjmnibe",
+              "role": "rse-segment-metadata",
+              "size": {
+                "kind": "exact",
+                "size": 3290
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "30",
+                "display_name": "DesignViewSegment",
+                "expanded_size": "738",
+                "inner_framing": "zlib",
+                "meta_marker": "RSe Meta Stream Version 8",
+                "meta_stream_version": "8",
+                "segment_kind": "design_view",
+                "start_sector": "334"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/M5cs5fffg3oe1jdhmmensstcxjk",
+              "role": "rse-segment-metadata",
+              "size": {
+                "kind": "exact",
+                "size": 460
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "22",
+                "display_name": "PmBrowserSegment",
+                "expanded_size": "3059",
+                "inner_framing": "zlib",
+                "meta_marker": "RSe Meta Stream Version 8",
+                "meta_stream_version": "8",
+                "segment_kind": "pm_browser",
+                "start_sector": "223"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Mxiqoxiaqqeynwios4ud5uqmana",
+              "role": "rse-segment-metadata",
+              "size": {
+                "kind": "exact",
+                "size": 1378
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "26",
+                "display_name": "NBNotebookSegment",
+                "expanded_size": "1624",
+                "inner_framing": "zlib",
+                "meta_marker": "RSe Meta Stream Version 8",
+                "meta_stream_version": "8",
+                "segment_kind": "notebook",
+                "start_sector": "298"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Msc4fc3gdpkpn6pi6f5nggf3xfk",
+              "role": "rse-segment-metadata",
+              "size": {
+                "kind": "exact",
+                "size": 656
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "28",
+                "display_name": "PmResultSegment",
+                "expanded_size": "1730",
+                "inner_framing": "zlib",
+                "meta_marker": "RSe Meta Stream Version 8",
+                "meta_stream_version": "8",
+                "segment_kind": "pm_result",
+                "start_sector": "314"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Mkszz6rcpzlgzpcocmw3t15ubjf",
+              "role": "rse-segment-metadata",
+              "size": {
+                "kind": "exact",
+                "size": 1098
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "16",
+                "display_name": "PmGraphicsSegment",
+                "expanded_size": "6692",
+                "inner_framing": "zlib",
+                "meta_marker": "RSe Meta Stream Version 8",
+                "meta_stream_version": "8",
+                "segment_kind": "pm_graphics",
+                "start_sector": "54"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Mt33bnoch36jepgxkmogu1qryjm",
+              "role": "rse-segment-metadata",
+              "size": {
+                "kind": "exact",
+                "size": 2867
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "20",
+                "display_name": "PmDCSegment",
+                "expanded_size": "7111",
+                "inner_framing": "zlib",
+                "meta_marker": "RSe Meta Stream Version 8",
+                "meta_stream_version": "8",
+                "segment_kind": "pm_dc",
+                "start_sector": "158"
+              },
+              "kind": "stored",
+              "name": "RSeStorage/Myu1g5deifcubxqcovgkf2zvwjo",
+              "role": "rse-segment-metadata",
+              "size": {
+                "kind": "exact",
+                "size": 3225
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "regular",
+                "directory_id": "7",
+                "start_sector": "5"
+              },
+              "kind": "stored",
+              "name": "Protein",
+              "role": "protein",
+              "size": {
+                "kind": "exact",
+                "size": 9478
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "34",
+                "start_sector": "406"
+              },
+              "kind": "stored",
+              "name": "UFRxDoc",
+              "role": "external-reference",
+              "size": {
+                "kind": "exact",
+                "size": 2104
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "8",
+                "start_sector": "0"
+              },
+              "kind": "stored",
+              "name": "\u0005Aaalpg0m0wzvuhc41dwauxbwJc",
+              "role": "stream",
+              "size": {
+                "kind": "exact",
+                "size": 268
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "11",
+                "start_sector": "30"
+              },
+              "kind": "stored",
+              "name": "\u0005Qm0qv30hP3udrkgvAaitm1o20d",
+              "role": "stream",
+              "size": {
+                "kind": "exact",
+                "size": 748
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "10",
+                "start_sector": "12"
+              },
+              "kind": "stored",
+              "name": "\u0005PypkizqiUjudbposAayal4qdGf",
+              "role": "stream",
+              "size": {
+                "kind": "exact",
+                "size": 912
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "13",
+                "start_sector": "49"
+              },
+              "kind": "stored",
+              "name": "\u0005Ynltsm4aEtpcuzs1Lwgf30tmXf",
+              "role": "stream",
+              "size": {
+                "kind": "exact",
+                "size": 292
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "mini",
+                "directory_id": "12",
+                "start_sector": "42"
+              },
+              "kind": "stored",
+              "name": "\u0005Qz4dgm1gRjudbpksAayal4qdGf",
+              "role": "stream",
+              "size": {
+                "kind": "exact",
+                "size": 412
+              }
+            },
+            {
+              "attributes": {
+                "allocation": "regular",
+                "directory_id": "14",
+                "start_sector": "32"
+              },
+              "kind": "stored",
+              "name": "\u0005Zrxrt4arFafyu34gYa3l3ohgHg",
+              "role": "stream",
+              "size": {
+                "kind": "exact",
+                "size": 18644
+              }
+            }
+          ],
+          "identity": {
+            "dialects": {
+              "extra": [
+                {
+                  "admission": {
+                    "kind": "admitted"
+                  },
+                  "declared": {
+                    "reference_width": "4",
+                    "save_format_major": "230",
+                    "save_format_minor": "0"
+                  },
+                  "dialect": "acis:asm-binaryfile-4"
+                }
+              ],
+              "primary": {
+                "admission": {
+                  "kind": "admitted"
+                },
+                "declared": {
+                  "cfb_major_version": "3",
+                  "meta_stream_marker": "RSe Meta Stream Version 8",
+                  "meta_stream_version": "8",
+                  "rse_db_schema": "31"
+                },
+                "dialect": "inventor:cfb3-rse31-meta8"
+              }
+            },
+            "kind": "classified"
+          },
+          "losses": [],
+          "notes": [
+            "CFB v3 with 8 RSe segment pair(s) and 1 versioned database(s)"
+          ]
+        }
+      },
+      "portal-check": {
+        "exit": 0
+      },
+      "portal-convert": {
+        "exit": 0
+      },
+      "version": {
+        "exit": 0
+      },
+      "worker-check": {
+        "exit": 0
+      },
+      "worker-convert": {
+        "exit": 0
+      },
+      "worker-preview": {
+        "exit": 0
+      }
+    },
+    "sha256": "15b4fd3f916955494f67d85bcd890166b6c77d8f5f5cca1def8732fee7dc77c6"
+  },
   "plate.sldprt": {
     "commands": {
       "intake-inspect": {

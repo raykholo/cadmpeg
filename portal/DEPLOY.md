@@ -575,9 +575,12 @@ missing outputs or invalid measurements cannot establish a baseline.
 A native format with no CC0 reference yet is allowed: the updater records it in
 `cadmpeg-smoke/unchecked.json` and names it in its status and in `cadmpeg.VERSION` ("unchecked
 until CC0 references exist"). Our own STEP reference and at least one native part are required.
-As of 2026-11-20 the VM's references are box.f3d (a public CC0 upload), plate.sldprt (a
+As of 2026-11-20 the references on both hosts (the VM's /var/lib/cadmpeg-update/refs and fleet's
+~/.local/state/cadmpeg-update-large/refs) are box.f3d (a public CC0 upload), plate.sldprt (a
 volunteer's plain recipe block, used with their agreement on the host only and never published),
-and 01-box.step; .ipt is unchecked until a CC0 .ipt reference exists.
+p01a.ipt (a volunteer's P01a recipe block, released CC0 by its author; kept on the hosts only, since
+its embedded save path carries a personal name), and 01-box.step. Every native format is checked:
+Fusion, Inventor, and SolidWorks, plus STEP. Each host's refs-receipt.txt records where each file came from.
 
 The checked-in baseline was empty before the references were seeded. Installation refuses until an operator seeds it. Do not invent expected
 measurements or regenerate a baseline just to make a refused candidate pass. Regenerate only
