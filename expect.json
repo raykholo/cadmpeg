@@ -5388,6 +5388,12 @@
     "booklet": "1.66",
     "kind": "wording",
     "what": "SolidWorks wording, same geometry: the Hole Wizard's Type is \"Drill sizes\". Dowel Holes is another Type under the same Hole type, not a separate hole type."
+   },
+   {
+    "rev": 4,
+    "booklet": "1.67",
+    "kind": "wording",
+    "what": "SolidWorks wording, same geometry: P03b's counterbore uses Show custom sizing (\u00d85 through, \u00d89, depth 3), since a standard M5 counterbore makes the through hole 5.5."
    }
   ],
   "P04": [
