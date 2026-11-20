@@ -1,0 +1,9 @@
+[Unit]
+Description=Create a fixture portal canary hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target

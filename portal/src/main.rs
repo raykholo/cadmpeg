@@ -40,6 +40,8 @@ const USAGE: &str = "usage: fixture-portal <command>
   admin-url               print the admin page link
   questions               list questions waiting for a person
   answer ID TEXT...       answer a question
+  canary-wake             insert an hourly delivery canary into the wake queue
+  canary-status           print the newest canary Unix time (0 if none)
   status                  one line per volunteer
   import HANDLE DIR [--flow inventor-2025] [--booklet VER] [--keep-note TEXT]
                           check and record a folder of files a volunteer sent outside the
@@ -272,6 +274,19 @@ async fn run() -> Result<(), String> {
     db::relabel_preview_signins(&conn)?;
     let cmd = args.first().map(String::as_str).unwrap_or("");
     match cmd {
+        "canary-wake" | "canary-status" => {
+            if args.len() != 1 {
+                return Err(format!("usage: fixture-portal {cmd}"));
+            }
+            if cmd == "canary-wake" {
+                let time = db::now();
+                db::wake_add(&conn, &format!("canary: {time}"))?;
+                println!("{time}");
+            } else {
+                println!("{}", db::canary_latest(&conn)?.unwrap_or(0));
+            }
+            Ok(())
+        }
         "reports" => reports::command(&conn, &data, &args[1..]).await,
         "serve" => {
             let addr = args

@@ -110,7 +110,7 @@ sync_checkout
 ssh "$host" bash -s <<'EOF'
 set -euo pipefail
 changed=0
-for name in fixture-check fixture-check-recheck solidcraft-cli-update fixture-reports-pull; do
+for name in fixture-check fixture-check-recheck solidcraft-cli-update fixture-reports-pull fixture-portal-canary; do
     for kind in service timer; do
         src="/opt/fixture-portal/portal/deploy/$name.$kind"
         dst="/etc/systemd/system/$name.$kind"
@@ -121,6 +121,7 @@ for name in fixture-check fixture-check-recheck solidcraft-cli-update fixture-re
     done
 done
 if [[ $changed == 1 ]]; then sudo systemctl daemon-reload; fi
+sudo systemctl enable --now fixture-portal-canary.timer
 EOF
 
 # Keep the last five releases.

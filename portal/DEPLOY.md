@@ -236,6 +236,78 @@ accepts only that exact shape), and remembers the last one in
 `~/.local/state/fixture-portal/wake-last-id`, moving on only when the wake went through, so a
 missed one is tried again. It never prints the admin address (curl reads it from stdin).
 
+The fourth consecutive delivery failure for one wake alerts `fleet say solidcraft` immediately,
+once per wake id. This replaces the former 30-minute rule. The alert includes the wake id,
+kind (`upload`, `intercom`, or `canary`) and last step error/exit code, with no volunteer
+text or handle. Counts live in `wake-failures` and clear after successful delivery;
+`wake-stuck-told` records the alerted id. Failed alert attempts retry on the next pass.
+
+### Hourly delivery canary
+
+On the VM, `fixture-portal canary-wake` inserts `canary: <Unix time>` through `db::wake_add`,
+the same database insert used by chat and watched uploads. `fixture-portal-canary.timer`
+runs it hourly as `fixtures`. Both `install.sh` and a normal `deploy.sh` install and enable
+that timer. To install it separately after updating the binary:
+
+```sh
+sudo install -m 644 portal/deploy/fixture-portal-canary.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now fixture-portal-canary.timer
+sudo systemctl start fixture-portal-canary.service
+```
+
+The normal admin wake endpoint and puller carry this line. Only the puller and
+`intercom-wake.sh` accept the new shape. The handler checks that `fleet` exists, then runs
+`fleet say --exists "fixtures lead"`, using fleet say's target resolver without sending
+an hourly message. It checks target resolution across hosts, but does not send through the
+session's message socket; real notifications still exercise socket delivery and alert on
+four failures.
+
+On the fleet host, install the independent checker alongside the existing puller:
+
+```sh
+cp portal/deploy/fixtures-canary-check.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now fixtures-canary-check.timer
+systemctl --user start fixtures-canary-check.service
+```
+
+It runs every 15 minutes and reads the VM's newest canary time with:
+
+```sh
+ssh fixtures-vm 'sudo -n -u fixtures env FH_DATA=/var/lib/fixture-portal /opt/fixture-portal/current/fixture-portal canary-status'
+```
+
+The fleet user's `fixtures-vm` SSH alias and noninteractive sudo access must allow that
+command. `canary-status` prints only the newest time, or `0` when there is none. Enable
+user lingering so the fleet units keep running when logged out. The user units use
+`~/Documents/cad-fixture-recipes`; adjust `ExecStart` if the installed checkout differs.
+
+Progress stamps live in `~/.local/state/fixture-portal` (override with
+`FIXTURES_STATE_DIR` for both scripts). Each contains the canary's Unix time, used as its
+identity: `canary-fetched` means the puller's HTTP response contained it,
+`canary-validated` means the handler accepted its shape, and `canary-delivered` means the
+fleet preflight succeeded. Compare them with `canary-status` to find where progress stopped.
+A fetched stamp can advance while an older failing wake blocks the handler; check the
+puller journal and its fourth-failure alert in that case.
+
+The checker alerts `solidcraft` once per canary time (`canary-alerted-TIME` records a
+successful alert). A canary older than 75 minutes, or no canary, names the VM timer.
+After a 15-minute delivery grace period, a missing fetched stamp names the puller or
+portal connection, a missing validated stamp names handler validation, and a missing
+delivered stamp names the unreachable fixtures lead session. Failed SSH or invalid CLI
+output also alerts, once per outage, instead of silently skipping the check. Failed
+alert delivery leaves no marker and retries at the next tick.
+
+Read failures with `journalctl --user -u fixtures-canary-check.service -u fixtures-wake-pull.service`
+on fleet and `sudo journalctl -u fixture-portal-canary.service` on the VM. Check both timers
+with `systemctl [--user] list-timers`. The checker and its fleet alert transport must be
+running for alerts to arrive.
+
+Run the isolated delivery tests with `portal/deploy/tests/wake-canary.sh`. They stub HTTP,
+SSH and fleet; they do not contact the VM or any session.
+
+
 ## Commands on the box
 
 Run them as `fixtures` with the env file loaded:

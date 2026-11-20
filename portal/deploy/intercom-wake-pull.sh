@@ -15,13 +15,13 @@ url_file=${FIXTURES_ADMIN_URL_FILE:-$HOME/.config/fixture-portal/admin-url}
 state_dir=${FIXTURES_STATE_DIR:-$HOME/.local/state/fixture-portal}
 last_file=$state_dir/wake-last-id
 every=${FIXTURES_WAKE_EVERY:-15}
-shape='^(intercom: [A-Za-z0-9_-]+ sent a message \(thread [0-9]+\)|upload: [A-Za-z0-9_-]+ sent [a-z]+(-[0-9]{4})?:[A-Z][0-9]{2}[a-z] \(upload [0-9]+\))$'
+shape='^(intercom: [A-Za-z0-9_-]+ sent a message \(thread [0-9]+\)|upload: [A-Za-z0-9_-]+ sent [a-z]+(-[0-9]{4})?:[A-Z][0-9]{2}[a-z] \(upload [0-9]+\)|canary: [0-9]{1,12})$'
 
 log() { echo "intercom-wake-pull: $*" >&2; }
 
 pass() {
 	[[ -r $url_file ]] || { log "no admin URL file ($url_file)"; return 1; }
-	local admin last json
+	local admin last json error kind
 	admin=$(head -n1 "$url_file" | tr -d '[:space:]')
 	[[ $admin =~ ^https?://[^/]+/admin/[0-9a-f]{64}$ ]] || { log "the admin URL file doesn't hold an admin page address"; return 1; }
 	mkdir -p "$state_dir"
@@ -34,6 +34,12 @@ pass() {
 	rows=$(printf '%s' "$json" | python3 -c 'import json, sys
 for r in json.load(sys.stdin):
     print(str(int(r["id"])) + "\t" + str(r["line"]).replace("\n", " "))') || { log "the portal's answer wasn't a list of wakes"; return 1; }
+	# Mark every canary in this response as fetched, even if an earlier wake blocks delivery.
+	while IFS=$'\t' read -r id line; do
+		if [[ $id =~ ^[0-9]+$ && $line =~ ^canary:\ ([0-9]{1,12})$ ]]; then
+			printf '%s\n' "${BASH_REMATCH[1]}" >"$state_dir/canary-fetched"
+		fi
+	done <<<"$rows"
 	while IFS=$'\t' read -r id line; do
 		[[ $id =~ ^[0-9]+$ ]] || continue
 		if [[ ! $line =~ $shape ]]; then
@@ -41,25 +47,31 @@ for r in json.load(sys.stdin):
 			echo "$id" >"$last_file"
 			continue
 		fi
-		if "$here/intercom-wake.sh" "$line"; then
+		if error=$("$here/intercom-wake.sh" "$line" 2>&1); then
 			echo "$id" >"$last_file"
+			rm -f "$state_dir/wake-failures"
 		else
 			log "wake $id didn't go through; will try again"
-			stuck "$id"
+			kind=${line%%:*}
+			stuck "$id" "$kind" "$error"
 			return 1
 		fi
 	done <<<"$rows"
 }
 
-# A wake that keeps failing is said out loud once (to ALERT_TO, default solidcraft), after 30
-# minutes, so a broken path can't go quiet for days again.
+# Fourth consecutive failure alerts immediately, once per wake id. Failed alerts retry.
 stuck() {
-	local id=$1 since_file=$state_dir/wake-stuck-since told_file=$state_dir/wake-stuck-told since
-	if [[ $(cut -d' ' -f1 "$since_file" 2>/dev/null) != "$id" ]]; then echo "$id $(date +%s)" >"$since_file"; return; fi
-	since=$(cut -d' ' -f2 "$since_file")
-	(( $(date +%s) - since >= 1800 )) || return 0
+	local id=$1 kind=$2 error=$3 previous=0 count=0
+	local count_file=$state_dir/wake-failures told_file=$state_dir/wake-stuck-told
+	if [[ -r $count_file ]]; then read -r previous count <"$count_file" || true; fi
+	[[ $previous == "$id" && $count =~ ^[0-9]+$ ]] || count=0
+	count=$((count + 1))
+	printf '%s %s\n' "$id" "$count" >"$count_file"
+	(( count >= 4 )) || return 0
 	[[ $(cat "$told_file" 2>/dev/null) == "$id" ]] && return 0
-	"${FLEET:-$HOME/.local/bin/fleet}" say "${ALERT_TO:-solidcraft}" "fixtures wake puller: wake $id has failed for 30 minutes; volunteer uploads and portal chat messages aren't reaching the fixtures lead. Check: journalctl --user -u fixtures-wake-pull.service" && echo "$id" >"$told_file"
+	# intercom-wake.sh emits only fixed step errors and exit codes, never the line.
+	error=${error##*$'\n'}
+	"${FLEET:-$HOME/.local/bin/fleet}" say "${ALERT_TO:-solidcraft}" "fixtures wake puller: wake $id ($kind) failed $count consecutive times; last error: ${error:-delivery failed}. Check: journalctl --user -u fixtures-wake-pull.service" && echo "$id" >"$told_file"
 }
 
 if [[ ${1:-} == --once ]]; then

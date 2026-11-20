@@ -725,6 +725,25 @@ pub fn wake_add(c: &Connection, line: &str) -> Res<i64> {
     Ok(c.last_insert_rowid())
 }
 
+/// The newest canary's Unix time, from the same queue used by chat and uploads.
+pub fn canary_latest(c: &Connection) -> Res<Option<i64>> {
+    let line: Option<String> = c
+        .query_row(
+            "SELECT line FROM wakes WHERE line GLOB 'canary: [0-9]*' ORDER BY id DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(e)?;
+    line.map(|line| {
+        line.strip_prefix("canary: ")
+            .unwrap_or("")
+            .parse::<i64>()
+            .map_err(|_| "invalid stored canary time".to_string())
+    })
+    .transpose()
+}
+
 /// Wake lines after `after`, oldest first, at most `limit`: (id, line, created).
 pub fn wakes_after(c: &Connection, after: i64, limit: i64) -> Res<Vec<(i64, String, i64)>> {
     let mut s = c

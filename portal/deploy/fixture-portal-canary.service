@@ -1,0 +1,12 @@
+[Unit]
+Description=Create a fixture portal delivery canary
+
+[Service]
+Type=oneshot
+User=fixtures
+Group=fixtures
+EnvironmentFile=/etc/fixture-portal.env
+Environment=FH_DATA=/var/lib/fixture-portal
+WorkingDirectory=/opt/fixture-portal/portal
+ExecStart=/opt/fixture-portal/current/fixture-portal canary-wake
+UMask=0077
