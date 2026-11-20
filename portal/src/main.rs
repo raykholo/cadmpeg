@@ -66,6 +66,8 @@ const USAGE: &str = "usage: fixture-portal <command>
   pair-note-of ID TARGET  attach a submission as a note to another from the same person
   mark-test-pair ID       mark one of our own test pairs, so its card says it is not a submission
   requeue-large ID        give a pair the large-file worker stopped (time, memory, output, or tool limit) another run
+  consent UPLOAD cc0|private NOTE...
+                          record one recipe upload release; cc0 requires where and when they agreed
   verdict UPLOAD match|mismatch NOTE...
                           record a hand check (drawings, assemblies, CAM content) on a recipe upload; shown on the volunteer's page and logged
   previews                make previews for stored pairs that have none, from the thumbnail their file carries
@@ -848,6 +850,52 @@ async fn run() -> Result<(), String> {
                 .ok_or("give a target pair number")?;
             let note = pairs::pair_note_of(&mut conn, id, target)?;
             println!("pair {id} attached to {target} as note {note}");
+            Ok(())
+        }
+        "consent" => {
+            let id: i64 = args
+                .get(1)
+                .and_then(|s| s.parse().ok())
+                .ok_or("give an upload number")?;
+            let consent = match args.get(2).map(String::as_str) {
+                Some("cc0") => "cc0",
+                Some("private") => "private",
+                _ => return Err("say cc0 or private".into()),
+            };
+            let note = args.get(3..).map(|r| r.join(" ")).unwrap_or_default();
+            let note = note.trim();
+            if consent == "cc0" && (note.is_empty() || note.chars().count() > 500) {
+                return Err(
+                    "give a note of 1..500 characters saying where and when they agreed".into(),
+                );
+            }
+            let u = db::upload(&conn, id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("no upload #{id}"))?;
+            let (note, at) = if consent == "cc0" {
+                (Some(note), Some(db::now()))
+            } else {
+                (None, None)
+            };
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            tx.execute(
+                "UPDATE uploads SET consent=?1, consent_note=?2, consent_at=?3 WHERE id=?4",
+                rusqlite::params![consent, note, at, id],
+            )
+            .map_err(|e| e.to_string())?;
+            db::log_event(
+                &tx,
+                u.volunteer_id,
+                "consent",
+                &format!(
+                    "{} upload {id}: {consent}: {}",
+                    u.step,
+                    note.unwrap_or_default()
+                ),
+            )
+            .map_err(|e| e.to_string())?;
+            tx.commit().map_err(|e| e.to_string())?;
+            println!("upload #{id} ({}) marked {consent}", u.step);
             Ok(())
         }
         "verdict" => {
