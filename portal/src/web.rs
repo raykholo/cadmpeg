@@ -9,6 +9,7 @@ use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 mod bulk;
+mod scoreboard;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
@@ -612,6 +613,9 @@ fn routes(state: Arc<AppState>) -> Router {
         )
         .route("/api/bot/roster/match", post(bot_match))
         .route("/healthz", get(healthz))
+        .route("/scoreboard", get(scoreboard::index))
+        .route("/scoreboard/", get(scoreboard::index))
+        .route("/scoreboard/{*path}", get(scoreboard::file))
         .route("/booklet.pdf", get(booklet_pdf))
         .route("/cam-recipes.json", get(bulk::recipes))
         .route("/agents.txt", get(bulk::guide))
@@ -6758,6 +6762,142 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn scoreboard_get(st: &Arc<AppState>, path: &str) -> Response {
+        use tower::ServiceExt;
+        router(st.clone())
+            .oneshot(
+                axum::http::Request::get(path)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn scoreboard_serves_only_public_assets_without_auth() {
+        let st = pair_state();
+        let dir = st.data_dir.join("scoreboard");
+        std::fs::create_dir_all(dir.join("assets")).unwrap();
+        for (file, content, mime) in [
+            (
+                "index.html",
+                "<html>Fixture history</html>",
+                "text/html; charset=utf-8",
+            ),
+            ("assets/chart.png", "png bytes", "image/png"),
+            ("assets/counts.json", "{\"total\":42}", "application/json"),
+            (
+                "assets/style.css",
+                "body { color: green; }",
+                "text/css; charset=utf-8",
+            ),
+        ] {
+            std::fs::write(dir.join(file), content).unwrap();
+            let mut paths = vec![format!("/scoreboard/{file}")];
+            if file == "index.html" {
+                paths.extend(["/scoreboard".into(), "/scoreboard/".into()]);
+            }
+            for path in paths {
+                let response = scoreboard_get(&st, &path).await;
+                assert_eq!(response.status(), StatusCode::OK, "{path}");
+                assert_eq!(response.headers()[header::CONTENT_TYPE], mime);
+                assert_eq!(
+                    response.headers()[header::CACHE_CONTROL],
+                    "public, max-age=300"
+                );
+                assert!(!response.headers().contains_key(header::SET_COOKIE));
+                assert_eq!(
+                    axum::body::to_bytes(response.into_body(), 1024)
+                        .await
+                        .unwrap(),
+                    content
+                );
+            }
+        }
+        std::fs::write(dir.join("private.txt"), "not an allowed extension").unwrap();
+        std::fs::write(dir.join("script.js"), "not an allowed extension").unwrap();
+        std::fs::write(st.data_dir.join("private.html"), "private data").unwrap();
+        std::fs::create_dir(dir.join("directory.html")).unwrap();
+        for path in [
+            "/scoreboard/../private.html",
+            "/scoreboard/%2e%2e/private.html",
+            "/scoreboard/assets/%2e%2e/%2e%2e/private.html",
+            "/scoreboard/%2fetc/passwd.html",
+            "/scoreboard/..%5cprivate.html",
+            "/scoreboard/private.txt",
+            "/scoreboard/script.js",
+            "/scoreboard/assets",
+            "/scoreboard/directory.html",
+            "/scoreboard/missing.json",
+            "/private.html",
+            "/data/private.html",
+        ] {
+            assert_eq!(
+                scoreboard_get(&st, path).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        let request = axum::http::Request::post("/scoreboard/index.html")
+            .body(axum::body::Body::from("overwrite"))
+            .unwrap();
+        use tower::ServiceExt;
+        assert_eq!(
+            router(st.clone()).oneshot(request).await.unwrap().status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("index.html")).unwrap(),
+            "<html>Fixture history</html>"
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn scoreboard_is_404_until_published() {
+        let st = pair_state();
+        for path in ["/scoreboard", "/scoreboard/", "/scoreboard/index.html"] {
+            assert_eq!(
+                scoreboard_get(&st, path).await.status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        std::fs::create_dir(st.data_dir.join("scoreboard")).unwrap();
+        assert_eq!(
+            scoreboard_get(&st, "/scoreboard").await.status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn scoreboard_refuses_symlinks_escaping_publication_directory() {
+        use std::os::unix::fs::symlink;
+        let st = pair_state();
+        let dir = st.data_dir.join("scoreboard");
+        let private = st.data_dir.join("private");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(&private).unwrap();
+        std::fs::write(private.join("index.html"), "private data").unwrap();
+        symlink(private.join("index.html"), dir.join("leak.html")).unwrap();
+        symlink(&private, dir.join("leak")).unwrap();
+        for path in ["/scoreboard/leak.html", "/scoreboard/leak/index.html"] {
+            assert_eq!(
+                scoreboard_get(&st, path).await.status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        symlink(&private, &dir).unwrap();
+        assert_eq!(
+            scoreboard_get(&st, "/scoreboard").await.status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
 
     async fn chunk_post(
         st: &Arc<AppState>,

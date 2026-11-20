@@ -11,7 +11,8 @@ const BASE = `https://${PROGRESS_HOST}`;
 // A GET or HEAD for a page on the wrong host: where it belongs now, or null to serve it here.
 function moved(u, method) {
   if (method !== "GET" && method !== "HEAD") return null;
-  if (u.hostname === PROGRESS_HOST && ["/", "/tracker"].includes(u.pathname)) return null;
+  if (u.hostname === PROGRESS_HOST &&
+      (["/", "/tracker", "/scoreboard"].includes(u.pathname) || u.pathname.startsWith("/scoreboard/"))) return null;
   const progress = u.pathname.startsWith("/s/");
   if (u.pathname.startsWith("/api/")) return null;
   const want = progress ? PROGRESS_HOST : PORTAL_HOST;
