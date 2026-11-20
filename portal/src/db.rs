@@ -448,6 +448,24 @@ pub fn open(path: &Path) -> Res<Connection> {
         c.execute_batch("ALTER TABLE uploads ADD COLUMN rev INTEGER")
             .map_err(e)?;
     }
+    // Per-file release consent defaults to private, including existing uploads.
+    for (col, def) in [
+        (
+            "consent",
+            "TEXT NOT NULL DEFAULT 'private' CHECK(consent IN ('private','cc0'))",
+        ),
+        ("consent_note", "TEXT"),
+        ("consent_at", "INTEGER"),
+    ] {
+        let has: bool = c
+            .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name=?1")
+            .and_then(|mut s| s.exists([col]))
+            .map_err(e)?;
+        if !has {
+            c.execute_batch(&format!("ALTER TABLE uploads ADD COLUMN {col} {def}"))
+                .map_err(e)?;
+        }
+    }
     // Added later: volunteer flags and Discord identifiers.
     for (col, def) in [
         ("trusted", "INTEGER NOT NULL DEFAULT 0"),
@@ -876,10 +894,13 @@ pub struct Upload {
     /// The revision of the step's recipe it was made from (empty only until the start-up
     /// backfill has run).
     pub rev: Option<u32>,
+    pub consent: String,
+    pub consent_note: Option<String>,
+    pub consent_at: Option<i64>,
 }
 
 const UP_COLS: &str =
-    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet, app_version, rev";
+    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet, app_version, rev, consent, consent_note, consent_at";
 
 fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
     Ok(Upload {
@@ -898,6 +919,9 @@ fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
         booklet: r.get(12)?,
         app_version: r.get(13)?,
         rev: r.get(14)?,
+        consent: r.get(15)?,
+        consent_note: r.get(16)?,
+        consent_at: r.get(17)?,
     })
 }
 

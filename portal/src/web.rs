@@ -3484,6 +3484,9 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, content: &Cont
         esc(&u.original_name),
         ago(u.created)
     );
+    if u.consent == "cc0" {
+        h.push_str(r#"<br><small class="muted">CC0: you released this file publicly</small>"#);
+    }
     if !o.notes.is_empty() {
         h.push_str("<ul>");
         for n in &o.notes {
@@ -5516,11 +5519,12 @@ setInterval(function(){{if(document.hidden)return;fetch(location.href,{{cache:"n
             .unwrap_or("?");
         let o: Option<Outcome> = serde_json::from_str(&u.outcome).ok();
         body.push_str(&format!(
-            r#"<tr><td>{}</td><td>{}</td><td><a href="{}">{}</a>{}</td><td>{}{}</td><td>{}</td></tr>"#,
+            r#"<tr><td>{}</td><td>{}</td><td><a href="{}">{}</a>{}{}</td><td>{}{}</td><td>{}</td></tr>"#,
             ago(u.created),
             esc(h),
             aurl(&st, &format!("/file/{}", u.id)),
             esc(&u.step),
+            upload_consent_label(u),
             export_links(&st, u),
             esc(&u.verdict),
             if u.kept { " (kept)" } else { "" },
@@ -5986,9 +5990,10 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
             esc(&s.key()),
             p.of(s),
             u.map(|u| format!(
-                r#"<a href="{}">{}</a>{}{} · {}"#,
+                r#"<a href="{}">{}</a>{}{}{} · {}"#,
                 aurl(&st, &format!("/file/{}", u.id)),
                 esc(&u.verdict),
+                upload_consent_label(u),
                 export_links(&st, u),
                 if n_versions > 1 {
                     format!(" (v{n_versions})")
@@ -6484,6 +6489,7 @@ pub fn dataset(
             let rev = Step::parse(&u.step).map(|s| made_rev(content, &s, &u));
             out.push(serde_json::json!({
                 "upload": u.id,
+                "consent": u.consent,
                 "volunteer": v.handle,
                 "step": u.step,
                 "path": data_dir.join(&u.stored_path),
@@ -6627,6 +6633,14 @@ fn exports_of(st: &AppState, stored_path: &str) -> Vec<&'static str> {
         .into_iter()
         .filter(|e| ext_of(stored_path) != *e && stored.with_extension(e).is_file())
         .collect()
+}
+
+fn upload_consent_label(u: &Upload) -> &'static str {
+    if u.consent == "cc0" {
+        " · <small>CC0</small>"
+    } else {
+        ""
+    }
 }
 
 /// Links to a recipe upload's exports, for the admin tables.
@@ -14977,6 +14991,45 @@ mod tests {
             rev: 1,
         };
         assert!(db::insert_upload(c, &u).is_ok());
+    }
+
+    #[tokio::test]
+    async fn upload_consent_label_and_dataset_follow_the_individual_file() {
+        let st = bot_state(None);
+        let v = bot_volunteer(&st, "releaser", None, "inventor-2025");
+        {
+            let c = st.conn().unwrap();
+            fake_upload(&c, v.id, "inventor-2025:P01a");
+            fake_upload(&c, v.id, "inventor-2025:P01b");
+            c.execute("UPDATE uploads SET outcome=?1", [r#"{"verdict":"match","summary":"Matches","notes":[],"measured":null,"internal":""}"#]).unwrap();
+        }
+        let label = "CC0: you released this file publicly";
+        for consent in ["private", "cc0", "private"] {
+            st.conn()
+                .unwrap()
+                .execute("UPDATE uploads SET consent=?1 WHERE id=1", [consent])
+                .unwrap();
+            for (step, released) in [("P01a", consent == "cc0"), ("P01b", false)] {
+                let response = vol_step(
+                    State(st.clone()),
+                    Path((v.token.clone(), format!("inventor-2025:{step}"))),
+                )
+                .await
+                .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                let html = String::from_utf8(bytes.to_vec()).unwrap();
+                assert_eq!(html.contains(label), released, "{step} {consent}");
+            }
+            let c = st.conn().unwrap();
+            let rows = dataset(&c, &st.content(), &st.data_dir, Some(v.id)).unwrap();
+            assert_eq!(rows[0]["consent"], consent);
+            assert_eq!(rows[1]["consent"], "private");
+            let u = db::upload(&c, 1).unwrap().unwrap();
+            assert_eq!(upload_consent_label(&u).contains("CC0"), consent == "cc0");
+        }
     }
 
     #[test]
