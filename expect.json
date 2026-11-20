@@ -5497,6 +5497,12 @@
     "booklet": "1.27",
     "kind": "added",
     "what": "f: the bend relief shape alone, on the two-edge flange."
+   },
+   {
+    "rev": 5,
+    "booklet": "1.59",
+    "kind": "wording",
+    "what": "SolidWorks: the corner relief is its own Corner Relief feature (2 Bend Corner)."
    }
   ],
   "A01": [

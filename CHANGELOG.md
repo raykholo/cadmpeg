@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.59 — 2026-11-20
+- SolidWorks wording, same geometry: the S03 corner relief is its own Corner Relief feature (Sheet Metal → Corners, 2 Bend Corner: a Circular, b Rectangular, c Tear, size 4, d 5), not a setting inside the Edge Flange, which has none for a corner where two walls meet. S03 is r5.
+
 ## v1.58 — 2026-11-20
 - SolidWorks wording, same geometry: A08 and A09 each have their own steps (A09 is Save As A09a with a Display State View1 hiding P02a, not "Save As A08a"), the row says Display State, and the assemblies introduction no longer tells SolidWorks users that "Inventor grounds the first part".
 
