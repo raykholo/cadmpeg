@@ -48,7 +48,7 @@ fn canary_commands_record_and_report_the_latest_wake() {
 #[test]
 fn cam_public_guidance_and_batch_wake_validators_agree() {
     let data: serde_json::Value =
-        serde_json::from_str(include_str!("../../cam-recipes.json")).unwrap();
+        serde_json::from_str(include_str!("../cam-recipes.json")).unwrap();
     let naming = data["naming"].as_str().unwrap();
     assert!(include_str!("../agents.txt").contains(naming));
     let html = include_str!("../../recipes.html")

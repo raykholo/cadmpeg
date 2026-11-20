@@ -16,7 +16,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
 pub(super) async fn recipes() -> Response {
     (
         [(header::CONTENT_TYPE, "application/json")],
-        include_str!("../../../cam-recipes.json"),
+        include_str!("../../cam-recipes.json"),
     )
         .into_response()
 }
