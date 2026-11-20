@@ -41,8 +41,12 @@ def run(mode, binary, refs, smoke, results):
     files = sorted(p for p in refs.iterdir() if p.is_file() and p.suffix.lower() in
                    (".f3d", ".ipt", ".sldprt", ".step", ".stp"))
     extensions = {p.suffix.lower() for p in files}
-    if not {".f3d", ".ipt", ".sldprt"} <= extensions or not extensions & {".step", ".stp"}:
-        raise ValueError("refs must contain .f3d, .ipt, .sldprt and our own .step reference")
+    # Our own STEP reference and at least one native part are required. A native format with no
+    # public (CC0) reference yet is listed as unchecked, beside the baseline and in the result.
+    natives = {".f3d", ".ipt", ".sldprt"}
+    if not extensions & natives or not extensions & {".step", ".stp"}:
+        raise ValueError("refs must contain our own .step reference and at least one .f3d, .ipt or .sldprt")
+    unchecked = sorted(n[1:] for n in natives - extensions)
     baseline_path = smoke / "baseline.json"
     baseline = json.loads(baseline_path.read_text()) if mode != "write" else {}
     if mode != "write" and not baseline:
@@ -96,10 +100,13 @@ def run(mode, binary, refs, smoke, results):
         temporary = baseline_path.with_suffix(".json.new")
         temporary.write_text(json.dumps(measured, indent=2, sort_keys=True) + "\n")
         temporary.replace(baseline_path)
+        (smoke / "unchecked.json").write_text(json.dumps(unchecked) + "\n")
     else:
         bad = differences(baseline, measured)
         if bad:
             raise ValueError("; ".join(bad[:8]))
+    if unchecked:
+        print(f"unchecked until CC0 references exist: {', '.join(unchecked)}")
 
 
 if __name__ == "__main__":

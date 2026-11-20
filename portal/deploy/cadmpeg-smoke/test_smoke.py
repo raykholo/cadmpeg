@@ -110,7 +110,14 @@ else: print('{}')
 
     def test_empty_baseline_and_missing_refs_refused(self):
         self.assertNotEqual(self.update(self.candidate()).returncode, 0)
+        # A native format without a reference yet is recorded as unchecked, not refused.
         (self.refs / "own.ipt").unlink()
+        self.assertEqual(self.update(self.candidate(), write=True).returncode, 0)
+        self.assertEqual(json.loads((self.smoke / "unchecked.json").read_text()), ["ipt"])
+        # Our own STEP reference, and at least one native part, are still required.
+        for p in self.refs.iterdir():
+            if p.suffix.lower() in (".f3d", ".sldprt"):
+                p.unlink()
         self.assertNotEqual(self.update(self.candidate(), write=True).returncode, 0)
 
     def test_install_backup_note_and_recheck(self):

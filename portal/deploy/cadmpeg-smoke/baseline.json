@@ -1,1 +1,1742 @@
-{}
+{
+  "01-box.step": {
+    "commands": {
+      "intake-inspect": {
+        "exit": 0,
+        "summary": {
+          "container_kind": "iso-10303-21-clear-text",
+          "entries": [
+            {
+              "attributes": {},
+              "kind": "none",
+              "name": "HEADER",
+              "role": "metadata",
+              "size": {
+                "kind": "unreported"
+              }
+            },
+            {
+              "attributes": {
+                "entity_count": "126",
+                "unknown_entities": "APPLICATION_PROTOCOL_DEFINITION:1,PRODUCT_RELATED_PRODUCT_CATEGORY:1"
+              },
+              "kind": "none",
+              "name": "DATA[0]",
+              "role": "entity-records",
+              "size": {
+                "kind": "unreported"
+              }
+            }
+          ],
+          "identity": {
+            "dialects": {
+              "extra": [],
+              "primary": {
+                "admission": {
+                  "kind": "admitted"
+                },
+                "declared": {
+                  "file_schema_identifier": "AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }",
+                  "implementation_level": "2;1",
+                  "long_form_arcs": " 1 0 10303 442 1 1 4 "
+                },
+                "dialect": "step:ap242-e1"
+              }
+            },
+            "kind": "classified"
+          },
+          "losses": [
+            {
+              "code": {
+                "kind": "namespaced",
+                "value": {
+                  "code": "decode.opaque-record-preserved",
+                  "kind": "record_not_typed",
+                  "namespace": "step"
+                }
+              },
+              "count": 1,
+              "message": "preserved 1 APPLICATION_PROTOCOL_DEFINITION instance(s) as named opaque STEP records",
+              "provenance": {
+                "format": "step",
+                "offset": 302,
+                "tag": "APPLICATION_PROTOCOL_DEFINITION"
+              },
+              "severity": "warning"
+            },
+            {
+              "code": {
+                "kind": "namespaced",
+                "value": {
+                  "code": "decode.opaque-record-preserved",
+                  "kind": "record_not_typed",
+                  "namespace": "step"
+                }
+              },
+              "count": 1,
+              "message": "preserved 1 PRODUCT_RELATED_PRODUCT_CATEGORY instance(s) as named opaque STEP records",
+              "provenance": {
+                "format": "step",
+                "offset": 4911,
+                "tag": "PRODUCT_RELATED_PRODUCT_CATEGORY"
+              },
+              "severity": "warning"
+            }
+          ],
+          "notes": [
+            "schema AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF { 1 0 10303 442 1 1 4 }; dialect step:ap242-e1"
+          ]
+        }
+      },
+      "version": {
+        "exit": 0
+      },
+      "worker-check": {
+        "exit": 0
+      },
+      "worker-preview": {
+        "exit": 0
+      },
+      "worker-step-convert": {
+        "exit": 0
+      }
+    },
+    "sha256": "2e75a78d215e89fdc53c24729cfc3a2c3397bf9091530f58ade79f3e53c71651"
+  },
+  "box.f3d": {
+    "commands": {
+      "intake-inspect": {
+        "exit": 0,
+        "summary": {
+          "container_kind": "zip",
+          "entries": [
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/ProteinAssets.BlobParts/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/Previews/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/OGS.BlobFolder/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/Images.BlobParts/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/FusionDesignSegmentType1/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/FusionBrowserSegmentType1/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/FusionACTSegmentType1/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/DesignConfigurationTable.BlobParts/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/Breps.BlobParts/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/OGS.BlobFolder/OGS/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/",
+              "role": "directory",
+              "size": {
+                "kind": "exact",
+                "size": 0
+              }
+            },
+            {
+              "attributes": {},
+              "expanded": 589,
+              "kind": "zstd",
+              "name": "Manifest.dat",
+              "role": "manifest",
+              "stored": 366
+            },
+            {
+              "attributes": {},
+              "expanded": 104,
+              "kind": "zstd",
+              "name": "Properties.dat",
+              "role": "properties",
+              "stored": 96
+            },
+            {
+              "attributes": {},
+              "expanded": 589,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/Manifest.dat",
+              "role": "manifest",
+              "stored": 335
+            },
+            {
+              "attributes": {},
+              "expanded": 77759,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/ProteinAssets.BlobParts/ProteinAsset.427a93c0-2dcd-4898-b6db-15ed0b388b64.protein",
+              "role": "protein-assets",
+              "stored": 72151
+            },
+            {
+              "attributes": {},
+              "expanded": 13631,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/Previews/small.png",
+              "role": "preview",
+              "stored": 13105
+            },
+            {
+              "attributes": {},
+              "expanded": 65923,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/Previews/big.png",
+              "role": "preview",
+              "stored": 61988
+            },
+            {
+              "attributes": {},
+              "expanded": 120877,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/FusionDesignSegmentType1/BulkStream.dat",
+              "role": "bulkstream",
+              "stored": 20581
+            },
+            {
+              "attributes": {},
+              "expanded": 40700,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/FusionDesignSegmentType1/MetaStream.dat",
+              "role": "metastream",
+              "stored": 12750
+            },
+            {
+              "attributes": {},
+              "expanded": 5762,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/FusionBrowserSegmentType1/BulkStream.dat",
+              "role": "bulkstream",
+              "stored": 892
+            },
+            {
+              "attributes": {},
+              "expanded": 5968,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/FusionBrowserSegmentType1/MetaStream.dat",
+              "role": "metastream",
+              "stored": 1685
+            },
+            {
+              "attributes": {},
+              "expanded": 4120,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/FusionACTSegmentType1/BulkStream.dat",
+              "role": "bulkstream",
+              "stored": 1340
+            },
+            {
+              "attributes": {},
+              "expanded": 2123,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/FusionACTSegmentType1/MetaStream.dat",
+              "role": "metastream",
+              "stored": 792
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/DesignConfigurationTable.BlobParts/DesignConfigurationTable.899e5765-d6b9-4d47-a8c7-6b76761279e5.dsgcfg",
+              "role": "design-config",
+              "size": {
+                "kind": "exact",
+                "size": 2
+              }
+            },
+            {
+              "attributes": {},
+              "kind": "stored",
+              "name": "FusionAssetName[Active]/DesignConfigurationTable.BlobParts/DesignConfigurationRule.48fcdbdc-4478-400b-8f4b-d4301abb4d9a.dsgcfgrule",
+              "role": "design-config",
+              "size": {
+                "kind": "exact",
+                "size": 2
+              }
+            },
+            {
+              "attributes": {
+                "acis_save_format_version": "23200",
+                "asm_entity_count": "15",
+                "asm_flags": "2",
+                "asm_magic": "ASM BinaryFile4",
+                "asm_record_count": "0",
+                "asm_width": "4",
+                "history_partition_offset": "none",
+                "product_family": "Autodesk Neutron",
+                "product_version": "ASM 232.5.0.65535 NT",
+                "resabs": "0.000001",
+                "resnor": "0.0000000001",
+                "save_date": "Wed Nov 18 00:29:14 2026",
+                "scale": "10",
+                "sha256": "37f7c91f42fd3284b3a9e3bf745eac3aaa0537751c1d44247a15257b21ee3784"
+              },
+              "expanded": 147807,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/Breps.BlobParts/BREP.364ff2a9-9168-44e8-8770-d78bf8f37944.smb",
+              "role": "brep-smb",
+              "stored": 23328
+            },
+            {
+              "attributes": {
+                "acis_save_format_version": "23200",
+                "asm_entity_count": "3",
+                "asm_flags": "3",
+                "asm_magic": "ASM BinaryFile4",
+                "asm_record_count": "0",
+                "asm_width": "4",
+                "history_partition_offset": "102398",
+                "product_family": "Autodesk Neutron",
+                "product_version": "ASM 232.5.0.65535 NT",
+                "resabs": "0.000001",
+                "resnor": "0.0000000001",
+                "save_date": "Wed Nov 18 00:29:14 2026",
+                "scale": "50",
+                "sha256": "3fb7c68decd266503d0f7283bcff3c0097540047b128da46b0dde041c9c1a0a8",
+                "solved_record_len": "102398"
+              },
+              "expanded": 187065,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/Breps.BlobParts/BREP.983b454f-60b5-4833-96b8-1b8e6ce55520.smbh",
+              "role": "brep-smbh",
+              "stored": 30480
+            },
+            {
+              "attributes": {},
+              "expanded": 205799,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/world",
+              "role": "ogs-cache",
+              "stored": 14907
+            },
+            {
+              "attributes": {},
+              "expanded": 15232,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/stream_mesh_000",
+              "role": "ogs-cache",
+              "stored": 5591
+            },
+            {
+              "attributes": {},
+              "expanded": 37356,
+              "kind": "zstd",
+              "name": "FusionAssetName[Active]/OGS.BlobFolder/OGS/DefaultScene/Fusion_mesh_000",
+              "role": "ogs-cache",
+              "stored": 12389
+            }
+          ],
+          "identity": {
+            "dialects": {
+              "extra": [
+                {
+                  "admission": {
+                    "kind": "admitted"
+                  },
+                  "declared": {
+                    "carrier": "FusionAssetName[Active]/Breps.BlobParts/BREP.364ff2a9-9168-44e8-8770-d78bf8f37944.smb",
+                    "reference_width": "4",
+                    "save_format_major": "232",
+                    "save_format_minor": "0"
+                  },
+                  "dialect": "acis:asm-binaryfile-4",
+                  "instance": "FusionAssetName[Active]/Breps.BlobParts/BREP.364ff2a9-9168-44e8-8770-d78bf8f37944.smb"
+                },
+                {
+                  "admission": {
+                    "kind": "admitted"
+                  },
+                  "declared": {
+                    "carrier": "FusionAssetName[Active]/Breps.BlobParts/BREP.983b454f-60b5-4833-96b8-1b8e6ce55520.smbh",
+                    "reference_width": "4",
+                    "save_format_major": "232",
+                    "save_format_minor": "0"
+                  },
+                  "dialect": "acis:asm-binaryfile-4",
+                  "instance": "FusionAssetName[Active]/Breps.BlobParts/BREP.983b454f-60b5-4833-96b8-1b8e6ce55520.smbh"
+                }
+              ],
+              "primary": {
+                "admission": {
+                  "kind": "admitted"
+                },
+                "declared": {
+                  "top_level_manifest_version": "3-2-0-0"
+                },
+                "dialect": "f3d:manifest-3-2-0-0"
+              }
+            },
+            "kind": "classified"
+          },
+          "losses": [],
+          "notes": [
+            "Design asset folder (from manifests): FusionAssetName[Active]",
+            "2 ASM BREP stream(s); Design body-to-blob bindings select model geometry",
+            "history-bearing BREP: FusionAssetName[Active]/Breps.BlobParts/BREP.983b454f-60b5-4833-96b8-1b8e6ce55520.smbh (187065 bytes uncompressed)",
+            "container-level inspection only; run `decode` to resolve Design body bindings and build each referenced BREP graph"
+          ]
+        }
+      },
+      "portal-check": {
+        "exit": 0
+      },
+      "portal-convert": {
+        "exit": 0
+      },
+      "version": {
+        "exit": 0
+      },
+      "worker-check": {
+        "exit": 0
+      },
+      "worker-convert": {
+        "exit": 0
+      },
+      "worker-preview": {
+        "exit": 0
+      }
+    },
+    "sha256": "1acf84a7b5ce60c651375044c42f63e5a728b065a52d9d39db69794795efa4ec"
+  },
+  "plate.sldprt": {
+    "commands": {
+      "intake-inspect": {
+        "exit": 0,
+        "summary": {
+          "container_kind": "sldprt-blocks",
+          "entries": [
+            {
+              "attributes": {
+                "family": "unqlite",
+                "offset": "309",
+                "sha256": "5f1b31d4f7792ed3ed171b03f749b0aad95aafe762b7647f8270462b14da7d3e",
+                "type_id": "0xecbe9468"
+              },
+              "expanded": 12288,
+              "kind": "deflate",
+              "name": "Contents/3DExperienceExchange2",
+              "role": "block",
+              "stored": 790
+            },
+            {
+              "attributes": {
+                "family": "sw-objects",
+                "offset": "1258",
+                "sha256": "6e6b0fe3db8dd6f23d868aaa7fbc6cd8386a24bf6447c3a8c80a2b34e4e78f40",
+                "type_id": "0x4cf39468"
+              },
+              "expanded": 1973,
+              "kind": "deflate",
+              "name": "Contents/CMgr",
+              "role": "block",
+              "stored": 777
+            },
+            {
+              "attributes": {
+                "family": "sw-objects",
+                "offset": "2177",
+                "sha256": "78c215617849b07badcfb765530d4da7771e6c31d1cb74b9930f995ff025b137",
+                "type_id": "0x442d1468"
+              },
+              "expanded": 137,
+              "kind": "deflate",
+              "name": "Contents/CMgrHdr2",
+              "role": "block",
+              "stored": 89
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "2412",
+                "sha256": "be190659d40a87652a4baed7dd86e3dcaa7bc6f32aa7ab9e4b007f109aadaf06",
+                "type_id": "0x446c1468"
+              },
+              "expanded": 12,
+              "kind": "deflate",
+              "name": "Contents/CnfgObjs",
+              "role": "block",
+              "stored": 11
+            },
+            {
+              "attributes": {
+                "family": "sw-objects",
+                "offset": "2470",
+                "sha256": "93c795a73108cda38d15095a5e08b277085096d45aa3cd9e43d2dc357aa735c0",
+                "type_id": "0x44b19468"
+              },
+              "expanded": 24938,
+              "kind": "deflate",
+              "name": "Contents/Config-0",
+              "role": "block",
+              "stored": 4193
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "6710",
+                "sha256": "70cd4a86fb76a0cddea9096b7df4f17bc4f66d56e66bcd326e1a107f175da552",
+                "type_id": "0xedbd9468"
+              },
+              "expanded": 1437,
+              "kind": "deflate",
+              "name": "Contents/Config-0-LWDATA",
+              "role": "block",
+              "stored": 482
+            },
+            {
+              "attributes": {
+                "family": "sw-objects",
+                "offset": "7345",
+                "sha256": "d4917336b280352be8ef07274af296cf9b16420fd73919fd4a91c977b0212ad8",
+                "type_id": "0xeced9468"
+              },
+              "expanded": 2325,
+              "kind": "deflate",
+              "name": "Contents/Config-0-ModelHeader",
+              "role": "block",
+              "stored": 794
+            },
+            {
+              "attributes": {
+                "family": "parasolid",
+                "offset": "8198",
+                "parasolid_description": ": TRANSMIT FILE (partition) created by modeller version 3401254",
+                "parasolid_schema": "SCH_3401254_34101_13006",
+                "sha256": "08225c051eeb5689c65b2f3ee8beba262039db406a2a91c9662eea898a0bfd34",
+                "type_id": "0xee709468"
+              },
+              "expanded": 3894,
+              "kind": "deflate",
+              "name": "Contents/Config-0-Partition",
+              "role": "block",
+              "stored": 3899
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "12154",
+                "sha256": "5bd31116137a6185245838bcd83c18c22bf6cd6de3254aa2fe8b4664e8c920e2",
+                "type_id": "0x953f1468"
+              },
+              "expanded": 15824,
+              "kind": "deflate",
+              "name": "Contents/Config-0-ResolvedFeatures",
+              "role": "block",
+              "stored": 3185
+            },
+            {
+              "attributes": {
+                "family": "sw-objects",
+                "offset": "15502",
+                "sha256": "5ae2d7c626274723097dff87bf05c337c820647819ee369885bfd22f07f1bf01",
+                "type_id": "0x43e01468"
+              },
+              "expanded": 137,
+              "kind": "deflate",
+              "name": "Contents/CusProps",
+              "role": "block",
+              "stored": 75
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "15624",
+                "sha256": "972e5f1e35ec0e787300084bcb1ab0b4430693e3790601e9e074822d302f9af3",
+                "type_id": "0x44bb9468"
+              },
+              "expanded": 3815,
+              "kind": "deflate",
+              "name": "Contents/Definition",
+              "role": "block",
+              "stored": 1205
+            },
+            {
+              "attributes": {
+                "family": "tessellation",
+                "offset": "16878",
+                "sha256": "5a6c022d8ad6c6fd3a4fb947656a27a77c3090fdc751ae12dcbacb11a2e89b24",
+                "type_id": "0x43741468"
+              },
+              "expanded": 12340,
+              "kind": "deflate",
+              "name": "Contents/DisplayLists",
+              "role": "block",
+              "stored": 2937
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "19866",
+                "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+                "type_id": "0x43359468"
+              },
+              "expanded": 4,
+              "kind": "deflate",
+              "name": "Contents/OleItems",
+              "role": "block",
+              "stored": 6
+            },
+            {
+              "attributes": {
+                "family": "unqlite",
+                "offset": "20018",
+                "sha256": "4ff24ffd5d93dc3d805ac2dd2a62ffd0db676ff7538975913105dbb4fc1baaf6",
+                "type_id": "0xeebb9468"
+              },
+              "expanded": 12288,
+              "kind": "deflate",
+              "name": "Contents/PMISemanticDataDB",
+              "role": "block",
+              "stored": 573
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "20647",
+                "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+                "type_id": "0x447d1468"
+              },
+              "expanded": 4,
+              "kind": "deflate",
+              "name": "Contents/eModelLic",
+              "role": "block",
+              "stored": 6
+            },
+            {
+              "attributes": {
+                "family": "sw-objects",
+                "offset": "20701",
+                "sha256": "d4917336b280352be8ef07274af296cf9b16420fd73919fd4a91c977b0212ad8",
+                "type_id": "0x22efe0b8"
+              },
+              "expanded": 2325,
+              "kind": "deflate",
+              "name": "Header2",
+              "role": "block",
+              "stored": 794
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "21532",
+                "sha256": "1e48dc2faf0e7bddcd8965b82dd49d71845228ae011bf5e02c1b690fe483fc93",
+                "type_id": "0x4c219468"
+              },
+              "expanded": 12,
+              "kind": "deflate",
+              "name": "ModelStamps",
+              "role": "block",
+              "stored": 12
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "21585",
+                "sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+                "type_id": "0x963e9468"
+              },
+              "expanded": 4,
+              "kind": "deflate",
+              "name": "OleItemInformation/OLE_Item_Data",
+              "role": "block",
+              "stored": 6
+            },
+            {
+              "attributes": {
+                "family": "bmp-thumbnail",
+                "offset": "21653",
+                "sha256": "d28fa7d43f4e01fe1fb964de7b93f8ab0877807dffa11da9f48e19bdda589e16",
+                "type_id": "0x7fffffdf"
+              },
+              "expanded": 20588,
+              "kind": "deflate",
+              "name": "Preview",
+              "role": "block",
+              "stored": 4181
+            },
+            {
+              "attributes": {
+                "family": "png-preview",
+                "offset": "25871",
+                "sha256": "d0fbb252b44a5899814f5dcabbe225e2b4ca9edb91a342f4f65826a6510f8db1",
+                "type_id": "0x4ca79468"
+              },
+              "expanded": 6663,
+              "kind": "deflate",
+              "name": "PreviewPNG",
+              "role": "block",
+              "stored": 3410
+            },
+            {
+              "attributes": {
+                "family": "sw-objects",
+                "offset": "29321",
+                "sha256": "72500dacbde7072cd00d6be64855c846a4dffb3585564cd70476ad02b700eec2",
+                "type_id": "0x95b31468"
+              },
+              "expanded": 471,
+              "kind": "deflate",
+              "name": "SwDocContentMgr/SwDocContentMgrInfo",
+              "role": "block",
+              "stored": 197
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "29583",
+                "sha256": "6a72803f75e66de637e758df3a72ae1e8185a5216ac7f23332d6dd63f8eed83e",
+                "type_id": "0x44621468"
+              },
+              "expanded": 342,
+              "kind": "deflate",
+              "name": "ThirdPty/Animator",
+              "role": "block",
+              "stored": 172
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "29802",
+                "sha256": "6fe33dbe7c73fe9371512c903cb9b5cf2536c4ba8882a00ffd632f70933d917b",
+                "type_id": "0xeae69468"
+              },
+              "expanded": 56,
+              "kind": "deflate",
+              "name": "ThirdPty/CMMotionLoadMapU",
+              "role": "block",
+              "stored": 51
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "30007",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "type_id": "0xeaa19468"
+              },
+              "expanded": 0,
+              "kind": "deflate",
+              "name": "ThirdPty/CM_MOTION_LOAD_1",
+              "role": "block",
+              "stored": 2
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "30064",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                "type_id": "0x43ec9468"
+              },
+              "expanded": 0,
+              "kind": "deflate",
+              "name": "ThirdPty/SWA_Schedules",
+              "role": "block",
+              "stored": 2
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "30118",
+                "sha256": "1f8dbe7337ddaad7b3f04c8a7c8745c64b4c73c1a56b184bf832eeb322e1ef5b",
+                "type_id": "0xed609468"
+              },
+              "expanded": 1565,
+              "kind": "deflate",
+              "name": "ThirdPtyStore/VisualStates",
+              "role": "block",
+              "stored": 493
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "30667",
+                "sha256": "a50ae48af011114c4a400111c09ca34e083c21db7e82a2f3e3c641c752b89f4d",
+                "type_id": "0x43e49468"
+              },
+              "expanded": 556,
+              "kind": "deflate",
+              "name": "[Content_Types].xml",
+              "role": "block",
+              "stored": 232
+            },
+            {
+              "attributes": {
+                "family": "unknown",
+                "offset": "30948",
+                "sha256": "09fb6800795ec158ed45138dfc46ba3e00375feb8f7c2947fd122e11a9368869",
+                "type_id": "0xeab19468"
+              },
+              "expanded": 6,
+              "kind": "deflate",
+              "name": "_DL_VERSION_16000/DLUpdateStamp",
+              "role": "block",
+              "stored": 5
+            },
+            {
+              "attributes": {
+                "family": "sw-objects",
+                "offset": "31014",
+                "sha256": "01db4991abd6d2174b7e0ad75354aaa652cd0aec18c60f1ae98f92db7eea2053",
+                "type_id": "0xeb259468"
+              },
+              "expanded": 1683,
+              "kind": "deflate",
+              "name": "_MO_VERSION_16000/Biography",
+              "role": "block",
+              "stored": 541
+            },
+            {
+              "attributes": {
+                "family": "sw-objects",
+                "offset": "31612",
+                "sha256": "4c17f032f96422e06dc8e5d4a0a3b949eef13c6ca831c8a6a9730601884ca425",
+                "type_id": "0xeaa59468"
+              },
+              "expanded": 101,
+              "kind": "deflate",
+              "name": "_MO_VERSION_16000/History",
+              "role": "block",
+              "stored": 70
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "31737",
+                "sha256": "8fae89749a8d95ff5996361cf8f7dedb7c74a374c6ed87285d3d8c9e5a48717b",
+                "type_id": "0x4cb39468"
+              },
+              "expanded": 597,
+              "kind": "deflate",
+              "name": "_rels/.rels",
+              "role": "block",
+              "stored": 234
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "32012",
+                "sha256": "74295bb0e2888c500a9e979eb21ea08e97fd1f1f597160d284be476d6f3144f6",
+                "type_id": "0x95621468"
+              },
+              "expanded": 699,
+              "kind": "deflate",
+              "name": "docProps/Config-0-Properties.xml",
+              "role": "block",
+              "stored": 331
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "32405",
+                "sha256": "93a6b7f15388400fe5d27283cfae3b0625db47d2ac559243955f6561eb3a4916",
+                "type_id": "0x95351468"
+              },
+              "expanded": 10647,
+              "kind": "deflate",
+              "name": "docProps/ISolidWorksInformation.xml",
+              "role": "block",
+              "stored": 1516
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "34085",
+                "sha256": "d4f8f737a68254a385bb281db7c44ec79d862e90b416d143ff8cdd941741ffec",
+                "type_id": "0x43e99468"
+              },
+              "expanded": 403,
+              "kind": "deflate",
+              "name": "docProps/OpenTime.xml",
+              "role": "block",
+              "stored": 211
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "34347",
+                "sha256": "d69d246f37c251bb4a300d89745e66fbb6c19a4f6a23cf3dcb1cec93c24f6f51",
+                "type_id": "0x42ed9468"
+              },
+              "expanded": 570,
+              "kind": "deflate",
+              "name": "docProps/app.xml",
+              "role": "block",
+              "stored": 327
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "34720",
+                "sha256": "4ed2b2d3d89d72b6252a54fc7945f5ee12dee1842a18712f750661867b387daa",
+                "type_id": "0x43f11468"
+              },
+              "expanded": 524,
+              "kind": "deflate",
+              "name": "docProps/core.xml",
+              "role": "block",
+              "stored": 285
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "35052",
+                "sha256": "9e1eb86e90840d66d6dba6cf3fb53bdecf1972e3b18342d874eb30aff80e64d5",
+                "type_id": "0x437c1468"
+              },
+              "expanded": 853,
+              "kind": "deflate",
+              "name": "docProps/custom.xml",
+              "role": "block",
+              "stored": 335
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "35436",
+                "sha256": "fe89fdb55f5db06b4fc817ebcec510051e3eb0677bfe24fd2402ce70ec1c33b5",
+                "type_id": "0x44aa1468"
+              },
+              "expanded": 742,
+              "kind": "deflate",
+              "name": "swXmlContents/Features",
+              "role": "block",
+              "stored": 380
+            },
+            {
+              "attributes": {
+                "family": "xml",
+                "offset": "35868",
+                "sha256": "98469808cde6c8c4b1dab73cb7e19a644971a0dc1e8945260f49858579d02237",
+                "type_id": "0x44671468"
+              },
+              "expanded": 1753,
+              "kind": "deflate",
+              "name": "swXmlContents/KeyWords",
+              "role": "block",
+              "stored": 603
+            },
+            {
+              "attributes": {
+                "offset": "36525",
+                "type_id": "0xecbe9468"
+              },
+              "kind": "none",
+              "name": "Contents/3DExperienceExchange2",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 790
+              }
+            },
+            {
+              "attributes": {
+                "offset": "36601",
+                "type_id": "0x4cf39468"
+              },
+              "kind": "none",
+              "name": "Contents/CMgr",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 777
+              }
+            },
+            {
+              "attributes": {
+                "offset": "36660",
+                "type_id": "0x442d1468"
+              },
+              "kind": "none",
+              "name": "Contents/CMgrHdr2",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 89
+              }
+            },
+            {
+              "attributes": {
+                "offset": "36723",
+                "type_id": "0x446c1468"
+              },
+              "kind": "none",
+              "name": "Contents/CnfgObjs",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 11
+              }
+            },
+            {
+              "attributes": {
+                "offset": "36786",
+                "type_id": "0x44b19468"
+              },
+              "kind": "none",
+              "name": "Contents/Config-0",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 4193
+              }
+            },
+            {
+              "attributes": {
+                "offset": "36849",
+                "type_id": "0xedbd9468"
+              },
+              "kind": "none",
+              "name": "Contents/Config-0-LWDATA",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 482
+              }
+            },
+            {
+              "attributes": {
+                "offset": "36919",
+                "type_id": "0xeced9468"
+              },
+              "kind": "none",
+              "name": "Contents/Config-0-ModelHeader",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 794
+              }
+            },
+            {
+              "attributes": {
+                "offset": "36994",
+                "type_id": "0xee709468"
+              },
+              "kind": "none",
+              "name": "Contents/Config-0-Partition",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 3899
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37067",
+                "type_id": "0x953f1468"
+              },
+              "kind": "none",
+              "name": "Contents/Config-0-ResolvedFeatures",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 3185
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37147",
+                "type_id": "0x43e01468"
+              },
+              "kind": "none",
+              "name": "Contents/CusProps",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 75
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37210",
+                "type_id": "0x44bb9468"
+              },
+              "kind": "none",
+              "name": "Contents/Definition",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 1205
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37275",
+                "type_id": "0x43741468"
+              },
+              "kind": "none",
+              "name": "Contents/DisplayLists",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 2937
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37342",
+                "type_id": "0x43359468"
+              },
+              "kind": "none",
+              "name": "Contents/OleItems",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 6
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37405",
+                "type_id": "0xeebb9468"
+              },
+              "kind": "none",
+              "name": "Contents/PMISemanticDataDB",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 573
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37477",
+                "type_id": "0x447d1468"
+              },
+              "kind": "none",
+              "name": "Contents/eModelLic",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 6
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37541",
+                "type_id": "0x22efe0b8"
+              },
+              "kind": "none",
+              "name": "Header2",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 794
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37594",
+                "type_id": "0x4c219468"
+              },
+              "kind": "none",
+              "name": "ModelStamps",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 12
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37651",
+                "type_id": "0x963e9468"
+              },
+              "kind": "none",
+              "name": "OleItemInformation/OLE_Item_Data",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 6
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37729",
+                "type_id": "0x7fffffdf"
+              },
+              "kind": "none",
+              "name": "Preview",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 4181
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37782",
+                "type_id": "0x4ca79468"
+              },
+              "kind": "none",
+              "name": "PreviewPNG",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 3410
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37838",
+                "type_id": "0x95b31468"
+              },
+              "kind": "none",
+              "name": "SwDocContentMgr/SwDocContentMgrInfo",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 197
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37919",
+                "type_id": "0x44621468"
+              },
+              "kind": "none",
+              "name": "ThirdPty/Animator",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 172
+              }
+            },
+            {
+              "attributes": {
+                "offset": "37982",
+                "type_id": "0xeae69468"
+              },
+              "kind": "none",
+              "name": "ThirdPty/CMMotionLoadMapU",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 51
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38053",
+                "type_id": "0xeaa19468"
+              },
+              "kind": "none",
+              "name": "ThirdPty/CM_MOTION_LOAD_1",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 2
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38124",
+                "type_id": "0x43ec9468"
+              },
+              "kind": "none",
+              "name": "ThirdPty/SWA_Schedules",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 2
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38192",
+                "type_id": "0xed609468"
+              },
+              "kind": "none",
+              "name": "ThirdPtyStore/VisualStates",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 493
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38264",
+                "type_id": "0x43e49468"
+              },
+              "kind": "none",
+              "name": "[Content_Types].xml",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 232
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38329",
+                "type_id": "0xeab19468"
+              },
+              "kind": "none",
+              "name": "_DL_VERSION_16000/DLUpdateStamp",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 5
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38406",
+                "type_id": "0xeb259468"
+              },
+              "kind": "none",
+              "name": "_MO_VERSION_16000/Biography",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 541
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38479",
+                "type_id": "0xeaa59468"
+              },
+              "kind": "none",
+              "name": "_MO_VERSION_16000/History",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 70
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38550",
+                "type_id": "0x4cb39468"
+              },
+              "kind": "none",
+              "name": "_rels/.rels",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 234
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38607",
+                "type_id": "0x95621468"
+              },
+              "kind": "none",
+              "name": "docProps/Config-0-Properties.xml",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 331
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38685",
+                "type_id": "0x95351468"
+              },
+              "kind": "none",
+              "name": "docProps/ISolidWorksInformation.xml",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 1516
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38766",
+                "type_id": "0x43e99468"
+              },
+              "kind": "none",
+              "name": "docProps/OpenTime.xml",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 211
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38833",
+                "type_id": "0x42ed9468"
+              },
+              "kind": "none",
+              "name": "docProps/app.xml",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 327
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38895",
+                "type_id": "0x43f11468"
+              },
+              "kind": "none",
+              "name": "docProps/core.xml",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 285
+              }
+            },
+            {
+              "attributes": {
+                "offset": "38958",
+                "type_id": "0x437c1468"
+              },
+              "kind": "none",
+              "name": "docProps/custom.xml",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 335
+              }
+            },
+            {
+              "attributes": {
+                "offset": "39023",
+                "type_id": "0x44aa1468"
+              },
+              "kind": "none",
+              "name": "swXmlContents/Features",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 380
+              }
+            },
+            {
+              "attributes": {
+                "offset": "39091",
+                "type_id": "0x44671468"
+              },
+              "kind": "none",
+              "name": "swXmlContents/KeyWords",
+              "role": "directory-entry",
+              "size": {
+                "kind": "payload_only",
+                "payload": 603
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "1188",
+                "offset": "20"
+              },
+              "kind": "none",
+              "name": "Preview",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 1188
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "1386",
+                "offset": "121"
+              },
+              "kind": "none",
+              "name": "Contents/DisplayLists",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 1386
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "1386",
+                "offset": "220"
+              },
+              "kind": "none",
+              "name": "Preview",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 1386
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "1287",
+                "offset": "1168"
+              },
+              "kind": "none",
+              "name": "PreviewPNG",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 1287
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "1287",
+                "offset": "2087"
+              },
+              "kind": "none",
+              "name": "swXmlContents/KeyWords",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 1287
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "792",
+                "offset": "2317"
+              },
+              "kind": "none",
+              "name": "Preview",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 792
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "792",
+                "offset": "7250"
+              },
+              "kind": "none",
+              "name": "Contents/Config-0-ResolvedFeatures",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 792
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "891",
+                "offset": "15408"
+              },
+              "kind": "none",
+              "name": "Contents/DisplayLists",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 891
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "1089",
+                "offset": "19926"
+              },
+              "kind": "none",
+              "name": "swXmlContents/KeyWords",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 1089
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "594",
+                "offset": "29910"
+              },
+              "kind": "none",
+              "name": "Preview",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 594
+              }
+            },
+            {
+              "attributes": {
+                "logical_len": "1089",
+                "offset": "33993"
+              },
+              "kind": "none",
+              "name": "Preview",
+              "role": "cache-cell",
+              "size": {
+                "kind": "payload_only",
+                "payload": 1089
+              }
+            }
+          ],
+          "identity": {
+            "dialects": {
+              "extra": [
+                {
+                  "admission": {
+                    "kind": "admitted"
+                  },
+                  "declared": {
+                    "carrier": "block@8198:Contents/Config-0-Partition+0",
+                    "schema": "SCH_3401254_34101_13006"
+                  },
+                  "dialect": "parasolid:format-13006",
+                  "instance": "block@8198:Contents/Config-0-Partition+0"
+                },
+                {
+                  "admission": {
+                    "kind": "admitted"
+                  },
+                  "declared": {
+                    "carrier": "block@8198:Contents/Config-0-Partition+3198",
+                    "schema": "SCH_3401254_34101_13006"
+                  },
+                  "dialect": "parasolid:format-13006",
+                  "instance": "block@8198:Contents/Config-0-Partition+3198"
+                }
+              ],
+              "primary": {
+                "admission": {
+                  "kind": "admitted"
+                },
+                "declared": {
+                  "sw_version": "16000"
+                },
+                "dialect": "sldprt:sw-version-12000-plus"
+              }
+            },
+            "kind": "classified"
+          },
+          "losses": [],
+          "notes": [
+            "outer version word: 0x00000004; 39 CRC-validated block(s), 39 tail-directory entry/entries, 11 cache-cell(s), 0 compound stream(s)",
+            "active Parasolid B-rep candidate: Contents/Config-0-Partition (6888 bytes, schema SCH_3401254_34101_13006)",
+            "Parasolid body streams supply the typed topology and analytic carriers used by decode"
+          ]
+        }
+      },
+      "solidworks-dump": {
+        "exit": 0
+      },
+      "solidworks-measure": {
+        "exit": 0,
+        "geometry": {
+          "bodies": 1,
+          "faces": 6,
+          "max": [
+            10.000000000000002,
+            15.0,
+            10.0
+          ],
+          "min": [
+            -9.999999999999998,
+            -15.0,
+            0.0
+          ],
+          "volume": 6000.0
+        }
+      },
+      "version": {
+        "exit": 0
+      },
+      "worker-check": {
+        "exit": 0
+      },
+      "worker-convert": {
+        "exit": 0
+      },
+      "worker-preview": {
+        "exit": 0
+      }
+    },
+    "sha256": "a0dac0ca43c6f83d12fb807a18b921a39e4d56ab343ace35f6cc95b69e10827a"
+  }
+}
