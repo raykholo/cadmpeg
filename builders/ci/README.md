@@ -1,0 +1,98 @@
+# Generated macro compile gates
+
+From the repository root, with Docker installed (Linux amd64 tool image; no host
+Java, .NET, LibreOffice, CAD applications, cargo, or Rust required):
+
+```sh
+export TMPDIR=/var/home/ray/builds/fixtures-lead/vbagate/tmp
+bash builders/ci/run.sh grammar
+bash builders/ci/run.sh libreoffice
+bash builders/ci/run.sh proof
+```
+
+`run.sh` builds/caches the pinned tool image. `BUILDERS_CI_CACHE` defaults to
+`$TMPDIR/fixture-compile-cache`; set it to reuse a different download/compiler
+cache. Input files are optional: `grammar.sh [macro.bas [rule.vb]]` and
+`libreoffice.sh [macro.bas]`. Paths must be visible in the container; the checkout,
+TMPDIR, and cache are mounted at their original absolute paths. The checkout is
+read-only. Each direct script is also a one-command gate on a machine with the
+pinned tools installed. All scratch files live beneath TMPDIR.
+
+CI adds a `builders` job beside the existing Rust and worker jobs. No builder job
+existed in the checked-in workflow. It runs all builder tests, then `proof.sh`:
+positive compilation and negative controls for both VBA gates, plus a Roslyn
+negative control. The checkout uses the existing workflow's event-SHA pattern.
+CI itself needs no Docker daemon inside its job container.
+
+## What is checked
+
+* `grammar.sh`: Rubberduck VBA lexer/parser, start rule through EOF, every lexer
+  and parser diagnostic fatal. Java implements the grammar's semantic predicate
+  helpers; only the C# `contextSuperClass` integration options are removed.
+  Rubberduck's editor grammar accepts some keywords as identifiers, so a parse
+  tree listener additionally rejects reserved declaration names (MS-VBAL 3.3.5.2).
+  Member names such as `stream.Type` remain legal. Roslyn then **compiles** the
+  entire Inventor rule, with its options/imports outside a stub class and the
+  iLogic body inside it. Only the three known `AddReference` directives are
+  consumed; unknown references fail. `ThisApplication` is Object; the unavailable
+  .NET Framework JSON serializer has a compile-only stub. Standard .NET/VB
+  names, syntax, types and all error diagnostics are checked. No rule is executed.
+* `libreoffice.sh`: starts an isolated `soffice --headless` over a private UNO
+  pipe, inserts the macro into a document Basic module with `Option VBASupport
+  1`, and invokes a newly appended inert function returning a random sentinel.
+  LibreOffice compiles the whole module before invoking this function. A missing
+  sentinel, UNO exception, crash or timeout fails; merely loading text cannot
+  pass. Neither `main` nor any CAD procedure is executed.
+
+The LibreOffice compile copy removes exported `Attribute` metadata and numeric
+line labels, replaces `As/Is SldWorks.*` types with Object (excluding strings and
+comments), and supplies an Object `Application` host stub. LO 7.4 otherwise
+misbinds mixed numeric/named labels and reports a duplicate label at `GoTo Fatal`.
+The VBA grammar gate parses the original numbered source without these changes.
+No statements, procedures or method calls are removed from the LO copy. This is a
+portability/compiler smoke test; it cannot certify SolidWorks/Inventor COM calls,
+CAD geometry or the actual proprietary VBA compiler.
+
+`proof.sh` first requires current files to pass. It restores both old `close`
+declarations/references in a temporary copy, requires **exit 1** from each gate,
+and checks the diagnostic (timeouts or missing tools cannot satisfy the proof).
+Malformed VBA and VB.NET controls additionally exercise syntax rejection at EOF.
+
+## Pins, downloads and licences
+
+* SDK image: `mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim` at
+  `sha256:8ab06772f296ed5f541350334f15d9e2ce84ad4b3ce70c90f2e43db2752c30f6`.
+  .NET SDK 8.0.408, Roslyn VB 4.11.0-3.24554.2 (`bc1c3011`), MIT. Roslyn is
+  referenced from the SDK, not NuGet; `NuGet.Config` clears package sources.
+* Rubberduck grammar commit `fae50adab188126a5e7d2a1cefc3328cc18af482`:
+  [lexer](https://github.com/rubberduck-vba/Rubberduck/blob/fae50adab188126a5e7d2a1cefc3328cc18af482/Rubberduck.Parsing/Grammar/VBALexer.g4),
+  [parser](https://github.com/rubberduck-vba/Rubberduck/blob/fae50adab188126a5e7d2a1cefc3328cc18af482/Rubberduck.Parsing/Grammar/VBAParser.g4).
+  Both headers explicitly say **GPL-3.0-or-later**. Downloaded to the tooling
+  cache; grammar and generated parser are not added to builders/dist or shipped
+  in volunteer macros. Checksums:
+  lexer `a0a024411354a5b45bd5d7a830f525bbc067682ec8374864bc8c4059632d04e1`;
+  parser `5b89ac87a044c48f512d1d56c8a669a463707341c3f0ecb77745c47af1231d25`.
+* [ANTLR 4.9.3](https://www.antlr.org/download/antlr-4.9.3-complete.jar), BSD-3-Clause,
+  SHA256 `afcd40946d3de4d81e28d7c88d467289e0587285d27adb172aecc5494a17df36`.
+  This version supports the upstream grammar's EOF statement rules; ANTLR 4.13.2
+  rejects their EOF-containing closure when generating the parser. Grammar rules
+  have not been weakened to accommodate a newer tool.
+* [Debian bookworm snapshot 2025-03-26T00:00:00Z](https://snapshot.debian.org/archive/debian/20250326T000000Z/):
+  OpenJDK `17.0.14+7-1~deb12u1` (GPL-2.0 with Classpath exception), Python
+  `3.11.2-1+b1` (PSF), `python3-uno` and `libreoffice-writer`
+  `4:7.4.7-1+deb12u7` (LibreOffice 7.4.7.2; MPL-2.0, including Apache-2.0 material;
+  individual bundled dependencies have their own licences), Node
+  `18.19.0+dfsg-6~deb12u2` (MIT). Debian's signed InRelease and package-index hashes
+  verify all .deb downloads and freeze transitive dependency versions. Only
+  metadata expiry is disabled for the historical snapshot; authentication stays
+  enabled. Package copyright files are installed under `/usr/share/doc/`.
+* [actions/cache v4.2.3](https://github.com/actions/cache/tree/5a3ec84eff668545956fd18022155c47e93e2684),
+  MIT, pinned to commit `5a3ec84eff668545956fd18022155c47e93e2684`.
+
+CI caches verified grammar/JAR downloads, compiled parser/Roslyn artifacts keyed
+by their inputs, and .deb archives. The runner caches the digest-pinned SDK
+image. Parser/compile scratch is discarded; every macro is parsed/compiled each
+run. Bootstrap installs pinned Debian Node before the JS cache action, then
+restores the remaining tool cache. A warm run avoids compiler generation and
+network package downloads. The 15-minute job timeout includes cold tool setup;
+the proof suite is bounded and normally takes about a minute plus setup/tests.

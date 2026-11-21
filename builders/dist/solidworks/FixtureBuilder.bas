@@ -406,7 +406,7 @@ Private Function CleanError(ByVal text As String) As String
 End Function
 
 Private Sub WriteUtf8(ByVal path As String, ByVal text As String)
-    Dim stream As Object, binary As Object
+    Dim stream As Object, binaryStream As Object
 410     Set stream = CreateObject("ADODB.Stream")
 411     stream.Type = 2
 412     stream.Charset = "utf-8"
@@ -415,12 +415,12 @@ Private Sub WriteUtf8(ByVal path As String, ByVal text As String)
 415     stream.Position = 0
 416     stream.Type = 1
 417     stream.Position = 3
-418     Set binary = CreateObject("ADODB.Stream")
-419     binary.Type = 1
-420     binary.Open
-421     stream.CopyTo binary
-422     binary.SaveToFile path, 2
-423     binary.Close
+418     Set binaryStream = CreateObject("ADODB.Stream")
+419     binaryStream.Type = 1
+420     binaryStream.Open
+421     stream.CopyTo binaryStream
+422     binaryStream.SaveToFile path, 2
+423     binaryStream.Close
 424     stream.Close
 End Sub
 
@@ -448,7 +448,7 @@ Private Function AssemblyDocument(ByVal model As Object) As SldWorks.AssemblyDoc
 448     Set AssemblyDocument = model
 End Function
 
-Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As Long)
+Private Sub Pick(ByVal entity As Object, ByVal appendSelection As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
     stepLabel = currentIdentity & ": CreateSelectData"
 454     Set data = doc.SelectionManager.CreateSelectData()
@@ -458,11 +458,11 @@ Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As 
 458     If TypeOf entity Is SldWorks.SketchSegment Then
 459         Set sketchSegment = entity
     stepLabel = currentIdentity & ": Select4"
-461         If Not sketchSegment.Select4(append, data) Then Err.Raise 5, , "Sketch segment selection failed"
+461         If Not sketchSegment.Select4(appendSelection, data) Then Err.Raise 5, , "Sketch segment selection failed"
     Else
 463         Set topology = entity
     stepLabel = currentIdentity & ": Select4"
-465         If Not topology.Select4(append, data) Then Err.Raise 5, , "Entity selection failed"
+465         If Not topology.Select4(appendSelection, data) Then Err.Raise 5, , "Entity selection failed"
     End If
 End Sub
 
@@ -698,13 +698,13 @@ Private Function PointDistance(ByVal a As Variant, ByVal b As Variant) As Double
 698     PointDistance = Sqr((a(0)-b(0))^2 + (a(1)-b(1))^2 + (a(2)-b(2))^2)
 End Function
 
-Private Sub HolePosition(ByVal face As Object, ByVal point As Variant, ByVal normal As Variant, ByVal append As Boolean)
+Private Sub HolePosition(ByVal face As Object, ByVal point As Variant, ByVal normal As Variant, ByVal appendSelection As Boolean)
     Dim closeFlag As Variant
     stepLabel = currentIdentity & ": GetClosestPointOn"
 704     closeFlag = face.GetClosestPointOn(point(0), point(1), point(2))
 705     If PointDistance(closeFlag, point) > 0.0000001 Then Err.Raise 5, , "Hole position is not on support face"
     stepLabel = currentIdentity & ": SelectByRay"
-707     If Not doc.Extension.SelectByRay(point(0)+normal(0)*0.000001, point(1)+normal(1)*0.000001, point(2)+normal(2)*0.000001, -normal(0), -normal(1), -normal(2), 0.0000001, 2, append, 0, 0) Then Err.Raise 5, , "Hole position selection failed"
+707     If Not doc.Extension.SelectByRay(point(0)+normal(0)*0.000001, point(1)+normal(1)*0.000001, point(2)+normal(2)*0.000001, -normal(0), -normal(1), -normal(2), 0.0000001, 2, appendSelection, 0, 0) Then Err.Raise 5, , "Hole position selection failed"
 End Sub
 
 Private Function DoubleValues(ByVal values As Variant) As Variant

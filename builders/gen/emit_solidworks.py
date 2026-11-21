@@ -1826,17 +1826,17 @@ def _vb_ops(ops, helpers):
 # VBA keywords and statements that the generated macro must never use as a variable,
 # parameter or procedure name ("Dim close" is a compile error in the VBA editor).
 VBA_RESERVED = frozenset(w.lower() for w in """AddressOf And Any AppActivate As Beep Boolean ByRef Byte ByVal
-Call Case CBool CByte CCur CDate CDbl CDec ChDir ChDrive CInt CLng CLngLng CLngPtr Close Const CSng CStr
+Access Append Binary Call Case CBool CByte CCur CDate CDbl CDec ChDir ChDrive CInt CLng CLngLng CLngPtr Close Const CSng CStr
 Currency CVar CVErr Date Debug Decimal Declare DefBool DefByte DefCur DefDate DefDbl DefDec DefInt DefLng
 DefLngLng DefLngPtr DefObj DefSng DefStr DefVar Dim Do Double Each Else ElseIf Empty End EndIf Enum Eqv Erase
 Error Event Exit False FileCopy For Friend Function Get Global GoSub GoTo If Imp Implements In Input Integer Is
 Kill LBound Len Let Lib Like Line Load Lock Long LongLong LongPtr Loop LSet Me Mid MkDir Mod Name New Next Not
-Nothing Null On Open Option Optional Or ParamArray Preserve Print Private Property Public Put RaiseEvent
-Randomize ReDim Rem Reset Resume Return RmDir RSet Seek Select SendKeys Set SetAttr Shell Single Spc Static
+Nothing Null On Open Option Optional Or Output ParamArray Preserve Print Private Property Public Put RaiseEvent
+Random Randomize ReDim Rem Reset Resume Return RmDir RSet Seek Select SendKeys Set SetAttr Shell Single Spc Static
 Step Stop String Sub Tab Then Time To True Type TypeOf UBound Unload Until Variant Wend While Width With
 WithEvents Write Xor""".split())
 # Lower-case generated names that collide with VBA words, and their safe spellings.
-VBA_RENAMES = {'close': 'closeFlag', 'name': 'itemName', 'step': 'stepLabel', 'width': 'widthValue',
+VBA_RENAMES = {'append': 'appendSelection', 'binary': 'binaryStream', 'close': 'closeFlag', 'name': 'itemName', 'step': 'stepLabel', 'width': 'widthValue',
                'shell': 'shellApp'}
 
 
@@ -1897,9 +1897,11 @@ def vba_reserved_identifiers(vb):
     for m in re.finditer(r'(?im)^\s*(?:\d+\s+)?(?:Set\s+)?(\w+)\s*=', code):
         if m.group(1).lower() in VBA_RESERVED and m.group(1).lower() not in ('set', 'let'):
             found.add(m.group(1))
-    for m in re.finditer(r'(?im)\bFor\s+(?:Each\s+)?(\w+)\b', code):
-        if m.group(1).lower() in VBA_RESERVED and m.group(1).lower() != 'each':
-            found.add(m.group(1))
+    # Loop variables only: `For i =` / `For Each x In` (not `Open ... For Append As #1`).
+    for m in re.finditer(r'(?im)\bFor\s+(?:Each\s+(\w+)\s+In\b|(\w+)\s*=)', code):
+        variable = m.group(1) or m.group(2)
+        if variable.lower() in VBA_RESERVED:
+            found.add(variable)
     return sorted(found)
 
 def emit(spec):
