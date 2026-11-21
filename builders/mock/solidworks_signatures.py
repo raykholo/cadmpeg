@@ -10,6 +10,10 @@ R=ByRef Double.
 Round 4 (sheet metal) entries were also checked against the member lists of the
 SolidWorks.Interop.sldworks 25.5.0 (SolidWorks 2017) and 32.1.0 (2024)
 assemblies; every round-4 member exists in both.
+Round 5 entries (base-flange feature data, variable fillet feature data, corner
+relief, equations, ModifyDefinition) were read from the same two interop
+assemblies (25.5.0 / 32.1.0; ICornerReliefFeatureData exists only in 32.1.0);
+the doc source of each is in builders/solidworks-api-audit.md, "Round 5".
 Property signatures include index arguments; puts append the assigned value.
 This table is intentionally independent of the emitter and mock implementations.
 """
@@ -29,7 +33,7 @@ METHODS = {
         'GetMathUtility': '', 'OpenDoc6': 'SIISLL', 'ActivateDoc3': 'SBIL', 'CloseDoc': 'S',
     },
     'IModelDoc2': {
-        'FirstFeature': '', 'ClearSelection2': 'B', 'AddDimension2': 'DDD',
+        'GetEquationMgr': '', 'FirstFeature': '', 'ClearSelection2': 'B', 'AddDimension2': 'DDD',
         'InsertFeatureShell': 'DB', 'InsertAxis2': 'B', 'FeatureByPositionReverse': 'I',
         'EditSketch': '', 'GraphicsRedraw2': '', 'GetConfigurationNames': '',
         'GetTitle': '', 'EditRebuild3': '',
@@ -71,7 +75,10 @@ METHODS = {
         'InsertSheetMetalHem2': 'IIBDDDDDOBIIBDDD',
     },
     'IFeature': {'GetTypeName2': '', 'GetNextFeature': '', 'Select2': 'BI',
-                 'GetDefinition': '', 'IsSuppressed2': 'IO'},
+                 'GetDefinition': '', 'IsSuppressed2': 'IO',
+                 # Round 5: IFeature.ModifyDefinition(Data, TopDoc, Component) -> Boolean;
+                 # IFeature.GetFirstDisplayDimension -> IDisplayDimension (an extrusion's depth).
+                 'ModifyDefinition': 'OOO', 'GetFirstDisplayDimension': ''},
     'IMate2': {},  # AddMate5 returns IMate2, not IFeature.
     'ISketch': {'GetSketchSegments': ''},  # In particular, there is NO ISketch.GetFeature.
     'ISketchLine': {'GetStartPoint2': '', 'GetEndPoint2': ''},
@@ -86,7 +93,21 @@ METHODS = {
     'IEntity': {'Select4': 'BO'},
     'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR'},
     'IEdgeFlangeFeatureData': {'AddEdges': 'OO'},
-    'ISheetMetalFeatureData': {'GetCustomBendAllowance': ''},
+    'ISheetMetalFeatureData': {'GetCustomBendAllowance': '', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
+    # Round 5. IBaseFlangeFeatureData.Initialize(UseMaterialSheetMetalParameters,
+    # OverrideDefaultBendAllowance, CustomBendAllowance, OverrideDefaultBendRelief,
+    # ReliefType, UseReliefRatio, ReliefRatio, ReliefWidth, ReliefDepth) (9), Void.
+    'IBaseFlangeFeatureData': {'Initialize': 'BBOBIBDDD'},
+    # ISimpleFilletFeatureData2.Initialize(FilletType) -> Boolean; GetFilletItemAtIndex(Index);
+    # SetRadius(FilletItem, Radius) is a Sub.
+    'ISimpleFilletFeatureData2': {'Initialize': 'I', 'GetFilletItemAtIndex': 'I', 'SetRadius': 'OD', 'GetRadius': 'O'},
+    # ICornerReliefFeatureData (2022+): Initialize(CornerType) -> Boolean;
+    # CollectAllCorners(ReliefType, ByRef Corners) -> swCornerReliefError_e;
+    # GetCornerAtIndex(CornerIndex, ByRef Corner) -> swCornerReliefError_e.
+    'ICornerReliefFeatureData': {'Initialize': 'I', 'CollectAllCorners': 'IO', 'GetCornerAtIndex': 'IO'},
+    # IEquationMgr.Add2(Index, Equation, Solve) -> index (-1 on failure).
+    'IEquationMgr': {'Add2': 'ISB', 'GetCount': '', 'EvaluateAll': ''},
+    'IChamferFeatureData2': {},
     'ICustomBendAllowance': {},
     'IFace2': {'GetClosestPointOn': 'DDD'},
     'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': ''},
@@ -102,27 +123,40 @@ PROPERTIES = {
     'ISketch': {'ModelToSketchTransform': ('', None)},
     'ISketchSegment': {'ConstructionGeometry': ('', 'B')},
     'IModelDocExtension': {'CustomPropertyManager': ('S', None)},
-    'ISelectData': {'Mark': ('', 'I')},
+    'ISelectData': {'Mark': ('', 'I')}, 'IFeature': {'Name': ('', None)},
     'IMathPoint': {'ArrayData': ('', 'A')}, 'IMathTransform': {'ArrayData': ('', 'A')},
-    'IDimension': {'SystemValue': ('', 'D')},
+    'IDimension': {'SystemValue': ('', 'D'), 'FullName': ('', None)},
     'IFace2': {'Normal': ('', None), 'MaterialPropertyValues': ('', 'A')},
     'IComponent2': {'Transform2': ('', 'O'), 'Visible': ('', 'I'), 'MaterialPropertyValues': ('', 'A')},
     'ISketchPoint': {'X': ('', 'D'), 'Y': ('', 'D')},
     'ICustomBendAllowance': {'Type': ('', 'I'), 'KFactor': ('', 'D')},
-    'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D')},
+    'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D'), 'BendAllowanceType': ('', 'I'),
+                               'KFactor': ('', 'D')},
+    'IBaseFlangeFeatureData': {'Thickness': ('', 'D'), 'ReverseThickness': ('', 'B'), 'BendRadius': ('', 'D'),
+                               'UseGaugeTable': ('', 'B')},
+    # Variable-radius fillet through ISimpleFilletFeatureData2 (Type is read-only; Initialize sets it).
+    'ISimpleFilletFeatureData2': {'Edges': ('', 'O'), 'DefaultRadius': ('', 'D'), 'FilletItemsCount': ('', None)},
+    # ISMCornerReliefData members (returned by CollectAllCorners / GetCornerAtIndex).
+    'ISMCornerReliefData': {'ReliefType': ('', 'I'), 'SlotLength': ('', 'D'), 'SlotWidth': ('', 'D'),
+                            'RatioToThickness': ('', 'B')},
+    'ICornerReliefFeatureData': {'CornerCount': ('', None)},
+    # Round 5: IEquationMgr.Value(Index) / .Equation(Index) are indexed reads.
+    'IEquationMgr': {'Value': ('I', None), 'Equation': ('I', None)},
     'IEdgeFlangeFeatureData': {name: ('', typ) for name, typ in (
         ('BendAngle', 'D'), ('OffsetType', 'I'), ('OffsetDistance', 'D'), ('OffsetDimType', 'I'),
         ('PositionType', 'I'), ('UsePositionOffset', 'B'), ('UseDefaultBendAllowance', 'B'),
         ('UseDefaultBendRadius', 'B'), ('BendRadius', 'D'), ('UseDefaultBendRelief', 'B'),
         ('AutoReliefType', 'I'), ('UseReliefRatio', 'B'), ('ReliefRatio', 'D'), ('ReliefWidth', 'D'),
-        ('ReliefDepth', 'D'))},
+        ('ReliefDepth', 'D'), ('GapDistance', 'D'))},
 }
 VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDoc'),
     ('IModelDoc2', 'ClearSelection2'), ('IModelDoc2', 'InsertFeatureShell'),
     ('IModelDoc2', 'EditSketch'), ('IModelDoc2', 'GraphicsRedraw2'),
     ('ISketchManager', 'InsertSketch'), ('ISketchManager', 'Insert3DSketch'),
     ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent'),
-    ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner')}
+    ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner'),
+    ('ISheetMetalFeatureData', 'ReleaseSelectionAccess'), ('IBaseFlangeFeatureData', 'Initialize'),
+    ('ISimpleFilletFeatureData2', 'SetRadius')}
 
 
 def validate_call(interface, member, args, access='method'):

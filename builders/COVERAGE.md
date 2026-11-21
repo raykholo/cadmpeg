@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 167 | 138 | 29 |
-| SolidWorks | 99 | 77 | 22 |
+| SolidWorks | 99 | 81 | 18 |
 | Fusion | 155 | 94 | 61 |
 | Solid Edge | 97 | 51 | 46 |
 
@@ -28,8 +28,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P05b | scripted | scripted | — | scripted |
 | P05c | scripted | scripted | — | scripted |
 | P05d | scripted | scripted | — | scripted |
-| P05e | scripted | not yet: chamfer reference-face orientation is not implemented | — | scripted |
-| P05f | scripted | not yet: chamfer reference-face orientation is not implemented | — | scripted |
+| P05e | scripted | scripted | — | scripted |
+| P05f | scripted | scripted | — | scripted |
 | P06a | scripted | scripted | — | scripted |
 | P06b | scripted | scripted | — | scripted |
 | P07a | scripted | scripted | — | scripted |
@@ -42,8 +42,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P10b | scripted | scripted | — | scripted |
 | P11a | scripted | scripted | — | scripted |
 | P11b | scripted | scripted | — | scripted |
-| P12a | scripted | not yet: app_specific parameter: native feature<path> adapter is not implemented | — | not yet: Solid Edge mapping not implemented for parameter; preserve requested expression history |
-| P12b | scripted | not yet: app_specific parameter: native feature<path> adapter is not implemented | — | not yet: Solid Edge mapping not implemented for parameter; preserve requested expression history |
+| P12a | scripted | scripted | — | not yet: Solid Edge mapping not implemented for parameter; preserve requested expression history |
+| P12b | scripted | scripted | — | not yet: Solid Edge mapping not implemented for parameter; preserve requested expression history |
 | P13a | scripted | scripted | — | scripted |
 | P13b | scripted | scripted | — | scripted |
 | P14a | scripted | scripted | — | not yet: Solid Edge mapping not implemented for sketch3d; preserve requested application semantics |
@@ -117,12 +117,12 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S02g | not yet: sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend posi… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: offset1, offset2, width_type |
 | S02h | not yet: sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and re… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief_depth |
 | S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (the documented members cover… | — | not yet: Sheet-metal flange option mapping is not implemented: bend_transition |
-| S03a | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03b | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03c | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03d | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03e | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
 | S04a | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
 | S04b | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
 | S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem double: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
@@ -130,7 +130,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem rolled: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
 | S04f | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
 | S04g | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S05a | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
 | S06a | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
 | S06b | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
 | S06c | not yet: sheetmetal flange overrides bend_relief_width: relational width/offset, alternative height datum/bend position and re… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |

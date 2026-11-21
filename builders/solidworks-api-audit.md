@@ -525,3 +525,143 @@ the requested five unittest modules passed: **65 tests, 18.942 seconds, OK**.
 This includes failure injection at recipe 3, first-recipe persistence, log-before-
 result ordering, continuation after failure/cleanup failure, revolve arity/types,
 axis marks, radians, and generated VBA lint/dispatch/handler checks.
+
+## Round 5 (base flange, variable fillet, Corner Relief, chamfer reference face, equations), builder 2026.11.22.2
+
+### What f15sim's round-4 run showed (SolidWorks 2026, revision 34.4.0, builder 2026.11.22.1)
+
+42 ok, 35 failed, 22 not scripted. The 35 failures were:
+
+- **25 sheet-metal recipes**: every one stopped at the same line,
+  `InsertSheetMetalBaseFlange2 returned no feature: Thickness(m)=0.002 ThickenDir=False Radius(m)=0.001 KFactor=0.44`,
+  with the closed rectangle sketch selected (`Select2` on the sketch feature succeeded).
+- **8 assemblies (A02 to A05)**: `AddMate5` succeeded but the builder treated its `Errors` value as a failure.
+  `swAddMateError_NoError` is **1** (read from the swconst 25.5.0 and 32.1.0 interop assemblies), not 0. Fixed before this round
+  (the mock's default is 1 and its table is the interop's); `test_solidworks_round5.MateSuccessTests` pins 1 as ok and 0 and 4 as
+  failures that name the value.
+- **2 variable fillets (P04d, P04e)**: both `FeatureFillet3` shapes returned nothing (`selected=1 mark0=0 mark1=1`; first call
+  options=33 with Empty arrays; the doc-example retry, options 195 with 0 arrays, also failed).
+
+### Method of this round, and what could not be checked
+
+The SolidWorks API Help pages (help.solidworks.com) are rendered by script: a plain fetch returns only the site navigation, so
+**no parameter table or example listing could be read while writing this round**. Every member name, signature and enum value
+below was read from the interop assemblies (`SolidWorks.Interop.sldworks` and `swconst`, 25.5.0 = SolidWorks 2017 and 32.1.0 =
+SolidWorks 2024, dumped with the reflection tool in the scratchpad). That fixes names, argument counts, types and enum values. It
+does **not** fix what a value *means* when the Help does not say; those places are marked "unverified" and the next field run is
+the test of them. Where this audit says "doc example shape" it is a reconstruction of the Help's "Create Sheet Metal Base
+Flange" example from memory, low confidence.
+
+### 1. Base flange
+
+`IFeatureManager.InsertSheetMetalBaseFlange2` (19 arguments, 2010+, obsolete in favour of `CreateDefinition(swFmBaseFlange)`),
+[Help](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertSheetMetalBaseFlange2.html).
+Round 4 passed `(t, ThickenDir, r, 0.01, 0.01, False, 0, 0, 0, allowance, False, Rectangular, t/2, t/2, 0.5, True, True, True, True)`.
+Suspects, from the interop's argument list and the semantics of a first feature:
+
+| Argument | Round 4 | Round 5 first call | Why |
+|---|---|---|---|
+| ExtrudeDist2 | 0.01 | 0 | a closed profile has one direction; a second distance with `DirToUse` one direction is contradictory |
+| DirToUse | 0 | 1 | `IBaseFlangeFeatureData.OffsetDirections` is a direction count (1 or 2); 0 is not a valid count. Unverified for the method |
+| UseDefaultRelief | False | True | with False the relief arguments must all be valid; True takes the sheet-metal default and is what the example does |
+| UseFeatScope / UseAutoSelect | True / True | False / False | the base flange is the first body; there is nothing to scope or auto-select, and the Help says that with UseAutoSelect False bodies are selected at mark 8 |
+| EndCondition1/2 | 0 | 0 (`swEndCondBlind`) | unchanged; `swEndConditions_e` Blind = 0 |
+
+The sketch is selected at mark 0 immediately before each attempt (selection cleared first) and the sketch has been closed by
+the recipe's sketch step, as the Help's example does.
+
+Fallback chain, each failure kept in the final error text:
+
+1. corrected call above (`SelectionSummary` logged);
+2. `baseflange-doc-example`: the example's shape: default bend allowance (`PCBA = Nothing`), `DirToUse = 0`, default relief,
+   ratio 0.5, Merge True, FeatScope and AutoSelect False. Because no allowance object is passed, the K-factor is then set on
+   the Sheet-Metal feature: `IFeature.GetDefinition` -> `ISheetMetalFeatureData` (`AccessSelections`, `BendAllowanceType =
+   swBendAllowanceKFactor (2)`, `KFactor`, `ReleaseSelectionAccess`) -> `IFeature.ModifyDefinition(Data, TopDoc, Component)`
+   (Boolean). A `ModifyDefinition` that returns False fails the recipe; it is not ignored (the expect.json check also reads the
+   K-factor back);
+3. `baseflange-featuredata`: `CreateDefinition(swFmBaseFlange = 34)` -> `IBaseFlangeFeatureData`:
+   `Initialize(UseMaterialSheetMetalParameters False, OverrideDefaultBendAllowance True, CustomBendAllowance, OverrideDefaultBendRelief False,
+   ReliefType Rectangular, UseReliefRatio True, ReliefRatio 0.5, ReliefWidth 0, ReliefDepth 0)`, then `Thickness`,
+   `ReverseThickness`, `BendRadius`, `UseGaugeTable = False`, the profile selected, `CreateFeature`. Member names and the nine
+   `Initialize` parameters are from the 32.1.0 interop. Confidence: names and types high, behaviour medium.
+
+The existing wrong-side check (measured extremes, one `EditUndo2` and a rebuild with ThickenDir reversed) wraps all three. The
+mock's `swEndConditions_e` validation of argument 9 (DirToUse) was removed: DirToUse is not an end condition.
+
+Confidence that attempt 1 fixes the field failure: **medium-low**. The corrections are reasoned, not documented; attempts 2 and 3
+exist because of that. What f15sim confirms: which attempt returned the feature (the `mitigations` field of the row names it).
+
+### 2. Variable fillet through feature data
+
+`FeatureManager.CreateDefinition(swFmFillet = 1)` -> `ISimpleFilletFeatureData2` (interop members: `Initialize(FilletType)`,
+`Edges`, `DefaultRadius`, `FilletItemsCount`, `GetFilletItemAtIndex(Index)`, `SetRadius(FilletItem, Radius)`); `Initialize(
+swFeatureFilletType_VariableRadius = 1)`; the edge set through `Edges`; **one `SetRadius` per fillet item**. The interop does not
+say what a fillet item is for a variable-radius fillet, so the code refuses to guess: it requires exactly two items, each of which
+answers `GetPoint` (a vertex) and matches one end vertex of the edge, and assigns that end's radius; anything else fails with the
+item count/type in the message. `IVariableFilletFeatureData` (the read-back interface of an existing feature) has `TransitionType`,
+`ISimpleFilletFeatureData2` has no transition member, so a `straight` transition cannot be set on this route and fails with that
+sentence (P04d/e use the default). Mitigation `fillet-variable-featuredata`; the error text of a recipe that still fails carries the
+first call, the doc-example retry and this route. Confidence: names high, the item-to-vertex assumption low (guarded).
+
+### 3. Tuesday's recipes (SolidWorks 2026)
+
+**S03a-f, S05a: two edge flanges with a Corner Relief.** Gated on revision >= 30 (SolidWorks 2022): `ICornerReliefFeatureData` is
+absent from the 25.5.0 interop and present in 32.1.0. Below 30 the row is `not_scripted` with "the Corner Relief feature
+(ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision N", before any document is created
+(Python `version_gate`, VBA `VersionGate`). Workflow:
+
+1. one edge-flange feature on both edges: one `InsertSketchForEdgeFlange` profile per edge, `AddEdges(edges, sketches)` with two
+   dispatch arrays, `GapDistance = corner_gap` (the multi-edge gap between adjacent flanges);
+2. `CreateDefinition(swFmCornerRelief = 120)` -> `ICornerReliefFeatureData`: `Initialize(swCornerReliefBendType_TwoBend = 0)`,
+   `CollectAllCorners(ReliefType, ByRef Corners)` returning `swCornerReliefError_e` (0 = none), each corner an `ISMCornerReliefData`,
+   `CreateFeature`.
+
+Relief type mapping, exact: round -> `swCornerCircularRelief` 0, square -> `swCornerSquareRelief` 1, tear -> `swCornerTearRelief` 3.
+**Unverified:** the relief size. `ISMCornerReliefData` has `SlotLength`, `SlotWidth`, `RatioToThickness`, `CenterOnBendLines`,
+`TangentToBend`, `AddFilletedCorners`, `CornerFilletDiameter`; none is documented as "diameter" or "side". The builder sets
+`RatioToThickness = False` and `SlotLength = SlotWidth = corner_relief_size` for round and square, nothing for tear, reads each corner
+back with `GetCornerAtIndex` and fails if the value did not stick, and writes an `option` line to the log saying so. Whether a
+4 mm relief really comes out 4 mm is for f15sim: compare S03a with S03d (size 5) in the flat pattern. S03f's `bend_relief round` goes
+to the edge flange's `AutoReliefType` (Obround) as before. S05a also checks the folded flat pattern as before.
+
+**P05e/f: chamfer by reference face.** `InsertFeatureChamfer(Options, swChamferAngleDistance, Width, Angle, 0, 0, 0, 0)` with the
+Flip option bit (`swFeatureChamferFlipDirection` 1) as in round 2. The Help does not say which face `Width` lands on, so it is
+**measured**: after the call the reference face's closest point to the old edge is `d1` away when the distance runs along it and
+`d1*tan(angle)` away otherwise (the removed volume is the same either way, so the volume check cannot tell). The recipe's `flip=false`
+wants the distance along `ref_face`, `flip=true` along the other face. A wrong orientation is deleted
+(`Select2` + `DeleteSelection2(0)`) and rebuilt once with the Flip bit toggled (mitigation `chamfer-ref-face-flip-retry`); a
+measurement matching neither fails. At 45 degrees the two are indistinguishable and the first result is kept.
+
+**P12a/b: driving parameter expressions.** `IModelDoc2.GetEquationMgr` -> `IEquationMgr.Add2(Index, Equation, Solve)` (index of the
+new equation, -1 on failure; `Index = GetCount()` appends). The parameter op adds a global variable `"plate_w" = 20.0mm`; the sketch's
+`width_expression` and the extrude's `distance_expression` add `"D1@Sketch1" = "plate_w"` and `"D1@Boss-Extrude1" = "plate_w"/2`.
+Dimension names come from `IDimension.FullName` (the extrude's depth through `IFeature.GetFirstDisplayDimension`), never from a
+guessed string. After the rebuild every driven dimension's `SystemValue` must equal the expression's value computed by the
+builder, else the recipe fails: P12a/b have equal values with or without the equation, so only this read-back proves the equation
+drives. Other `*_expression` keys, unknown names, units other than mm and anything but `+ - * / ( )` stay NotScripted with the
+reason.
+
+### Signatures recorded in `builders/mock/solidworks_signatures.py`
+
+`IFeature.ModifyDefinition` (OOO), `IFeature.GetFirstDisplayDimension`, `ISheetMetalFeatureData.AccessSelections` /
+`ReleaseSelectionAccess` and `BendAllowanceType` / `KFactor`, `IBaseFlangeFeatureData.Initialize` (9) and four properties,
+`ISimpleFilletFeatureData2` (`Initialize`, `GetFilletItemAtIndex`, `SetRadius`, `Edges`, `DefaultRadius`), `ICornerReliefFeatureData`
+(`Initialize`, `CollectAllCorners`, `GetCornerAtIndex`), `ISMCornerReliefData` (`ReliefType`, `SlotLength`, `SlotWidth`,
+`RatioToThickness`), `IEdgeFlangeFeatureData.GapDistance`, `IEquationMgr` (`Add2`, `GetCount`, `EvaluateAll`, indexed `Value` and
+`Equation`), `IModelDoc2.GetEquationMgr`, `IDimension.FullName`. Each is from the interop dumps above; the Help page for each is the
+2024 `.../sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.<Interface>~<Member>.html` page, not read this round.
+
+### New mitigations
+
+`baseflange-doc-example`, `baseflange-featuredata`, `fillet-variable-featuredata`, `chamfer-ref-face-flip-retry` (all logged on every
+revision, with `primary-failed` and `fallback-ok` counts).
+
+### What the next f15sim run will confirm
+
+1. Which base-flange attempt succeeds (S01 to S13 rows, `mitigations`), or the full three-part error.
+2. P04d/e: whether the feature-data route builds, or which of the item-count / not-a-vertex guards fired.
+3. S03a-f and S05a: the multi-edge flange and Corner Relief build, and whether `CollectAllCorners` finds the corner; the relief size
+   in the flat pattern (S03a vs S03d), the gap (S03a vs S03e).
+4. P05e/f: whether `chamfer-ref-face-flip-retry` fired, and the orientation of the 2 mm leg.
+5. P12a/b: `AddEquation` log entries and the `SystemValue` read-back.
+6. A02 to A05: ok now that `swAddMateError_NoError = 1` is the success value.
