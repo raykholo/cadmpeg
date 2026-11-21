@@ -9,6 +9,13 @@ VARIANT (including Nothing/Empty), A=SAFEARRAY(double), L=ByRef Long.
 Property signatures include index arguments; puts append the assigned value.
 This table is intentionally independent of the emitter and mock implementations.
 """
+REVOLVE_PARAMETERS = (
+    'SingleDir', 'IsSolid', 'IsThin', 'IsCut', 'ReverseDir',
+    'BothDirectionUpToSameEntity', 'Dir1Type', 'Dir2Type', 'Dir1Angle',
+    'Dir2Angle', 'OffsetReverse1', 'OffsetReverse2', 'OffsetDistance1',
+    'OffsetDistance2', 'ThinType', 'ThinThickness1', 'ThinThickness2',
+    'Merge', 'UseFeatScope', 'UseAutoSelect',
+)
 METHODS = {
     'ISldWorks': {
         'GetUserPreferenceToggle': 'I', 'SetUserPreferenceToggle': 'IB',

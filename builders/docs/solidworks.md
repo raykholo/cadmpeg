@@ -11,7 +11,7 @@ Save and close your own work first. Start SolidWorks with the default metric tem
 1. Download [FixtureBuilder.bas](https://fixtures.dutchmancad.xyz/builders/solidworks/FixtureBuilder.bas).
 2. In SolidWorks, click **Tools > Macro > New**. Save the new macro as `FixtureBuilder.swp` in a new folder of your choice. The Visual Basic editor opens.
 3. In that editor, click **File > Import File…** (File > Import), and select the downloaded `.bas` file. Use the imported builder module, not the empty starter macro.
-4. Click inside the imported module's `main` procedure, then **Run > Run Sub/UserForm**. At **Existing output folder**, choose the fresh folder you made in step 2. If asked which macro to run, choose `FixtureBuilder.main`.
+4. The macro writes to `Documents\FixtureBuilder` (it makes that folder if needed); to use another existing folder, set `OUTPUT_FOLDER` near the top of the module. Click inside the imported module's `main` procedure, then **Run > Run Sub/UserForm**. The macro runs without an output-folder prompt. If asked which macro to run, choose `FixtureBuilder.main`.
 
 If your templates live elsewhere, set `TEMPLATE_PART` to the full `.prtdot` path at the top of the imported macro (or Python script).
 
@@ -39,3 +39,5 @@ interface conversions. Other automation remains late bound. If importing into a
 blank VBA project, enable that installed reference under Tools > References.
 Failures include the design/API step and a numbered VBA source location. The
 Python front end includes the same design/API step in its failure message.
+
+Both front ends rewrite `results.json` after each recipe, before closing its document. Failures append to `FixtureBuilder.log` in the same run folder before the failed result is saved. The log is included in the zip when present; only the final VBA completion/error message is interactive.

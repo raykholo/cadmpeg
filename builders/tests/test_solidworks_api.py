@@ -185,7 +185,7 @@ class ApiContractTests(unittest.TestCase):
         checked = validate_vba_dispatch(macro)
         self.assertIn(('IFeatureManager','FeatureExtrusion3'), checked)
         self.assertIn('Private stepLabel As String', macro)
-        self.assertIn('message = stepLabel & " (line " & CStr(Erl) & "): " & Err.Description', macro)
+        self.assertIn('message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription', macro)
         self.assertNotIn('active.GetFeature', macro)
         self.assertIn('coordinates(2) As Double', macro)
         self.assertIn('CreatePoint(coordinates)', macro)
@@ -218,3 +218,138 @@ class VbaReservedWordTests(unittest.TestCase):
         self.assertEqual(emitter.rename_vba_reserved('    x = doc.Name & "close" \' step\n    step = 1'),
                          '    x = doc.Name & "close" \' step\n    stepLabel = 1')
         self.assertEqual(emitter.vba_reserved_identifiers('Sub A()\n12  step = "x"\nEnd Sub\n'), ['step'])
+
+
+class SwRevolveResultsTests(unittest.TestCase):
+    def setUp(self):
+        modules = patch.dict(sys.modules, sw.install_pywin32())
+        modules.start()
+        self.addCleanup(modules.stop)
+        self.scope, self.artifacts = runtime(source_spec())
+
+    def test_third_recipe_failure_is_logged_and_checkpointed_before_close(self):
+        scope = self.scope
+        scope['DESIGNS'] = scope['DESIGNS'][:4]
+        app = sw.Application('31.5.0')
+        sw.prepare_topology(scope, app)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            folder = Path(output) / 'SolidWorks-2023-5-0'
+            original_new = app.NewDocument
+            original_close = app.CloseDoc
+            original_revolve = sw.FeatureManager.FeatureRevolve2
+            original_write = scope['write_results']
+            def write_results(run_folder, results):
+                if results and results[-1]['id'] == 'P02a' and results[-1]['status'] == 'failed':
+                    self.assertTrue((run_folder / 'FixtureBuilder.log').is_file())
+                return original_write(run_folder, results)
+            scope['write_results'] = write_results
+            checkpoints = []
+            closes = []
+            def new_document(*args):
+                # Observe durable progress before any work on the next recipe.
+                checkpoints.append(json.loads((folder / 'results.json').read_text()))
+                return original_new(*args)
+            def close_document(*args):
+                rows = json.loads((folder / 'results.json').read_text())
+                closes.append(rows)
+                if scope['current_identity'] == 'P02a':
+                    self.assertEqual([r['status'] for r in rows], ['ok', 'ok', 'failed'])
+                    entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
+                    self.assertEqual(entries[0]['recipe'], 'P02a')
+                    self.assertIn('FeatureRevolve2', entries[0]['step'])
+                    self.assertGreater(entries[0]['Erl'], 0)
+                    self.assertEqual(entries[0]['Err.Number'], -42)
+                    self.assertEqual(entries[0]['Err.Description'], 'injected revolve failure')
+                    self.assertTrue(entries[0]['time'])
+                return original_close(*args)
+            def revolve(manager, *args):
+                if scope['current_identity'] == 'P02a':
+                    error = RuntimeError('injected revolve failure')
+                    error.hresult = -42
+                    raise error
+                return original_revolve(manager, *args)
+            with patch.object(app, 'NewDocument', side_effect=new_document), \
+                 patch.object(app, 'CloseDoc', side_effect=close_document), \
+                 patch.object(sw.FeatureManager, 'FeatureRevolve2', revolve):
+                rows = scope['run'](app, output)
+            self.assertEqual(checkpoints[0], [])
+            self.assertEqual([r['status'] for r in checkpoints[1]], ['ok'])
+            self.assertEqual([r['status'] for r in checkpoints[3]], ['ok', 'ok', 'failed'])
+            self.assertEqual([r['status'] for r in rows], ['ok', 'ok', 'failed', 'ok'])
+            self.assertEqual(len(closes), 4)
+            self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
+
+    def test_revolve_signature_axis_marks_and_radians(self):
+        import math
+        from builders.mock.solidworks_signatures import REVOLVE_PARAMETERS
+        self.assertEqual(len(REVOLVE_PARAMETERS), 20)
+        self.assertEqual(REVOLVE_PARAMETERS[8:10], ('Dir1Angle', 'Dir2Angle'))
+        scope = self.scope
+        scope['DESIGNS'] = scope['DESIGNS'][2:4]
+        app = sw.Application()
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            rows = scope['run'](app, output)
+        self.assertTrue(all(r['status'] == 'ok' for r in rows), rows)
+        calls = [args for owner, member, args, access in app.dispatch_calls if member == 'FeatureRevolve2']
+        self.assertEqual(len(calls), 2)
+        for args, angle in zip(calls, (2 * math.pi, 1.5 * math.pi)):
+            validate_call('IFeatureManager', 'FeatureRevolve2', args)
+            self.assertAlmostEqual(args[8], angle)
+            with self.assertRaises(AssertionError):
+                app.currentdoc.FeatureManager.FeatureRevolve2(*args[:18])
+            app.currentdoc.ClearSelection2(True)
+            with self.assertRaisesRegex(AssertionError, 'profile sketch'):
+                app.currentdoc.FeatureManager.FeatureRevolve2(*args)
+            sw.Feature(app, 'Sketch').Select2(False, 0)
+            sw.Feature(app, 'RefAxis').Select2(True, 0)
+            with self.assertRaisesRegex(AssertionError, 'revolution axis'):
+                app.currentdoc.FeatureManager.FeatureRevolve2(*args)
+            sw.Feature(app, 'RefAxis').Select2(True, 16)
+            self.assertIsNotNone(app.currentdoc.FeatureManager.FeatureRevolve2(*args))
+        self.assertNotIn(('EditSketch',), app.calls)
+        self.assertIn(('Select2', 'RefAxis', True, 16), app.calls)
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        self.assertIn('axis1.Select2(True, 16)', macro)
+        self.assertNotIn('doc.EditSketch', macro)
+
+    def test_vba_checkpoints_log_order_and_handler_resume(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        lint_vba(macro)
+        validate_vba_dispatch(macro)
+        body = macro.split('Private Sub RunDesign(', 1)[1].split('End Sub', 1)[0]
+        failure = body.split('Failed:', 1)[1].split('Finished:', 1)[0]
+        self.assertLess(failure.index('AppendLog '), failure.index('Resume Finished'))
+        self.assertNotIn('On Error Resume Next', body)
+        self.assertRegex(failure, r'\n    failureLine = Erl:')
+        self.assertLess(body.index('GoSub PersistRow'), body.index('app.CloseDoc'))
+        self.assertIn('"[" & resultRows & "]"', body)
+        self.assertIn('Err.Number=', macro)
+        self.assertIn('Err.Description=', macro)
+        self.assertIn('On Error GoTo ReportFailed', body)
+        self.assertEqual(macro.count('MsgBox '), 1)
+        self.assertNotIn('InputBox(', macro)
+        # Reporting helpers preserve the failing CAD step instead of overwriting it.
+        helper = macro.split('Private Sub AppendLog(', 1)[1].split('End Sub', 1)[0]
+        self.assertNotIn('stepLabel =', helper)
+
+    def test_cleanup_failure_is_logged_checkpointed_and_next_recipe_runs(self):
+        scope = self.scope
+        scope['DESIGNS'] = scope['DESIGNS'][:2]
+        app = sw.Application('31.5.0')
+        original_close = app.CloseDoc
+        closed = []
+        def close_document(title):
+            closed.append(title)
+            if len(closed) == 1:
+                raise RuntimeError('injected close failure')
+            return original_close(title)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            with patch.object(app, 'CloseDoc', side_effect=close_document):
+                rows = scope['run'](app, output)
+            folder = Path(output) / 'SolidWorks-2023-5-0'
+            self.assertEqual([r['status'] for r in rows], ['failed', 'ok'])
+            self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
+            entry = json.loads((folder / 'FixtureBuilder.log').read_text().splitlines()[0])
+            self.assertIn('CloseDoc', entry['step'])
+            self.assertEqual(entry['Err.Description'], 'injected close failure')
+            self.assertEqual(len(closed), 2)
