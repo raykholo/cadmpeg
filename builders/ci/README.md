@@ -12,7 +12,7 @@ bash builders/ci/run.sh proof
 
 `run.sh` builds/caches the pinned tool image. `BUILDERS_CI_CACHE` defaults to
 `$TMPDIR/fixture-compile-cache`; set it to reuse a different download/compiler
-cache. Input files are optional: `grammar.sh [macro.bas [rule.vb]]` and
+cache. Input files are optional: `grammar.sh [macro.bas [rule.vb [solidedge.ps1]]]` and
 `libreoffice.sh [macro.bas]`. Paths must be visible in the container; the checkout,
 TMPDIR, and cache are mounted at their original absolute paths. The checkout is
 read-only. Each direct script is also a one-command gate on a machine with the
@@ -96,3 +96,12 @@ run. Bootstrap installs pinned Debian Node before the JS cache action, then
 restores the remaining tool cache. A warm run avoids compiler generation and
 network package downloads. The 15-minute job timeout includes cold tool setup;
 the proof suite is bounded and normally takes about a minute plus setup/tests.
+
+Solid Edge is compiled by the same Roslyn gate. It extracts the single-quoted
+PowerShell here-string and compiles the complete embedded module with
+`LanguageVersion.VisualBasic10`. All Solid Edge references are late-bound Object;
+the Framework-only Marshal.GetActiveObject/GetTypeLibName, TypeLibConverter,
+ITypeLibImporterNotifySink and importer enums, plus the JSON serializer, have
+compile-only signature stubs on .NET 8. All stubs throw if invoked; no conversion
+or COM execution is claimed. No CAD methods execute. The proof suite rejects both a malformed
+Solid Edge procedure and VB14 string interpolation under this VB10 gate.

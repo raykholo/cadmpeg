@@ -1,0 +1,467 @@
+"""Strict recording COM model. Executes the emitter's exact straight-line plan.
+
+This validates dispatch shape, not proprietary COM marshalling or CAD geometry.
+"""
+import itertools
+import json
+from pathlib import Path
+import re
+import time
+import zipfile
+
+# Receiver types -> member -> (argument count, returned type, array positions).
+SIGNATURES = {
+ 'Documents': {'Add': (1, 'Document', ())},
+ 'RefPlanes': {'Item': (1, 'Plane', ()), 'AddParallelByDistance': (3, 'Plane', ())},
+ 'ProfileSets': {'Add': (0, 'ProfileSet', ())},
+ 'Profiles': {'Add': (1, 'Profile', ())},
+ 'Lines2d': {'AddBy2Points': (4, 'Line', ())},
+ 'Circles2d': {'AddByCenterRadius': (3, 'Circle', ())},
+ 'Relations2d': {'AddKeypoint': (4, 'Relation', ()), 'AddFix': (1, 'Relation', ()), 'AddHorizontal': (1, 'Relation', ()), 'AddVertical': (1, 'Relation', ())},
+ 'Dimensions': {'AddLength': (1, 'Dimension', ()), 'AddCircularDiameter': (1, 'Dimension', ())},
+ 'Profile': {'End': (1, None, ())},
+ 'Models': {'AddFiniteExtrudedProtrusion': (4, 'Model', (1,))},
+ 'Document': {'SaveAs': (1, None, ()), 'Close': (3, None, ())},
+ 'PropertySets': {'Item': (1, 'PropertySet', ())},
+ 'PropertySet': {'Item': (1, 'Property', ())},
+}
+CHILDREN = {
+ 'Application': {'Documents': 'Documents'},
+ 'Document': {'RefPlanes': 'RefPlanes', 'ProfileSets': 'ProfileSets', 'Models': 'Models', 'Properties': 'PropertySets', 'SummaryInfo': 'SummaryInfo'},
+ 'ProfileSet': {'Profiles': 'Profiles'},
+ 'Profile': {'Lines2d': 'Lines2d', 'Circles2d': 'Circles2d', 'Relations2d': 'Relations2d', 'Dimensions': 'Dimensions'},
+}
+SETTERS = {'Application': {'DisplayAlerts'}, 'Document': {'ModelingMode'},
+           'Profile': {'Visible'}, 'Dimensions': {'Constraint'},
+           'Dimension': {'Value'}, 'SummaryInfo': {'Author', 'Company', 'Manager'}, 'Property': {'Value'}}
+
+
+# Expected ordered API signatures; official Siemens links are in solidedge-api.md.
+# counts are required arguments actually emitted; optional tails are omitted.
+SIGNATURES.update({
+ 'Models': {'AddFiniteExtrudedProtrusion': (4,'Model',(1,)), 'AddFiniteRevolvedProtrusion': (5,'Model',(1,)), 'AddSweptProtrusion': (15,'Model',(1,2,4,5,6)), 'AddLoftedProtrusion': (16,'Model',(1,2,3))},
+ 'ExtrudedProtrusions': {'Item': (1,'ExtrudedProtrusion',()), 'AddFinite': (4,'ExtrudedProtrusion',()), 'AddThroughAll': (3,'ExtrudedProtrusion',()), 'AddFromTo': (4,'ExtrudedProtrusion',())},
+ 'ExtrudedCutouts': {'AddFinite': (4,'ExtrudedCutout',()), 'AddThroughAll': (3,'ExtrudedCutout',()), 'AddFromTo': (4,'ExtrudedCutout',())},
+ 'RevolvedProtrusions': {'Item': (1,'RevolvedProtrusion',()), 'AddFinite': (5,'RevolvedProtrusion',())},
+ 'RevolvedCutouts': {'AddFinite': (5,'RevolvedCutout',())},
+ 'SweptProtrusions': {'Item': (1,'SweptProtrusion',())},
+ 'LoftedProtrusions': {'Item': (1,'LoftedProtrusion',())},
+ 'Arcs2d': {'AddByCenterStartEnd': (6,'Arc',())},
+ 'Points2d': {'Add': (2,'Point',())}, 'Holes2d': {'Add': (2,'Point',())},
+ 'HoleDataCollection': {'Add': (7,'HoleData',())},
+ 'Holes': {'AddFinite': (4,'Hole',()), 'AddThroughAll': (3,'Hole',())},
+ 'Rounds': {'Add': (3,'Round',(1,2)), 'AddVariable': (5,'Round',(1,3,4))},
+ 'Chamfers': {'AddEqualSetback': (3,'Chamfer',(1,)), 'AddUnequalSetback': (5,'Chamfer',(2,)), 'AddSetbackAngle': (5,'Chamfer',(2,))},
+ 'Thinwalls': {'Add': (3,'Thinwall',(2,))},
+ 'Patterns': {'AddByRectangular': (10,'Pattern',(1,)), 'AddByCircular': (9,'Pattern',(1,5))},
+ 'MirrorCopies': {'Add': (3,'MirrorCopy',(2,))},
+ 'helpers': {'BasePlane': (2,'Plane',()), 'FaceAt': (7,'Face',()), 'EdgeAt': (5,'Edge',()), 'VertexAt': (4,'Vertex',()), 'ChamferFace': (3,'Face',()), 'OtherFace': (3,'Face',())},
+})
+SIGNATURES['Models'].update({'Item':(1,'Model',()),'AddBaseTab':(2,'Model',())})
+SIGNATURES['Document'].update({'SetGlobalParameter':(2,None,()),'CreateReference':(2,'Reference',())})
+SIGNATURES['Occurrences']={'AddByFilename':(1,'Occurrence',())}
+SIGNATURES['Occurrence']={'PutTransform':(6,None,())}
+SIGNATURES['Relations3d']={'AddGround':(1,'Ground',()),'AddPlanar':(5,'PlanarRelation',(3,4)),'AddAngular':(10,'AngularRelation',())}
+SIGNATURES['Ground']={'Delete':(0,None,())}
+SIGNATURES['Flanges']={'Add':(13,'Flange',())}
+SIGNATURES['helpers'].update({'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
+CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
+CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
+SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset'}})
+SIGNATURES['RefPlanes']['AddAngularByAngle']=(5,'Plane',())
+SIGNATURES['Profile']['SetAxisOfRevolution']=(1,'Axis',())
+CHILDREN['Document']['HoleDataCollection']='HoleDataCollection'
+CHILDREN['Profile'].update({x:x for x in ('Arcs2d','Points2d','Holes2d')})
+CHILDREN['Model']={x:x for x in ('ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls','Patterns','MirrorCopies','SweptProtrusions','LoftedProtrusions','Flanges')}
+
+class TypedArray(tuple):
+    def __new__(cls, element, items):
+        result=super().__new__(cls,items);result.element=element
+        for v in items:
+            if element in ('Double','Int32'):
+                if not isinstance(v,(int,float)):raise TypeError('numeric typed array required')
+            elif element in ('Object','FeaturePropertyConstants'):
+                pass
+            elif not isinstance(v,Node) or v.kind!=element:raise TypeError('interface typed array mismatch: '+element)
+        return result
+
+class DoubleMatrix(tuple):
+    """Rank-two Double[n,2] shape in the recording oracle."""
+
+class ShapeDispatchError(Exception):
+    """Only E_INVALIDARG / DISP_E_TYPEMISMATCH permit another shape."""
+
+def section_shapes(member,original):
+    section=4 if member=='AddSweptProtrusion' else 1
+    origin=section+2
+    for pk,tk,ok,mk,tpk,ttk in itertools.product(range(2),range(3),range(3),range(2),range(2 if section==4 else 1),range(3 if section==4 else 1)):
+        args=list(original)
+        for profile_index,type_index,p_kind,t_kind in [(section,section+1,pk,tk)]+([(1,2,tpk,ttk)] if section==4 else []):
+            args[profile_index]=TypedArray(('Profile','Object')[p_kind],original[profile_index])
+            args[type_index]=TypedArray(('Int32','Object','FeaturePropertyConstants')[t_kind],original[type_index])
+        args[origin]=(original[origin],DoubleMatrix(original[origin]),None)[ok]
+        args[origin+1]=None if mk==0 else TypedArray('Object',[])
+        yield (pk,tk,ok,mk,tpk,ttk),args
+
+def try_section_shapes(member,args,invoke,log):
+    last=None
+    for shape,candidate in section_shapes(member,args):
+        try:
+            result=invoke(*candidate)
+        except ShapeDispatchError as error:
+            log('rejected',shape)
+            last=error
+            continue
+        log('accepted',shape)
+        return result
+    raise ShapeDispatchError('exhausted argument shapes') from last
+
+# Non-measured enum values remain symbolic; the runtime resolves the installed enum.
+ENUM_NAMES={
+ 'FeaturePropertyConstants': {'igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection'},
+ 'SheetMetalGlobalConstants': {'seSheetMetalGlobalMaterialThickness','seSheetMetalGlobalBendRadius','seSheetMetalGlobalNeutralFactor'},
+ 'ReferenceElementConstants': {'igReverseNormalSide','igNormalSide','igPivotStart'},
+ 'PatternOffsetTypeConstants': {'sePatternFixedOffset'},
+ 'PatternCurveAnchorSideConstants': {'sePatternCurveLeftSide'},
+}
+MEASURED_FEATURE_CONSTANTS={'igLeft':1,'igRight':2,'igSymmetric':3,'igFinite':13,'igNormal':20,'igReverseNormal':192}
+
+def constant(group,name):
+    if name not in ENUM_NAMES[group]:raise TypeError('unknown enum '+group+'.'+name)
+    if group=='FeaturePropertyConstants' and name in MEASURED_FEATURE_CONSTANTS:return MEASURED_FEATURE_CONSTANTS[name]
+    if name in ('igLeft','igRight','igSymmetric','igNormalSide','igReverseNormalSide'):return {'igLeft':1,'igRight':2,'igSymmetric':3,'igNormalSide':2,'igReverseNormalSide':1}[name]
+    return group+'.'+name
+
+# Array type/count contracts are separate from generator descriptors.
+ARRAY_TYPES={
+ ('Models','AddFiniteExtrudedProtrusion'):{1:'Profile'}, ('Models','AddFiniteRevolvedProtrusion'):{1:'Profile'},
+ ('Models','AddSweptProtrusion'):{1:'Profile',2:'Int32',4:'Profile',5:'Int32',6:'Object'},
+ ('Models','AddLoftedProtrusion'):{1:'Profile',2:'Int32',3:'Object'},
+ ('Rounds','Add'):{1:'Edge',2:'Double'}, ('Rounds','AddVariable'):{1:'Edge',3:'Vertex',4:'Double'},
+ ('Chamfers','AddEqualSetback'):{1:'Edge'}, ('Chamfers','AddUnequalSetback'):{2:'Edge'}, ('Chamfers','AddSetbackAngle'):{2:'Edge'},
+ ('Thinwalls','Add'):{2:'Face'}, ('Relations3d','AddPlanar'):{3:'Double',4:'Double'}, ('Patterns','AddByCircular'):{5:'Double'},
+}
+FEATURE_TYPES={'Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
+def validate_call(kind,name,args):
+    key=(kind,name)
+    for index,want in ARRAY_TYPES.get(key,{}).items():
+        arg=args[index]
+        if kind=='Models' and name in ('AddSweptProtrusion','AddLoftedProtrusion'):
+            origin=6 if name=='AddSweptProtrusion' else 3
+            if index==origin:
+                if arg is None or isinstance(arg,DoubleMatrix):continue
+                if not isinstance(arg,TypedArray) or arg.element!='Object':raise TypeError('Origins array shape')
+            elif want=='Profile':
+                if arg.element not in ('Profile','Object') or any(not isinstance(v,Node) or v.kind!='Profile' for v in arg):raise TypeError('Profile array shape')
+            elif want=='Int32':
+                if arg.element not in ('Int32','Object','FeaturePropertyConstants') or any(not isinstance(v,int) for v in arg):raise TypeError('cross section enum array shape')
+        elif arg.element!=want:raise TypeError(name+': expected '+want+' array')
+    for index in SIGNATURES[kind][name][2]:
+        if args[index] is None or isinstance(args[index],DoubleMatrix):continue
+        element=args[index].element
+        if (kind in ('Patterns','MirrorCopies')) and index in (1 if kind=='Patterns' else 2,):
+            if element not in FEATURE_TYPES:raise TypeError('feature interface array required')
+    if key==('Patterns','AddByCircular'):
+        if len(args[5])!=3:raise TypeError('AxisPoint requires three world coordinates')
+        if args[3]<2 or args[4]==0:raise TypeError('invalid circular spacing/count')
+    if kind=='Models' and name in ('AddSweptProtrusion','AddLoftedProtrusion'):
+        origin=6 if name=='AddSweptProtrusion' else 3
+        if args[origin] is not None and any(not isinstance(pair,TypedArray) or pair.element!='Double' or len(pair)!=2 for pair in args[origin]):raise TypeError('Origins requires Double pairs')
+        if args[origin+1] is not None and not (isinstance(args[origin+1],TypedArray) and args[origin+1].element=='Object' and len(args[origin+1])==0):raise TypeError('SegmentMaps must be Nothing or empty Object array')
+        if args[origin+2]!=1:raise TypeError('material side requires igLeft')
+    if kind=='Models' and name.startswith('Add'):
+
+        if name in ('AddFiniteExtrudedProtrusion','AddFiniteRevolvedProtrusion') and args[0]!=len(args[1]):raise TypeError('profile count mismatch')
+        if name=='AddFiniteExtrudedProtrusion' and (args[2] not in (1,2,3) or args[3]<=0):raise TypeError('invalid finite extrusion parameters')
+        if name=='AddSweptProtrusion' and (args[0]!=len(args[1]) or args[3]!=len(args[4]) or len(args[5])!=args[3]):raise TypeError('sweep count mismatch')
+        if name=='AddLoftedProtrusion' and (args[0]!=len(args[1]) or len(args[2])!=args[0]):raise TypeError('loft count mismatch')
+    references={
+      ('Profiles','Add'):{0:('Plane',)},
+      ('Profile','SetAxisOfRevolution'):{0:('Line',)},
+      ('RefPlanes','AddParallelByDistance'):{0:('Plane','Face')},
+      ('RefPlanes','AddAngularByAngle'):{0:('Plane','Face'),3:('Edge',)},
+      ('Models','AddFiniteRevolvedProtrusion'):{2:('Axis',)},
+      ('Holes','AddFinite'):{0:('Profile',),3:('HoleData',)},
+      ('Holes','AddThroughAll'):{0:('Profile',),2:('HoleData',)},
+      ('Relations3d','AddGround'):{0:('Occurrence',)},
+      ('Relations3d','AddPlanar'):{0:('Reference',),1:('Reference',)},
+      ('Relations3d','AddAngular'):{0:('Reference',),1:('Reference',),4:('Reference',),5:('Reference',)},
+      ('Document','CreateReference'):{0:('Occurrence',),1:('Face','Edge')},
+    }
+    for i,kinds in references.get(key,{}).items():
+        if not isinstance(args[i],Node) or args[i].kind not in kinds:raise TypeError(name+': wrong interface at '+str(i))
+    if kind=='Profile' and name=='End'  and args not in ((1,),(8,)):raise TypeError('Profile.End requires closed=1 or open no-self-intersection=8')
+    if kind=='Relations2d' and name=='AddKeypoint':
+        if args[0].kind=='Line' and args[1] not in (0,1) or args[2].kind=='Line' and args[3] not in (0,1):raise TypeError('line keypoints are 0/1')
+    if kind in ('ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes') and name.startswith('Add'):
+        if args[0].kind!='Profile':raise TypeError('Profile interface required')
+    if kind in ('Rounds','Chamfers') and name.startswith('Add'):
+        index=2 if name in ('AddUnequalSetback','AddSetbackAngle') else 1
+        count=1 if index==2 else 0
+        if len(args[index])!=args[count]:raise TypeError('edge set count mismatch')
+        if kind=='Rounds' and name=='Add' and len(args[1])!=len(args[2]):raise TypeError('radius count mismatch')
+        if name=='AddVariable' and (args[2]!=len(args[3]) or args[2]!=len(args[4])):raise TypeError('vertex count mismatch')
+    if kind=='Thinwalls' and args[0] not in ('FeaturePropertyConstants.igInside','FeaturePropertyConstants.igOutside'):raise TypeError('Thinwall thickness side requires igInside/igOutside')
+    if kind in ('Patterns','MirrorCopies'):
+        count,index=(1,2) if kind=='MirrorCopies' else (0,1)
+        if args[count]!=len(args[index]):raise TypeError('feature count mismatch')
+
+
+
+def unique(matches,label):
+    if len(matches)!=1:raise RuntimeError(label+' selector expected one match; found '+str(len(matches)))
+    return matches[0]
+
+def select_face(candidates,point,normal):
+    return unique([f for f in candidates if all(lo-1e-7<=p<=hi+1e-7 for p,lo,hi in zip(point,f.values['low'],f.values['high'])) and sum(a*b for a,b in zip(normal,f.values['normal']))>.999999], 'face')
+
+def select_edge(candidates,point,axis):
+    return unique([e for e in candidates if e.values['high'][axis]-e.values['low'][axis]>1e-7 and all(lo-1e-7<=p<=hi+1e-7 and (k==axis or hi-lo<1e-7) for k,(p,lo,hi) in enumerate(zip(point,e.values['low'],e.values['high'])))], 'straight edge')
+
+def box_topology(app,low,high):
+    faces=[];edges=[]
+    for axis in range(3):
+        for sign in (-1,1):
+            f=Node(app,'Face');lo=list(low);hi=list(high);lo[axis]=hi[axis]=low[axis] if sign==-1 else high[axis];normal=[0,0,0];normal[axis]=sign
+            f.values.update(low=lo,high=hi,normal=normal,plane=['YZ','XZ','XY'][axis]);faces.append(f)
+    for axis in range(3):
+        other=[k for k in range(3) if k!=axis]
+        for a in (0,1):
+            for b in (0,1):
+                e=Node(app,'Edge');lo=list(low);hi=list(high)
+                for k,choice in zip(other,(a,b)):lo[k]=hi[k]=(high if choice else low)[k]
+                e.values.update(low=lo,high=hi);edges.append(e)
+    for index,e in enumerate(edges):e.values['ID']=index+1
+    for index,f in enumerate(faces):
+        f.values['ID']=index+1
+        f.values['edges']=[e for e in edges if all(f.values['low'][k]-1e-7<=e.values['low'][k] and e.values['high'][k]<=f.values['high'][k]+1e-7 for k in range(3))]
+    return faces,edges
+
+
+def adjacent_faces(model,edge):
+    # Face edge IDs remain stable across wrappers; Edge has no Faces member.
+    return [face for face in model.values['faces'] if any(e.values['ID']==edge.values['ID'] for e in face.values['edges'])]
+
+
+
+class Node:
+    def __init__(self, app, kind, label=None):
+        self.app, self.kind, self.label = app, kind, label or kind
+        self.values = {}
+        self.parent=None
+        self.children={}
+
+    def child(self, name):
+        if name not in self.children:
+            child=Node(self.app,CHILDREN[self.kind][name]);child.parent=self;self.children[name]=child
+        return self.children[name]
+
+    def set(self, name, value):
+        if name not in SETTERS.get(self.kind, set()):
+            raise TypeError('invalid setter: '+self.kind+'.'+name)
+        if self.kind == 'Document' and name == 'ModelingMode' and value != 2:
+            raise TypeError('Ordered mode must be 2')
+        self.app.record(self.kind+'.'+name, value)
+        self.values[name] = value
+
+    def call(self, name, *args):
+        if name not in SIGNATURES.get(self.kind, {}):
+            raise TypeError('invalid member: '+self.kind+'.'+name)
+        count, result, arrays = SIGNATURES[self.kind][name]
+        if len(args) != count:
+            raise TypeError(name+': argument count')
+        for i in arrays:
+            if self.kind=='Models' and name in ('AddSweptProtrusion','AddLoftedProtrusion') and i==(6 if name=='AddSweptProtrusion' else 3) and (args[i] is None or isinstance(args[i],DoubleMatrix)):continue
+            if not isinstance(args[i], TypedArray):
+                raise TypeError(name+': argument must be an array')
+        validate_call(self.kind, name, args)
+        self.app.record(self.kind+'.'+name, *args)
+        if self.kind == 'Documents':
+            if args[0] not in ('SolidEdge.PartDocument','SolidEdge.AssemblyDocument','SolidEdge.SheetMetalDocument'):
+                raise TypeError('unsupported document ProgID')
+            doc = Node(self.app, result)
+            doc.values['progid']=args[0]
+            self.app.opened.append(doc)
+            return doc
+        if self.kind == 'helpers' and name == 'Dependency':
+            filename=self.app.folder/(args[0]+'.par')
+            if not filename.is_file():raise RuntimeError('Missing successful native dependency '+args[0])
+            return str(filename)
+        if self.kind == 'helpers' and name == 'FaceAt':
+            if 'faces' in args[0].values:return select_face(args[0].values['faces'],args[1:4],args[4:7])
+            node=Node(self.app,'Face');node.values['plane']='XY' if args[-1] else 'XZ' if args[-2] else 'YZ';return node
+        if self.kind == 'helpers' and name == 'EdgeAt' and 'edges' in args[0].values:
+            return select_edge(args[0].values['edges'],args[1:4],args[4])
+        if self.kind=='helpers' and name in ('ChamferFace','OtherFace') and 'faces' in args[0].values:
+            faces=adjacent_faces(args[0],args[1])
+            if len(faces)!=2:raise RuntimeError('Chamfer edge must have two adjacent faces')
+            if name=='OtherFace':return unique([f for f in faces if f.values['ID']!=args[2].values['ID']], 'opposite face')
+            faces.sort(key=lambda f: str(f.values['low'])+';'+str(f.values['high']))
+            return faces[int(args[2])]
+        if self.kind == 'helpers' and name == 'VertexAt' and 'low' in args[0].values:
+            edge=args[0];vertices=[]
+            for key in ('low','high'):
+                if all(abs(x-y)<1e-7 for x,y in zip(edge.values[key],args[1:])):vertices.append(Node(self.app,'Vertex'))
+            return unique(vertices,'vertex')
+        if self.kind == 'Models' and name == 'AddFiniteExtrudedProtrusion':
+            profile=args[1][0];points=profile.values.get('world_points',[])
+            node=Node(self.app,'Model')
+            if points and not profile.values.get('circle'):
+                low=[min(p[k] for p in points) for k in range(3)];high=[max(p[k] for p in points) for k in range(3)]
+                axis={'XY':2,'XZ':1,'YZ':0}[profile.values.get('plane','XY')]
+                if args[2]==1:low[axis]-=args[3]
+                elif args[2]==3:low[axis]-=args[3]/2;high[axis]+=args[3]/2
+                else:high[axis]+=args[3]
+                node.values['faces'],node.values['edges']=box_topology(self.app,low,high)
+            return node
+        if self.kind=='Circles2d':self.parent.values['circle']=True
+        if self.kind == 'RefPlanes' and name == 'AddParallelByDistance':
+            node=Node(self.app,'Plane');node.values.update(args[0].values);return node
+        if self.kind == 'helpers' and name == 'BasePlane':
+            node=Node(self.app,'Plane');node.values['plane']=args[1];return node
+        if self.kind == 'Profiles' and name == 'Add':
+            node=Node(self.app,'Profile');node.values['plane']=args[0].values.get('plane','XY');return node
+        if name == 'SaveAs':
+            if self.app.alerts:
+                raise RuntimeError('modal alerts enabled')
+            if self.values.get('progid')!='SolidEdge.AssemblyDocument' and self.values.get('ModelingMode') != 2:
+                raise RuntimeError('not Ordered')
+            Path(args[0]).write_text('recording fixture')
+        if name == 'Close':
+            self.app.closed.append(self)
+        if name == 'End':
+            return self.app.validation
+        return Node(self.app, result, str(args[0]) if args else None) if result else None
+
+
+class Application(Node):
+    def __init__(self):
+        super().__init__(self, 'Application')
+        self.calls, self.opened, self.closed, self.snapshots = [], [], [], []
+        self.alerts = True
+        self.version = '226.00.01.04'
+        self.validation = 0
+        self.fail_member = None
+
+    def record(self, member, *args):
+        self.calls.append((member, *args))
+        if member == self.fail_member:
+            raise RuntimeError('injected dispatch failure')
+        if member == 'Application.DisplayAlerts':
+            self.alerts = args[0]
+
+
+def blank_properties(doc):
+    summary = doc.child('SummaryInfo')
+    for name in ('Author', 'Company', 'Manager'):
+        summary.set(name, '')
+    sets = doc.child('Properties')
+    for group, names in [('SummaryInformation', ('Author', 'Last Author')),
+                         ('DocumentSummaryInformation', ('Manager', 'Company')),
+                         ('ProjectInformation', ('Author', 'Company', 'Manager', 'Last Saved By')),
+                         ('ExtendedSummaryInformation', ('Username',))]:
+        props = sets.call('Item', group)
+        for name in names:
+            props.call('Item', name).set('Value', '')
+
+
+def execute(commands, doc, trace):
+    slots = {'doc': doc, 'helpers': Node(doc.app, 'helpers')}
+    def value(arg):
+        if isinstance(arg, dict):
+            if 'missing' in arg:return None
+            if 'side' in arg:
+                plane,axis,side=arg['side'];plane=value(plane)
+                normal=plane.values.get('normal',[0,0,1] if plane.values.get('plane')=='XY' else [0,1,0] if plane.values.get('plane')=='XZ' else [1,0,0])
+                if abs(normal[axis])<.999999:raise TypeError('axis is not normal to plane')
+                return 3-side if side!=3 and normal[axis]<0 else side
+            if 'array' in arg:
+                return TypedArray(arg['array'], [value(x) for x in arg['items']])
+            if 'enum' in arg:
+                result=constant(*arg['enum'])
+                # Enum constants placed in an Int32 array are represented by a sentinel.
+                return 100 if isinstance(result,str) and arg['enum'][1]=='igProfileBasedCrossSection' else result
+            if 'coord' in arg:
+                p,x,y,z,index=arg['coord'];profile=value(p)
+                profile.values.setdefault('world_points',[]).append((x,y,z))
+                return (x,z)[index] if profile.values.get('plane')=='XZ' else (y,z)[index] if profile.values.get('plane')=='YZ' else (x,y)[index]
+        if isinstance(arg, list):raise TypeError('untyped array descriptor')
+        return slots[arg[1:]] if isinstance(arg, str) and arg.startswith('@') else arg
+    for line, (dest, receiver, member, args, action) in enumerate(commands, 1):
+        trace[:] = [receiver+'.'+member, line]
+        path = receiver.split('.')
+        target = slots[path[0]]
+        for name in path[1:]:
+            target = target.child(name)
+        if action == 'set':
+            target.set(member, value(args[0]))
+        else:
+            resolved=[value(a) for a in args]
+            if member in ('AddSweptProtrusion','AddLoftedProtrusion'):
+                result=try_section_shapes(member,resolved,lambda *candidate:target.call(member,*candidate),lambda status,shape:doc.app.record('shape '+status,member,shape))
+            else:result = target.call(member, *resolved)
+            if dest:
+                slots[dest] = result
+            if action == 'validate' and result != 0:
+                raise RuntimeError('Profile.End returned '+str(result))
+
+
+def run(designs, app, output):
+    """Lifecycle oracle for the PS/VB host; plan calls are shared with generation."""
+    old = app.alerts
+    folder = Path(output)/('SolidEdge-'+app.version+'-Build-'+'.'.join(app.version.split('.')[2:]))
+    if folder.exists() or folder.with_suffix(folder.suffix+'.zip').exists():
+        raise RuntimeError('Choose a fresh output folder')
+    folder.mkdir(parents=True)
+    app.folder=folder
+    rows = []
+    try:
+        app.set('DisplayAlerts', False)
+        for d in designs:
+            start = time.monotonic()
+            row = dict(id=d['id'], app='SolidEdge', version=app.version, build='.'.join(app.version.split('.')[2:]),
+                       status='not_scripted', error=d['why_not'], files=[], seconds=0)
+            doc, trace = None, ['Documents.Add', 1]
+            try:
+                if d['scripted']:
+                    doc = app.child('Documents').call('Add', d.get('progid','SolidEdge.PartDocument'))
+                    trace[:] = ['ModelingMode', 2]
+                    if d.get('suffix')!='.asm':doc.set('ModelingMode', 2)
+                    execute(d['plan'], doc, trace)
+                    for suffix in (d.get('suffix','.par'), '.step'):
+                        trace[:] = ['privacy/'+suffix, 3]
+                        blank_properties(doc)
+                        trace[:] = ['SaveAs/'+suffix, 4]
+                        doc.call('SaveAs', str(folder/(d['id']+suffix)))
+                    row.update(status='ok', error='', files=[d['id']+d.get('suffix','.par'), d['id']+'.step'])
+            except Exception as ex:
+                error = d['id']+': '+trace[0]+': line '+str(trace[1])+': '+re.sub(r'[A-Z]:\\[^\r\n]+', '<path>', str(ex))
+                with (folder/'FixtureBuilder.log').open('a') as log:
+                    log.write(error+'\n')
+                app.record('log', d['id'])
+                row.update(status='failed', error=error)
+            finally:
+                if doc is not None:
+                    try:
+                        doc.call('Close', False, None, False)
+                    except Exception as ex:
+                        error = d['id']+': Close: line 5: '+str(ex)
+                        with (folder/'FixtureBuilder.log').open('a') as log:
+                            log.write(error+'\n')
+                        app.record('log', d['id'])
+                        row.update(status='failed', error=error)
+                if row['status'] == 'failed':
+                    row['files'] = []
+                    for suffix in (d.get('suffix','.par'), '.step'):
+                        (folder/(d['id']+suffix)).unlink(missing_ok=True)
+                row['seconds'] = time.monotonic()-start
+                rows.append(row)
+                (folder/'results.json').write_text(json.dumps(rows))
+                app.snapshots.append(json.loads((folder/'results.json').read_text()))
+                app.record('results', d['id'])
+    finally:
+        app.set('DisplayAlerts', old)
+    with zipfile.ZipFile(str(folder)+'.zip', 'w') as archive:
+        for file in sorted(folder.iterdir()):
+            archive.write(file, folder.name+'/'+file.name)
+    return rows

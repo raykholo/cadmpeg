@@ -17,7 +17,8 @@
       "enum": [
         "inventor",
         "solidworks",
-        "fusion"
+        "fusion",
+        "solidedge"
       ]
     },
     "units": {
@@ -1189,7 +1190,8 @@
           "enum": [
             "inventor",
             "solidworks",
-            "fusion"
+            "fusion",
+            "solidedge"
           ]
         },
         "op": {
@@ -1365,7 +1367,8 @@
           "enum": [
             "inventor",
             "solidworks",
-            "fusion"
+            "fusion",
+            "solidedge"
           ]
         },
         "title": {
