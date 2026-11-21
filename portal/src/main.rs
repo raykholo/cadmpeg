@@ -1017,14 +1017,23 @@ async fn run() -> Result<(), String> {
                 .and_then(|s| s.parse().ok())
                 .ok_or("give a pair number and a reason")?;
             let reason = args.get(2..).map(|a| a.join(" ")).unwrap_or_default();
-            if reason.trim().is_empty() {
+            let reason: String = reason
+                .trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(300)
+                .collect();
+            if reason.is_empty() {
                 return Err("give a reason (it is logged), e.g. requeue-public 2 runner out of memory, fixed by fixtures#28".into());
             }
             // The tries a pair used are not its fault when the runner itself died (out of memory, a fixed workflow
-            // bug), so this resets them as well as the lease. Only public pairs, never a test pair.
-            let vid: Option<i64> = conn
+            // bug), so this resets them as well as the lease. Only public pairs, never a test pair. Pairs sent from
+            // Discord have no volunteer row, so every requeue also goes to FH_DATA/requeue.log; a volunteer's pair
+            // gets an event too. The log line is written before the change, so a requeue is never unrecorded.
+            let tx = conn.transaction().map_err(|e| e.to_string())?;
+            let vid: Option<Option<i64>> = tx
                 .query_row(
-                    "SELECT COALESCE(volunteer_id,0) FROM pairs WHERE id=?1 AND status='public' AND is_test=0",
+                    "SELECT volunteer_id FROM pairs WHERE id=?1 AND status='public' AND is_test=0",
                     [id],
                     |r| r.get(0),
                 )
@@ -1034,19 +1043,27 @@ async fn run() -> Result<(), String> {
                     "pair #{id} isn't a public pair waiting for the GitHub runner"
                 ));
             };
-            conn.execute(
+            {
+                use std::io::Write;
+                let mut log = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(data.join("requeue.log"))
+                    .map_err(|e| format!("requeue.log: {e}"))?;
+                writeln!(log, "{}\tpublic\tpair {id}\t{reason}", db::now())
+                    .map_err(|e| format!("requeue.log: {e}"))?;
+            }
+            tx.execute(
                 "UPDATE pairs SET large_claimed_until=NULL,large_claims=NULL,updated=?2 WHERE id=?1 AND status='public' AND is_test=0",
                 rusqlite::params![id, db::now()],
             )
             .map_err(|e| e.to_string())?;
-            db::log_event(
-                &conn,
-                vid,
-                "public requeue",
-                &format!("pair {id}: {}", reason.trim()),
-            )
-            .map_err(|e| e.to_string())?;
-            println!("pair #{id} is queued for the public checker again");
+            if let Some(vid) = vid {
+                db::log_event(&tx, vid, "public requeue", &format!("pair {id}: {reason}"))
+                    .map_err(|e| e.to_string())?;
+            }
+            tx.commit().map_err(|e| e.to_string())?;
+            println!("pair #{id} is queued for the public checker again (logged)");
             Ok(())
         }
         "mark-test-pair" => {
