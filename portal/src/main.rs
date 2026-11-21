@@ -1030,15 +1030,22 @@ async fn run() -> Result<(), String> {
                 )
                 .ok();
             let Some(vid) = vid else {
-                return Err(format!("pair #{id} isn't a public pair waiting for the GitHub runner"));
+                return Err(format!(
+                    "pair #{id} isn't a public pair waiting for the GitHub runner"
+                ));
             };
             conn.execute(
                 "UPDATE pairs SET large_claimed_until=NULL,large_claims=NULL,updated=?2 WHERE id=?1 AND status='public' AND is_test=0",
                 rusqlite::params![id, db::now()],
             )
             .map_err(|e| e.to_string())?;
-            db::log_event(&conn, vid, "public requeue", &format!("pair {id}: {}", reason.trim()))
-                .map_err(|e| e.to_string())?;
+            db::log_event(
+                &conn,
+                vid,
+                "public requeue",
+                &format!("pair {id}: {}", reason.trim()),
+            )
+            .map_err(|e| e.to_string())?;
             println!("pair #{id} is queued for the public checker again");
             Ok(())
         }
