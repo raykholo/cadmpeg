@@ -33,7 +33,9 @@ class TemplateTests(unittest.TestCase):
         return str(path)
 
     def test_shared_documented_ids_and_vba_structure(self):
-        expected = {'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9,
+        expected = {'swInputDimValOnCreate': 10, 'swShowErrorsEveryRebuild': 77,
+                    'swRebuildActiveDoc': 2, 'swWarnSaveUpdateErrors': 329,
+                    'swRebuildErrorAction': 306, 'swContinueResponse_Stop': 1, 'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9,
                     'swDefaultTemplateDrawing': 10, 'swFileLocationsDocumentTemplates': 6}
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)
         vb = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
@@ -105,7 +107,8 @@ class TemplateTests(unittest.TestCase):
         for folder in folders + [self.language, self.language / 'Tutorial']:
             expected.extend([str(folder / 'part.prtdot'), str(folder / '*.prtdot')])
         message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
-        self.assertEqual(row['error'], message)
+        self.assertTrue(row['error'].endswith(message), row['error'])
+        self.assertTrue(row['error'].startswith('T: '))
         saved = json.loads((self.root / 'output' / 'SolidWorks-2023-5-0' / 'results.json').read_text())
         self.assertEqual(saved, rows)
         self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
@@ -149,7 +152,7 @@ class EnumBoundaryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.GetUserPreferenceStringValue(bad)
         with self.assertRaises(ValueError):
-            app.OpenDoc6('unused', 12290, 1, '', None, None)
+            app.OpenDoc6('unused', 12290, 1, '', sw.Variant(16387, 0), sw.Variant(16387, 0))
         with self.assertRaises(ValueError):
             sw.Document(app).Extension.SelectByRay(0, 0, 0, 0, 0, 1, .1, 999, False, 0, 0)
 

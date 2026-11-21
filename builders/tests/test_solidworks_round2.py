@@ -225,7 +225,7 @@ class NativeRound2Tests(unittest.TestCase):
         self.app.calls.clear()
         self.apply(kind='assembly',pattern={'component':'pin','dir1':{'axis':'X','count':3,'spacing':70}})
         selected = [c for c in self.app.calls if c[0] in ('ComponentSelect4','Select2')]
-        self.assertEqual(selected[-2:],[('ComponentSelect4','P16a',False,0,False),('Select2','RefAxis',True,2)])
+        self.assertEqual(selected[-2:],[('ComponentSelect4','P16a',False,1,False),('Select2','RefAxis',True,2)])
         self.assertIn(('FeatureLinearPattern3',3,.07,1,0,False,False,'','',False,False),self.app.calls)
 
     def test_both_frontends_emit_blind_countersink_and_tip_arguments(self):
@@ -238,8 +238,8 @@ class NativeRound2Tests(unittest.TestCase):
         self.assertTrue(scope['DESIGNS'][0]['scripted'])
         macro = artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         native = next(line for line in macro.splitlines() if 'Set feature = doc.FeatureManager.HoleWizard5(' in line)
-        self.assertIn('HoleWizard5(1.0#, 8.0#, 140.0#, "M5", 0.0#, 0.005#, 0.007#',native)
-        self.assertIn('0.01#, 1.5707963267948966#, 0.0#, 0.0#, 2.059488517353309#',native)
+        self.assertIn('HoleWizard5(1, 8, 140, "M5", 0, 0.005#, 0.007#',native)
+        self.assertIn('0.01#, 1.5707963267948966#, 0, 0, 2.059488517353309#',native)
         lint_vba(macro)
 
     def test_missing_assembly_dependency_is_not_scripted_before_document(self):

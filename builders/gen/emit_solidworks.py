@@ -10,6 +10,16 @@ import math
 # swUserPreferenceStringValue_e, documented in the public template-locations example.
 # https://help.solidworks.com/2011/english/api/sldworksapi/Get_Locations_and_Names_of_Document_Templates_Example_VB.htm
 SW_CONSTANTS = {
+    # Independent swConst.bas: Planet-Source-Code/bubba-1947-solidworks-viewer-plotter__1-28361.
+    # swInputDimValOnCreate = 10 (user's listing line 132); swShowErrorsEveryRebuild = 77.
+    'swInputDimValOnCreate': 10, 'swShowErrorsEveryRebuild': 77,
+    # https://help.solidworks.com/2023/english/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swRebuildOnActivation_e.html
+    'swRebuildActiveDoc': 2,
+    # Values cross-checked against SolidWorks.Interop.swconst 32.1.0 enum metadata:
+    # https://www.nuget.org/packages/SolidWorks.Interop.swconst/32.1.0
+    # Behavior: https://help.solidworks.com/2024/english/api/swconst/so_messages.htm
+    # Response: https://help.solidworks.com/2023/english/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swStopContinuePrompt_e.html
+    'swWarnSaveUpdateErrors': 329, 'swRebuildErrorAction': 306, 'swContinueResponse_Stop': 1,
     'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9,
     'swDefaultTemplateDrawing': 10, 'swFileLocationsDocumentTemplates': 6,
 }
@@ -98,6 +108,17 @@ import zipfile
 MM = 0.001
 TOL = 1e-7  # contract's 1e-4 mm, in SolidWorks' metres
 SUPPORTED = set(SUPPORTED_NAMES)
+step = 'setup'
+current_identity = 'setup'
+
+
+def set_step(label):
+    global step
+    step = current_identity + ': ' + label
+
+
+def diagnostic_error(exc):
+    return step + ': ' + safe_error(exc)
 
 
 class NotScripted(Exception):
@@ -187,10 +208,27 @@ def arc_middle(ent):
     return [c[i]+mid[i]*ent['r']/length for i in range(3)]
 
 
+def api_interface(obj, name):
+    """Query the documented COM interface using the installed type library's IID."""
+    import pythoncom
+    from win32com.client import dynamic
+    library, _ = obj._oleobj_.GetTypeInfo().GetContainingTypeLib()
+    # Some libraries name the dispatch interface IPartDoc; others use PartDoc.
+    for candidate in ('I' + name, name):
+        for index in range(library.GetTypeInfoCount()):
+            if library.GetDocumentation(index)[0] != candidate:
+                continue
+            attributes = library.GetTypeInfo(index).GetTypeAttr()
+            if attributes.typekind == 4:  # TKIND_DISPATCH: an Automation interface, not a coclass CLSID
+                return dynamic.Dispatch(obj._oleobj_.QueryInterface(attributes[0], pythoncom.IID_IDispatch))
+    raise RuntimeError('SolidWorks interface unavailable: ' + name)
+
+
 def resolve(doc, selector):
     """Search actual body topology; names, selection IDs and traversal order are irrelevant."""
     hits = []
-    for body in doc.GetBodies2(0, False) or ():
+    part = api_interface(doc, 'PartDoc')
+    for body in part.GetBodies2(0, False) or ():
         if 'face' in selector:
             query = selector['face']
             point = xyz(query['contains'])
@@ -227,7 +265,9 @@ def resolve(doc, selector):
     return hits[0]
 
 
-def select(doc, entity, append=False, mark=0):
+def select(doc, entity, append=False, mark=0, topology=True):
+    if topology:
+        entity = api_interface(entity, 'Entity')
     data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
     check(entity.Select4(append, data), 'entity selection failed')
@@ -426,13 +466,16 @@ class Builder:
         self.doc.ClearSelection2(True)
         check(segment.Select4(False, None), 'dimension segment selection failed')
         dim = check(self.doc.AddDimension2(*position), 'dimension creation failed')
-        dim.GetDimension2(0).SystemValue = value
+        check(dim.GetDimension2(0), 'dimension value unavailable').SystemValue = value
 
     def point(self, point):
         if self.three_d:
             return xyz(point)
         transform = self.doc.SketchManager.ActiveSketch.ModelToSketchTransform
-        return tuple(self.app.GetMathUtility().CreatePoint(xyz(point)).MultiplyTransform(transform).ArrayData)
+        utility = self.app.GetMathUtility()
+        math_point = check(utility.CreatePoint(double_array(xyz(point))), 'math point creation failed')
+        transformed = check(math_point.MultiplyTransform(transform), 'math point transform failed')
+        return tuple(transformed.ArrayData)
 
     def sketch(self, op):
         doc = self.doc
@@ -488,7 +531,8 @@ class Builder:
                 if op.get('dims', True):
                     self.dimension(segment, math.dist(p, q), q)
             elif kind == 'point':
-                check(sm.CreatePoint(*self.point(ent['p'])), 'point creation failed')
+                p = self.point(ent['p'])
+                check(sm.CreatePoint(*p), 'point creation failed')
             elif kind == 'arc':
                 a, b, middle = self.point(ent['a']), self.point(ent['b']), self.point(arc_middle(ent))
                 segment = check(sm.Create3PointArc(*a, *b, *middle), 'arc creation failed')
@@ -499,7 +543,7 @@ class Builder:
             sm.Insert3DSketch(True)
         else:
             sm.InsertSketch(True)
-        return active.GetFeature()
+        return check(doc.FeatureByPositionReverse(0), 'closed sketch feature missing')
 
     def world_axis(self, direction):
         doc = self.doc
@@ -510,7 +554,7 @@ class Builder:
         segment.ConstructionGeometry = True
         sm.Insert3DSketch(True)
         doc.ClearSelection2(True)
-        select(doc, segment)
+        select(doc, segment, topology=False)
         check(doc.InsertAxis2(True), 'reference axis creation failed')
         return check(doc.FeatureByPositionReverse(0), 'reference axis missing')
 
@@ -539,6 +583,7 @@ class Builder:
     def add_mate(self, constraint):
         import pythoncom
         from win32com.client import VARIANT
+        assembly = api_interface(self.doc, 'AssemblyDoc')
         # An insert constraint is concentric plus a coincident/distance mate.
         feature = None
         for concentric in ([True, False] if constraint['type'] == 'insert' else [False]):
@@ -546,7 +591,7 @@ class Builder:
             for i, key in enumerate(('a', 'b')):
                 select(self.doc, self.component_entity(constraint[key]), i > 0, 1)
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            feature = self.doc.AddMate5(*mate_arguments(constraint, concentric), errors)
+            feature = assembly.AddMate5(*mate_arguments(constraint, concentric), errors)
             if errors.value:
                 raise RuntimeError('SolidWorks AddMate5 error %s' % errors.value)
             check(feature, 'mate API returned no mate')
@@ -554,6 +599,7 @@ class Builder:
 
     def assembly(self, op):
         doc = self.doc
+        assembly = api_interface(doc, 'AssemblyDoc')
         if 'insert' in op:
             import pythoncom
             from win32com.client import VARIANT
@@ -568,10 +614,10 @@ class Builder:
             model = check(model, 'component document unavailable')
             self.loaded.append(model.GetTitle())
             errors.value = 0
-            check(self.app.ActivateDoc3(doc.GetTitle(), False, 0, errors), 'assembly activation failed')
+            check(self.app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
             if errors.value:
                 raise RuntimeError('SolidWorks ActivateDoc3 error %s' % errors.value)
-            component = check(doc.AddComponent5(str(path), 0, '', False, '', 0, 0, 0), 'component insertion failed')
+            component = check(assembly.AddComponent5(str(path), 0, '', False, '', 0, 0, 0), 'component insertion failed')
             transform = self.app.GetMathUtility().CreateTransform(double_array(placement(insertion.get('at','default'))))
             component.Transform2 = check(transform, 'component transform creation failed')
             self.components[name] = component
@@ -585,7 +631,9 @@ class Builder:
             axes = [self.world_axis(d['axis']) for d in directions]
             doc.ClearSelection2(True)
             component = self.components[pattern['component']]
-            check(component.Select4(False, None, False), 'component pattern selection failed')
+            data = doc.SelectionManager.CreateSelectData()
+            data.Mark = 1
+            check(component.Select4(False, data, False), 'component pattern selection failed')
             for i, a in enumerate(axes):
                 check(a.Select2(True, 2 if i == 0 else 4), 'component pattern axis selection failed')
             a = pattern['dir1']; b = pattern.get('dir2', {'count':1, 'spacing':0})
@@ -598,11 +646,12 @@ class Builder:
     def component_state(self, component, state):
         self.doc.ClearSelection2(True)
         if 'grounded' in state:
+            assembly = api_interface(self.doc, 'AssemblyDoc')
             check(component.Select4(False, None, False), 'component selection failed')
             if state['grounded']:
-                self.doc.FixComponent()
+                assembly.FixComponent()
             else:
-                self.doc.UnfixComponent()
+                assembly.UnfixComponent()
         if 'visible' in state:
             component.Visible = 1 if state['visible'] else 0
         if 'suppressed' in state:
@@ -627,11 +676,11 @@ class Builder:
                 end = 1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0)
                 reverse = op.get('direction') == '-'
                 if operation(op) == 'cut':
-                    feature = fm.FeatureCut3(True, False, reverse, end, 0, depth, depth,
+                    feature = fm.FeatureCut4(True, False, reverse, end, 0, depth, depth,
                         False, False, False, False, 0.0, 0.0, False, False, False, False,
-                        False, True, True, True, True, False, 0, 0.0, False)
+                        False, True, True, True, True, False, 0, 0.0, False, False)
                 else:
-                    feature = fm.FeatureExtrusion2(True, False, reverse, end, 0, depth, depth,
+                    feature = fm.FeatureExtrusion3(True, False, reverse, end, 0, depth, depth,
                         False, False, False, False, 0.0, 0.0, False, False, False, False,
                         operation(op) != 'new', True, True, 0, 0.0, False)
             elif kind == 'revolve':
@@ -641,17 +690,15 @@ class Builder:
                 doc.EditSketch()
                 a = axis(op.get('axis', 'Z'))
                 # Model world axis must lie in the profile sketch plane.
-                sketch = doc.SketchManager.ActiveSketch
-                transform = sketch.ModelToSketchTransform
-                origin = self.app.GetMathUtility().CreatePoint((0.0, 0.0, 0.0)).MultiplyTransform(transform).ArrayData
-                endpoint = self.app.GetMathUtility().CreatePoint(tuple(v*0.01 for v in a)).MultiplyTransform(transform).ArrayData
+                origin = self.point([0, 0, 0])
+                endpoint = self.point([v*10 for v in a])
                 if abs(endpoint[2]) > TOL or math.dist(origin[:2], endpoint[:2]) < TOL:
                     raise NotScripted('revolve axis must lie in the sketch plane')
                 line = check(doc.SketchManager.CreateCenterLine(*origin, *endpoint), 'revolve axis creation failed')
                 doc.SketchManager.InsertSketch(True)
                 doc.ClearSelection2(True)
                 check(profile.Select2(False, 0), 'revolve profile selection failed')
-                select(doc, line, True, 4)
+                select(doc, line, True, 4, topology=False)
                 feature = fm.FeatureRevolve2(True, True, False, operation(op) == 'cut', False,
                     False, 0, 0, math.radians(op.get('angle', 360)), 0.0, False, False,
                     0.0, 0.0, 0, 0.0, 0.0, operation(op) != 'new', True, True)
@@ -698,7 +745,7 @@ class Builder:
                 elif op['op'] == 'appearance':
                     target = params.get('target', 'part')
                     if target == 'part':
-                        target = doc
+                        target = api_interface(doc, 'PartDoc')
                     elif 'component' in target:
                         target = self.components[target['component']]
                     else:
@@ -749,13 +796,21 @@ class Builder:
         return feature
 
 
+def property_manager(doc, config):
+    # CustomPropertyManager is an indexed PROPERTYGET, not a METHOD.
+    from win32com.client import Dispatch
+    extension = doc.Extension
+    dispatch = extension._oleobj_.GetIDsOfNames('CustomPropertyManager')
+    return Dispatch(extension._oleobj_.Invoke(dispatch, 0, 2, True, config))
+
+
 def privacy(doc):
     # swSummInfoField_e: author=2, keywords=4, comment=5.
     # Indexed COM property puts are not Python item assignments on late binding.
     for field in (2, 4, 5):
         doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, '')
     for config in [''] + list(doc.GetConfigurationNames() or ()):
-        manager = doc.Extension.CustomPropertyManager(config)
+        manager = property_manager(doc, config)
         for name in ('Author', 'Company', 'DrawnBy', 'CheckedBy'):
             # Delete then add ensures an inherited/resolved value is not retained.
             manager.Delete2(name)
@@ -786,6 +841,31 @@ def safe_error(exc):
 
 
 def run(app, output):
+    old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
+    try:
+        app.SetUserPreferenceToggle(swInputDimValOnCreate, False)
+        old_rebuild = app.GetUserPreferenceToggle(swShowErrorsEveryRebuild)
+        try:
+            app.SetUserPreferenceToggle(swShowErrorsEveryRebuild, False)
+            old_warn = app.GetUserPreferenceToggle(swWarnSaveUpdateErrors)
+            try:
+                app.SetUserPreferenceToggle(swWarnSaveUpdateErrors, False)
+                old_action = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
+                try:
+                    check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
+                    return run_quiet(app, output)
+                finally:
+                    app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
+            finally:
+                app.SetUserPreferenceToggle(swWarnSaveUpdateErrors, old_warn)
+        finally:
+            app.SetUserPreferenceToggle(swShowErrorsEveryRebuild, old_rebuild)
+    finally:
+        app.SetUserPreferenceToggle(swInputDimValOnCreate, old_input)
+
+
+def run_quiet(app, output):
+    global current_identity
     revision = str(app.RevisionNumber())
     parts = revision.split('.')
     major = int(parts[0])
@@ -798,11 +878,14 @@ def run(app, output):
     try:
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
         for design in DESIGNS:
+            current_identity = design['id']
+            set_step('preflight')
             start = time.perf_counter()
             row = dict(id=design['id'], status='failed', error='', files=[], app='SolidWorks',
                        version=version, build=build, seconds=0)
             doc = None
             builder = None
+            old_feature_errors = None
             try:
                 if major < 26:
                     raise NotScripted('needs SolidWorks 2018+')
@@ -817,33 +900,40 @@ def run(app, output):
                 doc = app.NewDocument(template, 0, 0.0, 0.0)
                 if doc is None:
                     raise TemplateError('Template could not be opened. Paths tried: ' + template)
+                # https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~ShowFeatureErrorDialog.html
+                old_feature_errors = doc.ShowFeatureErrorDialog
+                doc.ShowFeatureErrorDialog = False
                 builder = Builder(app, doc, folder)
                 for op in design['ops']:
                     builder.apply(op)
                 check(doc.EditRebuild3(), 'rebuild failed')
                 native = design['id'] + ('.sldasm' if is_assembly else '.sldprt')
-                step = design['id'] + '.step'
+                step_file = design['id'] + '.step'
                 privacy(doc)
                 save(doc, folder / native)
                 privacy(doc)
-                save(doc, folder / step)
-                row.update(status='ok', files=[native, step])
+                save(doc, folder / step_file)
+                row.update(status='ok', files=[native, step_file])
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
-                row.update(status='failed', error=safe_error(exc))
+                row.update(status='failed', error=diagnostic_error(exc))
             finally:
                 if doc is not None:
                     try:
-                        app.CloseDoc(doc.GetTitle())
+                        try:
+                            if old_feature_errors is not None:
+                                doc.ShowFeatureErrorDialog = old_feature_errors
+                        finally:
+                            app.CloseDoc(doc.GetTitle())
                     except Exception as exc:
-                        row.update(status='failed', error=safe_error(exc), files=[])
+                        row.update(status='failed', error=diagnostic_error(exc), files=[])
                 if builder is not None:
                     for title in builder.loaded:
                         try:
                             app.CloseDoc(title)
                         except Exception as exc:
-                            row.update(status='failed', error=safe_error(exc), files=[])
+                            row.update(status='failed', error=diagnostic_error(exc), files=[])
                 if row['status'] != 'ok':
                     for extension in ('.sldprt', '.sldasm', '.step'):
                         (folder / (design['id'] + extension)).unlink(missing_ok=True)
@@ -886,13 +976,31 @@ Private root As String
 Private currentFolder As String
 Private components As Object
 Private loadedDocs As Collection
+Private step As String
+Private currentIdentity As String
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
     Dim target As String, folder As String, rows As String, i As Long
     Dim oldStep As Long, fs As Object, shell As Object, command As String, preferenceSet As Boolean
+    Dim oldInput As Boolean, inputSaved As Boolean, oldRebuild As Boolean, rebuildSaved As Boolean
+    Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
+    Dim finalMessage As String
     On Error GoTo Fatal
+    currentIdentity = "setup"
     Set app = Application.SldWorks
+    oldInput = app.GetUserPreferenceToggle(swInputDimValOnCreate)
+    inputSaved = True
+    app.SetUserPreferenceToggle swInputDimValOnCreate, False
+    oldRebuild = app.GetUserPreferenceToggle(swShowErrorsEveryRebuild)
+    rebuildSaved = True
+    app.SetUserPreferenceToggle swShowErrorsEveryRebuild, False
+    oldWarn = app.GetUserPreferenceToggle(swWarnSaveUpdateErrors)
+    warnSaved = True
+    app.SetUserPreferenceToggle swWarnSaveUpdateErrors, False
+    oldAction = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
+    actionSaved = True
+    If Not app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop) Then Err.Raise 5, , "Cannot disable rebuild prompt"
     revision = app.RevisionNumber()
     pieces = Split(revision, ".")
     version = CStr(CLng(pieces(0)) + 1992)
@@ -904,7 +1012,7 @@ Public Sub main()
         Next i
     End If
     target = InputBox("Existing output folder", "Fixture builder", CurDir$)
-    If Len(target) = 0 Then Exit Sub
+    If Len(target) = 0 Then GoTo Cleanup
     Set fs = CreateObject("Scripting.FileSystemObject")
     root = "SolidWorks-" & version & "-" & build
     folder = fs.BuildPath(target, root)
@@ -912,8 +1020,8 @@ Public Sub main()
     If fs.FolderExists(folder) Then Err.Raise 5, , "Output folder already exists"
     fs.CreateFolder folder
     oldStep = app.GetUserPreferenceIntegerValue(78)
-    If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
     preferenceSet = True
+    If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
     rows = "["
     For i = 0 To DESIGN_COUNT - 1
         If i > 0 Then rows = rows & ","
@@ -921,28 +1029,36 @@ Public Sub main()
     Next i
     rows = rows & "]"
     WriteUtf8 fs.BuildPath(folder, "results.json"), rows
-    app.SetUserPreferenceIntegerValue 78, oldStep
-    preferenceSet = False
     Set shell = CreateObject("WScript.Shell")
     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "Compress-Archive -LiteralPath '" & Replace(folder, "'", "''") & _
         "' -DestinationPath '" & Replace(folder & ".zip", "'", "''") & "' -Force" & Chr$(34)
     If shell.Run(command, 0, True) <> 0 Then Err.Raise 5, , "Zip creation failed"
-    MsgBox "Created " & root & ".zip"
-    Exit Sub
+    finalMessage = "Created " & root & ".zip"
+    GoTo Cleanup
 Fatal:
-    MsgBox "Fixture builder: " & Err.Description
+    finalMessage = step & " (line " & CStr(Erl) & "): " & Err.Description
+    Resume Cleanup
+Cleanup:
     On Error Resume Next
     If preferenceSet Then app.SetUserPreferenceIntegerValue 78, oldStep
+    If actionSaved Then app.SetUserPreferenceIntegerValue swRebuildErrorAction, oldAction
+    If warnSaved Then app.SetUserPreferenceToggle swWarnSaveUpdateErrors, oldWarn
+    If rebuildSaved Then app.SetUserPreferenceToggle swShowErrorsEveryRebuild, oldRebuild
+    If inputSaved Then app.SetUserPreferenceToggle swInputDimValOnCreate, oldInput
+    If Len(finalMessage) > 0 Then MsgBox finalMessage
 End Sub
 
 Private Function RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long) As String
     Dim identity As String, status As String, message As String, files As String
     Dim started As Double, elapsed As Double, native As String, stepFile As String
     Dim fs As Object, title As Variant, template As String
+    Dim oldFeatureErrors As Boolean, featureErrorsSaved As Boolean
     On Error GoTo Failed
     started = Timer
     identity = DesignId(index)
+    currentIdentity = identity
+    step = identity & ": preflight"
     status = "failed"
     files = "[]"
     currentFolder = folder
@@ -960,6 +1076,9 @@ Private Function RunDesign(ByVal index As Long, ByVal folder As String, ByVal ve
     template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
     Set doc = app.NewDocument(template, 0, 0#, 0#)
     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
+    oldFeatureErrors = doc.ShowFeatureErrorDialog
+    featureErrorsSaved = True
+    doc.ShowFeatureErrorDialog = False
     BuildDesign index
     If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
     Set fs = CreateObject("Scripting.FileSystemObject")
@@ -973,7 +1092,7 @@ Private Function RunDesign(ByVal index As Long, ByVal folder As String, ByVal ve
     files = "[" & Quote(native) & "," & Quote(stepFile) & "]"
     GoTo Finished
 Failed:
-    message = Err.Description
+    message = step & " (line " & CStr(Erl) & "): " & Err.Description
 Finished:
     On Error Resume Next
     If status <> "ok" Then
@@ -982,7 +1101,10 @@ Finished:
         If fs.FileExists(fs.BuildPath(folder, identity & ".sldasm")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".sldasm")
         If fs.FileExists(fs.BuildPath(folder, identity & ".step")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".step")
     End If
-    If Not doc Is Nothing Then app.CloseDoc doc.GetTitle()
+    If Not doc Is Nothing Then
+        If featureErrorsSaved Then doc.ShowFeatureErrorDialog = oldFeatureErrors
+        app.CloseDoc doc.GetTitle()
+    End If
     Set doc = Nothing
     If Not loadedDocs Is Nothing Then
         For Each title In loadedDocs
@@ -1139,18 +1261,32 @@ Private Sub Remember(ByVal name As String, ByVal feature As Object)
     doc.ClearSelection2 True
 End Sub
 
+Private Function PartDocument(ByVal model As Object) As SldWorks.PartDoc
+    Set PartDocument = model
+End Function
+
+Private Function AssemblyDocument(ByVal model As Object) As SldWorks.AssemblyDoc
+    Set AssemblyDocument = model
+End Function
+
 Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As Long)
-    Dim data As Object
+    Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
     Set data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
-    If Not entity.Select4(append, data) Then Err.Raise 5, , "Entity selection failed"
+    If TypeOf entity Is SldWorks.SketchSegment Then
+        Set sketchSegment = entity
+        If Not sketchSegment.Select4(append, data) Then Err.Raise 5, , "Sketch segment selection failed"
+    Else
+        Set topology = entity
+        If Not topology.Select4(append, data) Then Err.Raise 5, , "Entity selection failed"
+    End If
 End Sub
 
 Private Function Geom(ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim bodies As Variant, body As Variant, entities As Variant, entity As Variant
     Dim close As Variant, normal As Variant, tangent As Variant, curve As Object
     Dim count As Long, distance As Double, length As Double, matches As Boolean
-    bodies = doc.GetBodies2(0, False)
+    bodies = PartDocument(doc).GetBodies2(0, False)
     If Not IsEmpty(bodies) Then
         For Each body In bodies
             If kind = "face" Then
@@ -1220,12 +1356,12 @@ Private Function InsertComponent(ByVal recipe As String, ByVal name As String, B
     If errors <> 0 Then Err.Raise 5, , "SolidWorks component OpenDoc6 error " & CStr(errors)
     Require model, "Component unavailable"
     loadedDocs.Add model.GetTitle()
-    Set active = app.ActivateDoc3(doc.GetTitle(), False, 0, errors)
+    Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
     Require active, "Assembly activation failed"
     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
-    Set component = doc.AddComponent5(path, 0, "", False, "", 0#, 0#, 0#)
+    Set component = AssemblyDocument(doc).AddComponent5(path, 0, "", False, "", 0#, 0#, 0#)
     Require component, "Component insertion failed"
-    Set component.Transform2 = app.GetMathUtility().CreateTransform(transform)
+    Set component.Transform2 = app.GetMathUtility().CreateTransform(DoubleValues(transform))
     Set components(name) = component
     Ground component, grounded
     Set InsertComponent = component
@@ -1235,9 +1371,9 @@ Private Sub Ground(ByVal component As Object, ByVal grounded As Boolean)
     doc.ClearSelection2 True
     If Not component.Select4(False, Nothing, False) Then Err.Raise 5, , "Component selection failed"
     If grounded Then
-        doc.FixComponent
+        AssemblyDocument(doc).FixComponent
     Else
-        doc.UnfixComponent
+        AssemblyDocument(doc).UnfixComponent
     End If
 End Sub
 
@@ -1254,14 +1390,14 @@ Private Function ComponentGeom(ByVal componentName As String, ByVal kind As Stri
     Require ComponentGeom, "Component entity mapping failed"
     Exit Function
 Failed:
-    message = Err.Description
+    message = "(line " & CStr(Erl) & "): " & Err.Description
     Set doc = assemblyDoc
     Err.Raise 5, , message
 End Function
 
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal width As Long) As Object
     Dim errors As Long
-    Set CreateMate = doc.AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
+    Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
     If errors <> 0 Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors)
     Require CreateMate, "Mate API returned no mate"
 End Function
@@ -1337,20 +1473,34 @@ Private Sub HolePosition(ByVal face As Object, ByVal point As Variant, ByVal nor
     If Not doc.Extension.SelectByRay(point(0)+normal(0)*0.000001, point(1)+normal(1)*0.000001, point(2)+normal(2)*0.000001, -normal(0), -normal(1), -normal(2), 0.0000001, 2, append, 0, 0) Then Err.Raise 5, , "Hole position selection failed"
 End Sub
 
+Private Function DoubleValues(ByVal values As Variant) As Variant
+    Dim result() As Double, i As Long
+    ReDim result(LBound(values) To UBound(values))
+    For i = LBound(values) To UBound(values)
+        result(i) = CDbl(values(i))
+    Next i
+    DoubleValues = result
+End Function
+
 Private Function LocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
-    Dim point As Object
-    Set point = app.GetMathUtility().CreatePoint(Array(x, y, z))
+    Dim point As Object, coordinates(2) As Double
+    coordinates(0) = x: coordinates(1) = y: coordinates(2) = z
+    Set point = app.GetMathUtility().CreatePoint(coordinates)
+    Require point, "Math point creation failed"
     Set point = point.MultiplyTransform(doc.SketchManager.ActiveSketch.ModelToSketchTransform)
+    Require point, "Math point transform failed"
     LocalPoint = point.ArrayData
 End Function
 
 Private Sub Dimension(ByVal segment As Object, ByVal size As Double, ByVal x As Double, ByVal y As Double, ByVal z As Double)
-    Dim display As Object
+    Dim display As Object, value As Object
     doc.ClearSelection2 True
     If Not segment.Select4(False, Nothing) Then Err.Raise 5, , "Dimension selection failed"
     Set display = doc.AddDimension2(x, y, z)
     Require display, "Dimension creation failed"
-    display.GetDimension2(0).SystemValue = size
+    Set value = display.GetDimension2(0)
+    Require value, "Dimension value unavailable"
+    value.SystemValue = size
 End Sub
 '''
 
@@ -1360,7 +1510,9 @@ def _vb(value):
         return 'True' if value else 'False'
     if isinstance(value, str):
         return '"' + value.replace('"', '""').replace('\n', ' ') + '"'
-    return repr(float(value)) + '#' if isinstance(value, (float, int)) else 'Nothing'
+    if isinstance(value, int):
+        return str(value)
+    return repr(value) + '#' if isinstance(value, float) else 'Nothing'
 
 
 def _vb_geom(selector):
@@ -1392,7 +1544,6 @@ def _vb_ops(ops, helpers):
                 lines.append('    doc.SketchManager.Insert3DSketch True')
             else:
                 lines.append('    StartSketch ' + _vb(plane) + ', ' + (_vb_geom(op['on_face']) if op.get('on_face') else 'Nothing') + ', ' + _vb(offset*.001))
-            lines.append('    Set active = doc.SketchManager.ActiveSketch')
             for ent in op.get('entities', []):
                 typ = ent.get('type', ent.get('kind', next(iter(ent))))
                 ent = ent.get(typ, ent)
@@ -1432,7 +1583,7 @@ def _vb_ops(ops, helpers):
                     lines.append('    Set segment = doc.SketchManager.Create3PointArc(p(0), p(1), p(2), q(0), q(1), q(2), middle(0), middle(1), middle(2))')
                     if op.get('dims',True) and 'r' in ent:
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.001) + ', middle(0), middle(1), middle(2)')
-            lines += ['    doc.ClearSelection2 True', '    doc.SketchManager.' + ('Insert3DSketch' if op.get('three_d') else 'InsertSketch') + ' True', '    Set feature = active.GetFeature()']
+            lines += ['    doc.ClearSelection2 True', '    doc.SketchManager.' + ('Insert3DSketch' if op.get('three_d') else 'InsertSketch') + ' True', '    Set feature = doc.FeatureByPositionReverse(0)']
         elif kind == 'extrude':
             lines.append('    Set feature = Ref(' + _vb(op.get('profile', 'last')) + ')')
             lines.append('    If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"')
@@ -1442,9 +1593,9 @@ def _vb_ops(ops, helpers):
             common = ', False, False, False, False, 0#, 0#, False, False, False, False, '
             boolean = op.get('operation', op.get('op_type', op.get('op', 'new')))
             if boolean == 'cut':
-                call = 'FeatureCut3(' + prefix + common + 'False, True, True, True, True, False, 0, 0#, False)'
+                call = 'FeatureCut4(' + prefix + common + 'False, True, True, True, True, False, 0, 0#, False, False)'
             else:
-                call = 'FeatureExtrusion2(' + prefix + common + _vb(boolean != 'new') + ', True, True, 0, 0#, False)'
+                call = 'FeatureExtrusion3(' + prefix + common + _vb(boolean != 'new') + ', True, True, 0, 0#, False)'
             lines.append('    Set feature = doc.FeatureManager.' + call)
         elif kind == 'assembly':
             if 'insert' in op:
@@ -1465,7 +1616,7 @@ def _vb_ops(ops, helpers):
                 directions = [pattern[k] for k in ('dir1','dir2') if k in pattern]
                 for i, direction in enumerate(directions):
                     lines.append('    Set axis%d = WorldAxis(%s)' % (i+1, ', '.join(map(_vb,helpers['axis'](direction['axis'])))))
-                lines += ['    doc.ClearSelection2 True', '    Set feature = components(' + _vb(pattern['component']) + ')', '    If Not feature.Select4(False, Nothing, False) Then Err.Raise 5, , "Component pattern selection failed"']
+                lines += ['    doc.ClearSelection2 True', '    Set feature = components(' + _vb(pattern['component']) + ')', '    Set data = doc.SelectionManager.CreateSelectData()', '    data.Mark = 1', '    If Not feature.Select4(False, data, False) Then Err.Raise 5, , "Component pattern selection failed"']
                 for i in range(len(directions)):
                     lines.append('    If Not axis%d.Select2(True, %d) Then Err.Raise 5, , "Component pattern axis selection failed"' % (i+1, 2 if i == 0 else 4))
                 a = pattern['dir1']; b = pattern.get('dir2', {'count':1,'spacing':0})
@@ -1512,10 +1663,10 @@ def _vb_ops(ops, helpers):
             lines.append('    Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')
         elif kind == 'app_specific' and op['op'] == 'appearance':
             params = op['params']; target = params.get('target','part')
-            expression = 'doc' if target == 'part' else ('components(' + _vb(target['component']) + ')' if 'component' in target else _vb_geom(target))
+            expression = 'PartDocument(doc)' if target == 'part' else ('components(' + _vb(target['component']) + ')' if 'component' in target else _vb_geom(target))
             rgb = {'red':(1,0,0), 'green':(0,1,0), 'blue':(0,0,1)}[params['color']]
             lines += ['    Set support = ' + expression,
-                      '    support.MaterialPropertyValues = Array(' + ', '.join(map(_vb, (*rgb,.3,.8,.3,.3,0,0))) + ')',
+                      '    support.MaterialPropertyValues = DoubleValues(Array(' + ', '.join(map(_vb, (*rgb,.3,.8,.3,.3,0,0))) + '))',
                       '    doc.GraphicsRedraw2', '    Set feature = lastFeature']
         elif kind == 'app_specific':
             params = op['params']
@@ -1564,14 +1715,26 @@ def _vb_ops(ops, helpers):
             boolean = op.get('operation',op.get('op_type',op.get('op','new')))
             lines.append('    Set feature = doc.FeatureManager.FeatureRevolve2(True, True, False, ' + _vb(boolean == 'cut') + ', False, False, 0, 0, ' + _vb(op.get('angle',360)*3.141592653589793/180) + ', 0#, False, False, 0#, 0#, 0, 0#, 0#, ' + _vb(boolean != 'new') + ', True, True)')
         lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
-    return '\n'.join(lines)
+    guarded = []
+    for line in lines:
+        guarded.append(line)
+        if 'Set segment = doc.SketchManager.Create' in line:
+            guarded.append('    Require segment, "Sketch entity creation failed"')
+        if 'segments = doc.SketchManager.Create' in line:
+            guarded.append('    If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"')
+    return '\n'.join(guarded)
 
 
 def emit(spec):
     """Return generated artifact text only; the shared CLI owns writing dist."""
     designs = _designs(spec)
     scope = {'SUPPORTED_NAMES': sorted(SUPPORTED_OPS), 'DESIGNS': designs, '__name__': 'solidworks_preflight', **SW_CONSTANTS}
-    exec(PY_RUNTIME, scope)
+    try:
+        from .solidworks_diagnostics import instrument_python, instrument_vba
+    except ImportError:
+        from solidworks_diagnostics import instrument_python, instrument_vba
+    python_runtime = instrument_python(PY_RUNTIME)
+    exec(python_runtime, scope)
     reasons = []
     bodies = []
     for i, design in enumerate(designs):
@@ -1610,7 +1773,7 @@ def emit(spec):
         body = '' if reasons[i] != '        Case %d: Unsupported = ""' % i else _vb_ops(design['ops'], scope)
         vb += '\nPrivate Sub Build%d()\n' % i
         # Emit only used declarations, keeping the structural lint meaningful.
-        declarations = {'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant'}
+        declarations = {'data':'Object', 'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant'}
         import re
         for name, typ in declarations.items():
             if re.search(r'\b' + name + r'\b', body, re.I):
@@ -1620,6 +1783,7 @@ def emit(spec):
     py += '# Full template paths; empty means automatic discovery.\nTEMPLATE_PART = ""\nTEMPLATE_ASSEMBLY = ""\nTEMPLATE_DRAWING = ""\n\n'
     py += ''.join('%s = %d\n' % pair for pair in SW_CONSTANTS.items())
     py += 'SUPPORTED_NAMES = ' + repr(sorted(SUPPORTED_OPS)) + '\n'
-    py += 'DESIGNS = ' + repr(designs) + '\n' + PY_RUNTIME
+    py += 'DESIGNS = ' + repr(designs) + '\n' + python_runtime
+    vb = instrument_vba(vb)
     return {'builders/dist/solidworks/build_solidworks.py': py,
             'builders/dist/solidworks/FixtureBuilder.bas': vb}

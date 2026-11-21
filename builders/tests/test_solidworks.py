@@ -40,7 +40,7 @@ def lint_vba(text):
     procedure = []
     continuation = ''
     for number, raw in enumerate(text.splitlines(), 1):
-        line = raw.strip()
+        line = re.sub(r'^\s*\d+\s+', '', raw).strip()
         if not line or line.startswith("'"):
             continue
         # Ignore strings and comments when recognizing syntax.
@@ -122,14 +122,14 @@ class SolidWorksTests(unittest.TestCase):
                 calls = app.calls[cursor:end]
                 cursor = end + 1
                 is_assembly = any(o['kind'] == 'assembly' for o in design['ops'])
-                feature_names = {'extrude':'FeatureExtrusion2', 'revolve':'FeatureRevolve2',
+                feature_names = {'extrude':'FeatureExtrusion3', 'revolve':'FeatureRevolve2',
                     'fillet':'FeatureFillet3', 'chamfer':'InsertFeatureChamfer', 'shell':'InsertFeatureShell',
                     'loft':'InsertProtrusionBlend2', 'sweep':'InsertProtrusionSwept3',
                     'hole':'HoleWizard5', 'fillet_variable':'FeatureFillet3',
                     'pattern_rect':'FeatureLinearPattern3', 'pattern_circ':'FeatureCircularPattern4',
                     'app_specific':'InsertMirrorFeature', 'assembly':'AddComponent5'}
                 expected = []
-                feature_names_set = set(feature_names.values()) | {'FeatureCut3', 'AddMate5', 'MaterialPropertyValues'}
+                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues'}
                 feature_ops = []
                 for op in design['ops']:
                     kind = op['kind']
@@ -150,7 +150,7 @@ class SolidWorksTests(unittest.TestCase):
                             continue
                     feature_ops.append(op)
                     if kind == 'extrude' and scope['operation'](op) == 'cut':
-                        name = 'FeatureCut3'
+                        name = 'FeatureCut4'
                     expected.append(name)
                 self.assertEqual([c[0] for c in calls if c[0] in feature_names_set], expected)
                 for op, call in zip(feature_ops, [c for c in calls if c[0] in feature_names_set]):
@@ -177,7 +177,7 @@ class SolidWorksTests(unittest.TestCase):
                 if not is_assembly:
                     self.assertTrue(any(c[0]=='DimensionValue' for c in calls))
         self.assertEqual(app.preferences[78],203)
-        self.assertEqual(app.calls[0], ('RevisionNumber',))
+        self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))
         archive = next(Path(self.temp.name).glob('*.zip'))
         self.assertEqual(archive.name, 'SolidWorks-2018-5-0.zip')
         with zipfile.ZipFile(archive) as bundle:
@@ -191,6 +191,78 @@ class SolidWorksTests(unittest.TestCase):
             self.assertEqual(stored, rows)
             self.assertEqual(len(names),1+sum(len(r['files']) for r in rows))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))
+
+    def test_dimension_prompt_guard_and_restore_on_recipe_error(self):
+        spec = json.loads(Path(__file__).with_name('fixtures_solidworks_sample.json').read_text())
+        for original in (True, False):
+            for fail in (False, True):
+                with self.subTest(original=original, fail=fail):
+                    scope, artifacts = runtime(spec)
+                    app = Application()
+                    app.toggles[10] = original
+                    prepare_topology(scope, app)
+                    apply = scope['Builder'].apply
+
+                    def apply_checked(builder, op):
+                        self.assertFalse(app.toggles[10])
+                        self.assertFalse(app.toggles[77])
+                        self.assertFalse(app.toggles[329])
+                        self.assertEqual(app.preferences[306], 1)
+                        self.assertFalse(builder.doc.ShowFeatureErrorDialog)
+                        result = apply(builder, op)
+                        if fail:
+                            raise RuntimeError('injected recipe failure')
+                        return result
+
+                    with tempfile.TemporaryDirectory(dir=self.temp.name) as output:
+                        with patch.object(scope['Builder'], 'apply', apply_checked):
+                            rows = scope['run'](app, output)
+                    self.assertTrue(any(c[0] == 'AddDimension2' for c in app.calls))
+                    self.assertEqual(rows[0]['status'], 'failed' if fail else 'ok')
+                    self.assertIs(app.toggles[10], original)
+                    self.assertTrue(app.toggles[77])
+                    self.assertTrue(app.toggles[329])
+                    self.assertEqual(app.preferences[306], 3)
+                    self.assertTrue(app.currentdoc.ShowFeatureErrorDialog)
+                    self.assertEqual(app.calls[:2], [('GetUserPreferenceToggle', 10),
+                                                     ('SetUserPreferenceToggle', 10, False)])
+                    self.assertEqual(app.calls[-1], ('SetUserPreferenceToggle', 10, original))
+
+    def test_dimension_prompt_guard_restores_after_setup_error(self):
+        scope, _ = runtime(source_spec())
+        app = Application()
+        app.toggles[10] = True
+        with patch.object(app, 'RevisionNumber', side_effect=RuntimeError('setup failed')):
+            with self.assertRaisesRegex(RuntimeError, 'setup failed'):
+                scope['run'](app, self.temp.name)
+        self.assertTrue(app.toggles[10])
+        self.assertTrue(app.toggles[77])
+
+    def test_mock_rejects_interactive_dimension(self):
+        app = Application()
+        app.SetUserPreferenceToggle(10, True)
+        with self.assertRaisesRegex(RuntimeError, 'Modify dialog'):
+            Document(app).AddDimension2(0, 0, 0)
+
+    def test_vba_prompt_guard_covers_cancel_success_and_error(self):
+        _, artifacts = runtime(source_spec())
+        macro = artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        main = macro.split('Public Sub main()', 1)[1].split('End Sub', 1)[0]
+        self.assertIn('Private Const swInputDimValOnCreate As Long = 10', macro)
+        self.assertLess(main.index('app.SetUserPreferenceToggle swInputDimValOnCreate, False'),
+                        main.index('revision = app.RevisionNumber()'))
+        self.assertIn('On Error GoTo Fatal', main)
+        self.assertIn('If Len(target) = 0 Then GoTo Cleanup', main)
+        self.assertIn('Resume Cleanup', main)
+        self.assertIn('GoTo Cleanup', main)
+        self.assertNotIn('Exit Sub', main)
+        cleanup = main.split('Cleanup:', 1)[1]
+        self.assertIn('If inputSaved Then app.SetUserPreferenceToggle swInputDimValOnCreate, oldInput', cleanup)
+        self.assertLess(cleanup.index('swInputDimValOnCreate, oldInput'), cleanup.index('MsgBox'))
+        self.assertIn('app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)', macro)
+        self.assertIn('doc.ShowFeatureErrorDialog = False', macro)
+        self.assertIn('If featureErrorsSaved Then doc.ShowFeatureErrorDialog = oldFeatureErrors', macro)
+        lint_vba(macro)
 
     def test_samples_are_still_executable(self):
         spec=json.loads(Path(__file__).with_name('fixtures_solidworks_sample.json').read_text())
@@ -235,7 +307,7 @@ class SolidWorksTests(unittest.TestCase):
         app=Application(); app.save_error=32
         _,_,app,rows=self.run_mock(spec,app)
         self.assertTrue(all(r['status']=='failed' for r in rows[:3]))
-        self.assertEqual(rows[0]['error'],'SolidWorks SaveAs error 32')
+        self.assertEqual(rows[0]['error'],'S01a: SaveAs: SolidWorks SaveAs error 32')
         self.assertEqual(app.preferences[78],203)
         with zipfile.ZipFile(next(Path(self.temp.name).glob('*.zip'))) as bundle:
             self.assertEqual(len(bundle.namelist()),1)
@@ -247,7 +319,7 @@ class SolidWorksTests(unittest.TestCase):
         _,_,app,rows=self.run_mock(spec,app)
         self.assertFalse(any(c[0]=='SaveAs' for c in app.calls))
         self.assertTrue(all(r['status']=='failed' for r in rows[:3]))
-        self.assertEqual(rows[0]['error'],'custom property blanking failed: Author')
+        self.assertEqual(rows[0]['error'],'S01a: Add3: custom property blanking failed: Author')
 
     def test_unsupported_operations_each_have_reasons(self):
         scope,_=runtime(source_spec())
