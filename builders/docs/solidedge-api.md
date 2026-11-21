@@ -1,0 +1,220 @@
+# Solid Edge ordered API audit
+
+Generated volunteer script: [build_solidedge.ps1](https://fixtures.dutchmancad.xyz/builders/solidedge/build_solidedge.ps1).
+
+Target: Solid Edge 2026. The 2026 measured facts override the initial task assumptions: Ordered=2, closed Profile.End(1), line start/end=0/1, feature igLeft/igRight/igSymmetric=1/2/3, igFinite=13, igNormal=20, igReverseNormal=192. The mock rejects Ordered=1, End(0), untyped arrays and wrong interface arrays. Open sweep paths use End(8), the documented no-self-intersection validation.
+
+No converted Part interop was found in the searched workspace, Documents/builds, /tmp or /opt locations. The user supplied measured 2026 signatures for base extrusion, loft and sweep: loft/sweep array parameters are Object VARIANTs; base extrusion uses ProfileArray:Object[]& and accepts typed Profile[]. Other signatures below are published contracts. The runtime now prints installed parameter names/types/optional flags on type mismatch or invalid argument. A prior real run saved 42 designs; nine corrections remain to confirm.
+
+Runtime imports use the attached Application.ProcessID, its process MainModule.FileName, and the executable directory. LoadTypeLibEx(..., 2, ...) loads Part.tlb and constant.tlb. TypeLibConverter.ConvertTypeLibToAssembly and ITypeLibImporterNotifySink.ResolveRef recursively convert references in memory. Additional *.tlb files in that directory are discovered for missing types. No SDK, prebuilt interop DLL or hard-coded install path is used. Arrays are Array.CreateInstance(importedInterface, count), populated with SetValue, and assigned to Array locals before late-bound calls. Double(), Integer() and Boolean() locals are used for geometric input/output arrays.
+
+## Operation status
+
+| Operation | Implementation and tests |
+|---|---|
+| Extrude | Ordered base new; join/cut finite, through-all, to-face AddFromTo; +/−/sym. Synthetic tests exercise extent options absent from the booklet. Two independent sides, between and intersect remain explicit unsupported semantics. |
+| Revolve | Full/partial base, join/cut ordered collections, profile axis via SetAxisOfRevolution; radians. |
+| Hole | Simple/counterbore/countersink; finite/through-all; flat or angled bottom. All combinations tested. To-face remains unsupported. |
+| Fillet | Constant radius with multiple edges/groups; AddVariable with endpoint Vertex() and Double() radii. Intermediate control points require edge splitting and are unsupported. |
+| Chamfer | Equal setback, two setbacks, setback/angle; flip changes adjacent reference face. Body.Faces → Face.Edges adjacency uses edge.ID; face.ID compares wrappers. Deterministic bounds ordering when no face selector is supplied. P05c/d/f correction awaits real validation. |
+| Patterns | Rectangular feature arrays; circular axis/angle/count, full-circle spacing angle/count. Partial circles use angle/(count−1). Circular AxisPoint now has three XYZ doubles (previously two); this is a proposed correction for P08a/b E_INVALIDARG, pending installed-signature and real geometry confirmation. |
+| Mirror | MirrorCopies.Add with a homogeneous feature-interface array; mixed Hole/Pattern mirror is explicitly unsupported pending a proven common interface. |
+| Shell | Thinwalls.Add with typed removed Face(); inside/outside. |
+| Sweep / loft | One planar path and one section; loft with multiple named profiles. Runtime per-call shape search: Profile[]/Object[], Int32[]/Object[] of Int32/imported enum[], Object[] of Double[2]/Double[n,2]/Nothing origins, Nothing/empty Object[] maps. Imported enum material/extent/tangent values; first accepted shape logged. P10a/b and P11a/b await real confirmation; standalone diagnose_loft.ps1 exercises two offset circles. |
+| Planes / sketches | Principal planes found by normals and origin; offset and angle with edge pivot; sketches on selected faces. World XYZ coordinates converted with Profile.Convert3DCoordinate. |
+| Geometry / dimensions | Rectangles, lines, arcs, circles, points and hole points; fixed written geometry plus length/diameter reference dimensions. Line coincidence uses end=1/start=0. |
+| Assemblies | Occurrences.AddByFilename, initial transform, AddGround/Delete, visibility, CreateReference, AddPlanar and AddAngular. Missing successful native dependency is an error. Insert/tangent and suppression/configuration/representation/appearance mappings remain unsupported. |
+| Sheet metal | SheetMetalDocument; material thickness, bend radius, neutral factor globals; base tabs, single full-width default flanges, holes and rectangular patterns. Alternative flange datums, width/relief overrides, multi-edge corners, hems, flat patterns and corner rounds remain unsupported with specific reasons. |
+
+## Feature signatures (read from the installed type libraries)
+
+Read on 2026-11-21 from Solid Edge 2026 (226.00.01.04): Part.tlb, assembly.tlb and framewrk.tlb loaded with LoadTypeLibEx and converted in memory with TypeLibConverter, then listed by reflection (interface.method, parameter names and types). Only the used prefix of optional parameters is passed; the mock enforces arity, typed-array element types and key interface arguments. Parameters typed `Object` take a VARIANT; `Object[] ByRef` takes a typed interface array (e.g. `Profile[]`).
+
+```text
+Application.SetGlobalParameter(Parameter: ApplicationGlobalConstants, Value: Object) -> Void
+Chamfers.AddEqualSetback(NumberOfEdgeSets: Int32, EdgeSetArray: Object, SetbackDistance: Double) -> Chamfer
+Chamfers.AddSetbackAngle(ReferenceFace: Object, NumberOfEdgeSets: Int32, EdgeSetArray: Object, SetbackDistance: Double, Angle: Double) -> Chamfer
+Chamfers.AddUnequalSetback(ReferenceFace: Object, NumberOfEdgeSets: Int32, EdgeSetArray: Object, SetbackDistance1: Double, SetbackDistance2: Double) -> Chamfer
+ExtrudedCutouts.AddFinite(Profile: Profile, ProfileSide: FeaturePropertyConstants, ProfilePlaneSide: FeaturePropertyConstants, Depth: Double) -> ExtrudedCutout
+ExtrudedCutouts.AddFromTo(Profile: Profile, ProfileSide: FeaturePropertyConstants, FromFaceOrRefPlane: Object, ToFaceOrRefPlane: Object) -> ExtrudedCutout
+ExtrudedCutouts.Add(NumberOfProfiles: Int32, ProfileArray: Object[] ByRef, ProfileSide: FeaturePropertyConstants, ExtentType1: FeaturePropertyConstants, ExtentSide1: FeaturePropertyConstants, FiniteDepth1: Double, KeyPointOrTangentFace1: Object, KeyPointFlags1: KeyPointExtentConstants ByRef, FromFaceOrRefPlane: Object, FromFaceOffsetSide: OffsetSideConstants, FromFaceOffsetDistance: Double, TreatmentType1: TreatmentTypeConstants, TreatmentDraftSide1: DraftSideConstants, TreatmentDraftAngle1: Double, TreatmentCrownType1: TreatmentCrownTypeConstants, TreatmentCrownSide1: TreatmentCrownSideConstants, TreatmentCrownCurvatureSide1: TreatmentCrownCurvatureSideConstants, TreatmentCrownRadiusOrOffset1: Double, TreatmentCrownTakeOffAngle1: Double, ExtentType2: FeaturePropertyConstants, ExtentSide2: FeaturePropertyConstants, FiniteDepth2: Double, KeyPointOrTangentFace2: Object, KeyPointFlags2: KeyPointExtentConstants ByRef, ToFaceOrRefPlane: Object, ToFaceOffsetSide: OffsetSideConstants, ToFaceOffsetDistance: Double, TreatmentType2: TreatmentTypeConstants, TreatmentDraftSide2: DraftSideConstants, TreatmentDraftAngle2: Double, TreatmentCrownType2: TreatmentCrownTypeConstants, TreatmentCrownSide2: TreatmentCrownSideConstants, TreatmentCrownCurvatureSide2: TreatmentCrownCurvatureSideConstants, TreatmentCrownRadiusOrOffset2: Double, TreatmentCrownTakeOffAngle2: Double) -> ExtrudedCutout
+ExtrudedCutouts.AddThroughAll(Profile: Profile, ProfileSide: FeaturePropertyConstants, ProfilePlaneSide: FeaturePropertyConstants) -> ExtrudedCutout
+ExtrudedProtrusions.AddFinite(Profile: Profile, ProfileSide: FeaturePropertyConstants, ProfilePlaneSide: FeaturePropertyConstants, Depth: Double) -> ExtrudedProtrusion
+ExtrudedProtrusions.AddFromTo(Profile: Profile, ProfileSide: FeaturePropertyConstants, FromFaceOrRefPlane: Object, ToFaceOrRefPlane: Object) -> ExtrudedProtrusion
+ExtrudedProtrusions.Add(NumberOfProfiles: Int32, ProfileArray: Object[] ByRef, ProfileSide: FeaturePropertyConstants, ExtentType1: FeaturePropertyConstants, ExtentSide1: FeaturePropertyConstants, FiniteDepth1: Double, KeyPointOrTangentFace1: Object, KeyPointFlags1: KeyPointExtentConstants ByRef, FromFaceOrRefPlane: Object, FromFaceOffsetSide: OffsetSideConstants, FromFaceOffsetDistance: Double, TreatmentType1: TreatmentTypeConstants, TreatmentDraftSide1: DraftSideConstants, TreatmentDraftAngle1: Double, TreatmentCrownType1: TreatmentCrownTypeConstants, TreatmentCrownSide1: TreatmentCrownSideConstants, TreatmentCrownCurvatureSide1: TreatmentCrownCurvatureSideConstants, TreatmentCrownRadiusOrOffset1: Double, TreatmentCrownTakeOffAngle1: Double, ExtentType2: FeaturePropertyConstants, ExtentSide2: FeaturePropertyConstants, FiniteDepth2: Double, KeyPointOrTangentFace2: Object, KeyPointFlags2: KeyPointExtentConstants ByRef, ToFaceOrRefPlane: Object, ToFaceOffsetSide: OffsetSideConstants, ToFaceOffsetDistance: Double, TreatmentType2: TreatmentTypeConstants, TreatmentDraftSide2: DraftSideConstants, TreatmentDraftAngle2: Double, TreatmentCrownType2: TreatmentCrownTypeConstants, TreatmentCrownSide2: TreatmentCrownSideConstants, TreatmentCrownCurvatureSide2: TreatmentCrownCurvatureSideConstants, TreatmentCrownRadiusOrOffset2: Double, TreatmentCrownTakeOffAngle2: Double) -> ExtrudedProtrusion
+ExtrudedProtrusions.AddThroughAll(Profile: Profile, ProfileSide: FeaturePropertyConstants, ProfilePlaneSide: FeaturePropertyConstants) -> ExtrudedProtrusion
+Flanges.Add(pLocatedEdge: Object, FlangeSide: FeaturePropertyConstants, FlangeLength: Double, ThicknessSide: Object (optional), InsideRadius: Object (optional), DimSide: Object (optional), BRType: Object (optional), BRWidth: Object (optional), BRLength: Object (optional), CRType: Object (optional), NeutralFactor: Object (optional), BnParamType: Object (optional), BendAngle: Object (optional), FlangeType: Object (optional), OffsetType: Object (optional), OffsetValue: Object (optional)) -> Flange
+Holes.AddFinite(Profile: Profile, ProfilePlaneSide: FeaturePropertyConstants, FiniteDepth: Double, Data: HoleData) -> Hole
+Holes.AddFromTo(Profile: Profile, FromFaceOrRefPlane: Object, ToFaceOrRefPlane: Object, Data: HoleData) -> Hole
+Holes.AddThroughAll(Profile: Profile, ProfilePlaneSide: FeaturePropertyConstants, Data: HoleData) -> Hole
+LoftedProtrusions.Add(NumSections: Int32, CrossSections: Object, CrossSectionTypes: Object, Origins: Object, SegmentMaps: Object, MaterialSide: FeaturePropertyConstants, StartExtentType: FeaturePropertyConstants, StartExtentDistance: Double, StartSurfaceOrRefPlane: Object, EndExtentType: FeaturePropertyConstants, EndExtentDistance: Double, EndSurfaceOrRefPlane: Object, StartTangentType: FeaturePropertyConstants, StartTangentMagnitude: Double, EndTangentType: FeaturePropertyConstants, EndTangentMagnitude: Double, NumGuideCurves: Object (optional), GuideCurves: Object (optional)) -> LoftedProtrusion
+MirrorCopies.Add(PatternPlane: Object, NumberOfFeatures: Int32, FeatureArray: Object) -> MirrorCopy
+Models.AddBaseTab(Profile: Object, ExtentSide: FeaturePropertyConstants) -> Model
+Models.AddFiniteExtrudedProtrusion(NumberOfProfiles: Int32, ProfileArray: Object[] ByRef, ProfilePlaneSide: FeaturePropertyConstants, ExtrusionDistance: Double, KeyPointOrTangentFace: Object (optional), KeyPointFlags: Object (optional), FromSurfOrRefPlane: Object (optional), ToSurfOrRefPlane: Object (optional)) -> Model
+Models.AddFiniteRevolvedProtrusion(NumberOfProfiles: Int32, ProfileArray: Object[] ByRef, ReferenceAxis: RefAxis, ProfilePlaneSide: FeaturePropertyConstants, AngleofRevolution: Double, KeyPointOrTangentFace: Object (optional), KeyPointFlags: Object (optional)) -> Model
+Models.AddLoftedProtrusion(NumSections: Int32, CrossSections: Object, CrossSectionTypes: Object, Origins: Object, SegmentMaps: Object, MaterialSide: FeaturePropertyConstants, StartExtentType: FeaturePropertyConstants, StartExtentDistance: Double, StartSurfaceOrRefPlane: Object, EndExtentType: FeaturePropertyConstants, EndExtentDistance: Double, EndSurfaceOrRefPlane: Object, StartTangentType: FeaturePropertyConstants, StartTangentMagnitude: Double, EndTangentType: FeaturePropertyConstants, EndTangentMagnitude: Double, NumGuideCurves: Object (optional), GuideCurves: Object (optional)) -> Model
+Models.AddSweptProtrusion(NumCurves: Int32, TraceCurves: Object, TraceCurveTypes: Object, NumSections: Int32, CrossSections: Object, CrossSectionTypes: Object, Origins: Object, SegmentMaps: Object, MaterialSide: FeaturePropertyConstants, StartExtentType: FeaturePropertyConstants, StartExtentDistance: Double, StartSurfaceOrRefPlane: Object, EndExtentType: FeaturePropertyConstants, EndExtentDistance: Double, EndSurfaceOrRefPlane: Object) -> Model
+Occurrence.PutTransform(OriginX: Double, OriginY: Double, OriginZ: Double, AngleX: Double, AngleY: Double, AngleZ: Double) -> Void
+Occurrences.AddByFilename(OccurrenceFileName: String, UseSimplifiedPart: Object (optional)) -> Occurrence
+Patterns.AddByCircular(NumberOfFeatures: Int32, FeatureArray: Object[], ReferencePlane: Object, RadialCount: Int32, AngleSpacing: Double, AxisPoint: Double[], PatternMethod: PatternOffsetTypeConstants, CurveDirection: PatternCurveAnchorSideConstants, ArcPattern: Boolean) -> Pattern
+Patterns.AddByRectangular(NumberOfFeatures: Int32, FeatureArray: Object[], ReferencePlane: Object, XDirectionCount: Int32, YDirectionCount: Int32, XDirectionSpacing: Double, YDirectionSpacing: Double, RectangleAngle: Double, PatternMethod: PatternOffsetTypeConstants, ReferenceIndex: Int32) -> Pattern
+Patterns.Add(NumberOfFeatures: Int32, FeatureArray: Object[] ByRef, Profile: Profile, PatternType: PatternTypeConstants) -> Pattern
+Profile.Convert3DCoordinate(x3d: Double, y3d: Double, z3d: Double, x2d: Double ByRef, y2d: Double ByRef) -> Void
+Profiles.Add(pRefPlaneDisp: Object) -> Profile
+Profile.SetAxisOfRevolution(LineForAxis: Object) -> Object
+ProfileSets.Add() -> ProfileSet
+RefPlanes.AddAngularByAngle(ParentPlane: Object, Angle: Double, NormalSide: ReferenceElementConstants, Pivot: Object, PivotOrigin: ReferenceElementConstants, Local: Object (optional)) -> RefPlane
+RefPlanes.AddParallelByDistance(ParentPlane: Object, Distance: Double, NormalSide: ReferenceElementConstants, Pivot: Object (optional), PivotOrigin: Object (optional), Local: Object (optional), FlipNormal: Object (optional)) -> RefPlane
+Relations3d.AddAngular(Element1: Object, Element2: Object, ReverseElement1Direction: Boolean, ReverseElement2Direction: Boolean, MeasureElement1: Object, MeasureElement2: Object, Angle: Double, MeasureToPositiveSide: Boolean, MeasureFromPositiveSide: Boolean, MeasureCCW: Boolean) -> AngularRelation3d
+Relations3d.AddGround(Occurrence: Occurrence) -> Object
+Relations3d.AddPlanar(Plane1: Object, Plane2: Object, NormalsAligned: Boolean, ConstrainingPoint1: Double[] ByRef, ConstrainingPoint2: Double[] ByRef) -> PlanarRelation3d
+RevolvedCutouts.AddFinite(Profile: Profile, RefAxis: RefAxis, ProfileSide: FeaturePropertyConstants, ProfilePlaneSide: Object (optional), AngleofRevolution: Object (optional)) -> RevolvedCutout
+RevolvedCutouts.Add(NumberOfProfiles: Int32, ProfileArray: Object[] ByRef, RefAxis: RefAxis, ProfileSide: FeaturePropertyConstants, ExtentType1: FeaturePropertyConstants, ExtentSide1: FeaturePropertyConstants, FiniteAngle1: Double, KeyPointOrTangentFace1: Object, KeyPointFlags1: KeyPointExtentConstants ByRef, ExtentType2: FeaturePropertyConstants, ExtentSide2: FeaturePropertyConstants, FiniteAngle2: Double, KeyPointOrTangentFace2: Object, KeyPointFlags2: KeyPointExtentConstants ByRef) -> RevolvedCutout
+RevolvedProtrusions.AddFinite(Profile: Profile, RefAxis: RefAxis, ProfileSide: FeaturePropertyConstants, ProfilePlaneSide: Object (optional), AngleofRevolution: Object (optional)) -> RevolvedProtrusion
+RevolvedProtrusions.Add(NumberOfProfiles: Int32, ProfileArray: Object[] ByRef, RefAxis: RefAxis, ProfileSide: FeaturePropertyConstants, ExtentType1: FeaturePropertyConstants, ExtentSide1: FeaturePropertyConstants, FiniteAngle1: Double, KeyPointOrTangentFace1: Object, KeyPointFlags1: KeyPointExtentConstants ByRef, ExtentType2: FeaturePropertyConstants, ExtentSide2: FeaturePropertyConstants, FiniteAngle2: Double, KeyPointOrTangentFace2: Object, KeyPointFlags2: KeyPointExtentConstants ByRef) -> RevolvedProtrusion
+Rounds.Add(NumberOfEdgeSets: Int32, EdgeSetArray: Object, RadiusArray: Object, RollAcrossTangentEdges: Object (optional), RollOrCapAcrossSharpEdges: Object (optional), RollAlongBlendEdges: Object (optional), ApplyVertexBlends: Object (optional)) -> Round
+Rounds.AddVariable(NumberOfEdgeSets: Int32, EdgeSetArray: Object[] ByRef, NumberOfVertices: Int32, VertexArray: Object[] ByRef, VertexRadiusArray: Double[] ByRef, RollAcrossTangentEdges: Object (optional), RollOrCapAcrossSharpEdges: Object (optional), RollAlongBlendEdges: Object (optional), ApplyVertexBlends: Object (optional)) -> Round
+SweptProtrusions.Add(NumCurves: Int32, TraceCurves: Object, TraceCurveTypes: Object, NumSections: Int32, CrossSections: Object, CrossSectionTypes: Object, Origins: Object, SegmentMaps: Object, MaterialSide: FeaturePropertyConstants, StartExtentType: FeaturePropertyConstants, StartExtentDistance: Double, StartSurfaceOrRefPlane: Object, EndExtentType: FeaturePropertyConstants, EndExtentDistance: Double, EndSurfaceOrRefPlane: Object) -> SweptProtrusion
+Thinwalls.Add(ThicknessSide: FeaturePropertyConstants, CommonThickness: Double, OpenFaces: Object (optional), NumberOfUniqueThicknesses: Object (optional), UniqueThicknessesArray: Object (optional), UniqueThicknessFaceListArray: Object (optional)) -> ThinWall
+```
+
+## Geometry adapters and lifecycle calls a real run must confirm
+
+```text
+Application.ProcessID / Version / DisplayAlerts
+Documents.Add(SolidEdge.PartDocument | SolidEdge.SheetMetalDocument | SolidEdge.AssemblyDocument)
+RefPlanes.Count / Item(index), RefPlane.GetNormal(ByRef Double()), GetRootPoint(ByRef Double())
+ProfileSets.Add(), Profiles.Add(RefPlane)
+Profile.Lines2d.AddBy2Points(x1,y1,x2,y2)
+Profile.Circles2d.AddByCenterRadius(x,y,r), Arcs2d.AddByCenterStartEnd(cx,cy,sx,sy,ex,ey)
+Profile.Points2d.Add(x,y), Holes2d.Add(x,y)
+Relations2d.AddKeypoint(line,1,nextLine,0), AddFix(entity)
+Dimensions.Constraint=False, AddLength(line), AddCircularDiameter(circle/arc)
+Profile.End(1) / End(8), Visible=False; Model collection Item(1)
+Body.Faces(igQueryAll), Body.Edges(igQueryAll), collection.Count / Item(index)
+Face.GetRange(ByRef Double(), ByRef Double())
+Face.GetParamAtPoint(1, ByRef Double(), ByRef Double(), ByRef Double(), ByRef Double(), ByRef Integer())
+Face.GetNormal(1, ByRef Double(), ByRef Double())
+Face.GetPointAtParam(1, ByRef Double(), ByRef Double())
+Face.GetParamOnFace(1, ByRef Double(), ByRef Boolean())
+Edge.GetRange(ByRef Double(), ByRef Double()), Edge.StartVertex / EndVertex / ID; Face.Edges, Face.ID (Edge has no Faces property)
+Vertex.GetPointData(ByRef Double())
+Occurrence.Relations3d.Count / Item(index).Delete(), Occurrence.Visible=False
+Occurrence.OccurrenceDocument.Models.Item(1), PlanarRelation3d.FixedOffset=True / Offset=distance
+SummaryInfo.Author/Company/Manager=""; doc.Properties group/property Item().Value=""
+Document.SaveAs(nativePath), SaveAs(stepPath), Close(False, Missing.Value, False)
+```
+
+Faces require point-on-surface distance ≤ 1e-7 m, matching outward normal, unique parameter and membership in the trimmed face region. Straight axis-aligned edges require point-in-range and zero transverse range within the same tolerance. Zero or multiple matches fail. Base-plane discovery uses normal and root point, not template item numbers; positive offsets/extrusions account for the plane’s signed normal. Variable radii locate actual endpoint vertices.
+
+Primary geometry contracts: [Face.GetParamAtPoint](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeGeometry~Face~GetParamAtPoint.html), [Face.GetParamOnFace](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeGeometry~Face~GetParamOnFace.html), [Face.GetPointAtParam](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeGeometry~Face~GetPointAtParam.html), [Edge.GetRange](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeGeometry~Edge~GetRange.html), [reference enum](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeConstants~ReferenceElementConstants.html). ReferenceElementConstants uses igNormalSide=2/igReverseNormalSide=1; feature sides use igRight=2/igLeft=1.
+
+The recording mock validates dispatch and typed descriptors; its analytic topology covers axis-aligned extruded boxes, with signature-only geometry stand-ins for revolutions, assemblies and sheet metal. It does not execute the generated VB, convert real type libraries, emulate a CAD kernel, or certify SAFEARRAY marshalling, trimmed-surface evaluation or native feature validity. The VB10 gate compiles all generated code; Framework-only type-library-import APIs have throwing signature stubs on the Linux .NET 8 compile host.
+
+## Real-run acceptance
+
+Confirm all listed APIs against the installed 2026 type information; verify native ordered feature history, feature health, volume/bounds, partial revolution direction, symmetric extent distance, face sketch transforms, countersink/drill angles, chamfer flip, pattern index/anchor/circle centre, mirror results, sweep/loft origins and tangent defaults, assembly relation offsets/orientation and saved references, sheet-metal flange side/length/bend defaults, native/STEP geometry and metadata after saves. The measured base extrusion volume is 1.5e-5 m³ for a 50×30×10 mm block. Native assemblies use the earlier native files within the same run folder. Confirm the portal privacy scan on saved bytes.
+
+## Design coverage
+
+51 scripted / 46 explicitly not scripted. This means mock dispatch completion, not a successful CAD run.
+
+| Design | Status / reason |
+|---|---|
+| P01a | scripted |
+| P01b | scripted |
+| P02a | scripted |
+| P02b | scripted |
+| P03a | scripted |
+| P03b | scripted |
+| P04a | scripted |
+| P04b | scripted |
+| P04c | scripted |
+| P04d | scripted |
+| P04e | scripted |
+| P05a | scripted |
+| P05b | scripted |
+| P05c | scripted |
+| P05d | scripted |
+| P05e | scripted |
+| P05f | scripted |
+| P06a | scripted |
+| P06b | scripted |
+| P07a | scripted |
+| P07b | scripted |
+| P08a | scripted |
+| P08b | scripted |
+| P09a | scripted |
+| P09b | scripted |
+| P10a | scripted |
+| P10b | scripted |
+| P11a | scripted |
+| P11b | scripted |
+| P12a | Solid Edge mapping not implemented for parameter; preserve requested expression history |
+| P12b | Solid Edge mapping not implemented for parameter; preserve requested expression history |
+| P13a | scripted |
+| P13b | scripted |
+| P14a | Solid Edge mapping not implemented for sketch3d; preserve requested application semantics |
+| P14b | Solid Edge mapping not implemented for sketch3d; preserve requested application semantics |
+| P15a | Solid Edge mapping not implemented for appearance; preserve requested application semantics |
+| P15b | Solid Edge mapping not implemented for appearance; preserve requested application semantics |
+| P16a | scripted |
+| S01a | scripted |
+| S01b | scripted |
+| S02a | scripted |
+| S02b | scripted |
+| S02c | scripted |
+| S02d | Sheet-metal flange height_datum alternative mapping is not implemented |
+| S02e | Sheet-metal flange bend_position alternative mapping is not implemented |
+| S02f | Sheet-metal flange option mapping is not implemented: from_corner, offset, width, width_type |
+| S02g | Sheet-metal flange option mapping is not implemented: offset1, offset2, width_type |
+| S02h | Sheet-metal flange option mapping is not implemented: bend_relief_depth |
+| S02i | Sheet-metal flange option mapping is not implemented: bend_transition |
+| S03a | Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03b | Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03c | Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03d | Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03e | Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03f | Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S04a | Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04b | Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04c | Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04d | Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04e | Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04f | Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04g | Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S05a | Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S06a | Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
+| S06b | Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
+| S06c | Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
+| S06d | Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
+| S07a | Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
+| S07b | Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
+| S07c | Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
+| S13a | scripted |
+| S13b | scripted |
+| S13c | Mixed feature mirror needs a proven common installed interface array; Hole and Pattern arrays cannot be combined as Object() |
+| S13d | Sheet-metal flat_pattern mapping is not implemented; native ordered API and saved-state validation required |
+| A01a | scripted |
+| A01b | scripted |
+| A01c | scripted |
+| A01d | scripted |
+| A01e | Assembly suppression mapping is not implemented (Occurrence.Status is not a suppression setter) |
+| A02a | scripted |
+| A02b | scripted |
+| A03a | scripted |
+| A03b | scripted |
+| A04a | scripted |
+| A04b | scripted |
+| A05a | Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver options |
+| A05b | Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver options |
+| A06a | Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver options |
+| A06b | Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver options |
+| A07a | scripted |
+| A07b | scripted |
+| A08a | Solid Edge mapping not implemented for model_state; preserve requested application semantics |
+| A08b | Solid Edge mapping not implemented for model_state; preserve requested application semantics |
+| A09a | Solid Edge mapping not implemented for view_representation; preserve requested application semantics |
+| A09b | Solid Edge mapping not implemented for view_representation; preserve requested application semantics |
+| A10a | Solid Edge mapping not implemented for appearance; preserve requested application semantics |
+| A10b | Solid Edge mapping not implemented for appearance; preserve requested application semantics |

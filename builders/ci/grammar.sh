@@ -43,3 +43,5 @@ if [[ ! -d $roslyn ]]; then
   mv "$work/roslyn-out" "$roslyn"
 fi
 dotnet "$roslyn/Compile.dll" "${2:-builders/dist/inventor/build_inventor.vb}"
+
+dotnet "$roslyn/Compile.dll" "${3:-builders/dist/solidedge/build_solidedge.ps1}"

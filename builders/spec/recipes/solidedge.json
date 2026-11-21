@@ -1,0 +1,4802 @@
+{
+  "schema_version": 1,
+  "app": "solidedge",
+  "units": "mm",
+  "source": "recipes.html",
+  "recipes": [
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, centre clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "distance": 12
+              }
+            }
+          ],
+          "source_text": "extrude 12",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P01",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1",
+      "source_text": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, centre clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
+      "expect": {
+        "a": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 7200,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              12
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    20,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    30,
+                    0,
+                    40
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "revolve",
+              "profile": "last",
+              "axis": "Z",
+              "angle": 360,
+              "op": "new"
+            }
+          ],
+          "source_text": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360\u00b0 about Z. Fig. 2 Reference drawing (PNG)How: Start 2D Sketch on XZ. Two Point Rectangle, then dimension the corners to x 20/30, z 0/40. XZ: z up? Revolve about the Z axis.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "angle": 270
+              }
+            }
+          ],
+          "source_text": "angle 270\u00b0",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P02",
+      "rev": 5,
+      "app": "solidedge",
+      "title": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360\u00b0 about Z. Fig. 2",
+      "source_text": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360\u00b0 about Z. Fig. 2 Reference drawing (PNG)How: Start 2D Sketch on XZ. Two Point Rectangle, then dimension the corners to x 20/30, z 0/40. XZ: z up? Revolve about the Z axis.",
+      "expect": {
+        "a": {
+          "volume": 62831.85,
+          "bbox": [
+            [
+              -30,
+              -30,
+              0
+            ],
+            [
+              30,
+              30,
+              40
+            ]
+          ]
+        },
+        "b": {
+          "volume": 47123.89,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              40
+            ]
+          ],
+          "hints": [
+            {
+              "bbox": [
+                [
+                  null,
+                  null,
+                  -40
+                ],
+                [
+                  null,
+                  null,
+                  0
+                ]
+              ],
+              "text": "It sits below the XY plane (upside down). Fig. 2 shows how to keep it above."
+            }
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "hole",
+              "at": [
+                0,
+                0,
+                10
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 5,
+              "through_all": true
+            }
+          ],
+          "source_text": "Copy of P01a. Simple hole \u00d85 through all, at the centre of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face centre (new sketch on that face, Point at the projected centre). Through All.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "hole_type": "counterbore",
+                "cb_dia": 9,
+                "cb_depth": 3
+              }
+            }
+          ],
+          "source_text": "counterbore \u00d89, depth 3",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P03",
+      "rev": 4,
+      "app": "solidedge",
+      "title": "Copy of P01a. Simple hole \u00d85 through all, at the centre of the top face (0, 0, 10).",
+      "source_text": "Copy of P01a. Simple hole \u00d85 through all, at the centre of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face centre (new sketch on that face, Point at the projected centre). Through All.",
+      "expect": {
+        "a": {
+          "volume": 5803.65,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 5671.7,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      10,
+                      15,
+                      5
+                    ],
+                    "dir": "Z"
+                  }
+                }
+              ],
+              "r": 2
+            }
+          ],
+          "source_text": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "r": 3
+              }
+            }
+          ],
+          "source_text": "R3",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "edges": [
+                  {
+                    "edge": {
+                      "through": [
+                        10,
+                        15,
+                        5
+                      ],
+                      "dir": "Z"
+                    }
+                  },
+                  {
+                    "edge": {
+                      "through": [
+                        -10,
+                        15,
+                        5
+                      ],
+                      "dir": "Z"
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "add the vertical edge at x = \u221210, y = +15 to the same fillet",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "replace": {
+                "type": "fillet_variable",
+                "edge": {
+                  "edge": {
+                    "through": [
+                      10,
+                      15,
+                      5
+                    ],
+                    "dir": "Z"
+                  }
+                },
+                "r_start": {
+                  "at": [
+                    10,
+                    15,
+                    0
+                  ],
+                  "r": 1
+                },
+                "r_end": {
+                  "at": [
+                    10,
+                    15,
+                    10
+                  ],
+                  "r": 3
+                },
+                "intermediate_points": [],
+                "transition": "default"
+              }
+            }
+          ],
+          "source_text": "edit a's fillet to a variable radius (Variable tab) on the same vertical edge (x = +10, y = +15): R1 at its bottom end (z = 0, on the XY plane) and R3 at its top end (z = 10). Add no radius points between them and change nothing else. Leave Smooth radius transition, or any setting for how the radius changes between the ends, as it comes, and write what it shows on the card",
+          "why_not": "",
+          "scripted": true
+        },
+        "e": {
+          "from": "d",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "r_start": {
+                  "at": [
+                    10,
+                    15,
+                    0
+                  ],
+                  "r": 3
+                },
+                "r_end": {
+                  "at": [
+                    10,
+                    15,
+                    10
+                  ],
+                  "r": 1
+                }
+              }
+            }
+          ],
+          "source_text": "from d: edit the same variable-radius fillet on the vertical edge at x = +10, y = +15, changing only the two radii: R3 at its bottom end (z = 0, on the XY plane) and R1 at its top end (z = 10). Add no radius points between them and change nothing else. Save As P04e",
+          "why_not": "",
+          "scripted": true
+        }
+      },
+      "id": "P04",
+      "rev": 5,
+      "app": "solidedge",
+      "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
+      "source_text": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
+      "expect": {
+        "a": {
+          "volume": 5991.42,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 5980.69,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "c": {
+          "volume": 5982.83,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 5961.36,
+              "text": "Both edges look like R3, so it was probably made from P04b. Open P04a (R2), add the second edge to the same fillet, and Save As P04c."
+            }
+          ]
+        },
+        "d": {
+          "volume": null,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "How the radius changes between the two ends is up to the app, so we compare the volume by hand (about 5990.7 mm\u00b3 if the radius grows evenly from R1 at the bottom to R3 at the top)."
+        },
+        "e": {
+          "volume": null,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm\u00b3), so we compare the volume by hand."
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    0,
+                    15,
+                    10
+                  ],
+                  "dir": "X"
+                }
+              },
+              "mode": "distance",
+              "d1": 1,
+              "flip": false
+            }
+          ],
+          "source_text": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1 Reference drawing (PNG)How: Chamfer command, Distance mode, select one edge.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "d1": 1.5
+              }
+            }
+          ],
+          "source_text": "1.5",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "mode": "two_distances",
+                "d2": 2
+              }
+            }
+          ],
+          "source_text": "edit a's chamfer to two unequal distances on the same edge (the top edge along X at y = +15, z = 10): Distance 1 = 1, Distance 2 = 2. Leave the sides as your app puts them (don't press Flip) and change nothing else. Write on the card which face got the 2: the top face or the +Y end face",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "from": "c",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "flip": true
+              }
+            }
+          ],
+          "source_text": "from c: edit the chamfer, press Flip once, so the 1 and the 2 swap faces, OK. Change nothing else, and write on the card which face got the 2",
+          "scripted": true,
+          "why_not": ""
+        },
+        "e": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "mode": "distance_angle",
+                "d1": 2,
+                "angle": 30,
+                "ref_face": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "edit a's chamfer to Distance and Angle on the same edge: Distance 2, Angle 30\u00b0. If your app asks for a face, pick the top face (z = 10). Leave the sides as they come (don't press Flip) and change nothing else. Write on the card which face the 2 runs along: the top face or the +Y end face",
+          "scripted": true,
+          "why_not": ""
+        },
+        "f": {
+          "from": "e",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "flip": true
+              }
+            }
+          ],
+          "source_text": "from e: edit the chamfer, press Flip once (or, if there is no Flip, pick the +Y end face instead of the top face), OK, so the 2 runs along the other face. Change nothing else, and write on the card which face the 2 runs along",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P05",
+      "rev": 5,
+      "app": "solidedge",
+      "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1",
+      "source_text": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1 Reference drawing (PNG)How: Chamfer command, Distance mode, select one edge.",
+      "expect": {
+        "a": {
+          "volume": 5990,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 5977.5,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "c": {
+          "volume": 5980,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 5960,
+              "text": "Both distances look like 2. Distance 1 is 1, Distance 2 is 2."
+            }
+          ]
+        },
+        "d": {
+          "volume": 5980,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "Flip swaps the 1 and the 2 between the faces, so its numbers match your P05c on purpose; we check by hand that the 2 is on the other face. P05d must not be the same as P05c.",
+          "hints": [
+            {
+              "volume": 5960,
+              "text": "Both distances look like 2. Distance 1 is 1, Distance 2 is 2."
+            }
+          ]
+        },
+        "e": {
+          "volume": 5976.91,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 5930.72,
+              "text": "The cut is 2 \u00d7 3.46, not 2 \u00d7 1.15: the angle looks like 60\u00b0, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."
+            },
+            {
+              "volume": 5960,
+              "text": "Both sides of the cut look like 2: the angle may still be 45\u00b0. Set the Angle to 30."
+            }
+          ]
+        },
+        "f": {
+          "volume": 5976.91,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "Flip moves the 2 to the other face, so its numbers match your P05e on purpose; we check by hand that the 2 runs along the other face. P05f must not be the same as P05e.",
+          "hints": [
+            {
+              "volume": 5930.72,
+              "text": "The cut is 2 \u00d7 3.46, not 2 \u00d7 1.15: the angle looks like 60\u00b0, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."
+            },
+            {
+              "volume": 5960,
+              "text": "Both sides of the cut look like 2: the angle may still be 45\u00b0. Set the Angle to 30."
+            }
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "shell",
+              "remove_faces": [
+                {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              ],
+              "thickness": 1.5,
+              "direction": "inside"
+            }
+          ],
+          "source_text": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside. Reference drawing (PNG)How: Shell command, select the top face to remove.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "thickness": 2
+              }
+            }
+          ],
+          "source_text": "2",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P06",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside.",
+      "source_text": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside. Reference drawing (PNG)How: Shell command, select the top face to remove.",
+      "expect": {
+        "a": {
+          "volume": 2098.5,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 2672,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    60,
+                    40,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                5,
+                5,
+                5
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true,
+              "name": "hole"
+            },
+            {
+              "type": "pattern_rect",
+              "feature": "hole",
+              "dir1": {
+                "axis": "X",
+                "count": 3,
+                "spacing": 10
+              },
+              "dir2": {
+                "axis": "Y",
+                "count": 2,
+                "spacing": 10
+              }
+            }
+          ],
+          "source_text": "Plate x 0\u202660, y 0\u202640, z 0\u20265. One \u00d84 hole at (5, 5). Rectangular pattern 3 along +X \u00d7 2 along +Y, spacing 10. Reference drawing (PNG)How: Hole command for the first hole, then Rectangular Pattern (Pattern Features) of that hole.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "dir1": {
+                  "axis": "X",
+                  "count": 4,
+                  "spacing": 10
+                }
+              }
+            }
+          ],
+          "source_text": "4 \u00d7 2",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P07",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Plate x 0\u202660, y 0\u202640, z 0\u20265. One \u00d84 hole at (5, 5). Rectangular pattern 3 along +X \u00d7 2 along +Y, spacing 10.",
+      "source_text": "Plate x 0\u202660, y 0\u202640, z 0\u20265. One \u00d84 hole at (5, 5). Rectangular pattern 3 along +X \u00d7 2 along +Y, spacing 10. Reference drawing (PNG)How: Hole command for the first hole, then Rectangular Pattern (Pattern Features) of that hole.",
+      "expect": {
+        "a": {
+          "volume": 11623.01,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              60,
+              40,
+              5
+            ]
+          ]
+        },
+        "b": {
+          "volume": 11497.35,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              60,
+              40,
+              5
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                20,
+                0,
+                5
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    20,
+                    0,
+                    5
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 6,
+              "through_all": true,
+              "name": "hole"
+            },
+            {
+              "type": "pattern_circ",
+              "feature": "hole",
+              "axis": "Z",
+              "count": 6,
+              "angle": 360
+            }
+          ],
+          "source_text": "Disc \u00d860 \u00d7 5 centred on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "count": 8
+              }
+            }
+          ],
+          "source_text": "8",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P08",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Disc \u00d860 \u00d7 5 centred on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z.",
+      "source_text": "Disc \u00d860 \u00d7 5 centred on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
+      "expect": {
+        "a": {
+          "volume": 13288.94,
+          "bbox": [
+            [
+              -30,
+              -30,
+              0
+            ],
+            [
+              30,
+              30,
+              5
+            ]
+          ]
+        },
+        "b": {
+          "volume": 13006.19,
+          "bbox": [
+            [
+              -30,
+              -30,
+              0
+            ],
+            [
+              30,
+              30,
+              5
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    15,
+                    5
+                  ],
+                  "w": 5,
+                  "h": 5
+                }
+              ],
+              "dims": true,
+              "name": "boss_profile",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    15,
+                    5
+                  ],
+                  "normal": "+Y"
+                }
+              }
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance",
+              "axis": "Y",
+              "name": "boss"
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "mirror",
+              "params": {
+                "features": [
+                  "boss"
+                ],
+                "plane": "XZ"
+              }
+            }
+          ],
+          "source_text": "Copy of P01a. Boss 5\u00d75\u00d75 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "entities": [
+                  {
+                    "type": "rect_center",
+                    "c": [
+                      0,
+                      15,
+                      5
+                    ],
+                    "w": 6,
+                    "h": 5
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "boss 6 (along X) \u00d7 5 \u00d7 5",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P09",
+      "rev": 3,
+      "app": "solidedge",
+      "title": "Copy of P01a. Boss 5\u00d75\u00d75 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0).",
+      "source_text": "Copy of P01a. Boss 5\u00d75\u00d75 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
+      "expect": {
+        "a": {
+          "volume": 6250,
+          "bbox": [
+            [
+              -10,
+              -20,
+              0
+            ],
+            [
+              10,
+              20,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 6300,
+          "bbox": [
+            [
+              -10,
+              -20,
+              0
+            ],
+            [
+              10,
+              20,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "arc",
+                  "a": [
+                    30,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    40,
+                    10,
+                    0
+                  ],
+                  "c": [
+                    30,
+                    10,
+                    0
+                  ],
+                  "r": 10
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    40,
+                    10,
+                    0
+                  ],
+                  "b": [
+                    40,
+                    30,
+                    0
+                  ]
+                }
+              ],
+              "dims": true,
+              "name": "path"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "normal": "X",
+                "origin": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true,
+              "name": "profile"
+            },
+            {
+              "type": "sweep",
+              "profile": "profile",
+              "path": "path"
+            }
+          ],
+          "source_text": "Path on XY: line (0,0) \u2192 (40,0) \u2192 (40,30), R10 sketch fillet at (40,0). Circle \u00d84 on a plane normal to its start. Sweep. Reference drawing (PNG)How: 2D sketch path with Line + Fillet in the sketch. Work plane Normal to Curve at Point for the circle sketch. Sweep, Path mode.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "entities": [
+                  {
+                    "type": "circle",
+                    "c": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "r": 2.5
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "circle \u00d85",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P10",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Path on XY: line (0,0) \u2192 (40,0) \u2192 (40,30), R10 sketch fillet at (40,0). Circle \u00d84 on a plane normal to its start. Sweep.",
+      "source_text": "Path on XY: line (0,0) \u2192 (40,0) \u2192 (40,30), R10 sketch fillet at (40,0). Circle \u00d84 on a plane normal to its start. Sweep. Reference drawing (PNG)How: 2D sketch path with Line + Fillet in the sketch. Work plane Normal to Curve at Point for the circle sketch. Sweep, Path mode.",
+      "expect": {
+        "a": {
+          "volume": 825.71
+        },
+        "b": {
+          "volume": 1290.17
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "dims": true,
+              "name": "bottom"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 30
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    30
+                  ],
+                  "r": 5
+                }
+              ],
+              "dims": true,
+              "name": "top"
+            },
+            {
+              "type": "loft",
+              "profiles": [
+                "bottom",
+                "top"
+              ]
+            }
+          ],
+          "source_text": "Square 20 \u00d7 20 centred on the origin on XY. Circle \u00d810 centred on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "plane": {
+                  "base": "XY",
+                  "offset": 40
+                },
+                "entities": [
+                  {
+                    "type": "circle",
+                    "c": [
+                      0,
+                      0,
+                      40
+                    ],
+                    "r": 5
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "offset 40",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P11",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Square 20 \u00d7 20 centred on the origin on XY. Circle \u00d810 centred on the Z axis on a work plane offset +30. Loft.",
+      "source_text": "Square 20 \u00d7 20 centred on the origin on XY. Circle \u00d810 centred on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
+      "expect": {
+        "a": {
+          "bbox": [
+            [
+              -10,
+              -10,
+              0
+            ],
+            [
+              10,
+              10,
+              30
+            ]
+          ]
+        },
+        "b": {
+          "bbox": [
+            [
+              -10,
+              -10,
+              0
+            ],
+            [
+              10,
+              10,
+              40
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "parameter",
+              "params": {
+                "name": "plate_w",
+                "value": 20,
+                "units": "mm"
+              }
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true,
+              "width_expression": "plate_w"
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "distance_expression": "plate_w/2"
+            }
+          ],
+          "source_text": "User parameter plate_w = 20 mm. Rectangle plate_w \u00d7 30, extrude plate_w/2. Reference drawing (PNG)How: Parameters dialog, Add Numeric (user parameter). Type the names into the sketch dimension and extrude distance.",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for parameter; preserve requested expression history"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "params": {
+                  "name": "plate_w",
+                  "value": 25,
+                  "units": "mm"
+                }
+              }
+            },
+            {
+              "index": 1,
+              "set": {
+                "entities": [
+                  {
+                    "type": "rect_center",
+                    "c": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "w": 25,
+                    "h": 30
+                  }
+                ]
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "distance": 12.5
+              }
+            }
+          ],
+          "source_text": "plate_w = 25",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for parameter; preserve requested expression history"
+        }
+      },
+      "id": "P12",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "User parameter plate_w = 20 mm. Rectangle plate_w \u00d7 30, extrude plate_w/2.",
+      "source_text": "User parameter plate_w = 20 mm. Rectangle plate_w \u00d7 30, extrude plate_w/2. Reference drawing (PNG)How: Parameters dialog, Add Numeric (user parameter). Type the names into the sketch dimension and extrude distance.",
+      "expect": {
+        "a": {
+          "volume": 6000,
+          "size": [
+            20,
+            30,
+            10
+          ]
+        },
+        "b": {
+          "volume": 9375,
+          "size": [
+            25,
+            30,
+            12.5
+          ]
+        }
+      },
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Solid Edge mapping not implemented for parameter; preserve requested expression history"
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 15
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    15
+                  ],
+                  "r": 5
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Work plane offset +15 from XY. Circle \u00d810 centred on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "plane": {
+                  "base": "XY",
+                  "offset": 20
+                },
+                "entities": [
+                  {
+                    "type": "circle",
+                    "c": [
+                      0,
+                      0,
+                      20
+                    ],
+                    "r": 5
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "offset 20",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P13",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Work plane offset +15 from XY. Circle \u00d810 centred on the Z axis, extrude 5 upward.",
+      "source_text": "Work plane offset +15 from XY. Circle \u00d810 centred on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
+      "expect": {
+        "a": {
+          "volume": 392.7,
+          "bbox": [
+            [
+              -5,
+              -5,
+              15
+            ],
+            [
+              5,
+              5,
+              20
+            ]
+          ]
+        },
+        "b": {
+          "volume": 392.7,
+          "bbox": [
+            [
+              -5,
+              -5,
+              20
+            ],
+            [
+              5,
+              5,
+              25
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "sketch3d",
+              "params": {
+                "name": "path",
+                "entities": [
+                  {
+                    "type": "line",
+                    "a": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "b": [
+                      20,
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "type": "line",
+                    "a": [
+                      20,
+                      0,
+                      0
+                    ],
+                    "b": [
+                      20,
+                      20,
+                      10
+                    ]
+                  }
+                ],
+                "dims": true
+              }
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "normal": "X",
+                "origin": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 1.5
+                }
+              ],
+              "dims": true,
+              "name": "profile"
+            },
+            {
+              "type": "sweep",
+              "profile": "profile",
+              "path": "path"
+            }
+          ],
+          "source_text": "3D sketch: polyline (0,0,0) \u2192 (20,0,0) \u2192 (20,20,10). Sweep a \u00d83 circle along it.How: Start 3D Sketch, Line through the three points (type coordinates). Sweep with a 2D circle on a plane normal to the start.",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for sketch3d; preserve requested application semantics"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "params": {
+                  "name": "path",
+                  "entities": [
+                    {
+                      "type": "line",
+                      "a": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "b": [
+                        20,
+                        0,
+                        0
+                      ]
+                    },
+                    {
+                      "type": "line",
+                      "a": [
+                        20,
+                        0,
+                        0
+                      ],
+                      "b": [
+                        20,
+                        20,
+                        15
+                      ]
+                    }
+                  ],
+                  "dims": true
+                }
+              }
+            }
+          ],
+          "source_text": "last point z = 15",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for sketch3d; preserve requested application semantics"
+        }
+      },
+      "id": "P14",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "3D sketch: polyline (0,0,0) \u2192 (20,0,0) \u2192 (20,20,10). Sweep a \u00d83 circle along it.",
+      "source_text": "3D sketch: polyline (0,0,0) \u2192 (20,0,0) \u2192 (20,20,10). Sweep a \u00d83 circle along it.How: Start 3D Sketch, Line through the three points (type coordinates). Sweep with a 2D circle on a plane normal to the start.",
+      "expect": {
+        "a": {
+          "volume": 299.43
+        },
+        "b": {
+          "volume": 318.09
+        }
+      },
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Solid Edge mapping not implemented for sketch3d; preserve requested application semantics"
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "appearance",
+              "params": {
+                "target": "part",
+                "color": "red"
+              }
+            }
+          ],
+          "source_text": "Copy of P01a. Set the part appearance to the built-in red. Reference drawing (PNG)How: Appearance override on the part (Appearance dropdown), then for b: select the face and set its appearance.",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "appearance",
+              "params": {
+                "target": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "color": "blue"
+              }
+            }
+          ],
+          "source_text": "also make the top face blue",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+        }
+      },
+      "id": "P15",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Copy of P01a. Set the part appearance to the built-in red.",
+      "source_text": "Copy of P01a. Set the part appearance to the built-in red. Reference drawing (PNG)How: Appearance override on the part (Appearance dropdown), then for b: select the face and set its appearance.",
+      "expect": {
+        "a": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 2.5
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Pin: cylinder \u00d85 \u00d7 20 (for the assembly recipes). Reference drawing (PNG)How: Sketch on XY, circle, Extrude.",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "P16",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Pin: cylinder \u00d85 \u00d7 20 (for the assembly recipes).",
+      "source_text": "Pin: cylinder \u00d85 \u00d7 20 (for the assembly recipes). Reference drawing (PNG)How: Sketch on XY, circle, Extrude.",
+      "expect": {
+        "a": {
+          "volume": 392.7,
+          "size": [
+            5,
+            5,
+            20
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    100,
+                    60,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "sheetmetal",
+              "action": "base_flange",
+              "app": {
+                "thickness": 2,
+                "bend_radius": 1,
+                "k_factor": 0.44,
+                "corner_relief": "round",
+                "corner_relief_size": 4,
+                "corner_gap": 0.5,
+                "bend_relief": "default",
+                "direction": "+Z",
+                "profile": "last"
+              }
+            }
+          ],
+          "source_text": "Face from the rectangle x 0\u2026100, y 0\u202660 on XY, thickness upward. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template. Sheet Metal Defaults \u2192 edit the rule to the values above. Sketch the rectangle, Face command.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "app": {
+                  "thickness": 2.5,
+                  "bend_radius": 1,
+                  "k_factor": 0.44,
+                  "corner_relief": "round",
+                  "corner_relief_size": 4,
+                  "corner_gap": 0.5,
+                  "bend_relief": "default",
+                  "direction": "+Z",
+                  "profile": "last"
+                }
+              }
+            }
+          ],
+          "source_text": "thickness 2.5 Reference drawing (PNG)",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "S01",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "Face from the rectangle x 0\u2026100, y 0\u202660 on XY, thickness upward.",
+      "source_text": "Face from the rectangle x 0\u2026100, y 0\u202660 on XY, thickness upward. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template. Sheet Metal Defaults \u2192 edit the rule to the values above. Sketch the rectangle, Face command.",
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 12000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              2
+            ]
+          ]
+        },
+        "b": {
+          "solidworks_sheet": {
+            "thickness": 2.5,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              2.5
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "S01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flange",
+              "app": {
+                "edges": [
+                  {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  }
+                ],
+                "height": 20,
+                "angle": 90,
+                "direction": "+Z",
+                "height_datum": "default",
+                "bend_position": "default"
+              }
+            }
+          ],
+          "source_text": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4 Reference drawing (PNG)How: Flange command, Edge select mode, pick the one edge. Distance 20 and angle 90; height datum and bend position left at defaults for a.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 25,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "height 25 Reference drawing (PNG)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 60,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "angle 60\u00b0 Reference drawing (PNG)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "alternative_default_record_option",
+                  "bend_position": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "change only the height datum, i.e. which face the 20 is measured from (Height Extents \u2192 Measurement; Fig. 3), keep 20 and 90\u00b0; note which option Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal flange height_datum alternative mapping is not implemented"
+        },
+        "e": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "alternative_default_record_option"
+                }
+              }
+            }
+          ],
+          "source_text": "change only the bend position (Fig. 4); note which option Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal flange bend_position alternative mapping is not implemented"
+        },
+        "f": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "width_type": "width",
+                  "offset": 20,
+                  "width": 50,
+                  "from_corner": [
+                    0,
+                    60,
+                    2
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "change only the flange's width: Width Extents type Width, Offset 20 from the corner at x = 0, Width 50, so the flange spans x 20\u202670 Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal flange option mapping is not implemented: from_corner, offset, width, width_type"
+        },
+        "g": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "width_type": "offset",
+                  "offset1": 10,
+                  "offset2": 30
+                }
+              }
+            }
+          ],
+          "source_text": "change only the flange's width: Width Extents type Offset, Offset 1 is 10 from x = 0 and Offset 2 is 30 from x = 100, so the flange spans x 10\u202670 Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal flange option mapping is not implemented: offset1, offset2, width_type"
+        },
+        "h": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_relief_depth": 1
+                }
+              }
+            }
+          ],
+          "source_text": "change only the bend relief depth to 1 (Bend tab, Relief Depth), shape and width left as they come",
+          "scripted": false,
+          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief_depth"
+        },
+        "i": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_transition": "arc_unless_default_then_straight_line"
+                }
+              }
+            }
+          ],
+          "source_text": "change only the bend transition (Bend tab, Bend Transition) to Arc, bend relief left as it comes. If it already shows Arc, choose Straight Line instead and note which. The folded part may look the same as a: that's fine",
+          "scripted": false,
+          "why_not": "Sheet-metal flange option mapping is not implemented: bend_transition"
+        }
+      },
+      "id": "S02",
+      "rev": 6,
+      "app": "solidedge",
+      "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4",
+      "source_text": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4 Reference drawing (PNG)How: Flange command, Edge select mode, pick the one edge. Distance 20 and angle 90; height datum and bend position left at defaults for a.",
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ]
+        },
+        "b": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 16428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              25
+            ]
+          ]
+        },
+        "c": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "manual": "The volume depends on the option you picked; we compare it by hand."
+        },
+        "d": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "manual": "The volume depends on the option you picked; we compare it by hand."
+        },
+        "e": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "manual": "The volume depends on the option you picked; we compare it by hand."
+        },
+        "f": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ],
+          "manual": "A part-width flange adds bend reliefs at its ends; we compare it by hand."
+        },
+        "g": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ],
+          "manual": "A part-width flange adds bend reliefs at its ends; we compare it by hand."
+        },
+        "h": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ],
+          "manual": "The relief depth doesn't change this part's shape, so we check the setting in the file by hand."
+        },
+        "i": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "manual": "We check the bend transition by hand."
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "S01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flange",
+              "app": {
+                "edges": [
+                  {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        2
+                      ],
+                      "dir": "X"
+                    }
+                  },
+                  {
+                    "edge": {
+                      "through": [
+                        100,
+                        30,
+                        2
+                      ],
+                      "dir": "Y"
+                    }
+                  }
+                ],
+                "height": 20,
+                "angle": 90,
+                "direction": "+Z",
+                "height_datum": "default",
+                "bend_position": "default",
+                "bend_radius": 1,
+                "corner_relief": "round",
+                "corner_relief_size": 4,
+                "corner_gap": 0.5
+              }
+            }
+          ],
+          "source_text": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5 Reference drawing (PNG)How: One Flange command with both edges picked (not two separate flanges). Corner tab: relief shape and size per the twins.",
+          "scripted": false,
+          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    },
+                    {
+                      "edge": {
+                        "through": [
+                          100,
+                          30,
+                          2
+                        ],
+                        "dir": "Y"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_radius": 1,
+                  "corner_relief": "square",
+                  "corner_relief_size": 4,
+                  "corner_gap": 0.5
+                }
+              }
+            }
+          ],
+          "source_text": "relief shape square Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    },
+                    {
+                      "edge": {
+                        "through": [
+                          100,
+                          30,
+                          2
+                        ],
+                        "dir": "Y"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_radius": 1,
+                  "corner_relief": "tear",
+                  "corner_relief_size": 4,
+                  "corner_gap": 0.5
+                }
+              }
+            }
+          ],
+          "source_text": "tear",
+          "scripted": false,
+          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    },
+                    {
+                      "edge": {
+                        "through": [
+                          100,
+                          30,
+                          2
+                        ],
+                        "dir": "Y"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_radius": 1,
+                  "corner_relief": "round",
+                  "corner_relief_size": 5,
+                  "corner_gap": 0.5
+                }
+              }
+            }
+          ],
+          "source_text": "relief size 5 Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+        },
+        "e": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    },
+                    {
+                      "edge": {
+                        "through": [
+                          100,
+                          30,
+                          2
+                        ],
+                        "dir": "Y"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_radius": 1,
+                  "corner_relief": "round",
+                  "corner_relief_size": 4,
+                  "corner_gap": 0.8
+                }
+              }
+            }
+          ],
+          "source_text": "corner gap 0.8 Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+        },
+        "f": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    },
+                    {
+                      "edge": {
+                        "through": [
+                          100,
+                          30,
+                          2
+                        ],
+                        "dir": "Y"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_radius": 1,
+                  "corner_relief": "round",
+                  "corner_relief_size": 4,
+                  "corner_gap": 0.5,
+                  "bend_relief": "round",
+                  "bend_relief_width": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "on the Bend tab (not the Corner tab), bend relief shape round, its width as it comes; corner settings untouched",
+          "scripted": false,
+          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+        }
+      },
+      "id": "S03",
+      "rev": 7,
+      "app": "solidedge",
+      "title": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5",
+      "source_text": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5 Reference drawing (PNG)How: One Flange command with both edges picked (not two separate flanges). Corner tab: relief shape and size per the twins.",
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "hints": [
+            {
+              "bbox": [
+                [
+                  null,
+                  null,
+                  null
+                ],
+                [
+                  null,
+                  null,
+                  25
+                ]
+              ],
+              "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+            }
+          ]
+        },
+        "b": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "differs_from": "a",
+          "hints": [
+            {
+              "bbox": [
+                [
+                  null,
+                  null,
+                  null
+                ],
+                [
+                  null,
+                  null,
+                  25
+                ]
+              ],
+              "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+            }
+          ]
+        },
+        "c": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "differs_from": "a",
+          "hints": [
+            {
+              "bbox": [
+                [
+                  null,
+                  null,
+                  null
+                ],
+                [
+                  null,
+                  null,
+                  25
+                ]
+              ],
+              "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+            }
+          ]
+        },
+        "d": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "differs_from": "a",
+          "hints": [
+            {
+              "bbox": [
+                [
+                  null,
+                  null,
+                  null
+                ],
+                [
+                  null,
+                  null,
+                  25
+                ]
+              ],
+              "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+            }
+          ]
+        },
+        "e": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "differs_from": "a",
+          "hints": [
+            {
+              "bbox": [
+                [
+                  null,
+                  null,
+                  null
+                ],
+                [
+                  null,
+                  null,
+                  25
+                ]
+              ],
+              "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+            }
+          ]
+        },
+        "f": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "differs_from": "a",
+          "hints": [
+            {
+              "bbox": [
+                [
+                  null,
+                  null,
+                  null
+                ],
+                [
+                  null,
+                  null,
+                  25
+                ]
+              ],
+              "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+            }
+          ]
+        }
+      },
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+    },
+    {
+      "base": "S02a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "hem",
+              "app": {
+                "edge": {
+                  "edge": {
+                    "through": [
+                      50,
+                      60,
+                      22
+                    ],
+                    "dir": "X"
+                  },
+                  "feature": "flange_free_edge"
+                },
+                "hem_type": "single",
+                "direction": "-Y",
+                "gap": 1,
+                "length": 8
+              }
+            }
+          ],
+          "source_text": "S02a + single Hem on the flange's free (top) edge, folded toward \u2212Y, gap 1, Length 8.How: Hem command, Single type, on the flange top edge.",
+          "scripted": false,
+          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "app": {
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        22
+                      ],
+                      "dir": "X"
+                    },
+                    "feature": "flange_free_edge"
+                  },
+                  "hem_type": "single",
+                  "direction": "-Y",
+                  "gap": 1.5,
+                  "length": 8
+                }
+              }
+            }
+          ],
+          "source_text": "gap 1.5",
+          "scripted": false,
+          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "app": {
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        22
+                      ],
+                      "dir": "X"
+                    },
+                    "feature": "flange_free_edge"
+                  },
+                  "hem_type": "double",
+                  "direction": "-Y",
+                  "gap": "default",
+                  "length": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "type Double, its other values as they come",
+          "scripted": false,
+          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "app": {
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        22
+                      ],
+                      "dir": "X"
+                    },
+                    "feature": "flange_free_edge"
+                  },
+                  "hem_type": "teardrop",
+                  "direction": "-Y",
+                  "gap": "default",
+                  "length": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "type Teardrop, its other values as they come",
+          "scripted": false,
+          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+        },
+        "e": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "app": {
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        22
+                      ],
+                      "dir": "X"
+                    },
+                    "feature": "flange_free_edge"
+                  },
+                  "hem_type": "rolled",
+                  "direction": "-Y",
+                  "gap": "default",
+                  "length": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "type Rolled, its other values as they come",
+          "scripted": false,
+          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+        },
+        "f": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "app": {
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        22
+                      ],
+                      "dir": "X"
+                    },
+                    "feature": "flange_free_edge"
+                  },
+                  "hem_type": "single",
+                  "direction": "+Y",
+                  "gap": 1,
+                  "length": 8
+                }
+              }
+            }
+          ],
+          "source_text": "the same single hem folded toward +Y (flip its direction)",
+          "scripted": false,
+          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+        },
+        "g": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "app": {
+                  "edge": {
+                    "edge": {
+                      "through": [
+                        50,
+                        60,
+                        22
+                      ],
+                      "dir": "X"
+                    },
+                    "feature": "flange_free_edge"
+                  },
+                  "hem_type": "single",
+                  "direction": "-Y",
+                  "gap": 1,
+                  "length": 12
+                }
+              }
+            }
+          ],
+          "source_text": "the single hem with Length 12",
+          "scripted": false,
+          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+        }
+      },
+      "id": "S04",
+      "rev": 3,
+      "app": "solidedge",
+      "title": "S02a + single Hem on the flange's free (top) edge, folded toward \u2212Y, gap 1, Length 8.",
+      "source_text": "S02a + single Hem on the flange's free (top) edge, folded toward \u2212Y, gap 1, Length 8.How: Hem command, Single type, on the flange top edge.",
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 16970.8
+        },
+        "b": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 17027.88
+        },
+        "c": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "manual": "A double hem has values the recipe leaves as they come; we check it by hand.",
+          "differs_from": "a"
+        },
+        "d": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "manual": "A teardrop hem has values the recipe leaves as they come; we check it by hand.",
+          "differs_from": "a"
+        },
+        "e": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "manual": "A rolled hem has values the recipe leaves as they come; we check it by hand.",
+          "differs_from": "a"
+        },
+        "f": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 16970.8,
+          "manual": "Folding the hem the other way keeps the same size and volume, so we check the direction in the file by hand."
+        },
+        "g": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "manual": "A longer hem has values the recipe leaves as they come; we check it by hand.",
+          "differs_from": "a"
+        }
+      },
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+    },
+    {
+      "base": "S03a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flat_pattern",
+              "app": {
+                "save_state": "folded"
+              }
+            }
+          ],
+          "source_text": "S03a + Create Flat Pattern, then Go To Folded Part, save. Reference drawing (PNG)How: Create Flat Pattern from the ribbon, then Go to Folded Part, then save.",
+          "scripted": false,
+          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+        }
+      },
+      "id": "S05",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "S03a + Create Flat Pattern, then Go To Folded Part, save.",
+      "source_text": "S03a + Create Flat Pattern, then Go To Folded Part, save. Reference drawing (PNG)How: Create Flat Pattern from the ribbon, then Go to Folded Part, then save.",
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "hints": [
+            {
+              "bbox": [
+                [
+                  null,
+                  null,
+                  null
+                ],
+                [
+                  null,
+                  null,
+                  25
+                ]
+              ],
+              "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+            }
+          ],
+          "flat": [
+            116.95,
+            76.95
+          ]
+        }
+      },
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+    },
+    {
+      "base": "S02a",
+      "variants": {
+        "a": {
+          "from_base": true,
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_relief": "round",
+                  "bend_relief_width": 3
+                }
+              }
+            }
+          ],
+          "ops": [],
+          "source_text": "S02a with bend relief shape round, relief width 3. Reference drawing (PNG)How: Flange command, Bend tab: relief shape and width.",
+          "scripted": false,
+          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_relief": "straight",
+                  "bend_relief_width": 3
+                }
+              }
+            }
+          ],
+          "source_text": "straight Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_relief": "default",
+                  "bend_relief_width": 3
+                }
+              }
+            }
+          ],
+          "source_text": "relief shape back to the default (as S02a has it), width 3 kept",
+          "scripted": false,
+          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_relief": "round",
+                  "bend_relief_width": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "relief width back to the default (as S02a has it), shape round kept",
+          "scripted": false,
+          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+        }
+      },
+      "id": "S06",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "S02a with bend relief shape round, relief width 3.",
+      "source_text": "S02a with bend relief shape round, relief width 3. Reference drawing (PNG)How: Flange command, Bend tab: relief shape and width.",
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32
+        },
+        "b": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32
+        },
+        "c": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "manual": "The relief width doesn't change this part's size or volume, so we check the setting in the file by hand."
+        },
+        "d": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 15428.32,
+          "manual": "The relief shape doesn't change this part's size or volume, so we check the setting in the file by hand."
+        }
+      },
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+    },
+    {
+      "base": "S01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "corner_round",
+              "app": {
+                "corners": [
+                  [
+                    100,
+                    60,
+                    2
+                  ]
+                ],
+                "r": 3
+              }
+            }
+          ],
+          "source_text": "S01a + Corner Round R3 on the corner at (100, 60). Reference drawing (PNG)How: Corner Round command (sheet metal), pick one corner of the face.",
+          "scripted": false,
+          "why_not": "Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "corners": [
+                    [
+                      100,
+                      60,
+                      2
+                    ]
+                  ],
+                  "r": 5
+                }
+              }
+            }
+          ],
+          "source_text": "R5 Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "corners": [
+                    [
+                      0,
+                      0,
+                      2
+                    ],
+                    [
+                      100,
+                      0,
+                      2
+                    ],
+                    [
+                      100,
+                      60,
+                      2
+                    ],
+                    [
+                      0,
+                      60,
+                      2
+                    ]
+                  ],
+                  "r": 3
+                }
+              }
+            }
+          ],
+          "source_text": "R3 on all four corners of the face, in one Corner Round Reference drawing (PNG)",
+          "scripted": false,
+          "why_not": "Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required"
+        }
+      },
+      "id": "S07",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "S01a + Corner Round R3 on the corner at (100, 60).",
+      "source_text": "S01a + Corner Round R3 on the corner at (100, 60). Reference drawing (PNG)How: Corner Round command (sheet metal), pick one corner of the face.",
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 11996.14,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              2
+            ]
+          ]
+        },
+        "b": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 11989.27,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              2
+            ]
+          ]
+        },
+        "c": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 11984.55,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              2
+            ]
+          ]
+        }
+      },
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required"
+    },
+    {
+      "base": "S01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "hole",
+              "at": [
+                10,
+                10,
+                2
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    10,
+                    10,
+                    2
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 6,
+              "through_all": true,
+              "name": "hole"
+            }
+          ],
+          "source_text": "High priorityS01a + a Hole \u00d86 through at (10, 10). Reference drawing (PNG)How: Sketch on the top face, Point at (10, 10), dimensioned from the origin. Finish Sketch. Hole: Simple Hole, Drilled, Through All, diameter 6, on that point.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "pattern_rect",
+              "feature": "hole",
+              "dir1": {
+                "axis": "X",
+                "count": 3,
+                "spacing": 15
+              },
+              "dir2": {
+                "axis": "Y",
+                "count": 1,
+                "spacing": 15
+              },
+              "name": "pattern"
+            }
+          ],
+          "source_text": "add a Rectangular Pattern of the hole: 3 along +X, spacing 15, so holes at x 10, 25, and 40 Reference drawing (PNG)",
+          "why_not": "",
+          "scripted": true
+        },
+        "c": {
+          "from": "b",
+          "edit": [],
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "work_plane",
+              "params": {
+                "plane": "YZ",
+                "offset": 50
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "mirror",
+              "params": {
+                "features": [
+                  "hole",
+                  "pattern"
+                ],
+                "plane": {
+                  "base": "YZ",
+                  "offset": 50
+                }
+              }
+            }
+          ],
+          "source_text": "from b: add a Work Plane offset 50 from the YZ plane, then Mirror the hole and the pattern about it, so there are six holes (x 60, 75, and 90 too) Reference drawing (PNG)",
+          "why_not": "Mixed feature mirror needs a proven common installed interface array; Hole and Pattern arrays cannot be combined as Object()",
+          "scripted": false
+        },
+        "d": {
+          "from": "c",
+          "edit": [],
+          "ops": [
+            {
+              "type": "sheetmetal",
+              "action": "flat_pattern",
+              "app": {
+                "save_state": "folded"
+              }
+            }
+          ],
+          "source_text": "from c: Create Flat Pattern, then Go To Folded Part, save Reference drawing (PNG)",
+          "why_not": "Sheet-metal flat_pattern mapping is not implemented; native ordered API and saved-state validation required",
+          "scripted": false
+        }
+      },
+      "id": "S13",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "High priorityS01a + a Hole \u00d86 through at (10, 10).",
+      "source_text": "High priorityS01a + a Hole \u00d86 through at (10, 10). Reference drawing (PNG)How: Sketch on the top face, Point at (10, 10), dimensioned from the origin. Finish Sketch. Hole: Simple Hole, Drilled, Through All, diameter 6, on that point.",
+      "expect": {
+        "a": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 11943.45,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              2
+            ]
+          ]
+        },
+        "b": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 11830.35,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              2
+            ]
+          ]
+        },
+        "c": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 11660.71,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              2
+            ]
+          ]
+        },
+        "d": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 1,
+            "k_factor": 0.44
+          },
+          "volume": 11660.71,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              2
+            ]
+          ],
+          "flat": [
+            100,
+            60
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "name": "block"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "at": "off_to_side_default",
+                "grounded": false,
+                "name": "ring"
+              }
+            }
+          ],
+          "source_text": "Place P01a and P02a, no constraints. Reference drawing (PNG)How: New assembly from the standard (mm) template. Place Component P01a (it is grounded automatically), then place P02a off to the side.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "block",
+              "grounded": false
+            }
+          ],
+          "source_text": "unground P01a",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "ring",
+              "grounded": true
+            }
+          ],
+          "source_text": "ground both",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "ring",
+              "visible": false
+            }
+          ],
+          "source_text": "hide P02a (visibility off)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "e": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "ring",
+              "suppressed": true
+            }
+          ],
+          "source_text": "suppress P02a",
+          "scripted": false,
+          "why_not": "Assembly suppression mapping is not implemented (Occurrence.Status is not a suppression setter)"
+        }
+      },
+      "id": "A01",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "Place P01a and P02a, no constraints.",
+      "source_text": "Place P01a and P02a, no constraints. Reference drawing (PNG)How: New assembly from the standard (mm) template. Place Component P01a (it is grounded automatically), then place P02a off to the side.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "A01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "face": {
+                    "contains": [
+                      25,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  },
+                  "component": "ring"
+                },
+                "b": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  },
+                  "component": "block"
+                },
+                "offset": 0
+              }
+            }
+          ],
+          "source_text": "A01a + one Mate: P02a bottom face (z = 0) to P01a top face (z = 10), offset 0. Reference drawing (PNG)How: Constrain command, Mate type, face to face.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "constraint": {
+                  "type": "mate",
+                  "a": {
+                    "face": {
+                      "contains": [
+                        25,
+                        0,
+                        0
+                      ],
+                      "normal": "-Z"
+                    },
+                    "component": "ring"
+                  },
+                  "b": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "normal": "+Z"
+                    },
+                    "component": "block"
+                  },
+                  "offset": 5
+                }
+              }
+            }
+          ],
+          "source_text": "offset 5",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A02",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A01a + one Mate: P02a bottom face (z = 0) to P01a top face (z = 10), offset 0.",
+      "source_text": "A01a + one Mate: P02a bottom face (z = 0) to P01a top face (z = 10), offset 0. Reference drawing (PNG)How: Constrain command, Mate type, face to face.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "A01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "face": {
+                    "contains": [
+                      25,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  },
+                  "component": "ring"
+                },
+                "b": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  },
+                  "component": "block"
+                },
+                "offset": 0
+              }
+            }
+          ],
+          "source_text": "A01a + one Flush: P02a bottom face to P01a bottom face, offset 0. Reference drawing (PNG)How: Constrain command, Mate type with Flush solution.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "constraint": {
+                  "type": "flush",
+                  "a": {
+                    "face": {
+                      "contains": [
+                        25,
+                        0,
+                        0
+                      ],
+                      "normal": "-Z"
+                    },
+                    "component": "ring"
+                  },
+                  "b": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "normal": "-Z"
+                    },
+                    "component": "block"
+                  },
+                  "offset": 5
+                }
+              }
+            }
+          ],
+          "source_text": "offset 5",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A03",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A01a + one Flush: P02a bottom face to P01a bottom face, offset 0.",
+      "source_text": "A01a + one Flush: P02a bottom face to P01a bottom face, offset 0. Reference drawing (PNG)How: Constrain command, Mate type with Flush solution.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "A01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "angle",
+                "a": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  },
+                  "component": "block"
+                },
+                "b": {
+                  "face": {
+                    "contains": [
+                      25,
+                      0,
+                      40
+                    ],
+                    "normal": "+Z"
+                  },
+                  "component": "ring"
+                },
+                "angle": 30
+              }
+            }
+          ],
+          "source_text": "A01a + one Angle constraint between P01a top face and P02a top face, 30\u00b0. Reference drawing (PNG)How: Constrain command, Angle type, Directed Angle, two faces.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "constraint": {
+                  "type": "angle",
+                  "a": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "normal": "+Z"
+                    },
+                    "component": "block"
+                  },
+                  "b": {
+                    "face": {
+                      "contains": [
+                        25,
+                        0,
+                        40
+                      ],
+                      "normal": "+Z"
+                    },
+                    "component": "ring"
+                  },
+                  "angle": 45
+                }
+              }
+            }
+          ],
+          "source_text": "45\u00b0",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A04",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A01a + one Angle constraint between P01a top face and P02a top face, 30\u00b0.",
+      "source_text": "A01a + one Angle constraint between P01a top face and P02a top face, 30\u00b0. Reference drawing (PNG)How: Constrain command, Angle type, Directed Angle, two faces.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P03a",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "at": "default"
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "insert",
+                "a": {
+                  "edge": {
+                    "through": [
+                      2.5,
+                      0,
+                      0
+                    ],
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
+                  },
+                  "component": "P16a"
+                },
+                "b": {
+                  "edge": {
+                    "through": [
+                      2.5,
+                      0,
+                      10
+                    ],
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
+                  },
+                  "component": "P03a"
+                },
+                "offset": 0
+              }
+            }
+          ],
+          "source_text": "P03a + P16. Insert: pin bottom circular edge into the hole top edge. Reference drawing (PNG)How: Constrain command, Insert type, hole edge to pin end edge.",
+          "scripted": false,
+          "why_not": "Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "constraint": {
+                  "type": "insert",
+                  "a": {
+                    "edge": {
+                      "through": [
+                        2.5,
+                        0,
+                        0
+                      ],
+                      "tangent": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "component": "P16a"
+                  },
+                  "b": {
+                    "edge": {
+                      "through": [
+                        2.5,
+                        0,
+                        10
+                      ],
+                      "tangent": [
+                        0,
+                        1,
+                        0
+                      ]
+                    },
+                    "component": "P03a"
+                  },
+                  "offset": 2
+                }
+              }
+            }
+          ],
+          "source_text": "offset 2",
+          "scripted": false,
+          "why_not": "Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+        }
+      },
+      "id": "A05",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "P03a + P16. Insert: pin bottom circular edge into the hole top edge.",
+      "source_text": "P03a + P16. Insert: pin bottom circular edge into the hole top edge. Reference drawing (PNG)How: Constrain command, Insert type, hole edge to pin end edge.",
+      "expect": {},
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "at": "default"
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "tangent",
+                "a": {
+                  "face": {
+                    "contains": [
+                      2.5,
+                      0,
+                      10
+                    ],
+                    "normal": "+X"
+                  },
+                  "component": "P16a"
+                },
+                "b": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  },
+                  "component": "P01a"
+                },
+                "solution": "outside"
+              }
+            }
+          ],
+          "source_text": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10). Reference drawing (PNG)How: Constrain command, Tangent type, cylinder face to planar face.",
+          "scripted": false,
+          "why_not": "Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "constraint": {
+                  "type": "tangent",
+                  "a": {
+                    "face": {
+                      "contains": [
+                        2.5,
+                        0,
+                        10
+                      ],
+                      "normal": "+X"
+                    },
+                    "component": "P16a"
+                  },
+                  "b": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "normal": "+Z"
+                    },
+                    "component": "P01a"
+                  },
+                  "solution": "inside"
+                }
+              }
+            }
+          ],
+          "source_text": "outside \u2194 inside",
+          "scripted": false,
+          "why_not": "Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+        }
+      },
+      "id": "A06",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10).",
+      "source_text": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10). Reference drawing (PNG)How: Constrain command, Tangent type, cylinder face to planar face.",
+      "expect": {},
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+    },
+    {
+      "base": "A01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "pattern": {
+                "component": "ring",
+                "dir1": {
+                  "axis": "X",
+                  "count": 3,
+                  "spacing": 70
+                },
+                "dir2": {
+                  "axis": "Y",
+                  "count": 1,
+                  "spacing": 70
+                }
+              }
+            }
+          ],
+          "source_text": "A01a + rectangular component pattern of P02a, 3 \u00d7 1, spacing 70.How: Pattern Component, Rectangular tab.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "pattern": {
+                  "component": "ring",
+                  "dir1": {
+                    "axis": "X",
+                    "count": 4,
+                    "spacing": 70
+                  },
+                  "dir2": {
+                    "axis": "Y",
+                    "count": 1,
+                    "spacing": 70
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "4 \u00d7 1",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A07",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "A01a + rectangular component pattern of P02a, 3 \u00d7 1, spacing 70.",
+      "source_text": "A01a + rectangular component pattern of P02a, 3 \u00d7 1, spacing 70.How: Pattern Component, Rectangular tab.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": "A01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "model_state",
+              "params": {
+                "name": "second",
+                "suppress": [
+                  "ring"
+                ],
+                "active": "master"
+              }
+            }
+          ],
+          "source_text": "A01a + a second model state where P02a is suppressed. Save with the master active.How: Model browser, Model States folder, New. In the new state, suppress P02a. Activate the master again before saving.",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for model_state; preserve requested application semantics"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "params": {
+                  "name": "second",
+                  "suppress": [
+                    "ring"
+                  ],
+                  "active": "second"
+                }
+              }
+            }
+          ],
+          "source_text": "save with the second state active",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for model_state; preserve requested application semantics"
+        }
+      },
+      "id": "A08",
+      "rev": 3,
+      "app": "solidedge",
+      "title": "A01a + a second model state where P02a is suppressed. Save with the master active.",
+      "source_text": "A01a + a second model state where P02a is suppressed. Save with the master active.How: Model browser, Model States folder, New. In the new state, suppress P02a. Activate the master again before saving.",
+      "expect": {},
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Solid Edge mapping not implemented for model_state; preserve requested application semantics"
+    },
+    {
+      "base": "A01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "view_representation",
+              "params": {
+                "name": "View1",
+                "hide": [
+                  "ring"
+                ],
+                "active": "Default"
+              }
+            }
+          ],
+          "source_text": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.How: Representations folder, View, New View Representation, rename View1, turn off P02a visibility. Activate Default before saving.",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for view_representation; preserve requested application semantics"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "params": {
+                  "name": "View1",
+                  "hide": [
+                    "ring"
+                  ],
+                  "active": "View1"
+                }
+              }
+            }
+          ],
+          "source_text": "save with View1 active",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for view_representation; preserve requested application semantics"
+        }
+      },
+      "id": "A09",
+      "rev": 2,
+      "app": "solidedge",
+      "title": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.",
+      "source_text": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.How: Representations folder, View, New View Representation, rename View1, turn off P02a visibility. Activate Default before saving.",
+      "expect": {},
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Solid Edge mapping not implemented for view_representation; preserve requested application semantics"
+    },
+    {
+      "base": "A01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "appearance",
+              "params": {
+                "target": {
+                  "component": "block"
+                },
+                "color": "blue"
+              }
+            }
+          ],
+          "source_text": "A01a + colour override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "params": {
+                  "target": {
+                    "component": "block"
+                  },
+                  "color": "green"
+                }
+              }
+            }
+          ],
+          "source_text": "green",
+          "scripted": false,
+          "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+        }
+      },
+      "id": "A10",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A01a + colour override in the assembly: P01a blue.",
+      "source_text": "A01a + colour override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
+      "expect": {},
+      "scripted": false,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+    }
+  ]
+}

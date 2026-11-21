@@ -22,6 +22,9 @@ import re
 # Put an error at EOF to prove Roslyn consumes all of the rule body.
 vb = Path('builders/dist/inventor/build_inventor.vb').read_text()
 (out/'broken.vb').write_text(vb + '\nSub Broken(\nEnd Sub\n')
+se = Path('builders/dist/solidedge/build_solidedge.ps1').read_text()
+(out/'se-broken.ps1').write_text(se.replace('End Module', 'Sub Broken(\nEnd Sub\nEnd Module'))
+(out/'se-vb14.ps1').write_text(se.replace('End Module', 'Public Function NewSyntax() As String\nReturn $"VB14"\nEnd Function\nEnd Module'))
 PY
 expect_failure() {
   local label=$1
@@ -41,5 +44,9 @@ grep -q 'Basic compilation/probe failed' "$work/failure.log"
 expect_failure 'VBA malformed procedure' bash builders/ci/grammar.sh "$work/syntax.bas"
 expect_failure 'LibreOffice malformed procedure' bash builders/ci/libreoffice.sh "$work/syntax.bas"
 expect_failure 'Roslyn malformed procedure' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas "$work/broken.vb"
+grep -q 'error BC' "$work/failure.log"
+expect_failure 'Solid Edge malformed procedure' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb "$work/se-broken.ps1"
+grep -q 'error BC' "$work/failure.log"
+expect_failure 'Solid Edge VB14 syntax under VB10' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb "$work/se-vb14.ps1"
 grep -q 'error BC' "$work/failure.log"
 echo 'PASS all compile gates and negative controls'

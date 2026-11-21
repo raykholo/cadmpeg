@@ -3,7 +3,8 @@
 Each app file is an object with `schema_version: 1`, `app`, `units: "mm"`,
 `recipes` (ordered array), and `source: "recipes.html"`. Recipe order follows the
 booklet, including shared drawings after the app's models. SolidWorks reuses P,
-S, A IDs from Inventor except recipes explicitly marked Inventor only.
+S, A IDs from Inventor except recipes explicitly marked Inventor only. Solid Edge
+uses the same P, S and A scope; its tool table does not add drawing recipes.
 
 Each recipe has `id`, integer `rev` (unmarked means 1), `app`, `title`,
 `base` (full design ID or null), `variants`, `expect`, and `scripted`.

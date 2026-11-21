@@ -2,11 +2,22 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.VisualBasic;
 
 var path = Path.GetFullPath(args[0]);
+var solidEdge = path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
+var input = File.ReadAllText(path);
+if (solidEdge) {
+    // PowerShell single-quoted here-string: consume only the embedded VB module.
+    var marker = "$source = @'\n";
+    var begin = input.IndexOf(marker, StringComparison.Ordinal);
+    var end = input.IndexOf("\n'@", begin + marker.Length, StringComparison.Ordinal);
+    if (begin < 0 || end < 0) throw new Exception("Missing embedded VB module");
+    input = input.Substring(begin + marker.Length, end - begin - marker.Length);
+}
+
 var options = new List<string>();
 var imports = new List<string> { "Imports System", "Imports Microsoft.VisualBasic", "Imports System.Linq" };
 var body = new List<string>();
 var inBody = false;
-foreach (var line in File.ReadAllLines(path)) {
+foreach (var line in input.Split('\n')) {
     if (!inBody && line.StartsWith("AddReference ")) {
         if (!new[] { "AddReference \"System.Web.Extensions.dll\"", "AddReference \"System.IO.Compression.FileSystem.dll\"", "AddReference \"System.IO.Compression.dll\"" }.Contains(line))
             throw new Exception("Unsupported iLogic reference: " + line);
@@ -19,11 +30,12 @@ foreach (var line in File.ReadAllLines(path)) {
         body.Add(line);
     }
 }
-var header = options.Concat(imports);
-// Compile, never execute. Only the iLogic host and unavailable .NET Framework
-// JSON serializer are stubbed; all standard VB/.NET semantics are checked.
-var source = string.Join("\n", header) + "\nPublic Class FixtureRule\nPrivate ThisApplication As Object\n" +
-    string.Join("\n", body) + "\nEnd Class\n" + """
+var header = options.Concat(imports.Distinct());
+// Compile, never execute. Stub the iLogic host and Framework-only serializer,
+// active COM lookup and type-library importer APIs absent from .NET 8.
+// Keep all builder statements and check VB10 semantics against those signatures.
+var source = string.Join("\n", header) + (solidEdge ? "\n" : "\nPublic Class FixtureRule\nPrivate ThisApplication As Object\n") +
+    string.Join("\n", body) + (solidEdge ? "\n" : "\nEnd Class\n") + """
 Namespace System.Web.Script.Serialization
     Public Class JavaScriptSerializer
         Public Property MaxJsonLength As Integer
@@ -36,9 +48,38 @@ Namespace System.Web.Script.Serialization
     End Class
 End Namespace
 """;
+if (solidEdge) source = source.Replace("System.Runtime.InteropServices.Marshal.GetActiveObject", "FrameworkMarshal.GetActiveObject").Replace("System.Runtime.InteropServices.Marshal.GetTypeLibName", "FrameworkMarshal.GetTypeLibName") + "\n" + """
+Public Class FrameworkMarshal
+    Public Shared Function GetTypeLibName(library As System.Runtime.InteropServices.ComTypes.ITypeLib) As String
+        Throw New NotSupportedException()
+    End Function
+    Public Shared Function GetActiveObject(progId As String) As Object
+        Throw New NotSupportedException()
+    End Function
+End Class
+Namespace System.Runtime.InteropServices
+    Public Enum ImporterEventKind
+        NOTIF_TYPECONVERTED = 0
+        NOTIF_CONVERTWARNING = 1
+        ERROR_REFTOINVALIDTYPELIB = 2
+    End Enum
+    Public Enum TypeLibImporterFlags
+        None = 0
+    End Enum
+    Public Interface ITypeLibImporterNotifySink
+        Sub ReportEvent(kind As ImporterEventKind, code As Integer, message As String)
+        Function ResolveRef(library As Object) As System.Reflection.Assembly
+    End Interface
+    Public Class TypeLibConverter
+        Public Function ConvertTypeLibToAssembly(library As Object, filename As String, flags As TypeLibImporterFlags, sink As ITypeLibImporterNotifySink, publicKey As Byte(), keyPair As System.Reflection.StrongNameKeyPair, rootNamespace As String, version As Version) As System.Reflection.Emit.AssemblyBuilder
+            Throw New NotSupportedException()
+        End Function
+    End Class
+End Namespace
+""";
 var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
     .Select(p => MetadataReference.CreateFromFile(p));
-var tree = VisualBasicSyntaxTree.ParseText(source, path: path + " (iLogic stub wrapper)");
+var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(solidEdge ? LanguageVersion.VisualBasic10 : LanguageVersion.Latest), path: path + (solidEdge ? " (VB10 Framework host stubs)" : " (iLogic stub wrapper)"));
 var compilation = VisualBasicCompilation.Create("FixtureRule", new[] { tree }, refs,
     new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.Off));
 using var output = new MemoryStream();

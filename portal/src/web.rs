@@ -736,9 +736,10 @@ fn booklet_link(st: &AppState) -> String {
     )
 }
 
-const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 3] = [
+const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 4] = [
     ("inventor", "Inventor", "Inventor 2018+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["build_inventor.vb", "build_inventor.py"]),
     ("solidworks", "SolidWorks", "SolidWorks 2018+", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
+    ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["build_solidedge.ps1"]),
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
 ];
 
@@ -788,7 +789,7 @@ async fn builders_index(State(st): St) -> R {
         let counts = coverage.get(app).ok_or_else(not_found)?;
         body.push_str(&format!(r#"<section class="panel builder-card"><h2>{name}</h2><p>{description}</p><p><strong>{versions}</strong></p><p>{} designs / {} scripted / {} not yet</p><p><a class="btn" href="/builders/{app}/">Open {name} guide</a></p></section>"#, counts.designs, counts.scripted, counts.not_yet));
     }
-    body.push_str("<p class=\"muted\">Scripted means the generated Python front end completed against its recording mock; real CAD execution is not verified.</p>");
+    body.push_str("<p class=\"muted\">Scripted means a generated front end or its shared COM call plan completed against its recording mock; real CAD execution is not verified.</p>");
     Ok(builder_page("Fixture Builders", &body))
 }
 
@@ -945,7 +946,7 @@ fn builder_markdown(markdown: &str) -> String {
 }
 
 /// A Fixture Builder script volunteers download (generated into builders/dist/<app>/ and synced beside the booklet
-/// by deploy.sh). Only the three apps and plain file names with the builder file types; served as downloads.
+/// by deploy.sh). Only the builder apps and plain file names with the builder file types; served as downloads.
 async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) -> R {
     if BUILDER_APPS.iter().any(|entry| entry.0 == app) && file == "README.md" {
         return Ok(builder_public((
@@ -954,14 +955,19 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
         )));
     }
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
-    if !matches!(app.as_str(), "inventor" | "solidworks" | "fusion")
-        || file.is_empty()
+    if !matches!(
+        app.as_str(),
+        "inventor" | "solidworks" | "fusion" | "solidedge"
+    ) || file.is_empty()
         || file.len() > 120
         || file.starts_with('.')
         || !file
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-        || !matches!(ext, "vb" | "bas" | "py" | "md" | "txt" | "json" | "zip")
+        || !matches!(
+            ext,
+            "vb" | "bas" | "py" | "ps1" | "md" | "txt" | "json" | "zip"
+        )
     {
         return Err(not_found());
     }
@@ -16330,7 +16336,7 @@ esac
         state.booklet_path = state.data_dir.join("recipes.html");
         let root = st.data_dir.join("builders");
         std::fs::create_dir_all(&root).unwrap();
-        let coverage = r#"{"inventor":{"designs":167,"scripted":138,"not_yet":29},"solidworks":{"designs":99,"scripted":52,"not_yet":47},"fusion":{"designs":155,"scripted":83,"not_yet":72}}"#;
+        let coverage = r#"{"inventor":{"designs":167,"scripted":138,"not_yet":29},"solidworks":{"designs":99,"scripted":52,"not_yet":47},"fusion":{"designs":155,"scripted":83,"not_yet":72},"solidedge":{"designs":97,"scripted":51,"not_yet":46}}"#;
         std::fs::write(root.join("coverage.json"), coverage).unwrap();
         for path in ["/builders", "/builders/"] {
             let response = owner_call(&st, path, None).await;
@@ -16348,11 +16354,13 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 3);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 4);
             for text in [
                 "Inventor 2018+",
                 "SolidWorks 2018+",
                 "Current Fusion",
+                "Solid Edge 2026",
+                "97 designs / 51 scripted / 46 not yet",
                 "167 designs / 138 scripted / 29 not yet",
                 "99 designs / 52 scripted / 47 not yet",
                 "155 designs / 83 scripted / 72 not yet",
@@ -16414,6 +16422,13 @@ esac
                 assert!(body.contains(&format!(
                     "href=\"/builders/{app}/{file}\" download=\"{file}\">Download {file}"
                 )));
+                std::fs::write(root.join(app).join(file), "fixture builder script").unwrap();
+                let download = owner_call(&st, &format!("/builders/{app}/{file}"), None).await;
+                assert_eq!(download.status(), StatusCode::OK, "{app}/{file}");
+                assert_eq!(
+                    download.headers()[header::CONTENT_DISPOSITION],
+                    format!("attachment; filename=\"{file}\"")
+                );
             }
             let response = owner_call(&st, &format!("/builders/{app}/README.md"), None).await;
             assert_eq!(response.status(), StatusCode::MOVED_PERMANENTLY);

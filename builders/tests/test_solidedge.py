@@ -1,0 +1,334 @@
+"""Ordered dispatch contracts, measured 2026 facts, generated VB and batch lifecycle."""
+import copy
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import unittest
+import zipfile
+
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT))
+from builders.gen import core
+from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,array
+from builders.mock.solidedge_com import Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS
+
+SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P13a P13b P16a S01a S01b S02a S02b S02c S13a S13b A01a A01b A01c A01d A02a A02b A03a A03b A04a A04b A07a A07b').split()
+
+class SolidEdgeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.spec=core.load_spec('solidedge');cls.designs=designs(cls.spec);cls.by_id={d['id']:d for d in cls.designs}
+
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR'));self.addCleanup(self.tmp.cleanup)
+
+    def execute_design(self,d):
+        app=Application();doc=Node(app,'Document');doc.set('ModelingMode',2)
+        execute(plan(d),doc,['',0]);return app
+
+    def synthetic(self,ops):
+        return dict(id='test',scripted=True,why_not='',ops=ops)
+
+    def test_booklet_scope_and_spec_flags_match_actual_eligibility(self):
+        from test_spec import booklet_rows
+        expected=list(booklet_rows('solidedge'))
+        self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
+        self.assertEqual(len(self.designs),97)
+        self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED)
+        for original,d in zip(core.iter_recipes(self.spec),self.designs):
+            self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(original['why_not'],d['why_not'])
+            if not d['scripted']:self.assertTrue(d['why_not']);self.assertFalse(d['plan'])
+
+    def test_complete_batch_native_types_units_and_archive(self):
+        app=Application();rows=run(self.designs,app,self.tmp.name)
+        self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])
+        self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED)
+        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),51)
+        for kind in ('SolidEdge.PartDocument','SolidEdge.SheetMetalDocument','SolidEdge.AssemblyDocument'):
+            self.assertIn(('Documents.Add',kind),app.calls)
+        self.assertIn(('Lines2d.AddBy2Points',-.01,-.015,.01,-.015),app.calls)
+        self.assertIn(('Circles2d.AddByCenterRadius',0,0,.0025),app.calls)
+        for row in rows:
+            self.assertEqual(row['build'],'01.04');self.assertTrue(all(Path(f).name==f for f in row['files']))
+            if row['status']=='ok':self.assertEqual(Path(row['files'][0]).suffix,self.by_id[row['id']]['suffix'])
+        archive=next(Path(self.tmp.name).glob('*.zip'))
+        with zipfile.ZipFile(archive) as z:
+            self.assertEqual(json.loads(z.read(archive.stem+'/results.json')),rows)
+            self.assertEqual(len(z.namelist()),103)
+
+    def test_measured_facts_refuse_synchronous_unvalidated_and_object_arrays(self):
+        self.assertEqual(MEASURED_FEATURE_CONSTANTS,dict(igLeft=1,igRight=2,igSymmetric=3,igFinite=13,igNormal=20,igReverseNormal=192))
+        app=Application();profile=Node(app,'Profile');models=Node(app,'Models')
+        with self.assertRaisesRegex(TypeError,'Ordered'):Node(app,'Document').set('ModelingMode',1)
+        with self.assertRaisesRegex(TypeError,'End'):profile.call('End',0)
+        for wrong in ([profile],(profile,),TypedArray('Line',[Node(app,'Line')])):
+            with self.subTest(wrong=type(wrong)),self.assertRaises(TypeError):models.call('AddFiniteExtrudedProtrusion',1,wrong,2,.01)
+        models.call('AddFiniteExtrudedProtrusion',1,TypedArray('Profile',[profile]),2,.01)
+        p=self.by_id['P01a']['plan'];keys=[c[3] for c in p if c[2]=='AddKeypoint']
+        self.assertEqual([(a[1],a[3]) for a in keys],[(1,0)]*4)
+        self.assertEqual(sum(c[2]=='AddFix' for c in p),2)
+        with self.assertRaisesRegex(TypeError,'igInside'):
+            Node(app,'Thinwalls').call('Add',1,.001,TypedArray('Face',[Node(app,'Face')]))
+        with self.assertRaisesRegex(TypeError,'keypoints'):Node(app,'Relations2d').call('AddKeypoint',Node(app,'Line'),2,Node(app,'Line'),1)
+        for direction,want in [('+',2),('-',1),('sym',3)]:
+            d=copy.deepcopy(self.by_id['P01a']);d['ops'][-1]['direction']=direction
+            calls=self.execute_design(d).calls
+            self.assertEqual(next(c[3] for c in calls if c[0]=='Models.AddFiniteExtrudedProtrusion'),want)
+
+    def test_extrude_join_cut_all_extents_and_symmetric(self):
+        base=copy.deepcopy(self.by_id['P01a']['ops']);sketch=copy.deepcopy(base[0])
+        target={'face':{'contains':[0,0,10],'normal':'+Z'}}
+        for op in ('join','cut'):
+            for extent,member in [('distance','AddFinite'),('through_all','AddThroughAll'),('to_face','AddFromTo')]:
+                with self.subTest(op=op,extent=extent):
+                    d=self.synthetic(base+[sketch,dict(type='extrude',profile='last',distance=2,direction='sym',op=op,extent=extent,to_face=target)])
+                    calls=self.execute_design(d).calls;collection='ExtrudedCutouts' if op=='cut' else 'ExtrudedProtrusions'
+                    c=next(c for c in calls if c[0]==collection+'.'+member)
+                    if extent!='to_face':self.assertEqual(c[3],3)
+
+    def test_revolve_full_partial_and_cut(self):
+        for rid,angle in [('P02a',2*math.pi),('P02b',1.5*math.pi)]:
+            calls=self.execute_design(self.by_id[rid]).calls
+            self.assertAlmostEqual(next(c[-1] for c in calls if c[0]=='Models.AddFiniteRevolvedProtrusion'),angle)
+            self.assertTrue(any(c[0]=='Profile.SetAxisOfRevolution' for c in calls))
+        d=copy.deepcopy(self.by_id['P02a']);extra=copy.deepcopy(d['ops'][-1]);extra['op']='cut';d['ops'].append(extra)
+        self.assertTrue(any(c[0]=='RevolvedCutouts.AddFinite' for c in self.execute_design(d).calls))
+
+    def test_hole_types_finite_through_and_tips(self):
+        for hole_type in ('simple','counterbore','countersink'):
+            for through in (False,True):
+                for tip in ('flat','angle'):
+                    with self.subTest(hole_type=hole_type,through=through,tip=tip):
+                        d=copy.deepcopy(self.by_id['P03a']);h=d['ops'][-1];h.update(hole_type=hole_type,through_all=through,depth=4,tip=tip,tip_angle=118,cb_dia=9,cb_depth=3,cs_dia=10,cs_angle=90)
+                        calls=self.execute_design(d).calls;data=next(c for c in calls if c[0]=='HoleDataCollection.Add')
+                        self.assertEqual(data[2],.005);self.assertEqual(data[3:6],(.009,.003,.01));self.assertAlmostEqual(data[6],math.pi/2)
+                        self.assertAlmostEqual(data[7],0 if tip=='flat' else math.radians(118))
+                        self.assertTrue(any(c[0]=='Holes.'+('AddThroughAll' if through else 'AddFinite') for c in calls))
+                        self.assertTrue(any(c[0]=='Holes2d.Add' for c in calls))
+
+    def test_constant_and_variable_rounds_endpoint_radii(self):
+        calls=self.execute_design(self.by_id['P04c']).calls;c=next(c for c in calls if c[0]=='Rounds.Add')
+        self.assertEqual(c[1],2);self.assertEqual(c[2].element,'Edge');self.assertEqual(c[3],(.002,.002))
+        for rid,radii in [('P04d',(.001,.003)),('P04e',(.003,.001))]:
+            calls=self.execute_design(self.by_id[rid]).calls;c=next(c for c in calls if c[0]=='Rounds.AddVariable')
+            self.assertEqual(c[4].element,'Vertex');self.assertEqual(c[5],radii)
+            self.assertEqual(sum(x[0]=='helpers.VertexAt' for x in calls),2)
+
+    def test_chamfer_equal_two_distances_angle_and_flip(self):
+        for rid,member in [('P05a','AddEqualSetback'),('P05c','AddUnequalSetback'),('P05e','AddSetbackAngle')]:
+            with self.subTest(rid=rid):
+                calls=self.execute_design(self.by_id[rid]).calls;c=next(c for c in calls if c[0]=='Chamfers.'+member)
+                self.assertTrue(any(isinstance(a,TypedArray) and a.element=='Edge' for a in c))
+                if member=='AddSetbackAngle':self.assertAlmostEqual(c[-1],math.pi/6)
+        self.assertIn(('helpers.ChamferFace',),[c[:1] for c in self.execute_design(self.by_id['P05d']).calls])
+        self.assertTrue(any(c[0]=='helpers.OtherFace' for c in self.execute_design(self.by_id['P05f']).calls))
+
+    def test_shell_inside_and_outside(self):
+        for direction,side in [('inside','FeaturePropertyConstants.igInside'),('outside','FeaturePropertyConstants.igOutside')]:
+            d=copy.deepcopy(self.by_id['P06a']);d['ops'][-1]['direction']=direction
+            c=next(c for c in self.execute_design(d).calls if c[0]=='Thinwalls.Add')
+            self.assertEqual(c[1],side);self.assertEqual(c[2],.0015);self.assertEqual(c[3].element,'Face')
+
+    def test_patterns_and_mirror_feature_interface_arrays(self):
+        for rid,member,element in [('P07a','Patterns.AddByRectangular','Hole'),('P08a','Patterns.AddByCircular','Hole'),('P09a','MirrorCopies.Add','ExtrudedProtrusion')]:
+            c=next(c for c in self.execute_design(self.by_id[rid]).calls if c[0]==member)
+            self.assertTrue(any(isinstance(a,TypedArray) and a.element==element for a in c))
+            if 'Rectangular' in member:self.assertEqual(c[4:8],(3,2,.01,.01))
+            if 'Circular' in member:self.assertAlmostEqual(c[5],math.pi/3);self.assertFalse(c[-1])
+
+    def test_sweep_single_path_and_loft_sections(self):
+        for rid,member in [('P10a','Models.AddSweptProtrusion'),('P11a','Models.AddLoftedProtrusion')]:
+            calls=self.execute_design(self.by_id[rid]).calls;c=next(c for c in calls if c[0]==member)
+            self.assertTrue(any(isinstance(a,TypedArray) and a.element=='Profile' for a in c))
+            if rid=='P10a':
+                self.assertEqual(c[1],1);self.assertEqual(c[4],1);self.assertIn(('Profile.End',8),calls)
+                self.assertTrue(any(c[0]=='Arcs2d.AddByCenterStartEnd' for c in calls))
+            else:self.assertEqual(c[1],2);self.assertEqual(c[2].element,'Profile')
+
+    def test_chamfer_adjacency_uses_face_edges_and_stable_ids(self):
+        app=Application();faces,edges=box_topology(app,[-1,-1,0],[1,1,1])
+        model=Node(app,'Model');model.values['faces']=faces
+        edge=Node(app,'Edge');edge.values['ID']=edges[0].values['ID']
+        adjacent=adjacent_faces(model,edge)
+        self.assertEqual(len(adjacent),2)
+        helper=Node(app,'helpers')
+        a=helper.call('ChamferFace',model,edge,False)
+        b=helper.call('ChamferFace',model,edge,True)
+        self.assertIsNot(a,b)
+        wrapped=Node(app,'Face');wrapped.values['ID']=a.values['ID']
+        self.assertIs(helper.call('OtherFace',model,edge,wrapped),b)
+        with self.assertRaises(TypeError):edge.call('Faces')
+        source=module_source(self.spec)
+        self.assertNotIn('edge.Faces',source)
+        self.assertIn('CStr(edges.Item(j).ID) = CStr(edge.ID)',source)
+
+    def test_circular_axis_point_requires_xyz(self):
+        call=next(c for c in self.execute_design(self.by_id['P08a']).calls if c[0]=='Patterns.AddByCircular')
+        self.assertEqual(tuple(call[6]),(0,0,0))
+        args=list(call[1:]);args[5]=TypedArray('Double',[0,0])
+        with self.assertRaisesRegex(TypeError,'three world coordinates'):
+            Node(Application(),'Patterns').call('AddByCircular',*args)
+
+    def test_shape_retry_order_termination_and_failure_filter(self):
+        for rid,member,total in [('P11a','AddLoftedProtrusion',36),('P10a','AddSweptProtrusion',216)]:
+            app=self.execute_design(self.by_id[rid])
+            args=next(c[1:] for c in app.calls if c[0]=='Models.'+member)
+            shapes=list(section_shapes(member,args))
+            self.assertEqual(len(shapes),total)
+            self.assertEqual(shapes[0][0],(0,0,0,0,0,0))
+            # All candidate shapes satisfy the known installed Object contracts.
+            for shape,candidate in shapes:Node(Application(),'Models').call(member,*candidate)
+            calls=[];log=[];accepted=shapes[-1][1]
+            def invoke(*candidate):
+                calls.append(candidate)
+                if len(calls)<total:raise ShapeDispatchError('DISP_E_TYPEMISMATCH')
+                return 'model'
+            self.assertEqual(try_section_shapes(member,args,invoke,lambda *row:log.append(row)),'model')
+            self.assertEqual(len(calls),total);self.assertEqual(log[-1],('accepted',shapes[-1][0]))
+            def kernel_failure(*candidate):raise RuntimeError('invalid geometry')
+            with self.assertRaisesRegex(RuntimeError,'invalid geometry'):
+                try_section_shapes(member,args,kernel_failure,lambda *row:self.fail('must not retry kernel failures'))
+
+    def test_runtime_shape_search_and_standalone_diagnostic(self):
+        output=emit(self.spec);source=module_source(self.spec)
+        diagnostic=output['builders/dist/solidedge/diagnose_loft.ps1']
+        self.assertIn('[SolidEdgeFixtureBuilder]::DiagnoseLoft($OutputFolder)',diagnostic)
+        self.assertNotIn('[SolidEdgeFixtureBuilder]::Run(',diagnostic)
+        for code in ('For profileKind As Integer = 0 To 1', 'For typeKind As Integer = 0 To 2',
+                     'For originKind As Integer = 0 To 2', 'For mapKind As Integer = 0 To 1',
+                     'If Not DispatchError(ex) Then Throw', 'method.GetParameters()',
+                     'parameter.ParameterType.ToString()', 'method.Invoke(models, actual)',
+                     'profile.Circles2d.AddByCenterRadius', 'LogMessage(stepName & " accepted " & shape)'):
+            self.assertIn(code,source)
+        for rid in ('P10a','P10b','P11a','P11b'):
+            call=next(c for c in plan(self.by_id[rid]) if c[2] in ('AddSweptProtrusion','AddLoftedProtrusion'))
+            origin=6 if call[2]=='AddSweptProtrusion' else 3
+            self.assertIsNone(call[3][origin+1])
+            self.assertEqual(call[3][origin+2],{'enum':['FeaturePropertyConstants','igLeft']})
+
+    def test_planes_offset_angle_sketch_on_face_points_and_dimensions(self):
+        calls=self.execute_design(self.by_id['P13a']).calls
+        self.assertEqual(next(c[2] for c in calls if c[0]=='RefPlanes.AddParallelByDistance'),.015)
+        sketch=dict(type='sketch',plane=dict(base='XY',offset=-5,angle=30,pivot={'edge':{'through':[10,15,5],'dir':'Z'}}),entities=[dict(type='point',p=[0,0,0]),dict(type='line',a=[0,0,0],b=[5,0,0])],dims=True)
+        calls=self.execute_design(self.synthetic(self.by_id['P01a']['ops']+[sketch])).calls
+        self.assertTrue(any(c[0]=='RefPlanes.AddAngularByAngle' and abs(c[2]-math.pi/6)<1e-12 for c in calls))
+        self.assertTrue(any(c[0]=='Points2d.Add' for c in calls));self.assertTrue(any(c[0]=='Dimensions.AddLength' for c in calls))
+        workplane=dict(type='app_specific',app='solidedge',op='work_plane',params=dict(plane='YZ',offset=50))
+        calls=self.execute_design(self.synthetic(self.by_id['P01a']['ops']+[workplane])).calls
+        self.assertTrue(any(c[0]=='helpers.BasePlane' and c[-1]=='YZ' for c in calls))
+        self.assertTrue(any(c[0]=='RefPlanes.AddParallelByDistance' and c[2]==.05 for c in calls))
+        calls=self.execute_design(self.by_id['P09a']).calls
+        self.assertTrue(any(c[0]=='helpers.FaceAt' and c[-3:]==(0,1,0) for c in calls))
+        self.assertIn(('Lines2d.AddBy2Points',-.0025,.0025,.0025,.0025),calls)
+
+    def test_selector_geometry_uniqueness_tolerance_and_direction(self):
+        app=Application();faces,edges=box_topology(app,[-.01,-.015,0],[.01,.015,.01])
+        f=select_face(faces,[0,0,.01],[0,0,1]);self.assertEqual(f.values['normal'],[0,0,1])
+        e=select_edge(edges,[.01,.015,.005],2);self.assertEqual(e.values['low'],[.01,.015,0])
+        for candidates,point,normal in [(faces,[0,0,.02],[0,0,1]),(faces,[0,0,.01],[0,0,-1]),(faces+[f],[0,0,.01],[0,0,1])]:
+            with self.assertRaises(RuntimeError):select_face(candidates,point,normal)
+        with self.assertRaises(RuntimeError):select_edge(edges,[.01,.015,.005],0)
+        with self.assertRaises(RuntimeError):select_edge(edges+[e],[.01,.015,.005],2)
+        model=Node(app,'Model');model.values.update(faces=faces,edges=edges)
+        # The executed helper uses the same geometric contract, not a fixed edge index.
+        with self.assertRaises(RuntimeError):Node(app,'helpers').call('EdgeAt',model,.5,.015,.005,2)
+
+    def test_assembly_occurrences_grounds_visibility_and_relations(self):
+        app=Application();rows=run(self.designs,app,self.tmp.name)
+        self.assertTrue(all(r['status']=='ok' for r in rows if r['id'].startswith('A') and r['id'] in SCRIPTED))
+        self.assertTrue(any(c[0]=='Occurrences.AddByFilename' and Path(c[1]).name=='P02a.par' for c in app.calls))
+        self.assertIn(('Occurrence.PutTransform',.07,0,0,0,0,0),app.calls)
+        self.assertIn(('Occurrence.Visible',False),app.calls)
+        for member in ('Relations3d.AddGround','Ground.Delete','Document.CreateReference','Relations3d.AddPlanar','Relations3d.AddAngular'):
+            self.assertTrue(any(c[0]==member for c in app.calls),member)
+        for c in app.calls:
+            if c[0]=='Relations3d.AddPlanar':self.assertEqual(c[4].element,'Double');self.assertEqual(len(c[4]),3)
+        self.assertIn(('PlanarRelation.Offset',.005),app.calls)
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as out:
+            rows=run([self.by_id['A01a']],Application(),out)
+            self.assertEqual(rows[0]['status'],'failed');self.assertIn('dependency',rows[0]['error'])
+
+    def test_sheetmetal_native_tab_flange_and_hole_pattern(self):
+        for rid in ('S01a','S02a','S02b','S02c','S13b'):
+            calls=self.execute_design(self.by_id[rid]).calls
+            self.assertTrue(any(c[0]=='Models.AddBaseTab' for c in calls))
+            settings=[c for c in calls if c[0]=='Document.SetGlobalParameter'];self.assertEqual([c[2] for c in settings],[.002,.001,.44])
+            if rid.startswith('S02'):
+                c=next(c for c in calls if c[0]=='Flanges.Add');self.assertAlmostEqual(c[-1],math.radians(60 if rid=='S02c' else 90));self.assertEqual(c[3],.025 if rid=='S02b' else .02)
+            if rid=='S13b':self.assertTrue(any(c[0]=='Patterns.AddByRectangular' for c in calls))
+
+    def test_every_array_call_rejects_untyped_and_wrong_interface(self):
+        app=self.execute_design(self.by_id['P04c'])
+        # Exercise each emitted API member at least once, including optional forms.
+        all_app=Application();run(self.designs,all_app,self.tmp.name)
+        seen=set()
+        for c in all_app.calls:
+            if '.' not in c[0]:continue
+            kind,member=c[0].split('.',1)
+            if kind not in SIGNATURES or member not in SIGNATURES[kind]:continue
+            key=(kind,member)
+            if key in seen:continue
+            seen.add(key);args=list(c[1:]);target=Node(all_app,kind)
+            with self.subTest(api=c[0]),self.assertRaises(TypeError):target.call(member,*(args+[None]))
+            for index in SIGNATURES[kind][member][2]:
+                bad=args.copy();bad[index]=list(args[index])
+                with self.subTest(api=c[0],array=index),self.assertRaises(TypeError):target.call(member,*bad)
+                bad=args.copy();bad[index]=TypedArray('Plane',[Node(all_app,'Plane')])
+                with self.subTest(api=c[0],wrong=index),self.assertRaises(TypeError):target.call(member,*bad)
+
+    def test_results_log_privacy_cleanup_and_alerts_on_failure(self):
+        app=Application();app.fail_member='Models.AddFiniteExtrudedProtrusion';rows=run(self.designs,app,self.tmp.name)
+        self.assertEqual([len(s) for s in app.snapshots],list(range(1,98)))
+        for r in rows:
+            if r['status']=='failed':self.assertLess(app.calls.index(('log',r['id'])),app.calls.index(('results',r['id'])))
+        self.assertEqual(app.opened,app.closed);self.assertTrue(app.alerts)
+        for r in rows:
+            if r['status']=='failed':self.assertEqual(r['files'],[])
+        self.assertRegex(next(Path(self.tmp.name).rglob('FixtureBuilder.log')).read_text(),r'P01a: doc.Models.AddFiniteExtrudedProtrusion: line \d+: injected dispatch failure')
+        for member in ('Property.Value','Document.SaveAs','Document.Close','Document.ModelingMode','Documents.Add',None):
+            with self.subTest(member=member),tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+                bad=Application();bad.alerts=False;bad.fail_member=member
+                if member is None:bad.validation=9
+                result=run(self.designs[:1],bad,output)
+                self.assertEqual(result[0]['status'],'failed');self.assertFalse(bad.alerts)
+                if member=='Property.Value':self.assertFalse(any(c[0]=='Document.SaveAs' for c in bad.calls))
+                self.assertFalse(list(Path(output).rglob('*.par')));self.assertFalse(list(Path(output).rglob('*.step')))
+
+    def test_privacy_precedes_each_save(self):
+        app=Application();run(self.designs[:1],app,self.tmp.name);last=0
+        for index,c in enumerate(app.calls):
+            if c[0]=='Document.SaveAs':
+                before=app.calls[last:index]
+                for key in ('Author','Company','Manager'):self.assertIn(('SummaryInfo.'+key,''),before)
+                self.assertIn(('PropertySet.Item','Last Author'),before);self.assertIn(('PropertySets.Item','ProjectInformation'),before)
+                self.assertTrue(all(x[-1]=='' for x in before if x[0]=='Property.Value'));last=index+1
+
+    def test_generated_vb_runtime_interop_and_host_contract(self):
+        source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
+        self.assertIn(source,ps);self.assertIn('doc.ModelingMode = 2',source);self.assertNotIn('doc.ModelingMode = 1',source)
+        for text in ('face.GetParamOnFace', 'face.GetPointAtParam', 'LoadTypeLibEx','TypeLibConverter','ConvertTypeLibToAssembly','Implements System.Runtime.InteropServices.ITypeLibImporterNotifySink','Array.CreateInstance','CInt(app.ProcessID)','MainModule.FileName','"Part.tlb"','Directory.GetFiles(programFolder, "*.tlb")','profile.Convert3DCoordinate','doc.Close(False, System.Reflection.Missing.Value, False)','app.DisplayAlerts = False','app.DisplayAlerts = oldAlerts','rows.Add(row)\n                    File.WriteAllText'):
+            self.assertIn(text,source)
+        self.assertNotIn('Dim profiles(0) As Object',source);self.assertNotIn('Program Files',source)
+        self.assertNotRegex(source,r'(?i)\b(?:MsgBox|InputBox|NameOf)\s*\(|\$"|\?\.')
+        self.assertNotRegex(source,r'\[End\]\(0\)')
+        self.assertRegex(source,r'array\d+ = TypedArray\("Profile", New Object\(\) \{profile\d+\}\)')
+        self.assertRegex(source,r'AddFiniteExtrudedProtrusion\(1, array\d+, PlaneSide\(plane\d+, 2, 2\), 0.01\)')
+        self.assertIn(' As Array\n',source)
+        self.assertIn('CreateFromDirectory',ps);self.assertIn('-Language VisualBasic',ps)
+        self.assertEqual(emit(self.spec),emit(copy.deepcopy(self.spec)))
+        self.assertEqual(ps,(ROOT/'builders/dist/solidedge/build_solidedge.ps1').read_text())
+
+    def test_unsupported_semantics_and_fresh_run(self):
+        d=copy.deepcopy(self.designs[0]);d['ops'].append({'type':'thread'})
+        self.assertIn('thread',reason(d));self.assertEqual(plan(d),[])
+        d=copy.deepcopy(self.by_id['P04d']);d['ops'][-1]['intermediate_points']=[{'at':[10,15,5],'r':2}]
+        self.assertIn('splitting',reason(d))
+        for rid,text in [('S02d','height_datum'),('S02g','width_type'),('S03a','corner'),('A05a','insert'),('A06a','tangent'),('P12a','expression')]:self.assertIn(text,self.by_id[rid]['why_not'])
+        run(self.designs[:1],Application(),self.tmp.name)
+        with self.assertRaisesRegex(RuntimeError,'fresh'):run(self.designs[:1],Application(),self.tmp.name)
+
+if __name__=='__main__':unittest.main()
