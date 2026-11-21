@@ -143,8 +143,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.4'
-LAST_PUBLISHED = '2026.11.22.4'
+BUILDER_VERSION = '2026.11.22.5'
+LAST_PUBLISHED = '2026.11.22.5'
 
 
 def _parse_version(version):
@@ -4644,7 +4644,7 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
     If dimType <> swFlangeDimTypeOuterVirtualSharp Or positionType <> swFlangePositionTypeMaterialInside Then
         AppendLog currentFolder, currentIdentity, "option", 0, 0, "flange option chosen: length to the " & IIf(dimType = swFlangeDimTypeInnerVirtualSharp, "inner", "outer") & " virtual sharp, position material " & IIf(positionType = swFlangePositionTypeMaterialOutside, "outside", "inside")
     End If
-    Set EdgeFlange = feature
+    Set FlangeFeature = feature
 End Function
 
 Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue As Double, ByVal reliefName As String, ByVal gapValue As Double) As Object

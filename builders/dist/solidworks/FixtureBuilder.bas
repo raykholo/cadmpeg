@@ -1,8 +1,8 @@
 Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.11.22.4 (sheet metal, expect.json checks, round 5).
-Private Const BUILDER_VERSION As String = "2026.11.22.4"
+' Fixture Builder version 2026.11.22.5 (sheet metal, expect.json checks, round 5).
+Private Const BUILDER_VERSION As String = "2026.11.22.5"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
@@ -2058,7 +2058,7 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
 2058     If dimType <> swFlangeDimTypeOuterVirtualSharp Or positionType <> swFlangePositionTypeMaterialInside Then
 2059         AppendLog currentFolder, currentIdentity, "option", 0, 0, "flange option chosen: length to the " & IIf(dimType = swFlangeDimTypeInnerVirtualSharp, "inner", "outer") & " virtual sharp, position material " & IIf(positionType = swFlangePositionTypeMaterialOutside, "outside", "inside")
     End If
-2061     Set EdgeFlange = feature
+2061     Set FlangeFeature = feature
 End Function
 
 Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue As Double, ByVal reliefName As String, ByVal gapValue As Double) As Object
