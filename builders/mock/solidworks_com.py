@@ -238,7 +238,7 @@ class Feature:
             self.app.selections = []
         self.app.selections = getattr(self.app, 'selections', []) + [(self, mark)]
         if hasattr(self, 'plane'):
-            self.app.currentdoc.SketchManager.ActiveSketch.__dict__['ModelToSketchTransform'] = self.plane
+            self.app.currentdoc.SketchManager.ActiveSketch.__dict__['plane'] = self.plane
         return True
 
     def Select4(self, append, data):
@@ -254,6 +254,31 @@ class MathTransform:
         self.app, self.ArrayData = app, values
 
 
+# SolidWorks' default-plane sketch axes (u, v, normal) in model space, by the
+# emitter's names: XY = Front (+Z normal), XZ = Top (+Y normal, sketch y = -Z),
+# YZ = Right (+X normal, sketch x = -Z). An offset plane keeps its base's axes.
+PLANE_AXES = {
+    'XY': ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+    'XZ': ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
+    'YZ': ((0, 0, -1), (0, 1, 0), (1, 0, 0)),
+}
+
+
+def model_to_sketch_values(plane):
+    """IMathTransform.ArrayData (16 doubles) of a model-to-sketch transform.
+
+    Layout: rotation rows 0-8, translation 9-11, scale 12, unused 13-15, applied
+    to a row vector: local = (p x R) * scale + t. Column j of R is sketch axis j."""
+    offset = 0
+    if isinstance(plane, tuple):
+        plane, offset = plane
+    axes = PLANE_AXES[plane]
+    origin = tuple(offset * n for n in axes[2])
+    rotation = [float(axes[j][i]) for i in range(3) for j in range(3)]
+    translation = [-float(sum(o * a for o, a in zip(origin, axis))) for axis in axes]
+    return tuple(rotation + translation + [1.0, 0.0, 0.0, 0.0])
+
+
 class SelectData:
     def __init__(self, app):
         self.app, self.Mark = app, 0
@@ -266,6 +291,10 @@ class SelectionManager:
     def CreateSelectData(self):
         return SelectData(self.app)
 
+    def GetSelectedObjectCount2(self, mark):
+        selections = getattr(self.app, 'selections', [])
+        return len([s for s in selections if mark == -1 or s[1] == mark])
+
 
 class MathPoint:
     def __init__(self, app, coordinates):
@@ -273,17 +302,14 @@ class MathPoint:
         self.ArrayData = coordinates
 
     def MultiplyTransform(self, transform):
-        offset = 0
-        if isinstance(transform, tuple):
-            transform, offset = transform
+        m = transform.ArrayData
         p = self.ArrayData
-        coordinate = {'XY':2,'XZ':1,'YZ':0}[transform]
-        p = tuple(v-offset if i == coordinate else v for i,v in enumerate(p))
-        if transform == 'XZ':
-            return MathPoint(self.app, (p[0], p[2], -p[1]))
-        if transform == 'YZ':
-            return MathPoint(self.app, (p[2], p[1], -p[0]))
-        return MathPoint(self.app, p)
+        local = tuple((p[0]*m[j] + p[1]*m[3+j] + p[2]*m[6+j]) * m[12] + m[9+j] for j in range(3))
+        # Field defect double: SolidWorks 2026 (revision 34.4.0) returned all
+        # zeros for every transformed sketch point.
+        if getattr(self.app, 'zero_math_points', False):
+            local = (0.0, 0.0, 0.0)
+        return MathPoint(self.app, local)
 
 
 class MathUtility:
@@ -300,7 +326,15 @@ class MathUtility:
 class Sketch:
     def __init__(self, app):
         self.app = app
-        self.ModelToSketchTransform = 'XY'
+        self.plane = 'XY'
+
+    @property
+    def ModelToSketchTransform(self):
+        values = model_to_sketch_values(self.plane)
+        # A transform whose matrix is unusable too (the plane-map fallback case).
+        if getattr(self.app, 'zero_transform_matrix', False):
+            values = (0.0,) * 16
+        return MathTransform(self.app, values)
 
 
 
@@ -358,7 +392,9 @@ class FeatureManager:
     def InsertRefPlane(self, constraint1, distance, constraint2, distance2, constraint3, distance3):
         self.app.record('InsertRefPlane', constraint1, distance, constraint2, distance2, constraint3, distance3)
         feature = Feature(self.app, 'RefPlane')
-        plane = self.app.currentdoc.SketchManager.ActiveSketch.ModelToSketchTransform
+        plane = self.app.currentdoc.SketchManager.ActiveSketch.plane
+        if isinstance(plane, tuple):
+            plane = plane[0]
         feature.plane = (plane, distance)
         self.app.currentdoc.latest = feature
         # InsertRefPlane returns IRefPlane, not IFeature.

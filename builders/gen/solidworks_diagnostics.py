@@ -47,7 +47,7 @@ def instrument_vba(source):
         line = raw.strip()
         if re.match(r'(Public|Private) (Sub|Function) ', line):
             in_procedure = True
-            diagnostic_helper = bool(re.match(r'(Public|Private) (Sub|Function) (AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson)\b', line))
+            diagnostic_helper = bool(re.match(r'(Public|Private) (Sub|Function) (AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson|AppendCountConfirms|SelectionSummary|RecoverLocalPoint|TransformValues|NumberList)\b', line))
         # Ignore strings, comments and continuation lines when finding API statements.
         clean = re.sub(r'"(?:[^"]|"")*"', '""', line).split("'", 1)[0]
         api_text = re.sub(r'\bErr\.\w+', '', clean)

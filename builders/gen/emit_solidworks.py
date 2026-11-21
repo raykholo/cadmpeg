@@ -110,7 +110,7 @@ TOL = 1e-7  # contract's 1e-4 mm, in SolidWorks' metres
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
-BUILDER_VERSION = '2026.11.21.2'
+BUILDER_VERSION = '2026.11.21.3'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -252,6 +252,34 @@ def plane_parameters(plane):
     return {'X':'YZ', 'Y':'XZ', 'Z':'XY'}[normal], origin['XYZ'.index(normal)]
 
 
+# Sketch (x, y) of a model point on a default plane or a plane offset from it:
+# XY = Front (sketch x=X, y=Y), XZ = Top (x=X, y=-Z), YZ = Right (x=-Z, y=Y).
+# Sketch z is 0: recipe points lie on their sketch plane.
+PLANE_MAP = {'XY': ((0, 1), (1, 1)), 'XZ': ((0, 1), (2, -1)), 'YZ': ((2, -1), (1, 1))}
+
+
+def plane_map(plane, model):
+    return tuple(model[index] * sign + 0.0 for index, sign in PLANE_MAP[plane]) + (0.0,)
+
+
+def matrix_usable(m):
+    """IMathTransform.ArrayData: rotation 0-8, translation 9-11, scale 12."""
+    if m is None or len(m) < 13 or not all(math.isfinite(v) for v in m[:13]):
+        return False
+    rows = [m[0:3], m[3:6], m[6:9]]
+    for i in range(3):
+        for j in range(3):
+            dot = sum(a*b for a, b in zip(rows[i], rows[j]))
+            if abs(dot - (1 if i == j else 0)) > 1e-6:
+                return False
+    return abs(m[12]) > 1e-9
+
+
+def matrix_point(m, p):
+    """Row-vector convention: local = (p x R) * scale + translation."""
+    return tuple((p[0]*m[j] + p[1]*m[3+j] + p[2]*m[6+j]) * m[12] + m[9+j] for j in range(3))
+
+
 def arc_middle(ent):
     if 'through' in ent:
         return ent['through']
@@ -339,10 +367,41 @@ def select(doc, entity, append=False, mark=0, topology=True):
         import pythoncom
         from win32com.client import VARIANT
         record_mitigation('select4->multiselect2', primary_failed=True)
+        before = doc.SelectionManager.GetSelectedObjectCount2(-1) if append else 0
         selected = doc.Extension.MultiSelect2(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (entity,)), append, data) == 1
+        if not selected and append:
+            selected = append_count_confirms(doc, before)
         if selected:
             mitigations['select4->multiselect2']['fallback_ok'] += 1
     check(selected, 'entity selection failed: append=%s mark=%s' % (append, mark))
+
+
+def append_count_confirms(doc, before):
+    """An appending MultiSelect2 may report the whole selection count, not 1.
+
+    Field evidence (revision 34.4.0): the first entity (append=False) returned 1,
+    every appended second entity failed the "== 1" test. Accept it when the
+    selection grew by exactly the one entity."""
+    global call_inputs
+    record_mitigation('multiselect2-append-count', primary_failed=True)
+    after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    call_inputs += ' selected-before=%d after=%d' % (before, after)
+    set_step('MultiSelect2')
+    if after != before + 1:
+        return False
+    if sw_major >= 34:
+        mitigations['multiselect2-append-count']['fallback_ok'] += 1
+    return True
+
+
+def selection_summary(doc):
+    """What the feature call saw, for a feature API that returns nothing."""
+    global step
+    saved = step
+    manager = doc.SelectionManager
+    summary = ' (selected=%d mark0=%d mark1=%d)' % tuple(manager.GetSelectedObjectCount2(m) for m in (-1, 0, 1))
+    step = saved
+    return summary
 
 
 def operation(op):
@@ -491,10 +550,16 @@ def hole_arguments(op):
             False, True, False, False, False)
 
 
-def chamfer_arguments(op):
+def chamfer_arguments(op, major=26):
     mode = op.get('mode', 'distance')
     options = 4 | (1 if op.get('flip') else 0)
     if mode == 'two_distances':
+        if major >= 34:
+            # Revision 34.4.0 returned no feature for the legacy layout (distances
+            # only in VertexChamDist1/2, Width=0) while distance-angle chamfers
+            # built. The API Help names Width and OtherDist as the two distances
+            # of swChamferDistanceDistance; fill both slot pairs.
+            return (options, 2, op['d1']*MM, 0, op['d2']*MM, op['d1']*MM, op['d2']*MM, 0)
         return (options, 2, 0, 0, 0, op['d1']*MM, op['d2']*MM, 0)
     return (options, 1, op['d1']*MM, math.radians(op.get('angle', 45)), 0, 0, 0, 0)
 
@@ -530,6 +595,9 @@ class Builder:
         self.refs = {}
         self.last = None
         self.index = 0
+        self.three_d = False
+        self.sketch_plane = ''
+        self.matrix_logged = False
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -550,15 +618,67 @@ class Builder:
         values = transformed.ArrayData
         if sw_major >= 34:
             record_mitigation('arraydata-copy-always')
+            values = tuple(float(v) for v in values)[:3]
+            model = xyz(point)
+            if values == (0.0, 0.0, 0.0) and any(model):
+                return self.recover_point(model, transform)
         return tuple(values)
+
+    def recover_point(self, model, transform):
+        """Revision 34.4.0 returned (0,0,0) for every transformed sketch point.
+
+        A non-zero model point that maps to exactly zero is only genuine at the
+        sketch origin. Otherwise use the transform's own matrix, then the exact
+        default-plane mapping; never draw a face sketch at its origin."""
+        planar = self.sketch_plane in PLANE_MAP
+        mapped = plane_map(self.sketch_plane, model) if planar else None
+        if planar and math.hypot(mapped[0], mapped[1]) <= 1e-12:
+            return mapped
+        record_mitigation('localpoint-zero-detected')
+        matrix = None
+        try:
+            matrix = tuple(float(v) for v in transform.ArrayData)
+        except Exception:
+            matrix = None
+        note = 'model(m)=%s plane=%s' % (','.join('%.9g' % v for v in model), self.sketch_plane)
+        if not self.matrix_logged:
+            note += ' matrix=' + (','.join('%.9g' % v for v in matrix) if matrix else 'unavailable')
+            self.matrix_logged = True
+        local = matrix_point(matrix, model) if matrix_usable(matrix) else None
+        if local is not None and planar and math.dist(local[:2], mapped[:2]) > 1e-9:
+            record_mitigation('localpoint-matrix-mismatch')
+            note += ' matrix-result=%s planemap=%s' % (','.join('%.9g' % v for v in local), ','.join('%.9g' % v for v in mapped))
+            local = None
+        if local is not None:
+            record_mitigation('localpoint-matrix')
+            self.note('localpoint-matrix ' + note)
+            return local
+        if planar:
+            record_mitigation('localpoint-planemap')
+            self.note('localpoint-planemap ' + note)
+            return mapped
+        self.note('localpoint-refused ' + note)
+        raise RuntimeError('sketch on a model face: SolidWorks returned (0,0,0) sketch coordinates for model point '
+                           + ','.join('%.9g' % v for v in model) + ' m and its ModelToSketchTransform matrix is unusable;'
+                           ' refusing to draw at the sketch origin')
+
+    def note(self, text):
+        if sw_major >= 34 and self.folder is not None:
+            entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION,
+                         recipe=current_identity, step='LocalPoint', Erl=0,
+                         **{'Err.Number': 0, 'Err.Description': text})
+            with (self.folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
+                stream.write(json.dumps(entry) + '\n')
 
     def sketch(self, op):
         doc = self.doc
         self.three_d = op.get('three_d', False)
         doc.ClearSelection2(True)
+        self.sketch_plane = ''
         if op.get('three_d'):
             doc.SketchManager.Insert3DSketch(True)
         elif op.get('on_face'):
+            self.sketch_plane = 'face'
             select(doc, resolve(doc, op['on_face']))
         else:
             # The first three RefPlane features are the document's principal planes,
@@ -570,6 +690,7 @@ class Builder:
                     planes.append(feature)
                 feature = feature.GetNextFeature()
             plane_name, offset = plane_parameters(op.get('plane', 'XY'))
+            self.sketch_plane = plane_name
             plane = planes[{'XY': 0, 'XZ': 1, 'YZ': 2}[plane_name]]
             check(plane.Select2(False, 0), 'plane selection failed')
             if offset:
@@ -836,7 +957,9 @@ class Builder:
                 feature = fm.FeatureFillet3(195, op['r']*MM, 0, 0, 0, 0, 0, None, None, None, None, None, None, None)
             elif kind == 'chamfer':
                 select(doc, resolve(doc, op['edge']))
-                feature = fm.InsertFeatureChamfer(*chamfer_arguments(op))
+                if op.get('mode') == 'two_distances' and sw_major >= 34:
+                    record_mitigation('chamfer-dd-both-slots')
+                feature = fm.InsertFeatureChamfer(*chamfer_arguments(op, sw_major))
             elif kind == 'shell':
                 for i, face in enumerate(op.get('remove_faces', [])):
                     select(doc, resolve(doc, face), i > 0, 1)
@@ -857,6 +980,8 @@ class Builder:
                     False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
             else:
                 raise NotScripted(kind)
+            if feature is None and kind in ('fillet', 'fillet_variable', 'chamfer') and sw_major >= 34:
+                raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc))
         check(feature, kind + ' API returned no feature')
         self.last = feature
         self.refs[op.get('name', op.get('id', str(self.index)))] = feature
@@ -1075,8 +1200,8 @@ if __name__ == '__main__':
 VB_RUNTIME = r'''Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.11.21.2 (SW 2026 compatibility).
-Private Const BUILDER_VERSION As String = "2026.11.21.2"
+' Fixture Builder version 2026.11.21.3 (SW 2026 compatibility).
+Private Const BUILDER_VERSION As String = "2026.11.21.3"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
@@ -1104,6 +1229,8 @@ Private oldAddToDB As Boolean
 Private mitigations As Object
 Private primaryFailures As Object
 Private fallbackSuccesses As Object
+Private sketchPlane As String
+Private matrixLogged As Boolean
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
@@ -1209,6 +1336,7 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     Set mitigations = CreateObject("Scripting.Dictionary")
     Set primaryFailures = CreateObject("Scripting.Dictionary")
     Set fallbackSuccesses = CreateObject("Scripting.Dictionary")
+    matrixLogged = False
     apiInputs = "": callInputs = ""
     step = identity & ": preflight"
     status = "failed"
@@ -1519,7 +1647,7 @@ End Function
 
 Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
-    Dim selected As Boolean
+    Dim selected As Boolean, before As Long
     callInputs = callInputs & " append=" & CStr(append) & " mark=" & CStr(mark)
     Set data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
@@ -1536,11 +1664,38 @@ Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As 
         If Not selected Then
             If swMajor < 34 Then Err.Raise 5, , "Entity selection failed"
             RecordMitigation "select4->multiselect2", True
-            If doc.Extension.MultiSelect2(Array(entity), append, data) <> 1 Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
+            before = 0
+            If append Then before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+            If doc.Extension.MultiSelect2(Array(entity), append, data) <> 1 Then
+                If Not AppendCountConfirms(append, before) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
+            End If
             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
         End If
     End If
 End Sub
+
+Private Function AppendCountConfirms(ByVal append As Boolean, ByVal before As Long) As Boolean
+    ' Revision 34.4.0: an appended MultiSelect2 never returned 1 while the
+    ' first, non-appended entity did. Accept it if the selection grew by one.
+    Dim after As Long
+    If Not append Then Exit Function
+    RecordMitigation "multiselect2-append-count", True
+    after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    callInputs = callInputs & " selected-before=" & CStr(before) & " after=" & CStr(after)
+    step = step & " selected-before=" & CStr(before) & " after=" & CStr(after)
+    If after <> before + 1 Then Exit Function
+    fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
+    AppendCountConfirms = True
+End Function
+
+Private Function SelectionSummary() As String
+    ' What a feature call saw when it returned no feature.
+    Dim allMarks As Long, mark0 As Long, mark1 As Long
+    allMarks = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    mark0 = doc.SelectionManager.GetSelectedObjectCount2(0)
+    mark1 = doc.SelectionManager.GetSelectedObjectCount2(1)
+    SelectionSummary = " (selected=" & CStr(allMarks) & " mark0=" & CStr(mark0) & " mark1=" & CStr(mark1) & ")"
+End Function
 
 Private Function Geom(ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim bodies As Variant, body As Variant, entities As Variant, entity As Variant
@@ -1586,8 +1741,10 @@ Private Sub StartSketch(ByVal plane As String, ByVal face As Object, ByVal offse
     Dim feature As Object, count As Long, wanted As Long, referencePlane As Object
     doc.ClearSelection2 True
     If Not face Is Nothing Then
+        sketchPlane = "face"
         Pick face, False, 0
     Else
+        sketchPlane = plane
         wanted = InStr(1, "XY XZ YZ", plane, vbBinaryCompare) \ 3
         Set feature = doc.FirstFeature()
         Do While Not feature Is Nothing
@@ -1745,20 +1902,139 @@ Private Function DoubleValues(ByVal values As Variant) As Variant
 End Function
 
 Private Function LocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
-    Dim point As Object, coordinates(2) As Double, values As Variant
+    Dim point As Object, coordinates(2) As Double, values As Variant, sketchTransform As Object
     coordinates(0) = x: coordinates(1) = y: coordinates(2) = z
     Set point = app.GetMathUtility().CreatePoint(coordinates)
     Require point, "Math point creation failed"
-    Set point = point.MultiplyTransform(doc.SketchManager.ActiveSketch.ModelToSketchTransform)
+    Set sketchTransform = doc.SketchManager.ActiveSketch.ModelToSketchTransform
+    Set point = point.MultiplyTransform(sketchTransform)
     Require point, "Math point transform failed"
     If swMajor >= 34 Then
         ' Own the coordinates before another COM math call; do not retain its array.
         values = point.ArrayData
         RecordMitigation "arraydata-copy-always"
-        LocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))
+        If CDbl(values(0)) = 0# And CDbl(values(1)) = 0# And CDbl(values(2)) = 0# And (x <> 0# Or y <> 0# Or z <> 0#) Then
+            LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)
+        Else
+            LocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))
+        End If
     Else
         LocalPoint = point.ArrayData
     End If
+End Function
+
+Private Function RecoverLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal sketchTransform As Object) As Variant
+    ' Revision 34.4.0 returned (0,0,0) for every transformed sketch point. A
+    ' non-zero model point maps to exactly zero only at the sketch origin.
+    ' Otherwise use the transform's own matrix, then the exact default-plane
+    ' mapping; never draw a face sketch at its origin.
+    Dim mapped As Variant, matrix As Variant, localValues As Variant, planar As Boolean, note As String
+    planar = (sketchPlane = "XY" Or sketchPlane = "XZ" Or sketchPlane = "YZ")
+    If planar Then
+        mapped = PlaneMap(x, y, z)
+        If Abs(mapped(0)) <= 0.000000000001 And Abs(mapped(1)) <= 0.000000000001 Then
+            RecoverLocalPoint = mapped
+            Exit Function
+        End If
+    End If
+    RecordMitigation "localpoint-zero-detected"
+    note = "model(m)=" & NumberList(Array(x, y, z)) & " plane=" & sketchPlane
+    If Not sketchTransform Is Nothing Then matrix = TransformValues(sketchTransform)
+    If Not matrixLogged Then
+        If IsArray(matrix) Then
+            note = note & " matrix=" & NumberList(matrix)
+        Else
+            note = note & " matrix=unavailable"
+        End If
+        matrixLogged = True
+    End If
+    If MatrixUsable(matrix) Then
+        localValues = MatrixPoint(matrix, x, y, z)
+        If planar Then
+            If Sqr((localValues(0) - mapped(0)) ^ 2 + (localValues(1) - mapped(1)) ^ 2) > 0.000000001 Then
+                RecordMitigation "localpoint-matrix-mismatch"
+                note = note & " matrix-result=" & NumberList(localValues) & " planemap=" & NumberList(mapped)
+                localValues = Empty
+            End If
+        End If
+        If IsArray(localValues) Then
+            RecordMitigation "localpoint-matrix"
+            AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-matrix " & note
+            RecoverLocalPoint = localValues
+            Exit Function
+        End If
+    End If
+    If planar Then
+        RecordMitigation "localpoint-planemap"
+        AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-planemap " & note
+        RecoverLocalPoint = mapped
+        Exit Function
+    End If
+    AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-refused " & note
+    Err.Raise 5, , "Sketch on a model face: SolidWorks returned (0,0,0) sketch coordinates for model point " & _
+        NumberList(Array(x, y, z)) & " m and its ModelToSketchTransform matrix is unusable; refusing to draw at the sketch origin"
+End Function
+
+Private Function TransformValues(ByVal sketchTransform As Object) As Variant
+    ' A failing getter is the same evidence as an unusable matrix.
+    On Error GoTo Failed
+    TransformValues = sketchTransform.ArrayData
+    Exit Function
+Failed:
+    TransformValues = Empty
+End Function
+
+Private Function PlaneMap(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
+    ' Sketch (x, y) on a default plane or a plane offset from it: XY = Front
+    ' (x=X, y=Y), XZ = Top (x=X, y=-Z), YZ = Right (x=-Z, y=Y). Sketch z is 0.
+    Select Case sketchPlane
+        Case "XY": PlaneMap = Array(x, y, 0#)
+        Case "XZ": PlaneMap = Array(x, -z, 0#)
+        Case "YZ": PlaneMap = Array(-z, y, 0#)
+    End Select
+End Function
+
+Private Function MatrixUsable(ByVal matrix As Variant) As Boolean
+    ' IMathTransform.ArrayData: rotation 0-8, translation 9-11, scale 12.
+    Dim i As Long, j As Long, k As Long, first As Long, dot As Double, expected As Double
+    If Not IsArray(matrix) Then Exit Function
+    first = LBound(matrix)
+    If UBound(matrix) - first < 12 Then Exit Function
+    For i = 0 To 12
+        If Not IsNumeric(matrix(first + i)) Then Exit Function
+    Next i
+    For i = 0 To 2
+        For j = 0 To 2
+            dot = 0#
+            For k = 0 To 2
+                dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
+            Next k
+            expected = 0#
+            If i = j Then expected = 1#
+            If Abs(dot - expected) > 0.000001 Then Exit Function
+        Next j
+    Next i
+    MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
+End Function
+
+Private Function MatrixPoint(ByVal matrix As Variant, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
+    ' Row-vector convention: local = (p x R) * scale + translation.
+    Dim first As Long, scaleFactor As Double, result(2) As Double, j As Long
+    first = LBound(matrix)
+    scaleFactor = CDbl(matrix(first + 12))
+    For j = 0 To 2
+        result(j) = (x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))
+    Next j
+    MatrixPoint = Array(result(0), result(1), result(2))
+End Function
+
+Private Function NumberList(ByVal values As Variant) As String
+    Dim i As Long, text As String
+    For i = LBound(values) To UBound(values)
+        If i > LBound(values) Then text = text & ","
+        text = text & Replace(CStr(values(i)), ",", ".")
+    Next i
+    NumberList = text
 End Function
 
 Private Sub BeginEntity()
@@ -1971,7 +2247,14 @@ def _vb_ops(ops, helpers):
         elif kind == 'chamfer':
             lines.append('    Pick ' + _vb_geom(op['edge']) + ', False, 0')
             args = helpers['chamfer_arguments'](op)
-            lines.append('    Set feature = doc.FeatureManager.InsertFeatureChamfer(' + ', '.join(map(_vb,args)) + ')')
+            legacy = '    Set feature = doc.FeatureManager.InsertFeatureChamfer(' + ', '.join(map(_vb,args)) + ')'
+            if op.get('mode') == 'two_distances':
+                current = helpers['chamfer_arguments'](op, 34)
+                lines += ['    If swMajor >= 34 Then', '        RecordMitigation "chamfer-dd-both-slots"',
+                          '        Set feature = doc.FeatureManager.InsertFeatureChamfer(' + ', '.join(map(_vb,current)) + ')',
+                          '    Else', '    ' + legacy, '    End If']
+            else:
+                lines.append(legacy)
         elif kind == 'shell':
             for i, face in enumerate(op.get('remove_faces', [])):
                 lines.append('    Pick ' + _vb_geom(face) + ', ' + _vb(i > 0) + ', 1')
@@ -1996,6 +2279,8 @@ def _vb_ops(ops, helpers):
                       '    If Not axis1.Select2(True, 16) Then Err.Raise 5, , "Revolve axis selection failed"']
             boolean = op.get('operation',op.get('op_type',op.get('op','new')))
             lines.append('    Set feature = doc.FeatureManager.FeatureRevolve2(True, True, False, ' + _vb(boolean == 'cut') + ', False, False, 0, 0, ' + _vb(op.get('angle',360)*3.141592653589793/180) + ', 0#, False, False, 0#, 0#, 0, 0#, 0#, ' + _vb(boolean != 'new') + ', True, True)')
+        if kind in ('fillet', 'fillet_variable', 'chamfer'):
+            lines.append('    If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()')
         lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
     guarded = []
     for line in lines:
@@ -2023,7 +2308,7 @@ DefLngLng DefLngPtr DefObj DefSng DefStr DefVar Dim Do Double Each Else ElseIf E
 Error Event Exit False FileCopy For Friend Function Get Global GoSub GoTo If Imp Implements In Input Integer Is
 Kill LBound Len Let Lib Like Line Load Lock Long LongLong LongPtr Loop LSet Me Mid MkDir Mod Name New Next Not
 Nothing Null On Open Option Optional Or Output ParamArray Preserve Print Private Property Public Put RaiseEvent
-Random Randomize ReDim Rem Reset Resume Return RmDir RSet Seek Select SendKeys Set SetAttr Shell Single Spc Static
+Random Randomize ReDim Rem Reset Resume Return RmDir RSet Scale Seek Select SendKeys Set SetAttr Shell Single Spc Static
 Step Stop String Sub Tab Then Time To True Type TypeOf UBound Unload Until Variant Wend While Width With
 WithEvents Write Xor""".split())
 # Lower-case generated names that collide with VBA words, and their safe spellings.

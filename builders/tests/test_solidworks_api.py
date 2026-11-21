@@ -138,7 +138,8 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(geometry[0], geometry[1])
         self.assertEqual(geometry[0], geometry[2])
         rectangles = [c[1:] for c in geometry[2] if c[0] == 'CreateCornerRectangle']
-        self.assertIn((.02, 0., 0., .03, .04, 0.), rectangles)  # XZ -> sketch XY, metres
+        # XZ is the Top plane: sketch x = X, sketch y = -Z (metres).
+        self.assertIn((.02, 0., 0., .03, -.04, 0.), rectangles)
         self.assertIn((0., 0., 0., .06, .04, 0.), rectangles)
         for call in geometry[2]:
             self.assertNotEqual(call[1:4], call[4:7])
@@ -187,7 +188,7 @@ class ApiContractTests(unittest.TestCase):
         error = rows[0]['error']
         for value in ('CreateCornerRectangle', 'XZ', 'p1', 'p2', '0.02', '0.03', '0.04'):
             self.assertIn(value, error)
-        self.assertEqual(entries[0]['builder'], '2026.11.21.2')
+        self.assertEqual(entries[0]['builder'], '2026.11.21.3')
         # Restoration also covers exceptions, and preserves a pre-existing True setting.
         self.scope['sw_major'] = 34
         manager = app.currentdoc.SketchManager
@@ -590,3 +591,207 @@ class SwRevolveResultsTests(unittest.TestCase):
             self.assertIn('CloseDoc', entry['step'])
             self.assertEqual(entry['Err.Description'], 'injected close failure')
             self.assertEqual(len(closed), 2)
+
+
+class Sw2026Round3Tests(unittest.TestCase):
+    """Round-2 field run (revision 34.4.0): every transformed sketch point was (0,0,0)."""
+    SKETCH_IDS = ('P02a', 'P07a', 'P10a', 'D04a', 'P11a', 'P13a')
+    CREATE = ('CreateCornerRectangle', 'CreateLine', 'Create3PointArc', 'CreateCircleByRadius')
+
+    def setUp(self):
+        modules = patch.dict(sys.modules, sw.install_pywin32())
+        modules.start()
+        self.addCleanup(modules.stop)
+        self.scope, self.artifacts = runtime(source_spec())
+        self.designs = list(self.scope['DESIGNS'])
+
+    def build(self, ids, revision='34.4.0', **flags):
+        self.scope['DESIGNS'] = [d for d in self.designs if d['id'] in ids]
+        app = sw.Application(revision)
+        for name, value in flags.items():
+            setattr(app, name, value)
+        sw.prepare_topology(self.scope, app)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            rows = self.scope['run'](app, output)
+            folder = Path(output) / ('SolidWorks-%d-4-0' % (int(revision.split('.')[0]) + 1992))
+            self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
+            entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
+        geometry = [c for c in app.calls if c[0] in self.CREATE]
+        return {r['id']: r for r in rows}, geometry, entries
+
+    def test_zero_math_points_use_the_transform_matrix(self):
+        _, reference, _ = self.build(self.SKETCH_IDS)
+        rows, geometry, entries = self.build(self.SKETCH_IDS, zero_math_points=True)
+        self.assertTrue(all(r['status'] == 'ok' for r in rows.values()), rows)
+        self.assertEqual(geometry, reference)  # the field's zero coordinates are gone
+        self.assertIn(('CreateCornerRectangle', .02, 0., 0., .03, -.04, 0.), geometry)  # Top: y = -Z
+        self.assertIn(('CreateCornerRectangle', 0., 0., 0., .06, .04, 0.), geometry)
+        # Two non-zero corners each; P07's first corner is the model origin.
+        self.assertEqual(rows['P02a']['mitigations']['localpoint-zero-detected'], {'count': 2})
+        self.assertEqual(rows['P02a']['mitigations']['localpoint-matrix'], {'count': 2})
+        self.assertEqual(rows['P07a']['mitigations']['localpoint-matrix'], {'count': 1})
+        self.assertNotIn('localpoint-planemap', rows['P02a']['mitigations'])
+        # Points at their (offset) sketch plane's origin are genuinely (0,0,0).
+        for identity in ('P11a', 'P13a'):
+            self.assertNotIn('localpoint-zero-detected', rows[identity]['mitigations'])
+        summary = next(e for e in entries if e['recipe'] == 'P02a' and e['step'] == 'recipe complete')
+        self.assertIn('localpoint-zero-detected=2', summary['Err.Description'])
+        self.assertIn('localpoint-matrix=2', summary['Err.Description'])
+        notes = [e['Err.Description'] for e in entries if e['recipe'] == 'P02a' and e['step'] == 'LocalPoint']
+        self.assertEqual(len(notes), 2)
+        self.assertTrue(notes[0].startswith('localpoint-matrix model(m)=0.02,0,0 plane=XZ matrix=1,0,0,0,0,1,0,-1,0'), notes[0])
+        self.assertNotIn('matrix=', notes[1])  # the raw matrix is logged once per recipe
+
+    def test_unusable_matrix_falls_back_to_the_default_plane_map(self):
+        _, reference, _ = self.build(self.SKETCH_IDS)
+        rows, geometry, entries = self.build(self.SKETCH_IDS, zero_math_points=True, zero_transform_matrix=True)
+        self.assertTrue(all(r['status'] == 'ok' for r in rows.values()), rows)
+        self.assertEqual(geometry, reference)
+        self.assertEqual(rows['P02a']['mitigations']['localpoint-planemap'], {'count': 2})
+        self.assertNotIn('localpoint-matrix', rows['P02a']['mitigations'])
+        # D04a: six XZ lines, twelve endpoints, two of them at the model origin.
+        self.assertEqual(rows['D04a']['mitigations']['localpoint-planemap'], {'count': 10})
+        notes = [e['Err.Description'] for e in entries if e['step'] == 'LocalPoint']
+        self.assertTrue(all(n.startswith('localpoint-planemap ') for n in notes), notes)
+        self.assertIn('matrix=0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0', notes[0])
+
+    def test_plane_map_matches_solidworks_default_plane_axes(self):
+        plane_map = self.scope['plane_map']
+        for plane in ('XY', 'XZ', 'YZ'):
+            matrix = sw.model_to_sketch_values(plane)
+            for point in ((.01, .02, .03), (-.04, .005, .07)):
+                local = self.scope['matrix_point'](matrix, point)
+                self.assertEqual(plane_map(plane, point)[:2], local[:2])
+        self.assertEqual(plane_map('XZ', (.02, 0, .04)), (.02, -.04, 0.))
+        self.assertEqual(plane_map('YZ', (0, .01, .04)), (-.04, .01, 0.))
+        self.assertTrue(self.scope['matrix_usable'](sw.model_to_sketch_values(('XY', .03))))
+        for broken in ((0.,) * 16, (1., 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0.), (2., 0, 0) * 5 + (1.,), None, (1., 0)):
+            self.assertFalse(self.scope['matrix_usable'](broken))
+
+    def test_matrix_that_disagrees_with_a_default_plane_is_not_used(self):
+        # An identity matrix on the Top plane would draw P02 in the wrong plane.
+        identity = (1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.)
+        _, reference, _ = self.build(('P02a',))
+        with patch.object(sw.Sketch, 'ModelToSketchTransform', property(lambda s: sw.MathTransform(s.app, identity))):
+            rows, geometry, entries = self.build(('P02a',), zero_math_points=True)
+        self.assertEqual(rows['P02a']['status'], 'ok')
+        self.assertEqual(geometry, reference)
+        # (20,0,0) mm lies on both axes' common line: identity agrees there.
+        self.assertEqual(rows['P02a']['mitigations']['localpoint-matrix-mismatch'], {'count': 1})
+        self.assertEqual(rows['P02a']['mitigations']['localpoint-matrix'], {'count': 1})
+        self.assertEqual(rows['P02a']['mitigations']['localpoint-planemap'], {'count': 1})
+        note = next(e['Err.Description'] for e in entries if 'matrix-result=' in e['Err.Description'])
+        self.assertTrue(note.startswith('localpoint-planemap '), note)
+        self.assertIn('matrix-result=0.03,0,0.04 planemap=0.03,-0.04,0', note)
+
+    def test_face_sketch_without_usable_matrix_fails_instead_of_drawing_at_zero(self):
+        rows, geometry, entries = self.build(('P09a',), zero_math_points=True, zero_transform_matrix=True)
+        self.assertEqual(rows['P09a']['status'], 'failed')
+        self.assertIn('refusing to draw at the sketch origin', rows['P09a']['error'])
+        self.assertIn('0,0.015,0.005', rows['P09a']['error'])
+        self.assertEqual(rows['P09a']['mitigations']['localpoint-zero-detected'], {'count': 1})
+        # Only the base block's rectangle exists; the boss was never drawn.
+        self.assertEqual(len([c for c in geometry if c[0] == 'CreateCornerRectangle']), 1)
+        self.assertTrue(any(e['Err.Description'].startswith('localpoint-refused ') for e in entries))
+        # With a usable matrix the face sketch uses it.
+        rows, _, _ = self.build(('P09a',), zero_math_points=True)
+        self.assertEqual(rows['P09a']['status'], 'ok')
+        self.assertEqual(rows['P09a']['mitigations']['localpoint-matrix'], {'count': 1})
+
+    def test_pre_34_math_path_is_unchanged(self):
+        _, current, _ = self.build(self.SKETCH_IDS)
+        for major in (32, 33):
+            rows, geometry, entries = self.build(self.SKETCH_IDS, '%d.4.0' % major)
+            self.assertEqual(geometry, current)
+            self.assertTrue(all(r['mitigations'] == {} for r in rows.values()))
+            # The legacy path trusts MathPoint.ArrayData exactly as before.
+            rows, geometry, entries = self.build(('P07a',), '%d.4.0' % major, zero_math_points=True)
+            self.assertIn(('CreateCornerRectangle', 0., 0., 0., 0., 0., 0.), geometry)
+            self.assertEqual(rows['P07a']['mitigations'], {})
+            self.assertFalse(any(e['step'] == 'LocalPoint' for e in entries))
+
+    def test_appended_multiselect2_may_report_the_total_selection(self):
+        def total(extension, objects, append, data):
+            # Revision 34.4.0 evidence: first entity 1, appended entity not 1.
+            if not append:
+                extension.app.selections = []
+            extension.app.selections = extension.app.selections + [(e, data.Mark) for e in objects.value]
+            extension.app.record('MultiSelect2', len(objects.value), append, data.Mark)
+            return len(extension.app.selections)
+        ids = ('P03a', 'P16a', 'P04c', 'A05a', 'A05b')
+        with patch.object(sw.Edge, 'Select4', return_value=False), patch.object(sw.Face, 'Select4', return_value=False), \
+             patch.object(sw.Extension, 'MultiSelect2', total):
+            rows, _, entries = self.build(ids)
+        self.assertTrue(all(r['status'] == 'ok' for r in rows.values()), rows)
+        self.assertEqual(rows['P04c']['mitigations']['multiselect2-append-count'],
+                         {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+        self.assertEqual(rows['P04c']['mitigations']['select4->multiselect2'],
+                         {'count': 2, 'primary_failed': 2, 'fallback_ok': 2})
+        # Insert = concentric + coincident: two appended second entities.
+        self.assertEqual(rows['A05a']['mitigations']['multiselect2-append-count']['fallback_ok'], 2)
+        summary = next(e for e in entries if e['recipe'] == 'P04c' and e['step'] == 'recipe complete')
+        self.assertIn('multiselect2-append-count=1,primary-failed=1,fallback-ok=1', summary['Err.Description'])
+
+        def lost(extension, objects, append, data):
+            extension.app.selections = [(e, data.Mark) for e in objects.value]
+            return 1 if not append else 0
+        with patch.object(sw.Edge, 'Select4', return_value=False), patch.object(sw.Extension, 'MultiSelect2', lost):
+            rows, _, _ = self.build(('P04c',))
+        self.assertEqual(rows['P04c']['status'], 'failed')
+        self.assertIn('selected-before=1 after=1', rows['P04c']['error'])
+        self.assertEqual(rows['P04c']['mitigations']['multiselect2-append-count'],
+                         {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
+
+    def test_distance_distance_chamfer_fills_width_and_other_distance_on_34(self):
+        rows, _, _ = self.build(('P05c', 'P05d', 'P05a'))
+        self.assertTrue(all(r['status'] == 'ok' for r in rows.values()), rows)
+        self.assertEqual(rows['P05c']['mitigations']['chamfer-dd-both-slots'], {'count': 1})
+        self.assertNotIn('chamfer-dd-both-slots', rows['P05a']['mitigations'])
+        arguments = self.scope['chamfer_arguments']
+        op = dict(mode='two_distances', d1=1, d2=2)
+        self.assertEqual(arguments(op, 34), (4, 2, .001, 0, .002, .001, .002, 0))
+        self.assertEqual(arguments(op), (4, 2, 0, 0, 0, .001, .002, 0))  # pre-34 unchanged
+        self.assertEqual(arguments(op, 33), arguments(op))
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        index = [d['id'] for d in self.designs].index('P05c')
+        body = macro.split('Private Sub Build%d()' % index, 1)[1].split('End Sub', 1)[0]
+        self.assertIn('RecordMitigation "chamfer-dd-both-slots"', body)
+        self.assertIn('InsertFeatureChamfer(4, 2, 0.001#, 0, 0.002#, 0.001#, 0.002#, 0)', body)
+        self.assertIn('InsertFeatureChamfer(4, 2, 0, 0, 0, 0.001#, 0.002#, 0)', body)
+
+    def test_feature_that_returns_nothing_reports_the_selection(self):
+        with patch.object(sw.FeatureManager, 'FeatureFillet3', return_value=None):
+            rows, _, _ = self.build(('P04d',))
+            self.assertIn('fillet_variable API returned no feature (selected=1 mark0=0 mark1=1)', rows['P04d']['error'])
+            rows, _, _ = self.build(('P04d',), '33.4.0')
+            self.assertNotIn('selected=', rows['P04d']['error'])
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        self.assertIn('If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()', macro)
+
+    def test_vba_local_point_recovery_paths(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.21.3"', macro)
+        local = macro.split('Private Function LocalPoint(', 1)[1].split('End Function', 1)[0]
+        self.assertIn('And (x <> 0# Or y <> 0# Or z <> 0#) Then', local)
+        self.assertIn('LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)', local)
+        self.assertLess(local.index('Else\n'), local.index('LocalPoint = point.ArrayData'))
+        recover = macro.split('Private Function RecoverLocalPoint(', 1)[1].split('End Function', 1)[0]
+        order = ['RecordMitigation "localpoint-zero-detected"', 'MatrixUsable(matrix)', 'RecordMitigation "localpoint-matrix-mismatch"',
+                 'RecordMitigation "localpoint-matrix"', 'RecordMitigation "localpoint-planemap"', 'refusing to draw at the sketch origin']
+        self.assertEqual([recover.index(o) for o in order], sorted(recover.index(o) for o in order))
+        self.assertNotIn('stepLabel =', recover)
+        plane = macro.split('Private Function PlaneMap(', 1)[1].split('End Function', 1)[0]
+        for mapping in ('Case "XY": PlaneMap = Array(x, y, 0#)', 'Case "XZ": PlaneMap = Array(x, -z, 0#)',
+                        'Case "YZ": PlaneMap = Array(-z, y, 0#)'):
+            self.assertIn(mapping, plane)
+        point = macro.split('Private Function MatrixPoint(', 1)[1].split('End Function', 1)[0]
+        self.assertIn('(x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))', point)
+        start = macro.split('Private Sub StartSketch(', 1)[1].split('End Sub', 1)[0]
+        self.assertIn('sketchPlane = "face"', start)
+        self.assertIn('sketchPlane = plane', start)
+        self.assertIn('matrixLogged = False', macro.split('Private Sub RunDesign(', 1)[1].split('End Sub', 1)[0])
+        pick = macro.split('Private Sub Pick(', 1)[1].split('End Sub', 1)[0]
+        self.assertLess(pick.index('GetSelectedObjectCount2(-1)'), pick.index('MultiSelect2('))
+        self.assertLess(pick.index('MultiSelect2('), pick.index('AppendCountConfirms('))
+        lint_vba(macro)
+        self.assertIn(('ISelectionMgr', 'GetSelectedObjectCount2'), validate_vba_dispatch(macro))
