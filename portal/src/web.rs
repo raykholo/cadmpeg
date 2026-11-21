@@ -747,13 +747,6 @@ const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 4] = [
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
 ];
 
-#[derive(Deserialize)]
-struct BuilderCoverage {
-    designs: usize,
-    scripted: usize,
-    not_yet: usize,
-}
-
 fn builder_root(st: &AppState) -> Result<PathBuf, AppError> {
     Ok(st
         .booklet_path
@@ -773,28 +766,78 @@ fn builder_public(response: impl IntoResponse) -> Response {
         .into_response()
 }
 
+const BUILDER_STYLES: &str = r#"<style>
+.wrap:has(.builder-home){max-width:1120px}
+.builder-home{overflow-wrap:anywhere}
+.builder-home section{scroll-margin-top:24px;margin-bottom:56px}
+.builder-home h1{font-size:clamp(2.6rem,6vw,4.5rem);letter-spacing:-.045em;line-height:1.04;max-width:18ch}
+.builder-home h2{font-size:1.8rem;letter-spacing:-.025em;margin:0 0 14px}
+.builder-home h3{font-size:1.3rem;margin:0}
+.builder-home p{max-width:72ch}
+.builder-home .lede{font-size:1.3rem;line-height:1.5;max-width:48ch}
+.builder-home .eyebrow{color:var(--accent);font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;font-weight:600;margin:0 0 16px}
+.builder-hero{padding:36px 0 40px;border-bottom:1px solid var(--line)}
+.builder-home .btn{font-size:1rem;max-width:100%;box-sizing:border-box;white-space:normal;padding:12px 16px}
+.builder-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-top:24px}
+.builder-grid .builder-card{display:flex;flex-direction:column;margin:0;padding:26px;min-width:0;border-top:3px solid var(--accent)}
+.builder-card .builder-version{color:var(--accent);font-size:.95rem;margin:6px 0 0}
+.builder-card ol{padding-left:22px;margin:4px 0 24px}
+.builder-card li{padding-left:4px;margin:12px 0;line-height:1.55}
+.builder-card code{white-space:normal;overflow-wrap:anywhere}
+.builder-card .command{list-style:none;margin-left:-22px;padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;font-size:.85rem}
+.builder-actions{margin-top:auto;display:flex;align-items:flex-start;flex-direction:column;gap:16px}
+.next-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;padding-left:22px}
+.next-steps li{padding-left:4px}
+.next-steps li::marker{color:var(--accent);font-weight:bold}
+.next-steps h3{font-size:1.1rem}
+.program-progress{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:24px 0}
+.program-progress>div{padding:18px;background:var(--accent-soft);border-radius:8px}
+.program-progress h3{font-size:1rem}.program-progress p{margin:10px 0 0}.program-progress strong{font-size:1.8rem;display:block;line-height:1.2}.program-progress span{display:block;color:var(--muted)}
+.manual{padding:24px;border:1px solid var(--line);border-radius:12px;margin:32px 0}.builder-home .manual h2{font-size:1.3rem}
+.builder-footer{margin-top:32px;font-size:.9rem}
+header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
+@media(max-width:640px){.builder-grid,.next-steps{grid-template-columns:1fr}.program-progress{grid-template-columns:repeat(2,minmax(0,1fr))}.builder-grid .builder-card{padding:22px}.builder-home section{margin-bottom:36px}.builder-hero{padding-top:20px}.next-steps{gap:16px}}
+</style>"#;
+
 fn builder_page(title: &str, body: &str) -> Response {
     let head = r#"<style>.builders{min-width:0;overflow-wrap:anywhere}.builders .downloads{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.builders .btn{box-sizing:border-box;max-width:100%;white-space:normal;font-size:1.1rem;padding:14px 20px}.builders li{margin:10px 0}.builders code{white-space:normal;overflow-wrap:anywhere}.builders ol,.builders ul{padding-left:24px}</style>"#;
-    builder_public(Html(crate::html::page_full(
+    builder_public(Html(crate::html::fixture_page(
         title,
-        head,
+        &format!("{head}{BUILDER_STYLES}"),
         r#"<a href="/builders/">Fixture Builders</a>"#,
         &format!("<main class=\"builders\">{body}</main>"),
-        false,
     )))
 }
 
-async fn builders_index(State(st): St) -> R {
-    let bytes = std::fs::read(builder_root(&st)?.join("coverage.json")).map_err(|_| not_found())?;
-    let coverage: BTreeMap<String, BuilderCoverage> =
-        serde_json::from_slice(&bytes).map_err(|_| not_found())?;
-    let mut body = String::from("<h1>Fixture Builders</h1><p>Choose your CAD app to build a batch of fixture recipes and send the zip.</p>");
-    for (app, name, versions, description, _) in BUILDER_APPS {
-        let counts = coverage.get(app).ok_or_else(not_found)?;
-        body.push_str(&format!(r#"<section class="panel builder-card"><h2>{name}</h2><p>{description}</p><p><strong>{versions}</strong></p><p>{} designs / {} scripted / {} not yet</p><p><a class="btn" href="/builders/{app}/">Open {name} guide</a></p></section>"#, counts.designs, counts.scripted, counts.not_yet));
+// Short instructions mirror builders/dist/<app>/README.md. Share them between both entry pages.
+fn builder_cards() -> String {
+    let mut cards = String::from("<div class=\"builder-grid\">");
+    for app in ["fusion", "inventor", "solidworks", "solidedge"] {
+        let (_, name, versions, _, _) = BUILDER_APPS.iter().find(|entry| entry.0 == app).unwrap();
+        let (needs, file, steps) = match app {
+            "fusion" => ("Windows or macOS. No separate Python install.", "FixtureBuilder.zip",
+                "<li>Download and unzip. Keep the FixtureBuilder folder together.</li><li>In Design, open <b>Utilities → Scripts and Add-Ins → Scripts</b>. Click <b>+</b> and select that folder.</li><li>Select <b>FixtureBuilder → Run</b>. Find the zip in <code>FixtureBuilder/out</code> in your home folder.</li>"),
+            "inventor" => ("Windows, with metric part and assembly templates.", "build_inventor.vb",
+                "<li>Download the rule and open it in a text editor.</li><li>Open an empty metric part. Go to <b>Manage → iLogic → iLogic Browser → Rules → Add rule</b>.</li><li>Name it <b>Fixture Builder</b>, paste the rule text, then click <b>Save &amp; Run</b>. Choose a fresh output folder when prompted.</li>"),
+            "solidworks" => ("Windows, default metric templates and Windows PowerShell to pack the zip.", "FixtureBuilder.bas",
+                "<li>Download the module. In <b>Tools → Macro → New</b>, save <code>FixtureBuilder.swp</code> in a new folder.</li><li>In the Visual Basic editor, use <b>File → Import File</b> to import the downloaded module.</li><li>Click inside its <code>main</code> procedure, then <b>Run → Run Sub/UserForm</b>. Output goes to <code>Documents/FixtureBuilder</code>.</li>"),
+            _ => ("Windows, 64-bit Windows PowerShell 5.1, .NET Framework 4.x and the standard metric part template.", "build_solidedge.ps1",
+                "<li>Start Solid Edge. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li>"),
+        };
+        cards.push_str(&format!(r#"<article class="panel builder-card"><header><h3>{name}</h3><p class="builder-version">{versions}</p></header><p><strong>You need:</strong> {needs}</p><ol>{steps}</ol><div class="builder-actions"><a class="btn" href="/builders/{app}/{file}" download>Download {file}</a><a href="/builders/{app}/">Full {name} guide →</a></div></article>"#));
     }
-    body.push_str("<p class=\"muted\">Scripted means a generated front end or its shared COM call plan completed against its recording mock; real CAD execution is not verified.</p>");
-    Ok(builder_page("Fixture Builders", &body))
+    cards.push_str("</div>");
+    cards
+}
+
+async fn builders_index(State(_st): St) -> R {
+    Ok(builder_page(
+        "Fixture Builders",
+        &format!(
+            r#"<div class="builder-home"><p class="eyebrow">Build a batch in your CAD</p><h1>Fixture Builders</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you and saves native files, STEP copies and a zip.</p><p>Please use a licensed copy.</p><section aria-labelledby="choose-builder"><h2 id="choose-builder">Choose your program</h2><p>Save and close your own work first. Leave your CAD alone while the script runs. Read the full guide for output settings and limits. Partial batches help too.</p>{cards}</section><p><a href="/#next">Ready to upload? What happens next →</a></p><aside class="manual"><h2>No script for your program or version?</h2><p><a href="/booklet.pdf">Make files by hand with the recipe booklet (PDF)</a>.</p></aside></div>"#,
+            cards = builder_cards()
+        ),
+    ))
 }
 
 async fn builders_coverage(State(st): St) -> R {
@@ -1404,10 +1447,10 @@ const OG_CARD: &[u8] = include_bytes!("../assets/og-card.png");
 
 /// Link-preview tags for the front page (Discord, chat apps, social sites).
 fn preview_tags() -> String {
-    let base = crate::base_url();
+    let base = "https://fixtures.dutchmancad.xyz";
     let (title, desc) = (
         "CAD Fixture Recipes",
-        "Make tiny, known CAD files from short recipes in Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, or Onshape. Includes parts, drawings, and Fusion CAM files to test open readers for native CAD files.",
+        "Run a Fixture Builder script in your own CAD to build standard test parts for open CAD readers. Download builders for Fusion, Inventor, SolidWorks and Solid Edge.",
     );
     format!(
         r##"<meta name="description" content="{desc}"><meta property="og:type" content="website"><meta property="og:site_name" content="CAD Fixture Recipes"><meta property="og:title" content="{title}"><meta property="og:description" content="{desc}"><meta property="og:url" content="{base}/"><meta property="og:image" content="{base}/og.png?v=3"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A small block with a check mark, and the words CAD Fixture Recipes"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}"><meta name="twitter:description" content="{desc}"><meta name="twitter:image" content="{base}/og.png?v=3"><meta name="theme-color" content="#1f6f5c">"##,
@@ -1415,32 +1458,44 @@ fn preview_tags() -> String {
     )
 }
 
-/// The public front page: what the project is, how helping works, what's still needed.
+/// Anonymous counts, aggregated across versions from the scoreboard's live data.
+fn front_progress(c: &Connection, b: &Booklet) -> String {
+    let Ok(data) = coverage_data(c, b) else {
+        return String::new();
+    };
+    let mut out =
+        String::from(r#"<div class="program-progress" aria-label="Live progress by program">"#);
+    for name in ["Fusion", "Inventor", "SolidWorks", "Solid Edge"] {
+        let Some(program) = data.scoreboard.programs.iter().find(|p| p.program == name) else {
+            continue;
+        };
+        let received: usize = program.versions.iter().map(|v| v.counts.received).sum();
+        let checked: usize = program.versions.iter().map(|v| v.counts.checked).sum();
+        out.push_str(&format!(r#"<div><h3>{name}</h3><p><strong>{received}</strong> received <span>· {checked} checked</span></p></div>"#));
+    }
+    out.push_str("</div><p class=\"muted\">Live counts of distinct recipe files across versions. Repeat uploads count once per recipe and version.</p>");
+    out
+}
+
 async fn root(State(st): St) -> Html<String> {
-    let coverage = st
+    let progress = st
         .conn()
-        .map(|c| coverage_html(&c, &st.content().booklet, &[]))
+        .map(|c| front_progress(&c, &st.content().booklet))
         .unwrap_or_default();
-    Html(crate::html::page_full(
+    Html(crate::html::fixture_page(
         "CAD Fixture Recipes",
-        &preview_tags(),
-        "",
+        &format!("{}{BUILDER_STYLES}", preview_tags()),
+        r##"<a href="/builders/">Fixture Builders</a><a href="/scoreboard">Progress scoreboard</a>"##,
         &format!(
-            r#"<div class="landing"><h1>CAD Fixture Recipes</h1>
-<p class="lede">We're building open, clean-room readers for native CAD files (cadmpeg and SolidCraft). To test them we need small, known files made in the real apps: a block, a fillet, a flange, two parts with a mate, a drawing of a part, and a Fusion CAM setup, each changing one thing at a time. Volunteers make them from short recipes, and every file helps.</p>
-<div class="panel"><h2 style="margin-top:0">How it works</h2>{art}<ol class="howlist">
-<li><b>Get your personal link</b>: join the <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b>. The link signs you in; there's no account or password.</li>
-<li><b>Pick your app and year.</b> The portal walks you through each file, one per screen, with the recipe and a drawing. About 15 to 45 minutes, depending on how far you go; partial sets are welcome.</li>
-<li><b>Drop each file on its box.</b> Parts are checked in seconds; drawings and CAM content are checked by hand. Questions go to a chat with the team.</li>
-</ol><p class="muted">You choose whether your files join a public test collection (CC0) or stay private, for testing only.</p></div>
-{coverage}
-<div class="panel"><h2 style="margin-top:0">Another CAD program?</h2><p>The recipes are written for Inventor, Fusion, SolidWorks, Creo, CATIA, NX, Solid Edge, Alibre Design, and Onshape, in any year or release. If you use something else, tell us in <a href="https://discord.gg/yTcseBEdeu">Discord</a> which program and year: we'll add recipes for it.</p></div>
-{booklet}
-<p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></div>"#,
-            booklet = booklet_link(&st),
-            art = WELCOME_ART,
+            r##"<main class="builder-home">
+<section class="builder-hero" aria-labelledby="intro"><p class="eyebrow">CAD Fixture Recipes</p><h1 id="intro">Your CAD.<br>Our test parts.<br>One script.</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you.</p><p>Download, run, then upload the zip. No coding needed.</p><a class="btn" href="#programs">Choose your program ↓</a></section>
+<section id="programs" aria-labelledby="program-heading"><h2 id="program-heading">Choose your program</h2><p>Please use a licensed copy.</p><p>Save and close your own work first. Leave your CAD alone while the script runs. The builders save native files, STEP copies and a zip. Partial batches help too.</p>{cards}</section>
+<section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Open its <b>bulk upload</b> page and send the zip. Include your program version and say you used the Fixture Builder.</p></li><li><h3>Privacy comes first</h3><p>A privacy strip and scan removes names and paths before anything is kept. Files that cannot pass the privacy check are rejected.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
+<section aria-labelledby="why"><h2 id="why">Why it matters</h2><p>Open CAD readers need small files with known shapes to test against. These standard parts help cadmpeg and SolidCraft read native CAD files correctly, one feature at a time. Each program and version adds a useful test.</p>{progress}<p><a href="/scoreboard">See the progress scoreboard →</a></p></section>
+<aside class="manual"><h2>No script for your program or version?</h2><p>You can still make files by hand. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p></aside>
+<footer class="builder-footer"><a href="https://fixtures.dutchmancad.xyz">fixtures.dutchmancad.xyz</a><p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></footer></main>"##,
+            cards = builder_cards()
         ),
-        false,
     ))
 }
 
@@ -7735,7 +7790,7 @@ mod tests {
                 "{path}"
             );
             if path == "/" {
-                assert!(html.contains(&format!("content=\"{}/og.png", crate::base_url())));
+                assert!(html.contains("content=\"https://fixtures.dutchmancad.xyz/og.png"));
             }
         }
         std::fs::remove_dir_all(&st.data_dir).unwrap();
@@ -17498,6 +17553,108 @@ esac
     }
 
     #[tokio::test]
+    async fn front_page_builders_sections_and_live_scoreboard_counts() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "contributor-private-name", None, "inventor-2027");
+        let demo = bot_volunteer(&st, "demo", None, "inventor-2027");
+        fake_upload(&st.conn().unwrap(), demo.id, "inventor-2027:P03a");
+        for path in ["/", "/builders/"] {
+            let response = owner_call(&st, path, None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 200_000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 4);
+            for text in [
+                "Fusion",
+                "Inventor 2016+",
+                "SolidWorks 2018+",
+                "Solid Edge 2026",
+                "Please use a licensed copy.",
+                "No script for your program or version?",
+                "href=\"/booklet.pdf\"",
+            ] {
+                assert!(body.contains(text), "{path}: {text}");
+            }
+            for text in [
+                "portal.",
+                "ts.net",
+                "fonts.googleapis",
+                "CC BY",
+                "contributor-private-name",
+            ] {
+                assert!(!body.contains(text), "{path}: {text}");
+            }
+            for app in ["fusion", "inventor", "solidworks", "solidedge"] {
+                assert!(body.contains(&format!("href=\"/builders/{app}/\"")));
+            }
+            if path == "/" {
+                for text in [
+                    "It builds our standard test parts for you.",
+                    "What happens next",
+                    "Privacy comes first",
+                    "Choose <b>CC0</b>",
+                    "Why it matters",
+                    "href=\"/scoreboard\"",
+                    "https://fixtures.dutchmancad.xyz",
+                    "<strong>0</strong> received",
+                ] {
+                    assert!(body.contains(text), "{text}");
+                }
+            }
+        }
+        // Repeat uploads count once, different versions count separately, and test accounts are excluded.
+        for step in [
+            "inventor-2027:P01a",
+            "inventor-2027:P01a",
+            "inventor-2027:P02a",
+            "inventor-2026:P01a",
+        ] {
+            fake_upload(&st.conn().unwrap(), v.id, step);
+        }
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE uploads SET verdict = 'unchecked' WHERE step = 'inventor-2027:P02a'",
+                [],
+            )
+            .unwrap();
+        let response = bot_call(&st, "/api/bot/scoreboard", Some("secret"), None).await;
+        let bytes = axum::body::to_bytes(response.into_body(), 200_000)
+            .await
+            .unwrap();
+        let score: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let inventor = score["programs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["program"] == "Inventor")
+            .unwrap();
+        let received: u64 = inventor["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["received"].as_u64().unwrap())
+            .sum();
+        let checked: u64 = inventor["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["checked"].as_u64().unwrap())
+            .sum();
+        assert_eq!((received, checked), (3, 2));
+        let Html(body) = root(State(st.clone())).await;
+        assert!(body.contains(&format!("<h3>Inventor</h3><p><strong>{received}</strong> received <span>· {checked} checked</span>")));
+        // A failed data read omits the numbers rather than inventing a fallback.
+        let broken = Connection::open_in_memory().unwrap();
+        assert!(front_progress(&broken, &st.content().booklet).is_empty());
+    }
+
+    #[tokio::test]
     async fn builder_pages_show_coverage_guides_and_permanent_readme_redirects() {
         let mut st = pair_state();
         let state = Arc::get_mut(&mut st).unwrap();
@@ -17528,10 +17685,11 @@ esac
                 "SolidWorks 2018+",
                 "Current Fusion",
                 "Solid Edge 2026",
-                "97 designs / 51 scripted / 46 not yet",
-                "167 designs / 138 scripted / 29 not yet",
-                "99 designs / 52 scripted / 47 not yet",
-                "155 designs / 83 scripted / 72 not yet",
+                "Please use a licensed copy.",
+                "Download FixtureBuilder.zip",
+                "Download build_inventor.vb",
+                "Download FixtureBuilder.bas",
+                "Download build_solidedge.ps1",
             ] {
                 assert!(body.contains(text), "{text}");
             }
