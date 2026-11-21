@@ -9,9 +9,9 @@ For volunteers with SolidWorks 2018 or newer on Windows. You do not need to writ
 Save and close your own work first. Start SolidWorks with the default metric templates available. Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave SolidWorks alone while it runs.
 
 1. Download [FixtureBuilder.bas](https://fixtures.dutchmancad.xyz/builders/solidworks/FixtureBuilder.bas).
-2. In SolidWorks, click **Tools > Macro > New**. Save the new macro as `FixtureBuilder.swp` in a new folder of your choice. The Visual Basic editor opens.
+2. In SolidWorks, click **Tools > Macro > New**. Save the new macro as `FixtureBuilder.swp` anywhere you like. The Visual Basic editor opens.
 3. In that editor, click **File > Import File…** (File > Import), and select the downloaded `.bas` file. Use the imported builder module, not the empty starter macro.
-4. The macro writes to `Documents\FixtureBuilder` (it makes that folder if needed); to use another existing folder, set `OUTPUT_FOLDER` near the top of the module. Click inside the imported module's `main` procedure, then **Run > Run Sub/UserForm**. The macro runs without an output-folder prompt. If asked which macro to run, choose `FixtureBuilder.main`.
+4. The macro writes into `Documents\FixtureBuilder` (it makes that folder if needed); to use another existing folder, set `OUTPUT_FOLDER` near the top of the module. Inside it the macro makes its own new folder, `FixtureBuilder-SolidWorks-<version>`; if that name is already taken (a run from earlier), it uses `-2`, then `-3`, and so on. It never deletes, empties or reuses a folder, so you do not need to prepare one. Click inside the imported module's `main` procedure, then **Run > Run Sub/UserForm**. The macro runs without an output-folder prompt. If asked which macro to run, choose `FixtureBuilder.main`.
 
 If your templates live elsewhere, set `TEMPLATE_PART` to the full `.prtdot` path at the top of the imported macro (or Python script).
 
@@ -19,7 +19,7 @@ Downloads come from **fixtures.dutchmancad.xyz/builders/**. Use the SolidWorks g
 
 ## What happens on your machine
 
-The builder makes a new output folder named for the app version and build, opens documents to make the fixtures, saves them, and closes the documents it created. It never changes or overwrites your existing files. Always choose a fresh location for each run so an earlier builder batch cannot be overwritten. It writes native files, `.step` copies, `results.json`, and one zip named for the SolidWorks version and build. Keep assembly parts with their assemblies.
+The builder makes a new output folder named `FixtureBuilder-SolidWorks-<version>` (`-2`, `-3` ... when that name is taken), opens documents to make the fixtures, saves them, and closes the documents it created. It never changes, deletes or overwrites your existing files or an earlier run's folder. It writes native files, `.step` copies, `results.json`, and one zip named after the folder; the first line of `FixtureBuilder.log` gives the full folder path and the SolidWorks revision. Keep assembly parts with their assemblies.
 
 Open `results.json` in a text editor when it finishes. `ok` means that recipe was saved; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or a newer app. Partial batches help too. A saved file still needs the portal's checks.
 

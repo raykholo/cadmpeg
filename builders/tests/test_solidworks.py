@@ -125,6 +125,7 @@ class SolidWorksTests(unittest.TestCase):
                 calls = app.calls[cursor:end]
                 cursor = end + 1
                 is_assembly = any(o['kind'] == 'assembly' for o in design['ops'])
+                is_drawing = any(o['kind'] == 'drawing' for o in design['ops'])
                 feature_names = {'extrude':'FeatureExtrusion3', 'revolve':'FeatureRevolve2',
                     'fillet':'FeatureFillet3', 'chamfer':'InsertFeatureChamfer', 'shell':'InsertFeatureShell',
                     'loft':'InsertProtrusionBlend2', 'sweep':'InsertProtrusionSwept3',
@@ -152,6 +153,8 @@ class SolidWorksTests(unittest.TestCase):
                         expected.append(name)
                         feature_ops.append(op)
                         continue
+                    if kind == 'drawing':
+                        continue  # the drawing's own call sequence is tested in test_solidworks_round7
                     name = feature_names[kind]
                     if kind == 'app_specific' and op['op'] == 'appearance':
                         name = 'MaterialPropertyValues'
@@ -183,9 +186,11 @@ class SolidWorksTests(unittest.TestCase):
                     elif op['kind'] == 'revolve':
                         self.assertAlmostEqual(call[9],op.get('angle',360)*3.141592653589793/180)
                 saves = [i for i,c in enumerate(calls) if c[0] == 'SaveAs']
-                self.assertEqual([calls[i][1] for i in saves], [design['id']+('.sldasm' if is_assembly else '.sldprt'), design['id']+'.step'])
+                self.assertEqual([calls[i][1] for i in saves], [design['id']+('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt'),
+                                                                design['id']+('.dxf' if is_drawing else '.step')])
                 start = 0
-                for save in saves:
+                # A drawing is saved once with its properties blanked, then copied out as DXF.
+                for save in (saves[:1] if is_drawing else saves):
                     before = calls[start:save]
                     self.assertEqual([c[1:] for c in before if c[0] == 'SummaryInfo'], [(2,''),(4,''),(5,'')])
                     # Every configuration is blanked, including the second one of the round-6 configuration recipes.
@@ -193,22 +198,22 @@ class SolidWorksTests(unittest.TestCase):
                     self.assertEqual([(c[1],c[2],c[4]) for c in before if c[0]=='Add3'],
                         [(config,name,'') for config in configs for name in ('Author','Company','DrawnBy','CheckedBy')])
                     start = save+1
-                if not is_assembly:
+                if not is_assembly and not is_drawing:
                     self.assertTrue(any(c[0]=='DimensionValue' for c in calls))
         self.assertEqual(app.preferences[78],203)
         self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))
         archive = next(Path(self.temp.name).glob('*.zip'))
-        self.assertEqual(archive.name, 'SolidWorks-2018-5-0.zip')
+        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.22.4.zip')
         with zipfile.ZipFile(archive) as bundle:
             names = bundle.namelist()
             for row in rows:
                 self.assertEqual(row['version'], '2018')
                 self.assertEqual(row['build'], '5-0')
                 for name in row['files']:
-                    self.assertIn('SolidWorks-2018-5-0/'+name,names)
-            stored = json.loads(bundle.read('SolidWorks-2018-5-0/results.json'))
+                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.22.4/'+name,names)
+            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.22.4/results.json'))
             self.assertEqual(stored, rows)
-            self.assertIn('SolidWorks-2018-5-0/FixtureBuilder.log', names)
+            self.assertIn('FixtureBuilder-SolidWorks-2026.11.22.4/FixtureBuilder.log', names)
             self.assertEqual(len(names),2+sum(len(r['files']) for r in rows))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))
 

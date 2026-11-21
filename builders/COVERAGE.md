@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 167 | 138 | 29 |
-| SolidWorks | 99 | 87 | 12 |
+| SolidWorks | 99 | 88 | 11 |
 | Fusion | 155 | 94 | 61 |
 | Solid Edge | 97 | 93 | 4 |
 
@@ -116,7 +116,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S02f | not yet: sheetmetal flange overrides from_corner, offset, width, width_type: relational width/offset, alternative height datum… | scripted | — | scripted |
 | S02g | not yet: sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend posi… | scripted | — | scripted |
 | S02h | not yet: sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and re… | scripted | — | scripted |
-| S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (the documented members cover… | — | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
+| S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | — | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
 | S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
 | S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
 | S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
@@ -125,9 +125,9 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
 | S04a | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
 | S04b | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
-| S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem double: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | scripted |
-| S04d | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem teardrop: "its other values as they come" are SolidWorks PropertyManager defaults that the API does no… | — | scripted |
-| S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem rolled: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | scripted |
+| S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted |
+| S04d | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | — | scripted |
+| S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted |
 | S04f | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
 | S04g | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
 | S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
@@ -177,7 +177,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A10a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
 | A10b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
 | D04a | scripted | scripted | — | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | not yet: drawing: the four linear dimensions (40, 30, 5, 25) are not implemented: each needs a drawing-view edge selected by i… | — | — |
+| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | — | — |
 | D06a | scripted | — | — | — |
 | D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | — | — |
 | F01a | — | — | scripted | — |
