@@ -2,7 +2,7 @@
 
 The production `dutchman-portal` Worker serves public and private progress
 from the `dutchman-progress` D1 database at `progress.dutchmancad.xyz`. The
-volunteer portal remains at `portal.dutchmancad.xyz`. The Worker stores names,
+volunteer portal is at `fixtures.dutchmancad.xyz`; `portal.dutchmancad.xyz` redirects there (301, same path). The Worker stores names,
 counts, feature summaries,
 and public issue links, never CAD files. Other portal paths use the original
 Tailscale Funnel proxy in `worker.js`, including its header forwarding and

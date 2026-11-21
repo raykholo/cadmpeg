@@ -2,11 +2,11 @@ import proxy from "../worker.js";
 import { bounded, iso, validateSnapshot, validateLinks, publicSettings } from "./validation.js";
 import { card, crossings } from "./progress.js";
 import { render, renderPublic } from "./render.js";
-// Progress pages live on their own host; the volunteer portal keeps portal.*. The old
-// fixtures.* name answered for both, so its GET links are moved permanently to the right one.
+// Progress pages live on their own host; the volunteer portal is fixtures.* (the name we announce; Ray 11-21).
+// portal.* was its name for a while, so its GET links are moved permanently to the same path on the right host.
 export const PROGRESS_HOST = "progress.dutchmancad.xyz";
-export const PORTAL_HOST = "portal.dutchmancad.xyz";
-const LEGACY_HOST = "fixtures.dutchmancad.xyz";
+export const PORTAL_HOST = "fixtures.dutchmancad.xyz";
+const LEGACY_HOST = "portal.dutchmancad.xyz";
 const BASE = `https://${PROGRESS_HOST}`;
 // A GET or HEAD for a page on the wrong host: where it belongs now, or null to serve it here.
 function moved(u, method) {

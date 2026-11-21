@@ -1,6 +1,6 @@
 # fixture-portal
 
-Public CAM instructions for assistants are at [/agents.txt](https://portal.dutchmancad.xyz/agents.txt), with recipe data at [/cam-recipes.json](https://portal.dutchmancad.xyz/cam-recipes.json). The source guide is [agents.txt](agents.txt). Private links accept a single ZIP at `POST /v/{token}/bulk` (multipart `bundle`); use `Accept: application/json` for file receipts, retained at `/v/{token}/bulk/{id}`.
+Public CAM instructions for assistants are at [/agents.txt](https://fixtures.dutchmancad.xyz/agents.txt), with recipe data at [/cam-recipes.json](https://fixtures.dutchmancad.xyz/cam-recipes.json). The source guide is [agents.txt](agents.txt). Private links accept a single ZIP at `POST /v/{token}/bulk` (multipart `bundle`); use `Accept: application/json` for file receipts, retained at `/v/{token}/bulk/{id}`.
 
 A guided website for the CAD fixture recipe volunteers. It replaces the Discord back-and-forth.
 
@@ -82,7 +82,7 @@ files that still don't open keep their result.
 with today's tools and re-judges changed measurements. Hand-checked verdicts stay fixed;
 changes and failures are logged. `--dry-run` reports changes without saving them.
 
-Public links use `FH_BASE_URL`, defaulting to `https://portal.dutchmancad.xyz`.
+Public links use `FH_BASE_URL`, defaulting to `https://fixtures.dutchmancad.xyz`.
 Production setup and the Cloudflare Worker proxy are documented in [DEPLOY.md](DEPLOY.md).
 
 ## Run it locally
@@ -502,7 +502,7 @@ links to the processor with its slug. Names must match the contributor's Fusion
 steps. The receipt has one row per file and is retained at `/v/{token}/bulk/{id}`;
 `Accept: application/json` selects JSON, and other requests receive an HTML table.
 A batch sends one notice: `upload: HANDLE sent a batch of N files (batch ID)`.
-See [/agents.txt](https://portal.dutchmancad.xyz/agents.txt) for the complete
+See [/agents.txt](https://fixtures.dutchmancad.xyz/agents.txt) for the complete
 naming sentence, public recipe data, limits, and a curl example.
 
 Companion exports are stored beside the design and
@@ -645,8 +645,8 @@ The bot endpoints use the existing `Authorization: Bearer <FIXTURE_BOT_TOKEN>` g
   control characters. With `new` false or absent, returns the current URL (200,
   `created:false`), or creates one if none exists (201, `created:true`). With `new:true`,
   revokes the user's existing permanent links and creates a new one (201, `created:true`).
-  The response is `{"url":"https://portal.dutchmancad.xyz/u/<token>","created":true|false}`,
-  without an expiry field. The origin is `FH_BASE_URL` (default `https://portal.dutchmancad.xyz`), exactly as for volunteer links.
+  The response is `{"url":"https://fixtures.dutchmancad.xyz/u/<token>","created":true|false}`,
+  without an expiry field. The origin is `FH_BASE_URL` (default `https://fixtures.dutchmancad.xyz`), exactly as for volunteer links.
   At most three replacements per Discord user per rolling 24 hours are allowed;
   further replacements return 429 `{"error":"..."}` without revoking the current link.
   Invalid input returns 400 `{"error":"..."}`.
@@ -655,7 +655,7 @@ The bot endpoints use the existing `Authorization: Bearer <FIXTURE_BOT_TOKEN>` g
   Discord ID and username validation match `upload-links`. The report ID is an opaque,
   case-sensitive string of 1–64 ASCII characters from `[A-Za-z0-9._-]`; it can be a DM
   message ID or a desktop failure card ID. Returns 201
-  `{"url":"https://portal.dutchmancad.xyz/u/<token>","expires":<unix seconds>}`.
+  `{"url":"https://fixtures.dutchmancad.xyz/u/<token>","expires":<unix seconds>}`.
   A report link expires after 72 hours and works for one accepted design with optional
   STEP, or one ZIP. It uses the same `/u/<token>` page and upload routes, with the same
   size limits, per-person storage allowance, and rolling upload limit. Only the token

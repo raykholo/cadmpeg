@@ -11,7 +11,7 @@ function setup(t) {
     DB,
     call: (path, method = "GET", value, secret = "read") =>
       worker.fetch(
-        new Request((path.startsWith("/s/") ? "https://progress.dutchmancad.xyz" : "https://portal.dutchmancad.xyz") + path, {
+        new Request((path.startsWith("/s/") ? "https://progress.dutchmancad.xyz" : "https://fixtures.dutchmancad.xyz") + path, {
           method,
           headers: secret ? { Authorization: `Bearer ${secret}` } : {},
           ...(value === undefined ? {} : { body: JSON.stringify(value) }),
@@ -207,7 +207,7 @@ test("private page privacy; bad tokens match unknown-path 404; original proxy fo
     assert.equal(await r.text(), text);
   }
   const pdf = await worker.fetch(
-    new Request("https://portal.dutchmancad.xyz/booklet.pdf?download=1", {
+    new Request("https://fixtures.dutchmancad.xyz/booklet.pdf?download=1", {
       headers: { "X-Test": "original" },
     }),
     {},
@@ -215,7 +215,7 @@ test("private page privacy; bad tokens match unknown-path 404; original proxy fo
   assert.equal(await pdf.text(), "pdf");
   assert.equal(
     pdf.headers.get("Location"),
-    "https://portal.dutchmancad.xyz/next",
+    "https://fixtures.dutchmancad.xyz/next",
   );
   assert.equal(pdf.headers.get("X-Origin"), "kept");
   const last = calls.at(-1);
@@ -226,7 +226,7 @@ test("private page privacy; bad tokens match unknown-path 404; original proxy fo
   assert.equal(last.init.headers.get("X-Test"), "original");
   assert.equal(
     last.init.headers.get("X-Forwarded-Host"),
-    "portal.dutchmancad.xyz",
+    "fixtures.dutchmancad.xyz",
   );
   assert.equal(last.init.headers.get("X-Forwarded-Proto"), "https");
   assert.equal(last.init.redirect, "manual");
@@ -326,11 +326,11 @@ test("old and wrong-host links move permanently; API calls are served on every h
     return [r.status, r.headers.get("Location")];
   };
   const t = "A".repeat(43);
-  assert.deepEqual(await go(`https://fixtures.dutchmancad.xyz/s/${t}?x=1`), [301, `https://progress.dutchmancad.xyz/s/${t}?x=1`]);
-  assert.deepEqual(await go(`https://fixtures.dutchmancad.xyz/v/tok`), [301, "https://portal.dutchmancad.xyz/v/tok"]);
-  assert.deepEqual(await go(`https://fixtures.dutchmancad.xyz/drawings/F01a.pdf`), [301, "https://portal.dutchmancad.xyz/drawings/F01a.pdf"]);
-  assert.deepEqual(await go(`https://portal.dutchmancad.xyz/s/${t}`), [301, `https://progress.dutchmancad.xyz/s/${t}`]);
-  assert.deepEqual(await go(`https://progress.dutchmancad.xyz/me`), [301, "https://portal.dutchmancad.xyz/me"]);
-  const api = await worker.fetch(new Request("https://fixtures.dutchmancad.xyz/api/progress/cards"), env);
+  assert.deepEqual(await go(`https://portal.dutchmancad.xyz/s/${t}?x=1`), [301, `https://progress.dutchmancad.xyz/s/${t}?x=1`]);
+  assert.deepEqual(await go(`https://portal.dutchmancad.xyz/v/tok`), [301, "https://fixtures.dutchmancad.xyz/v/tok"]);
+  assert.deepEqual(await go(`https://portal.dutchmancad.xyz/drawings/F01a.pdf`), [301, "https://fixtures.dutchmancad.xyz/drawings/F01a.pdf"]);
+  assert.deepEqual(await go(`https://fixtures.dutchmancad.xyz/s/${t}`), [301, `https://progress.dutchmancad.xyz/s/${t}`]);
+  assert.deepEqual(await go(`https://progress.dutchmancad.xyz/me`), [301, "https://fixtures.dutchmancad.xyz/me"]);
+  const api = await worker.fetch(new Request("https://portal.dutchmancad.xyz/api/progress/cards"), env);
   assert.equal(api.status, 401);
 });

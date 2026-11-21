@@ -111,12 +111,12 @@ test("portal root keeps its proxy behavior, and the legacy root still redirects"
   const original = globalThis.fetch;
   t.after(() => { globalThis.fetch = original; });
   globalThis.fetch = async () => new Response(null, { status: 302, headers: { Location: "/welcome" } });
-  const portal = await worker.fetch(new Request("https://portal.dutchmancad.xyz/"), env);
+  const portal = await worker.fetch(new Request("https://fixtures.dutchmancad.xyz/"), env);
   assert.equal(portal.status, 302);
   assert.equal(portal.headers.get("Location"), "/welcome");
-  const legacy = await worker.fetch(new Request("https://fixtures.dutchmancad.xyz/"), env);
+  const legacy = await worker.fetch(new Request("https://portal.dutchmancad.xyz/"), env);
   assert.equal(legacy.status, 301);
-  assert.equal(legacy.headers.get("Location"), "https://portal.dutchmancad.xyz/");
+  assert.equal(legacy.headers.get("Location"), "https://fixtures.dutchmancad.xyz/");
 });
 
 test("pair checklists use Dutchy's shape, placement, and release wording", () => {

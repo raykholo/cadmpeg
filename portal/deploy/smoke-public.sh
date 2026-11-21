@@ -1,10 +1,10 @@
 #!/bin/bash
 # Fetches every public path of the portal from outside (Cloudflare -> Funnel -> Caddy -> portal) and
 # fails if any is not served. deploy.sh runs it last; run it alone any time:
-#   portal/deploy/smoke-public.sh [https://portal.dutchmancad.xyz]
+#   portal/deploy/smoke-public.sh [https://fixtures.dutchmancad.xyz]
 # A path added to the Caddyfile's @public line belongs here too.
 set -uo pipefail
-base=${1:-https://portal.dutchmancad.xyz}
+base=${1:-https://fixtures.dutchmancad.xyz}
 fail=0
 check() { # path, expected status(es, separated by |), optional text the body must contain
 	local path=$1 want=$2 text=${3:-} body code
