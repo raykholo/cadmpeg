@@ -16215,7 +16215,7 @@ esac
                 .as_ref(),
             coverage.as_bytes()
         );
-        let licence = "Please use a licensed copy: commercial, trial, education and hobby/maker licences are all fine.";
+        let licence = "Please use a licensed copy.";
         for (app, name, _, _, files) in BUILDER_APPS {
             std::fs::create_dir_all(root.join(app)).unwrap();
             std::fs::write(root.join(app).join("README.md"), format!("# Run in {name}\n\n{licence}\n\n## Download and run\n\n1. Open **Tools** and *run* `main`.\n2. Send the zip.\n\n- Keep files private.\n- [Send zip](https://example.com/upload)\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))")).unwrap();

@@ -16,6 +16,7 @@ SolidWorks, or Fusion. Builders create real CAD features, native files and STEP
 copies, plus results.json and one zip named for the app version and build.
 This is a separate route from making the booklet recipes by hand. Identify
 builder-made files accurately; never confirm manual construction for them.
+Please use a licensed copy.
 
 Read the matching one-page run guide before driving the app:
 - Inventor: https://fixtures.dutchmancad.xyz/builders/inventor/README.md

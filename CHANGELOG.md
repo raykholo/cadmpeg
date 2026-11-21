@@ -6,7 +6,7 @@
 - P05 uses app-neutral unequal-distance chamfer wording; Creo maps D x D and D1 x D2. P05 is r5.
 - Creo hole placement names RIGHT and TOP references with zero offsets instead of a sketch point.
 - Creo instructions say to check and flip the extrude/thickness arrow toward +Z.
-- The booklet and all builder guides ask volunteers to use a licensed copy, including trial, education and hobby/maker licences.
+- The booklet, the builder guides and the agent guide ask volunteers to use a licensed copy.
 - SolidWorks wording: a twin that changes a sheet-metal default (S01b thickness 2.5) changes it on the Sheet-Metal feature, not as an override in Base Flange; and where S02h's bend relief depth is (Edge Flange, Custom Relief Type, Use relief ratio off).
 
 ## v1.69 — 2026-11-20
