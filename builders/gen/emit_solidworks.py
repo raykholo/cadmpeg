@@ -1725,6 +1725,86 @@ def _vb_ops(ops, helpers):
     return '\n'.join(guarded)
 
 
+
+# VBA keywords and statements that the generated macro must never use as a variable,
+# parameter or procedure name ("Dim close" is a compile error in the VBA editor).
+VBA_RESERVED = frozenset(w.lower() for w in """AddressOf And Any AppActivate As Beep Boolean ByRef Byte ByVal
+Call Case CBool CByte CCur CDate CDbl CDec ChDir ChDrive CInt CLng CLngLng CLngPtr Close Const CSng CStr
+Currency CVar CVErr Date Debug Decimal Declare DefBool DefByte DefCur DefDate DefDbl DefDec DefInt DefLng
+DefLngLng DefLngPtr DefObj DefSng DefStr DefVar Dim Do Double Each Else ElseIf Empty End EndIf Enum Eqv Erase
+Error Event Exit False FileCopy For Friend Function Get Global GoSub GoTo If Imp Implements In Input Integer Is
+Kill LBound Len Let Lib Like Line Load Lock Long LongLong LongPtr Loop LSet Me Mid MkDir Mod Name New Next Not
+Nothing Null On Open Option Optional Or ParamArray Preserve Print Private Property Public Put RaiseEvent
+Randomize ReDim Rem Reset Resume Return RmDir RSet Seek Select SendKeys Set SetAttr Shell Single Spc Static
+Step Stop String Sub Tab Then Time To True Type TypeOf UBound Unload Until Variant Wend While Width With
+WithEvents Write Xor""".split())
+# Lower-case generated names that collide with VBA words, and their safe spellings.
+VBA_RENAMES = {'close': 'closeFlag', 'name': 'itemName', 'step': 'stepLabel', 'width': 'widthValue',
+               'shell': 'shellApp'}
+
+
+def _vba_code_parts(text):
+    """Yield (is_code, chunk) for one VBA line: string literals and comments are not code."""
+    out, i, code = [], 0, ''
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            j = i + 1
+            while j < len(text):
+                if text[j] == '"' and text[j + 1:j + 2] == '"':
+                    j += 2
+                    continue
+                if text[j] == '"':
+                    break
+                j += 1
+            out.append((True, code)); code = ''
+            out.append((False, text[i:j + 1])); i = j + 1
+            continue
+        if ch == "'":
+            out.append((True, code)); out.append((False, text[i:])); return out
+        code += ch; i += 1
+    out.append((True, code))
+    return out
+
+
+def rename_vba_reserved(vb):
+    """Rename generated lower-case identifiers that are VBA words; members (.Name) and strings stay."""
+    import re
+    pattern = re.compile(r'(?<![.\w])(' + '|'.join(VBA_RENAMES) + r')\b')
+    lines = []
+    for line in vb.split('\n'):
+        lines.append(''.join(pattern.sub(lambda m: VBA_RENAMES[m.group(1)], chunk) if is_code else chunk
+                             for is_code, chunk in _vba_code_parts(line)))
+    return '\n'.join(lines)
+
+
+def vba_reserved_identifiers(vb):
+    """Every declared variable, parameter, loop variable or procedure name that is a VBA word."""
+    import re
+    code = '\n'.join(''.join(c for is_code, c in _vba_code_parts(line) if is_code) for line in vb.split('\n'))
+    found = set()
+    decl = re.compile(r'(?im)^\s*(?:\d+\s+)?(?:Dim|Private|Public|Static|Const|ReDim)\s+'
+                      r'(?!Sub\b|Function\b|Const\b|Declare\b|Enum\b|Type\b|Property\b)(.*)$')
+    for m in decl.finditer(code):
+        for part in m.group(1).split(','):
+            n = re.match(r'\s*(?:Preserve\s+)?(\w+)', part)
+            if n and n.group(1).lower() in VBA_RESERVED:
+                found.add(n.group(1))
+    for m in re.finditer(r'(?im)\b(?:Sub|Function|Property\s+(?:Get|Let|Set))\s+(\w+)\s*\(([^)]*)\)', code):
+        if m.group(1).lower() in VBA_RESERVED:
+            found.add(m.group(1))
+        for p in m.group(2).split(','):
+            n = re.match(r'\s*(?:Optional\s+)?(?:ByVal\s+|ByRef\s+)?(?:ParamArray\s+)?(\w+)', p)
+            if n and n.group(1).lower() in VBA_RESERVED:
+                found.add(n.group(1))
+    for m in re.finditer(r'(?im)^\s*(?:\d+\s+)?(?:Set\s+)?(\w+)\s*=', code):
+        if m.group(1).lower() in VBA_RESERVED and m.group(1).lower() not in ('set', 'let'):
+            found.add(m.group(1))
+    for m in re.finditer(r'(?im)\bFor\s+(?:Each\s+)?(\w+)\b', code):
+        if m.group(1).lower() in VBA_RESERVED and m.group(1).lower() != 'each':
+            found.add(m.group(1))
+    return sorted(found)
+
 def emit(spec):
     """Return generated artifact text only; the shared CLI owns writing dist."""
     designs = _designs(spec)
@@ -1784,6 +1864,9 @@ def emit(spec):
     py += ''.join('%s = %d\n' % pair for pair in SW_CONSTANTS.items())
     py += 'SUPPORTED_NAMES = ' + repr(sorted(SUPPORTED_OPS)) + '\n'
     py += 'DESIGNS = ' + repr(designs) + '\n' + python_runtime
-    vb = instrument_vba(vb)
+    vb = rename_vba_reserved(instrument_vba(vb))
+    clashes = vba_reserved_identifiers(vb)
+    if clashes:
+        raise ValueError('generated VBA uses reserved words as identifiers: ' + ', '.join(clashes))
     return {'builders/dist/solidworks/build_solidworks.py': py,
             'builders/dist/solidworks/FixtureBuilder.bas': vb}

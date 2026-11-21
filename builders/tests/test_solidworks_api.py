@@ -57,7 +57,7 @@ def validate_vba_dispatch(macro):
     checked = set()
     for raw in macro.splitlines():
         line = re.sub(r'^\s*\d+\s+', '', raw).strip()
-        if not line or line.startswith("'") or line.startswith('step ='): continue
+        if not line or line.startswith("'") or line.startswith('stepLabel ='): continue
         for match in pattern.finditer(line):
             # Ignore receiver-like text inside string literals.
             if line[:match.start()].count('"') % 2: continue
@@ -184,17 +184,17 @@ class ApiContractTests(unittest.TestCase):
         lint_vba(macro)
         checked = validate_vba_dispatch(macro)
         self.assertIn(('IFeatureManager','FeatureExtrusion3'), checked)
-        self.assertIn('Private step As String', macro)
-        self.assertIn('message = step & " (line " & CStr(Erl) & "): " & Err.Description', macro)
+        self.assertIn('Private stepLabel As String', macro)
+        self.assertIn('message = stepLabel & " (line " & CStr(Erl) & "): " & Err.Description', macro)
         self.assertNotIn('active.GetFeature', macro)
         self.assertIn('coordinates(2) As Double', macro)
         self.assertIn('CreatePoint(coordinates)', macro)
-        self.assertRegex(macro, r'step = currentIdentity & ": GetBodies2"\n\d+ +bodies = PartDocument\(doc\).GetBodies2')
-        self.assertRegex(macro, r'step = currentIdentity & ": AddComponent5"\n\d+ +Set component = AssemblyDocument\(doc\).AddComponent5')
+        self.assertRegex(macro, r'stepLabel = currentIdentity & ": GetBodies2"\n\d+ +bodies = PartDocument\(doc\).GetBodies2')
+        self.assertRegex(macro, r'stepLabel = currentIdentity & ": AddComponent5"\n\d+ +Set component = AssemblyDocument\(doc\).AddComponent5')
         for previous, line in zip(macro.splitlines(), macro.splitlines()[1:]):
             if re.search(r'\b(?:doc|app)\.\w+', line) and not line.lstrip().startswith("'"):
                 # All actual API statements are numbered; declaration/step lines aren't calls.
-                if 'step =' not in line:
+                if 'stepLabel =' not in line:
                     self.assertRegex(line, r'^\d+ ')
         with self.assertRaisesRegex(AssertionError, 'unknown API'):
             validate_vba_dispatch(macro.replace('doc.FeatureManager.FeatureExtrusion3', 'doc.SketchManager.FeatureExtrusion3'))
@@ -204,3 +204,17 @@ class ApiContractTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VbaReservedWordTests(unittest.TestCase):
+    def test_generated_macro_uses_no_vba_word_as_an_identifier(self):
+        from importlib import util
+        spec = util.spec_from_file_location('emit_sw_reserved', Path(__file__).resolve().parents[1] / 'gen/emit_solidworks.py')
+        emitter = util.module_from_spec(spec); spec.loader.exec_module(emitter)
+        macro = (Path(__file__).resolve().parents[1] / 'dist/solidworks/FixtureBuilder.bas').read_text()
+        self.assertEqual(emitter.vba_reserved_identifiers(macro), [])
+        # The check itself catches the 11-20 field failure and leaves members and strings alone.
+        self.assertEqual(emitter.vba_reserved_identifiers('Sub Geom()\n    Dim close As Variant, normal As Variant\nEnd Sub\n'), ['close'])
+        self.assertEqual(emitter.rename_vba_reserved('    x = doc.Name & "close" \' step\n    step = 1'),
+                         '    x = doc.Name & "close" \' step\n    stepLabel = 1')
+        self.assertEqual(emitter.vba_reserved_identifiers('Sub A()\n12  step = "x"\nEnd Sub\n'), ['step'])
