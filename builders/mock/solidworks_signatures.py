@@ -34,7 +34,7 @@ METHODS = {
     'IAssemblyDoc': {'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
                      'FixComponent': '', 'UnfixComponent': ''},
     'IDrawingDoc': {},  # No drawing calls emitted: drawing recipes fail preflight.
-    'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'SaveAs': 'SIIOLL'},
+    'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL'},
     'ISketchManager': {'InsertSketch': 'B', 'Insert3DSketch': 'B',
         'CreateCornerRectangle': 'DDDDDD', 'CreateCircleByRadius': 'DDDD',
         'CreateLine': 'DDDDDD', 'CreateCenterLine': 'DDDDDD', 'CreatePoint': 'DDD',
@@ -74,7 +74,7 @@ PROPERTIES = {
         'FeatureManager': ('', None), 'Extension': ('', None), 'SelectionManager': ('', None),
         'SummaryInfo': ('I', 'IS')},
     'IPartDoc': {'MaterialPropertyValues': ('', 'A')},
-    'ISketchManager': {'ActiveSketch': ('', None)},
+    'ISketchManager': {'ActiveSketch': ('', None), 'AddToDB': ('', 'B')},
     'ISketch': {'ModelToSketchTransform': ('', None)},
     'ISketchSegment': {'ConstructionGeometry': ('', 'B')},
     'IModelDocExtension': {'CustomPropertyManager': ('S', None)},

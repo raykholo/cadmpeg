@@ -104,6 +104,239 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(len(METHODS['IModelDocExtension']['SaveAs']), 6)
         self.assertEqual(len(METHODS['IAssemblyDoc']['AddMate5']), 15)
 
+    def test_2026_creation_bypasses_inference_and_preserves_2024_2025_geometry(self):
+        ids = {'P02a', 'P02b', 'P07a', 'P07b', 'P10a', 'P10b', 'D04a'}
+        self.scope['DESIGNS'] = [d for d in self.scope['DESIGNS'] if d['id'] in ids]
+        geometry = []
+        original = {name: getattr(sw.SketchManager, name) for name in ('CreateCornerRectangle', 'CreateLine')}
+        for major in (32, 33, 34):
+            app = sw.Application('%d.4.0' % major)
+            sw.prepare_topology(self.scope, app)
+            observed_modes = []
+            def guarded(name):
+                def create(manager, *args):
+                    in_2d_recipe_sketch = '"kind": "sketch"' in self.scope['api_inputs']
+                    if in_2d_recipe_sketch:
+                        observed_modes.append(manager.AddToDB)
+                    # Model the suspected UI/inference hazard, not a claimed SW emulator.
+                    if major == 34 and in_2d_recipe_sketch and not manager.AddToDB:
+                        return None
+                    return original[name](manager, *args)
+                return create
+            with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
+                with patch.object(sw.SketchManager, 'CreateCornerRectangle', guarded('CreateCornerRectangle')), \
+                     patch.object(sw.SketchManager, 'CreateLine', guarded('CreateLine')):
+                    rows = self.scope['run'](app, folder)
+            self.assertEqual({r['id'] for r in rows}, ids)
+            self.assertTrue(all(r['status'] == 'ok' for r in rows), rows)
+            self.assertFalse(app.currentdoc.SketchManager.AddToDB)
+            modes = [args[0] for owner, member, args, access in app.dispatch_calls
+                     if owner == 'ISketchManager' and member == 'AddToDB' and access == 'put']
+            self.assertEqual(bool(modes), major == 34)
+            self.assertTrue(all(observed_modes) if major == 34 else not any(observed_modes))
+            geometry.append([c for c in app.calls if c[0] in original])
+        self.assertEqual(geometry[0], geometry[1])
+        self.assertEqual(geometry[0], geometry[2])
+        rectangles = [c[1:] for c in geometry[2] if c[0] == 'CreateCornerRectangle']
+        self.assertIn((.02, 0., 0., .03, .04, 0.), rectangles)  # XZ -> sketch XY, metres
+        self.assertIn((0., 0., 0., .06, .04, 0.), rectangles)
+        for call in geometry[2]:
+            self.assertNotEqual(call[1:4], call[4:7])
+
+    def test_2026_topology_fallback_preserves_marks_append_and_unique_resolution(self):
+        for major in (32, 33, 34):
+            self.scope['sw_major'] = major
+            app = sw.Application('%d.4.0' % major)
+            doc = sw.Document(app)
+            for cls in (sw.Face, sw.Edge):
+                sentinel = object()
+                app.selections = [(sentinel, 16)]
+                entity = cls(app)
+                with patch.object(cls, 'Select4', return_value=False):
+                    if major < 34:
+                        with self.assertRaisesRegex(RuntimeError, 'entity selection failed'):
+                            self.scope['select'](doc, entity, True, 4)
+                    else:
+                        self.scope['select'](doc, entity, True, 4)
+                        self.assertIs(app.selections[0][0], sentinel)
+                        self.assertEqual(app.selections[-1][1], 4)
+                        self.assertEqual(app.selections[-1][0].point, entity.point)
+                        self.scope['select'](doc, entity, False, 1)
+                        self.assertEqual(len(app.selections), 1)
+                        self.assertEqual(app.selections[0][1], 1)
+                if major == 34:
+                    with patch.object(cls, 'Select4', return_value=False), \
+                         patch.object(sw.Extension, 'MultiSelect2', return_value=0):
+                        with self.assertRaisesRegex(RuntimeError, 'entity selection failed'):
+                            self.scope['select'](doc, entity)
+            self.assertEqual(any(c[0] == 'MultiSelect2' for c in app.calls), major == 34)
+        app.bodies = [sw.Body(faces=[sw.Face(app), sw.Face(app)])]
+        with self.assertRaisesRegex(RuntimeError, 'matched 2 entities'):
+            self.scope['resolve'](doc, {'face': {'contains': [0, 0, 0], 'normal': '+Z'}})
+
+    def test_2026_creation_failure_restores_mode_and_logs_inputs(self):
+        self.scope['DESIGNS'] = [d for d in self.scope['DESIGNS'] if d['id'] in ('P02a', 'P03a')]
+        app = sw.Application('34.4.0')
+        sw.prepare_topology(self.scope, app)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            with patch.object(sw.SketchManager, 'CreateCornerRectangle', return_value=None):
+                rows = self.scope['run'](app, output)
+            entries = [json.loads(line) for line in (Path(output)/'SolidWorks-2026-4-0'/'FixtureBuilder.log').read_text().splitlines()]
+        self.assertTrue(all(r['status'] == 'failed' for r in rows))
+        self.assertFalse(app.currentdoc.SketchManager.AddToDB)
+        error = rows[0]['error']
+        for value in ('CreateCornerRectangle', 'XZ', 'p1', 'p2', '0.02', '0.03', '0.04'):
+            self.assertIn(value, error)
+        self.assertEqual(entries[0]['builder'], '2026.11.21.2')
+        # Restoration also covers exceptions, and preserves a pre-existing True setting.
+        self.scope['sw_major'] = 34
+        manager = app.currentdoc.SketchManager
+        manager.AddToDB = True
+        with patch.object(sw.SketchManager, 'CreateLine', side_effect=RuntimeError('injected creation failure')):
+            with self.assertRaisesRegex(RuntimeError, 'injected creation failure'):
+                self.scope['create_entity'](manager, 'CreateLine', 0., 0., 0., .03, 0., 0.)
+        self.assertTrue(manager.AddToDB)
+        self.assertIn('CreateLine', self.scope['step'])
+
+    def test_2026_field_selection_cluster_completes_with_document_fallback(self):
+        # Keep dependencies and successful controls in the batch. The full mock
+        # is still not a geometry/kernel or active-document certification.
+        ids = {'P04' + v for v in 'abcde'} | {'P05' + v for v in 'abcd'} | {
+            'P06a', 'P06b', 'P09a', 'P09b', 'A05a', 'A05b'}
+        app = sw.Application('34.4.0')
+        sw.prepare_topology(self.scope, app)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            with patch.object(sw.Face, 'Select4', return_value=False), \
+                 patch.object(sw.Edge, 'Select4', return_value=False):
+                rows = self.scope['run'](app, output)
+        by_id = {r['id']: r for r in rows}
+        self.assertTrue(all(by_id[i]['status'] == 'ok' for i in ids),
+                        [by_id[i] for i in sorted(ids)])
+        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 52)
+        calls = [c for c in app.calls if c[0] == 'MultiSelect2']
+        self.assertGreaterEqual(len(calls), len(ids))
+        self.assertIn(('MultiSelect2', 1, True, 1), calls)  # appended mate entity
+        self.assertIn(('MultiSelect2', 1, False, 0), calls)  # face sketch support
+
+    def test_mitigation_summaries_persist_for_ok_failed_and_older_recipes(self):
+        for major in (32, 33, 34):
+            with self.subTest(major=major):
+                self.scope['DESIGNS'] = [d for d in self.scope['DESIGNS'] if d['id'] in ('P02a', 'P02b')]
+                app = sw.Application('%d.4.0' % major)
+                original_save = self.scope['save']
+                def save(doc, path):
+                    if self.scope['current_identity'] == 'P02b':
+                        raise RuntimeError('injected save failure after mitigation')
+                    return original_save(doc, path)
+                with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+                    with patch.dict(self.scope, save=save):
+                        rows = self.scope['run'](app, output)
+                    folder = Path(output) / ('SolidWorks-%d-4-0' % (major + 1992))
+                    self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
+                    entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
+                self.assertEqual([r['status'] for r in rows], ['ok', 'failed'])
+                summaries = [e for e in entries if e['Err.Description'].startswith('mitigations: ')]
+                self.assertEqual([e['recipe'] for e in summaries], ['P02a', 'P02b'])
+                for row, entry in zip(rows, summaries):
+                    if major < 34:
+                        self.assertEqual(row['mitigations'], {})
+                        self.assertEqual(entry['Err.Description'], 'mitigations: none')
+                    else:
+                        # Each revolve profile has one rectangle from two local points.
+                        self.assertEqual(row['mitigations'], {
+                            'arraydata-copy-always': {'count': 2}, 'addtodb-always': {'count': 1}})
+                        self.assertIn('arraydata-copy-always=2', entry['Err.Description'])
+                        self.assertIn('addtodb-always=1', entry['Err.Description'])
+
+    def test_selection_fallback_counts_primary_failure_and_outcome_per_recipe(self):
+        designs = [d for d in self.scope['DESIGNS'] if d['id'] in ('P04a', 'P04b')]
+        for primary in ('ok', 'false', 'exception'):
+            for fallback in ('ok', 'false', 'exception'):
+                with self.subTest(primary=primary, fallback=fallback):
+                    self.scope['DESIGNS'] = designs
+                    app = sw.Application('34.4.0')
+                    sw.prepare_topology(self.scope, app)
+                    original_select = sw.Edge.Select4
+                    original_multi = sw.Extension.MultiSelect2
+                    order = []
+                    def select(entity, *args):
+                        order.append('primary')
+                        if primary == 'exception':
+                            raise RuntimeError('primary selection exception')
+                        return original_select(entity, *args) if primary == 'ok' else False
+                    def multi(extension, *args):
+                        order.append('fallback')
+                        if fallback == 'exception':
+                            raise RuntimeError('fallback selection exception')
+                        return original_multi(extension, *args) if fallback == 'ok' else 0
+                    with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+                        with patch.object(sw.Edge, 'Select4', select), patch.object(sw.Extension, 'MultiSelect2', multi):
+                            rows = self.scope['run'](app, output)
+                        folder = Path(output) / 'SolidWorks-2026-4-0'
+                        self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
+                        entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
+                    summaries = [e for e in entries if e['Err.Description'].startswith('mitigations: ')]
+                    self.assertEqual(len(summaries), 2)
+                    if primary == 'ok':
+                        self.assertNotIn('fallback', order)
+                    else:
+                        self.assertEqual(order, ['primary', 'fallback'] * 2)
+                    for row, entry in zip(rows, summaries):
+                        self.assertEqual(row['status'], 'ok' if primary == 'ok' or fallback == 'ok' else 'failed')
+                        counts = row['mitigations'].get('select4->multiselect2')
+                        if primary == 'ok':
+                            self.assertIsNone(counts)
+                            self.assertNotIn('select4->multiselect2', entry['Err.Description'])
+                        else:
+                            self.assertEqual(counts, {'count': 1, 'primary_failed': 1,
+                                                      'fallback_ok': int(fallback == 'ok')})
+                            self.assertIn('select4->multiselect2=1,primary-failed=1,fallback-ok=%d' % (fallback == 'ok'),
+                                          entry['Err.Description'])
+
+    def test_vba_records_mitigations_on_completion_and_in_every_checkpoint(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        body = macro.split('Private Sub RunDesign(', 1)[1].split('End Sub', 1)[0]
+        self.assertEqual(body.count('MitigationText()'), 1)
+        self.assertIn('AppendLog folder, currentIdentity, "recipe complete: " & status, 0, 0, MitigationText()', body)
+        self.assertLess(body.index('app.CloseDoc'), body.index('MitigationText()'))
+        self.assertIn('""mitigations"":" & MitigationJson()', body)
+        self.assertIn('Set mitigations = CreateObject("Scripting.Dictionary")', body)
+        pick = macro.split('Private Sub Pick(', 1)[1].split('End Sub', 1)[0]
+        self.assertLess(pick.index('TryTopologySelect('), pick.index('RecordMitigation "select4->multiselect2", True'))
+        self.assertLess(pick.index('RecordMitigation "select4->multiselect2", True'), pick.index('MultiSelect2('))
+        self.assertLess(pick.index('MultiSelect2('), pick.index('fallbackSuccesses('))
+        for name in ('arraydata-copy-always', 'addtodb-always'):
+            self.assertIn('RecordMitigation "' + name + '"', macro)
+        for helper in ('RecordMitigation', 'MitigationText', 'MitigationJson'):
+            body = macro.split(('Private Sub ' if helper == 'RecordMitigation' else 'Private Function ') + helper + '(', 1)[1].split('End ', 1)[0]
+            self.assertNotIn('stepLabel =', body)
+
+    def test_2026_vba_guards_array_ownership_and_creation_diagnostics(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        local = macro.split('Private Function LocalPoint(', 1)[1].split('End Function', 1)[0]
+        self.assertIn('If swMajor >= 34 Then', local)
+        self.assertIn('LocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))', local)
+        self.assertIn('LocalPoint = point.ArrayData', local)  # legacy branch retained
+        for helper in ('BeginEntity', 'EndEntity'):
+            body = macro.split('Private Sub ' + helper + '(', 1)[1].split('End Sub', 1)[0]
+            self.assertNotIn('stepLabel =', body)
+        self.assertIn('If swMajor < 34 Then Exit Sub', macro)
+        self.assertIn('If swMajor < 34 Then Err.Raise 5, , "Entity selection failed"', macro)
+        self.assertIn('doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1', macro)
+        self.assertIn('builder=" & BUILDER_VERSION', macro)
+        self.assertIn('stepLabel = currentIdentity & ": ActiveSketch" & " " & apiInputs', macro)
+        ids = {'P02a', 'P02b', 'P07a', 'P07b', 'P10a', 'P10b', 'D04a'}
+        for i, design in enumerate(self.scope['DESIGNS']):
+            if design['id'] not in ids:
+                continue
+            body = macro.split('Private Sub Build%d()' % i, 1)[1].split('End Sub', 1)[0]
+            self.assertIn('inputs(mm)=', body)
+            self.assertIn('coordinates(m)=', body)
+            self.assertIn('BeginEntity', body)
+            self.assertIn('EndEntity', body)
+        lint_vba(macro)
+        self.assertIn(('IModelDocExtension', 'MultiSelect2'), validate_vba_dispatch(macro))
+
     def test_mock_rejects_invented_sketch_method_wrong_owner_and_variant_arrays(self):
         app = sw.Application()
         doc = sw.Document(app)
@@ -258,6 +491,7 @@ class SwRevolveResultsTests(unittest.TestCase):
                 if scope['current_identity'] == 'P02a':
                     self.assertEqual([r['status'] for r in rows], ['ok', 'ok', 'failed'])
                     entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
+                    entries = [entry for entry in entries if entry['Err.Number']]
                     self.assertEqual(entries[0]['recipe'], 'P02a')
                     self.assertIn('FeatureRevolve2', entries[0]['step'])
                     self.assertGreater(entries[0]['Erl'], 0)

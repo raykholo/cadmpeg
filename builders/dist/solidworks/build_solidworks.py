@@ -28,10 +28,65 @@ TOL = 1e-07
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
+BUILDER_VERSION = '2026.11.21.2'
+sw_major = 26
+api_inputs = ''
+call_inputs = ''
+mitigations = {}
+
+def record_mitigation(name, primary_failed=False):
+    if sw_major < 34:
+        return
+    counts = mitigations.setdefault(name, dict(count=0))
+    counts['count'] += 1
+    if primary_failed:
+        counts['primary_failed'] = counts.get('primary_failed', 0) + 1
+        counts.setdefault('fallback_ok', 0)
+
+def mitigation_text():
+    entries = []
+    for name, counts in mitigations.items():
+        entry = name + '=' + str(counts['count'])
+        for key in ('primary_failed', 'fallback_ok'):
+            if key in counts:
+                entry += ',' + key.replace('_', '-') + '=' + str(counts[key])
+        entries.append(entry)
+    return 'mitigations: ' + (' '.join(entries) or 'none')
+
+def log_mitigations(folder):
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step='recipe complete', Erl=0, **{'Err.Number': 0, 'Err.Description': mitigation_text()})
+    with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
+        stream.write(json.dumps(entry) + '\n')
 
 def set_step(label):
     global step
     step = current_identity + ': ' + label
+    geometric_call = label.startswith(('Create', 'Select', 'MultiSelect', 'InsertSketch', 'Insert3DSketch')) or label in ('ActiveSketch', 'MultiplyTransform')
+    if api_inputs and geometric_call:
+        step += ' inputs(mm)=' + api_inputs
+    if call_inputs and geometric_call:
+        step += ' call(m)=' + call_inputs
+
+def create_entity(sm, method, *args):
+    global call_inputs, step
+    call_inputs = repr(args)
+    set_step(method)
+    if sw_major < 34:
+        return getattr(sm, method)(*args)
+    set_step('AddToDB')
+    previous = sm.AddToDB
+    try:
+        set_step('AddToDB')
+        sm.AddToDB = True
+        record_mitigation('addtodb-always')
+        call_inputs += ' AddToDB=True previous=' + str(previous)
+        set_step(method)
+        return getattr(sm, method)(*args)
+    finally:
+        saved_step = step
+        set_step('AddToDB')
+        sm.AddToDB = previous
+        step = saved_step
 
 def diagnostic_error(exc):
     return step + ': ' + safe_error(exc)
@@ -192,8 +247,22 @@ def select(doc, entity, append=False, mark=0, topology=True):
     data = doc.SelectionManager.CreateSelectData()
     set_step('Mark')
     data.Mark = mark
-    set_step('Select4')
-    check(entity.Select4(append, data), 'entity selection failed')
+    try:
+        set_step('Select4')
+        selected = entity.Select4(append, data)
+    except Exception:
+        if not (topology and sw_major >= 34):
+            raise
+        selected = False
+    if not selected and topology and (sw_major >= 34):
+        import pythoncom
+        from win32com.client import VARIANT
+        record_mitigation('select4->multiselect2', primary_failed=True)
+        set_step('MultiSelect2')
+        selected = doc.Extension.MultiSelect2(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (entity,)), append, data) == 1
+        if selected:
+            mitigations['select4->multiselect2']['fallback_ok'] += 1
+    check(selected, 'entity selection failed: append=%s mark=%s' % (append, mark))
 
 def operation(op):
     return op.get('operation', op.get('op_type', op.get('boolean', op.get('op', 'new'))))
@@ -396,7 +465,10 @@ class Builder:
         set_step('MultiplyTransform')
         transformed = check(math_point.MultiplyTransform(transform), 'math point transform failed')
         set_step('ArrayData')
-        return tuple(transformed.ArrayData)
+        values = transformed.ArrayData
+        if sw_major >= 34:
+            record_mitigation('arraydata-copy-always')
+        return tuple(values)
 
     def sketch(self, op):
         doc = self.doc
@@ -447,34 +519,29 @@ class Builder:
                     p, q = ((c[0] - w / 2, c[1] - h / 2, 0), (c[0] + w / 2, c[1] + h / 2, 0))
                 else:
                     p, q = (self.point(ent['p1']), self.point(ent['p2']))
-                set_step('CreateCornerRectangle')
-                segments = check(sm.CreateCornerRectangle(*p, *q), 'rectangle creation failed')
+                segments = check(create_entity(sm, 'CreateCornerRectangle', *p, *q), 'rectangle creation failed')
                 if op.get('dims', True):
                     self.dimension(segments[0], abs(q[0] - p[0]), (q[0], p[1] - 0.005, 0))
                     self.dimension(segments[1], abs(q[1] - p[1]), (q[0] + 0.005, q[1], 0))
             elif kind == 'circle':
                 c = self.point(ent['c'])
                 r = ent['r'] * MM
-                set_step('CreateCircleByRadius')
-                segment = check(sm.CreateCircleByRadius(*c, r), 'circle creation failed')
+                segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
                 if op.get('dims', True):
                     self.dimension(segment, 2 * r, (c[0] + r, c[1] + r, c[2]))
             elif kind == 'line':
                 p, q = (self.point(ent['a']), self.point(ent['b']))
-                set_step('CreateLine')
-                segment = check(sm.CreateLine(*p, *q), 'line creation failed')
+                segment = check(create_entity(sm, 'CreateLine', *p, *q), 'line creation failed')
                 set_step('ConstructionGeometry')
                 segment.ConstructionGeometry = ent.get('construction', False)
                 if op.get('dims', True):
                     self.dimension(segment, math.dist(p, q), q)
             elif kind == 'point':
                 p = self.point(ent['p'])
-                set_step('CreatePoint')
-                check(sm.CreatePoint(*p), 'point creation failed')
+                check(create_entity(sm, 'CreatePoint', *p), 'point creation failed')
             elif kind == 'arc':
                 a, b, middle = (self.point(ent['a']), self.point(ent['b']), self.point(arc_middle(ent)))
-                set_step('Create3PointArc')
-                segment = check(sm.Create3PointArc(*a, *b, *middle), 'arc creation failed')
+                segment = check(create_entity(sm, 'Create3PointArc', *a, *b, *middle), 'arc creation failed')
                 if op.get('dims', True) and 'r' in ent:
                     self.dimension(segment, ent['r'] * MM, middle)
         set_step('ClearSelection2')
@@ -639,6 +706,9 @@ class Builder:
                 raise RuntimeError('component suppression failed')
 
     def apply(self, op):
+        global api_inputs, call_inputs
+        api_inputs = json.dumps(op, sort_keys=True)
+        call_inputs = ''
         set_step('FeatureManager')
         doc, fm = (self.doc, self.doc.FeatureManager)
         kind = op['kind']
@@ -840,7 +910,7 @@ def log_error(folder, exc):
     while trace is not None:
         frames.append(trace.tb_lineno)
         trace = trace.tb_next
-    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), recipe=current_identity, step=step, Erl=frames[-1] if frames else 0, **{'Err.Number': number, 'Err.Description': safe_error(exc)})
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=step, Erl=frames[-1] if frames else 0, **{'Err.Number': number, 'Err.Description': safe_error(exc)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
@@ -880,11 +950,13 @@ def run(app, output):
         app.SetUserPreferenceToggle(swInputDimValOnCreate, old_input)
 
 def run_quiet(app, output):
-    global current_identity
+    global current_identity, sw_major, api_inputs, call_inputs, mitigations
+    api_inputs = call_inputs = ''
     set_step('RevisionNumber')
     revision = str(app.RevisionNumber())
     parts = revision.split('.')
     major = int(parts[0])
+    sw_major = major
     version = str(major + 1992)
     build = '-'.join((re.sub('[^0-9A-Za-z_-]', '_', p) for p in parts[1:])) or '0'
     folder = pathlib.Path(output) / ('SolidWorks-%s-%s' % (version, build))
@@ -897,10 +969,12 @@ def run_quiet(app, output):
         set_step('SetUserPreferenceIntegerValue')
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
         for design in DESIGNS:
+            api_inputs = call_inputs = ''
+            mitigations = {}
             current_identity = design['id']
             set_step('preflight')
             start = time.perf_counter()
-            row = dict(id=design['id'], status='failed', error='', files=[], app='SolidWorks', version=version, build=build, seconds=0)
+            row = dict(id=design['id'], status='failed', error='', files=[], app='SolidWorks', version=version, build=build, seconds=0, mitigations=mitigations)
             doc = None
             builder = None
             old_feature_errors = None
@@ -976,6 +1050,7 @@ def run_quiet(app, output):
                             write_results(folder, results)
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
+                log_mitigations(folder)
         archive = folder.with_suffix('.zip')
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             names = ['results.json'] + [n for r in results for n in r['files']]

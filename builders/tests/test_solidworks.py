@@ -189,7 +189,8 @@ class SolidWorksTests(unittest.TestCase):
                     self.assertIn('SolidWorks-2018-5-0/'+name,names)
             stored = json.loads(bundle.read('SolidWorks-2018-5-0/results.json'))
             self.assertEqual(stored, rows)
-            self.assertEqual(len(names),1+sum(len(r['files']) for r in rows))
+            self.assertIn('SolidWorks-2018-5-0/FixtureBuilder.log', names)
+            self.assertEqual(len(names),2+sum(len(r['files']) for r in rows))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))
 
     def test_dimension_prompt_guard_and_restore_on_recipe_error(self):

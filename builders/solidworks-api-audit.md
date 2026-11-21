@@ -1,5 +1,36 @@
 # SolidWorks dispatch audit (2018+)
 
+## SolidWorks 2026 compatibility, builder 2026.11.21.1
+
+The November 21 field run has 15 successes, 22 failures and 62 skips (15 of
+the skips are dependencies of P02a). Revision 34 is SolidWorks 2026; revisions
+32/33 are 2024/2025. The previous generated macro only guarded `major < 26`.
+There was no existing 2026-specific branch to correct.
+
+New behavior is guarded at revision 34: copy math-point coordinates into an
+owned VBA array, create sketch entities with AddToDB enabled only during the
+creation call, and try document-level MultiSelect2 if topology Select4 returns
+False. Preserve the previous AddToDB value on success and on recipe failure;
+dimensions run after restoration. The legacy paths remain for earlier releases.
+
+Additional independently recorded contracts:
+
+| Interface | Member | Signature | Result |
+|---|---|---|---|
+| IModelDocExtension | [MultiSelect2](https://help.solidworks.com/2026/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IModelDocExtension~MultiSelect2.html) | Objects O, AppendFlag B, Data O | Integer count; require 1 for the single resolved object |
+| ISketchManager | [AddToDB](https://help.solidworks.com/2024/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.isketchmanager~addtodb.html) | Boolean get/put | Avoids grid/entity snapping; restore operating mode afterward |
+
+These are compatibility mitigations, not proof of a documented API break in
+2026. The field log cannot distinguish math-array lifetime, inferencing/snapping,
+command state or a SolidWorks dispatch defect. In particular, ArrayData sharing
+is a low-confidence hypothesis: two-point rectangles and 2D lines make two
+LocalPoint calls, whereas centered rectangles make one and 3D lines bypass it.
+No reviewed API documentation establishes a new coordinate unit or Select4
+signature in 2026. New errors include operation inputs in mm, actual call
+coordinates in metres, selection marks and append state. The VBA log records
+successful use of the fallback and the builder version, so the next run can
+separate selection-path recovery from new downstream failures.
+
 Reviewed against the official API Help declarations and parameter descriptions,
 including the interface hierarchy and automation property access rules. The
 independent executable contract is `builders/mock/solidworks_signatures.py`;

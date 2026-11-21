@@ -110,11 +110,70 @@ TOL = 1e-7  # contract's 1e-4 mm, in SolidWorks' metres
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
+BUILDER_VERSION = '2026.11.21.2'
+sw_major = 26
+api_inputs = ''
+call_inputs = ''
+mitigations = {}
+
+
+def record_mitigation(name, primary_failed=False):
+    if sw_major < 34:
+        return
+    counts = mitigations.setdefault(name, dict(count=0))
+    counts['count'] += 1
+    if primary_failed:
+        counts['primary_failed'] = counts.get('primary_failed', 0) + 1
+        counts.setdefault('fallback_ok', 0)
+
+
+def mitigation_text():
+    entries = []
+    for name, counts in mitigations.items():
+        entry = name + '=' + str(counts['count'])
+        for key in ('primary_failed', 'fallback_ok'):
+            if key in counts:
+                entry += ',' + key.replace('_', '-') + '=' + str(counts[key])
+        entries.append(entry)
+    return 'mitigations: ' + (' '.join(entries) or 'none')
+
+
+def log_mitigations(folder):
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION,
+                 recipe=current_identity, step='recipe complete', Erl=0,
+                 **{'Err.Number': 0, 'Err.Description': mitigation_text()})
+    with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
+        stream.write(json.dumps(entry) + '\n')
 
 
 def set_step(label):
     global step
     step = current_identity + ': ' + label
+    geometric_call = label.startswith(('Create', 'Select', 'MultiSelect', 'InsertSketch', 'Insert3DSketch')) or label in ('ActiveSketch', 'MultiplyTransform')
+    if api_inputs and geometric_call:
+        step += ' inputs(mm)=' + api_inputs
+    if call_inputs and geometric_call:
+        step += ' call(m)=' + call_inputs
+
+
+def create_entity(sm, method, *args):
+    global call_inputs, step
+    call_inputs = repr(args)
+    set_step(method)
+    if sw_major < 34:
+        return getattr(sm, method)(*args)
+    previous = sm.AddToDB
+    try:
+        sm.AddToDB = True
+        record_mitigation('addtodb-always')
+        call_inputs += ' AddToDB=True previous=' + str(previous)
+        set_step(method)
+        return getattr(sm, method)(*args)
+    finally:
+        # Do not let restoration replace the failing CAD call's diagnostic.
+        saved_step = step
+        sm.AddToDB = previous
+        step = saved_step
 
 
 def diagnostic_error(exc):
@@ -270,7 +329,20 @@ def select(doc, entity, append=False, mark=0, topology=True):
         entity = api_interface(entity, 'Entity')
     data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
-    check(entity.Select4(append, data), 'entity selection failed')
+    try:
+        selected = entity.Select4(append, data)
+    except Exception:
+        if not (topology and sw_major >= 34):
+            raise
+        selected = False
+    if not selected and topology and sw_major >= 34:
+        import pythoncom
+        from win32com.client import VARIANT
+        record_mitigation('select4->multiselect2', primary_failed=True)
+        selected = doc.Extension.MultiSelect2(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (entity,)), append, data) == 1
+        if selected:
+            mitigations['select4->multiselect2']['fallback_ok'] += 1
+    check(selected, 'entity selection failed: append=%s mark=%s' % (append, mark))
 
 
 def operation(op):
@@ -475,7 +547,10 @@ class Builder:
         utility = self.app.GetMathUtility()
         math_point = check(utility.CreatePoint(double_array(xyz(point))), 'math point creation failed')
         transformed = check(math_point.MultiplyTransform(transform), 'math point transform failed')
-        return tuple(transformed.ArrayData)
+        values = transformed.ArrayData
+        if sw_major >= 34:
+            record_mitigation('arraydata-copy-always')
+        return tuple(values)
 
     def sketch(self, op):
         doc = self.doc
@@ -514,28 +589,28 @@ class Builder:
                     p, q = (c[0]-w/2, c[1]-h/2, 0), (c[0]+w/2, c[1]+h/2, 0)
                 else:
                     p, q = self.point(ent['p1']), self.point(ent['p2'])
-                segments = check(sm.CreateCornerRectangle(*p, *q), 'rectangle creation failed')
+                segments = check(create_entity(sm, 'CreateCornerRectangle', *p, *q), 'rectangle creation failed')
                 if op.get('dims', True):
                     self.dimension(segments[0], abs(q[0]-p[0]), (q[0], p[1]-0.005, 0))
                     self.dimension(segments[1], abs(q[1]-p[1]), (q[0]+0.005, q[1], 0))
             elif kind == 'circle':
                 c = self.point(ent['c']); r = ent['r']*MM
-                segment = check(sm.CreateCircleByRadius(*c, r), 'circle creation failed')
+                segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
                 if op.get('dims', True):
                     # AddDimension2 creates the circle's diameter dimension.
                     self.dimension(segment, 2*r, (c[0]+r, c[1]+r, c[2]))
             elif kind == 'line':
                 p, q = self.point(ent['a']), self.point(ent['b'])
-                segment = check(sm.CreateLine(*p, *q), 'line creation failed')
+                segment = check(create_entity(sm, 'CreateLine', *p, *q), 'line creation failed')
                 segment.ConstructionGeometry = ent.get('construction', False)
                 if op.get('dims', True):
                     self.dimension(segment, math.dist(p, q), q)
             elif kind == 'point':
                 p = self.point(ent['p'])
-                check(sm.CreatePoint(*p), 'point creation failed')
+                check(create_entity(sm, 'CreatePoint', *p), 'point creation failed')
             elif kind == 'arc':
                 a, b, middle = self.point(ent['a']), self.point(ent['b']), self.point(arc_middle(ent))
-                segment = check(sm.Create3PointArc(*a, *b, *middle), 'arc creation failed')
+                segment = check(create_entity(sm, 'Create3PointArc', *a, *b, *middle), 'arc creation failed')
                 if op.get('dims', True) and 'r' in ent:
                     self.dimension(segment, ent['r']*MM, middle)
         doc.ClearSelection2(True)
@@ -660,6 +735,9 @@ class Builder:
                 raise RuntimeError('component suppression failed')
 
     def apply(self, op):
+        global api_inputs, call_inputs
+        api_inputs = json.dumps(op, sort_keys=True)
+        call_inputs = ''
         doc, fm = self.doc, self.doc.FeatureManager
         kind = op['kind']
         if kind == 'assembly':
@@ -845,7 +923,7 @@ def log_error(folder, exc):
     while trace is not None:
         frames.append(trace.tb_lineno)
         trace = trace.tb_next
-    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), recipe=current_identity,
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity,
                  step=step, Erl=frames[-1] if frames else 0,
                  **{'Err.Number': number, 'Err.Description': safe_error(exc)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
@@ -877,10 +955,12 @@ def run(app, output):
 
 
 def run_quiet(app, output):
-    global current_identity
+    global current_identity, sw_major, api_inputs, call_inputs, mitigations
+    api_inputs = call_inputs = ''
     revision = str(app.RevisionNumber())
     parts = revision.split('.')
     major = int(parts[0])
+    sw_major = major
     version = str(major + 1992)
     build = '-'.join(re.sub(r'[^0-9A-Za-z_-]', '_', p) for p in parts[1:]) or '0'
     folder = pathlib.Path(output) / ('SolidWorks-%s-%s' % (version, build))
@@ -891,11 +971,13 @@ def run_quiet(app, output):
     try:
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
         for design in DESIGNS:
+            api_inputs = call_inputs = ''
+            mitigations = {}
             current_identity = design['id']
             set_step('preflight')
             start = time.perf_counter()
             row = dict(id=design['id'], status='failed', error='', files=[], app='SolidWorks',
-                       version=version, build=build, seconds=0)
+                       version=version, build=build, seconds=0, mitigations=mitigations)
             doc = None
             builder = None
             old_feature_errors = None
@@ -965,6 +1047,7 @@ def run_quiet(app, output):
                             write_results(folder, results)
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
+                log_mitigations(folder)
         archive = folder.with_suffix('.zip')
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             # Only this run's successful files; stale or failed partial files never enter the zip.
@@ -992,6 +1075,8 @@ if __name__ == '__main__':
 VB_RUNTIME = r'''Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
+' Fixture Builder version 2026.11.21.2 (SW 2026 compatibility).
+Private Const BUILDER_VERSION As String = "2026.11.21.2"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
@@ -1011,6 +1096,14 @@ Private loadedDocs As Collection
 Private step As String
 Private currentIdentity As String
 Private resultRows As String
+Private swMajor As Long
+Private apiInputs As String
+Private callInputs As String
+Private entityModeSaved As Boolean
+Private oldAddToDB As Boolean
+Private mitigations As Object
+Private primaryFailures As Object
+Private fallbackSuccesses As Object
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
@@ -1037,6 +1130,7 @@ Public Sub main()
     If Not app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop) Then Err.Raise 5, , "Cannot disable rebuild prompt"
     revision = app.RevisionNumber()
     pieces = Split(revision, ".")
+    swMajor = CLng(pieces(0))
     version = CStr(CLng(pieces(0)) + 1992)
     build = "0"
     If UBound(pieces) > 0 Then
@@ -1062,6 +1156,7 @@ Public Sub main()
     If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
     resultRows = ""
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
+    AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision
     For i = 0 To DESIGN_COUNT - 1
         RunDesign i, folder, version, build, CLng(pieces(0))
     Next i
@@ -1111,6 +1206,10 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     started = Timer
     identity = DesignId(index)
     currentIdentity = identity
+    Set mitigations = CreateObject("Scripting.Dictionary")
+    Set primaryFailures = CreateObject("Scripting.Dictionary")
+    Set fallbackSuccesses = CreateObject("Scripting.Dictionary")
+    apiInputs = "": callInputs = ""
     step = identity & ": preflight"
     status = "failed"
     files = "[]"
@@ -1157,6 +1256,7 @@ Finished:
     If Len(priorRows) > 0 Then priorRows = priorRows & ","
     GoSub PersistRow
     On Error GoTo CleanupFailed
+    EndEntity
     If status <> "ok" Then
         Set fs = CreateObject("Scripting.FileSystemObject")
         If fs.FileExists(fs.BuildPath(folder, identity & ".sldprt")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".sldprt")
@@ -1176,6 +1276,7 @@ Finished:
     Set loadedDocs = Nothing
     On Error GoTo ReportFailed
     GoSub PersistRow
+    AppendLog folder, currentIdentity, "recipe complete: " & status, 0, 0, MitigationText()
     Exit Sub
 CleanupFailed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
@@ -1194,7 +1295,7 @@ PersistRow:
     resultRow = "{""id"":" & Quote(identity) & ",""status"":" & Quote(status) & _
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
-        ",""build"":" & Quote(build) & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & "}"
+        ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & "}"
     resultRows = priorRows & resultRow
     WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
     Return
@@ -1207,11 +1308,57 @@ Private Sub ReportCleanupError(ByVal folder As String, ByRef finalMessage As Str
     If Len(folder) > 0 Then AppendLog folder, currentIdentity, failedStep, lineNumber, number, description
 End Sub
 
+Private Function TryTopologySelect(ByVal topology As SldWorks.Entity, ByVal append As Boolean, ByVal data As Object) As Boolean
+    ' Only the original call is trapped; fallback errors retain their own diagnostics.
+    On Error GoTo Failed
+    TryTopologySelect = topology.Select4(append, data)
+    Exit Function
+Failed:
+    TryTopologySelect = False
+End Function
+
+Private Sub RecordMitigation(ByVal name As String, Optional ByVal primaryFailed As Boolean = False)
+    If swMajor < 34 Then Exit Sub
+    If Not mitigations.Exists(name) Then mitigations.Add name, 0
+    mitigations(name) = mitigations(name) + 1
+    If primaryFailed Then
+        If Not primaryFailures.Exists(name) Then primaryFailures.Add name, 0
+        If Not fallbackSuccesses.Exists(name) Then fallbackSuccesses.Add name, 0
+        primaryFailures(name) = primaryFailures(name) + 1
+    End If
+End Sub
+
+Private Function MitigationText() As String
+    Dim name As Variant, entries As String
+    For Each name In mitigations.Keys
+        If Len(entries) > 0 Then entries = entries & " "
+        entries = entries & CStr(name) & "=" & CStr(mitigations(name))
+        If primaryFailures.Exists(name) Then
+            entries = entries & ",primary-failed=" & CStr(primaryFailures(name)) & ",fallback-ok=" & CStr(fallbackSuccesses(name))
+        End If
+    Next name
+    If Len(entries) = 0 Then entries = "none"
+    MitigationText = "mitigations: " & entries
+End Function
+
+Private Function MitigationJson() As String
+    Dim name As Variant, entries As String, counts As String
+    For Each name In mitigations.Keys
+        If Len(entries) > 0 Then entries = entries & ","
+        counts = "{""count"":" & CStr(mitigations(name))
+        If primaryFailures.Exists(name) Then
+            counts = counts & ",""primary_failed"":" & CStr(primaryFailures(name)) & ",""fallback_ok"":" & CStr(fallbackSuccesses(name))
+        End If
+        entries = entries & Quote(CStr(name)) & ":" & counts & "}"
+    Next name
+    MitigationJson = "{" & entries & "}"
+End Function
+
 Private Sub AppendLog(ByVal folder As String, ByVal identity As String, ByVal failedStep As String, ByVal lineNumber As Long, ByVal errorNumber As Long, ByVal description As String)
     Dim channel As Integer
     channel = FreeFile
     Open folder & "\FixtureBuilder.log" For Append As #channel
-    Print #channel, Format$(Now, "yyyy-mm-dd hh:nn:ss") & " recipe=" & identity & _
+    Print #channel, Format$(Now, "yyyy-mm-dd hh:nn:ss") & " builder=" & BUILDER_VERSION & " recipe=" & identity & _
         " step=" & failedStep & " Erl=" & CStr(lineNumber) & " Err.Number=" & CStr(errorNumber) & _
         " Err.Description=" & Replace(Replace(CleanError(description), vbCr, "\r"), vbLf, "\n")
     Close #channel
@@ -1372,6 +1519,8 @@ End Function
 
 Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
+    Dim selected As Boolean
+    callInputs = callInputs & " append=" & CStr(append) & " mark=" & CStr(mark)
     Set data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
     If TypeOf entity Is SldWorks.SketchSegment Then
@@ -1379,7 +1528,17 @@ Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As 
         If Not sketchSegment.Select4(append, data) Then Err.Raise 5, , "Sketch segment selection failed"
     Else
         Set topology = entity
-        If Not topology.Select4(append, data) Then Err.Raise 5, , "Entity selection failed"
+        If swMajor >= 34 Then
+            selected = TryTopologySelect(topology, append, data)
+        Else
+            selected = topology.Select4(append, data)
+        End If
+        If Not selected Then
+            If swMajor < 34 Then Err.Raise 5, , "Entity selection failed"
+            RecordMitigation "select4->multiselect2", True
+            If doc.Extension.MultiSelect2(Array(entity), append, data) <> 1 Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
+            fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
+        End If
     End If
 End Sub
 
@@ -1387,6 +1546,7 @@ Private Function Geom(ByVal kind As String, ByVal x As Double, ByVal y As Double
     Dim bodies As Variant, body As Variant, entities As Variant, entity As Variant
     Dim close As Variant, normal As Variant, tangent As Variant, curve As Object
     Dim count As Long, distance As Double, length As Double, matches As Boolean
+    callInputs = kind & " point(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z) & " direction=" & CStr(nx) & "," & CStr(ny) & "," & CStr(nz)
     bodies = PartDocument(doc).GetBodies2(0, False)
     If Not IsEmpty(bodies) Then
         For Each body In bodies
@@ -1448,6 +1608,7 @@ Private Sub StartSketch(ByVal plane As String, ByVal face As Object, ByVal offse
         End If
     End If
     doc.SketchManager.InsertSketch True
+    Require doc.SketchManager.ActiveSketch, "Sketch not active after InsertSketch"
 End Sub
 
 Private Function InsertComponent(ByVal recipe As String, ByVal name As String, ByVal transform As Variant, ByVal grounded As Boolean) As Object
@@ -1584,14 +1745,36 @@ Private Function DoubleValues(ByVal values As Variant) As Variant
 End Function
 
 Private Function LocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
-    Dim point As Object, coordinates(2) As Double
+    Dim point As Object, coordinates(2) As Double, values As Variant
     coordinates(0) = x: coordinates(1) = y: coordinates(2) = z
     Set point = app.GetMathUtility().CreatePoint(coordinates)
     Require point, "Math point creation failed"
     Set point = point.MultiplyTransform(doc.SketchManager.ActiveSketch.ModelToSketchTransform)
     Require point, "Math point transform failed"
-    LocalPoint = point.ArrayData
+    If swMajor >= 34 Then
+        ' Own the coordinates before another COM math call; do not retain its array.
+        values = point.ArrayData
+        RecordMitigation "arraydata-copy-always"
+        LocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))
+    Else
+        LocalPoint = point.ArrayData
+    End If
 End Function
+
+Private Sub BeginEntity()
+    If swMajor < 34 Then Exit Sub
+    oldAddToDB = doc.SketchManager.AddToDB
+    entityModeSaved = True
+    doc.SketchManager.AddToDB = True
+    RecordMitigation "addtodb-always"
+    callInputs = callInputs & " AddToDB=True previous=" & CStr(oldAddToDB)
+End Sub
+
+Private Sub EndEntity()
+    If Not entityModeSaved Then Exit Sub
+    doc.SketchManager.AddToDB = oldAddToDB
+    entityModeSaved = False
+End Sub
 
 Private Sub Dimension(ByVal segment As Object, ByVal size As Double, ByVal x As Double, ByVal y As Double, ByVal z As Double)
     Dim display As Object, value As Object
@@ -1638,6 +1821,8 @@ def _vb_ops(ops, helpers):
         if kind == 'app_specific' and op['op'] == 'sketch3d':
             op = dict(op['params'], kind='sketch', three_d=True)
             kind = 'sketch'
+        lines.append('    apiInputs = ' + _vb('op=%d inputs(mm)=%s' % (index, json.dumps(op, sort_keys=True))))
+        lines.append('    callInputs = ""')
         lines.append('    doc.ClearSelection2 True')
         if kind == 'sketch':
             plane, offset = helpers['plane_parameters'](op.get('plane', 'XY'))
@@ -1814,7 +1999,13 @@ def _vb_ops(ops, helpers):
         lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
     guarded = []
     for line in lines:
+        if '= doc.SketchManager.Create' in line:
+            arguments = line.split('(', 1)[1].rsplit(')', 1)[0].split(', ')
+            guarded.append('    callInputs = "coordinates(m)=" & ' + ' & "," & '.join('CStr(' + a + ')' for a in arguments))
+            guarded.append('    BeginEntity')
         guarded.append(line)
+        if '= doc.SketchManager.Create' in line:
+            guarded.append('    EndEntity')
         if 'Set segment = doc.SketchManager.Create' in line:
             guarded.append('    Require segment, "Sketch entity creation failed"')
         if 'segments = doc.SketchManager.Create' in line:
