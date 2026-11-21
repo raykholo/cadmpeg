@@ -42,6 +42,9 @@ RECEIVERS = {
     # Round 5.
     'baseData': ('IBaseFlangeFeatureData',), 'cornerData': ('ICornerReliefFeatureData',),
     'cornerItem': ('ISMCornerReliefData',), 'filletData': ('ISimpleFilletFeatureData2',),
+    # Round 6.
+    'configManager': ('IConfigurationManager',), 'config': ('IConfiguration',), 'surface': ('ISurface',),
+    'AssemblyDocument(model)': ('IAssemblyDoc',),
     'equations': ('IEquationMgr',), 'filletItem': ('IVertex',), 'lastDimension': ('IDimension',), 'widthDimension': ('IDimension',), 'sheet': ('IFeature',), 'dimensionValue': ('IDimension',),
 }
 
@@ -199,7 +202,7 @@ class ApiContractTests(unittest.TestCase):
         error = rows[0]['error']
         for value in ('CreateCornerRectangle', 'XZ', 'p1', 'p2', '0.02', '0.03', '0.04'):
             self.assertIn(value, error)
-        self.assertEqual(entries[0]['builder'], '2026.11.22.2')
+        self.assertEqual(entries[0]['builder'], '2026.11.22.3')
         # Restoration also covers exceptions, and preserves a pre-existing True setting.
         self.scope['sw_major'] = 34
         manager = app.currentdoc.SketchManager
@@ -224,7 +227,7 @@ class ApiContractTests(unittest.TestCase):
         by_id = {r['id']: r for r in rows}
         self.assertTrue(all(by_id[i]['status'] == 'ok' for i in ids),
                         [by_id[i] for i in sorted(ids)])
-        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 88)
+        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 94)
         calls = [c for c in app.calls if c[0] == 'MultiSelect2']
         self.assertGreaterEqual(len(calls), len(ids))
         self.assertIn(('MultiSelect2', 1, True, 1), calls)  # appended mate entity
@@ -576,7 +579,8 @@ class SwRevolveResultsTests(unittest.TestCase):
         self.assertLess(failure.index('AppendLog '), failure.index('Resume Finished'))
         self.assertNotIn('On Error Resume Next', body)
         self.assertRegex(failure, r'\n    failureLine = Erl:')
-        self.assertLess(body.index('GoSub PersistRow'), body.index('app.CloseDoc'))
+        # Round 6 closes the build document earlier to read a saved assembly back; the cleanup close is after PersistRow.
+        self.assertLess(body.index('GoSub PersistRow'), body.index('app.CloseDoc', body.index('Finished:')))
         self.assertIn('"[" & resultRows & "]"', body)
         self.assertIn('Err.Number=', macro)
         self.assertIn('Err.Description=', macro)
@@ -791,7 +795,7 @@ class Sw2026Round3Tests(unittest.TestCase):
 
     def test_vba_local_point_recovery_paths(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.2"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.3"', macro)
         local = macro.split('Private Function LocalPoint(', 1)[1].split('End Function', 1)[0]
         self.assertIn('And (x <> 0# Or y <> 0# Or z <> 0#) Then', local)
         self.assertIn('LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)', local)

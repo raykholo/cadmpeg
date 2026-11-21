@@ -14,6 +14,12 @@ Round 5 entries (base-flange feature data, variable fillet feature data, corner
 relief, equations, ModifyDefinition) were read from the same two interop
 assemblies (25.5.0 / 32.1.0; ICornerReliefFeatureData exists only in 32.1.0);
 the doc source of each is in builders/solidworks-api-audit.md, "Round 5".
+Round 6 entries (tangent mate, configurations, display states, saved-file read-back)
+were read from the same two interop assemblies (25.5.0 / 32.1.0): IConfigurationManager.AddConfiguration,
+IConfiguration.CreateDisplayState / ApplyDisplayState / GetDisplayStates, IComponent2.GetBox /
+SetVisibility / IsSuppressed / Name2, IModelDoc2.ShowConfiguration2 / ConfigurationManager,
+IAssemblyDoc.GetComponents, IFace2.GetSurface, ISurface.IsCylinder / CylinderParams all exist in
+both; the doc source of each is in builders/solidworks-api-audit.md, "Round 6".
 Property signatures include index arguments; puts append the assigned value.
 This table is intentionally independent of the emitter and mock implementations.
 """
@@ -37,13 +43,24 @@ METHODS = {
         'InsertFeatureShell': 'DB', 'InsertAxis2': 'B', 'FeatureByPositionReverse': 'I',
         'EditSketch': '', 'GraphicsRedraw2': '', 'GetConfigurationNames': '',
         'GetTitle': '', 'EditRebuild3': '',
+        # Round 6: IModelDoc2.ShowConfiguration2(ConfigurationName) -> Boolean (activates a configuration).
+        'ShowConfiguration2': 'S',
         # Round 4: IModelDoc2.InsertSketchForEdgeFlange (FlangeEdge, DAngle, FlipDir)
         # returns the sketch feature; EditUndo2 and InsertSheetMetalBreakCorner are Subs.
         'InsertSketchForEdgeFlange': 'ODB', 'EditUndo2': 'I', 'InsertSheetMetalBreakCorner': 'ID',
     },
     'IPartDoc': {'GetBodies2': 'IB'},
     'IAssemblyDoc': {'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
-                     'FixComponent': '', 'UnfixComponent': ''},
+                     'FixComponent': '', 'UnfixComponent': '',
+                     # Round 6: IAssemblyDoc.GetComponents(TopLevelOnly) -> array of IComponent2.
+                     'GetComponents': 'B'},
+    # Round 6. IConfigurationManager.AddConfiguration(Name, Comment, AlternateName, Options,
+    # ParentConfigName, Description) -> IConfiguration (Options: swConfigurationOptions2_e flags;
+    # the 2018 floor has this, AddConfiguration2 (with Rebuild) is 2024 only).
+    'IConfigurationManager': {'AddConfiguration': 'SSSISS'},
+    # IConfiguration.GetDisplayStates() -> array of names; CreateDisplayState / ApplyDisplayState(Name) -> Boolean.
+    'IConfiguration': {'GetDisplayStates': '', 'CreateDisplayState': 'S', 'ApplyDisplayState': 'S'},
+    'ISurface': {'IsCylinder': ''},
     'IDrawingDoc': {},  # No drawing calls emitted: drawing recipes fail preflight.
     'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
                            'DeleteSelection2': 'I'},
@@ -88,8 +105,10 @@ METHODS = {
     'IMathPoint': {'MultiplyTransform': 'O'},
     'IDisplayDimension': {'GetDimension2': 'I'}, 'IDimension': {},
     'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI'},
+    # Round 6: GetBox(IncludeRefPlanes, IncludeSketches) -> double[6] (assembly coordinates, metres);
+    # IsSuppressed() -> Boolean; SetVisibility(State, Config_opt, Config_names) is a Sub.
     'IComponent2': {'Select4': 'BOB', 'GetModelDoc2': '', 'GetCorrespondingEntity': 'O',
-                    'SetSuppression2': 'I'},
+                    'SetSuppression2': 'I', 'GetBox': 'BB', 'IsSuppressed': '', 'SetVisibility': 'IIO'},
     'IEntity': {'Select4': 'BO'},
     'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR'},
     'IEdgeFlangeFeatureData': {'AddEdges': 'OO'},
@@ -109,13 +128,15 @@ METHODS = {
     'IEquationMgr': {'Add2': 'ISB', 'GetCount': '', 'EvaluateAll': ''},
     'IChamferFeatureData2': {},
     'ICustomBendAllowance': {},
-    'IFace2': {'GetClosestPointOn': 'DDD'},
+    # Round 6: IFace2.GetSurface() -> ISurface.
+    'IFace2': {'GetClosestPointOn': 'DDD', 'GetSurface': ''},
     'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': ''},
     'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI'},
 }
 PROPERTIES = {
     'ISldWorks': {'Visible': ('', 'B')},
     'IModelDoc2': {'ShowFeatureErrorDialog': ('', 'B'), 'SketchManager': ('', None),
+        'ConfigurationManager': ('', None),
         'FeatureManager': ('', None), 'Extension': ('', None), 'SelectionManager': ('', None),
         'SummaryInfo': ('I', 'IS')},
     'IPartDoc': {'MaterialPropertyValues': ('', 'A')},
@@ -127,7 +148,13 @@ PROPERTIES = {
     'IMathPoint': {'ArrayData': ('', 'A')}, 'IMathTransform': {'ArrayData': ('', 'A')},
     'IDimension': {'SystemValue': ('', 'D'), 'FullName': ('', None)},
     'IFace2': {'Normal': ('', None), 'MaterialPropertyValues': ('', 'A')},
-    'IComponent2': {'Transform2': ('', 'O'), 'Visible': ('', 'I'), 'MaterialPropertyValues': ('', 'A')},
+    'IComponent2': {'Transform2': ('', 'O'), 'Visible': ('', 'I'), 'MaterialPropertyValues': ('', 'A'),
+                    'Name2': ('', None)},
+    # Round 6: IConfigurationManager.ActiveConfiguration, IConfiguration.Name, ISurface.CylinderParams
+    # (origin xyz, axis xyz, radius) are read-only uses.
+    'IConfigurationManager': {'ActiveConfiguration': ('', None)},
+    'IConfiguration': {'Name': ('', None)},
+    'ISurface': {'CylinderParams': ('', None)},
     'ISketchPoint': {'X': ('', 'D'), 'Y': ('', 'D')},
     'ICustomBendAllowance': {'Type': ('', 'I'), 'KFactor': ('', 'D')},
     'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D'), 'BendAllowanceType': ('', 'I'),
@@ -156,7 +183,7 @@ VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDo
     ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent'),
     ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner'),
     ('ISheetMetalFeatureData', 'ReleaseSelectionAccess'), ('IBaseFlangeFeatureData', 'Initialize'),
-    ('ISimpleFilletFeatureData2', 'SetRadius')}
+    ('ISimpleFilletFeatureData2', 'SetRadius'), ('IComponent2', 'SetVisibility')}
 
 
 def validate_call(interface, member, args, access='method'):
