@@ -319,16 +319,29 @@ def build(design, recipe, adsk, component=None):
                 if abs(position.x) < 1e-9 and abs(position.y) < 1e-9:
                     obj.geometricConstraints.addCoincident(point, obj.originPoint)
                     return
-                for coordinate, direction, aligned in (
-                        ('x', orient.HorizontalDimensionOrientation, 'addVerticalPoints'),
-                        ('y', orient.VerticalDimensionOrientation, 'addHorizontalPoints')):
-                    value = getattr(position, coordinate)
-                    if abs(value) < 1e-9:
-                        getattr(obj.geometricConstraints, aligned)(obj.originPoint, point)
-                    else:
-                        dim = obj.sketchDimensions.addDistanceDimension(obj.originPoint, point, direction,
-                                                                       core.Point3D.create(-4, -4, 0))
-                        dim.parameter.expression = str(abs(value)*10) + ' mm'
+                made = []
+                try:
+                    for coordinate, direction, aligned in (
+                            ('x', orient.HorizontalDimensionOrientation, 'addVerticalPoints'),
+                            ('y', orient.VerticalDimensionOrientation, 'addHorizontalPoints')):
+                        value = getattr(position, coordinate)
+                        if abs(value) < 1e-9:
+                            made.append(getattr(obj.geometricConstraints, aligned)(obj.originPoint, point))
+                        else:
+                            dim = obj.sketchDimensions.addDistanceDimension(obj.originPoint, point, direction,
+                                                                           core.Point3D.create(-4, -4, 0))
+                            made.append(dim)
+                            dim.parameter.expression = str(abs(value)*10) + ' mm'
+                except RuntimeError as error:
+                    # Measured on a real Fusion install (F35, four hole points on a face sketch): Fusion refuses
+                    # a second origin dimension for a point that shares a coordinate with an already dimensioned
+                    # point (VCS_SKETCH_OVER_CONSTRAINTS) though nothing else fixes it. Remove that point's
+                    # dimensions and fix the point at its exact position; the sketch is then fully constrained.
+                    if 'VCS_SKETCH_OVER_CONSTRAINTS' not in str(error):
+                        raise
+                    for item in made:
+                        item.deleteMe()
+                    point.isFixed = True
             for entity in spec['entities']:
                 if entity['type'] == 'rectangle':
                     corners = [sketch_point(v) for v in entity['corners']]

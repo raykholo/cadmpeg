@@ -130,12 +130,29 @@ class SketchPoint(NS):
         self.drivers = set()
 
 
+# Real Fusion (measured on F35) refuses some origin dimensions as over-constrained in a way no simple rule
+# reproduces; tests name the (x, y, axis) dimensions Fusion should refuse, in sketch units (cm).
+REFUSE_DIMENSIONS = set()
+
+
 class Dimension:
     def __init__(self, sketch, args, driving):
         self.sketch, self.args = sketch, args
         self.parameter = Parameter(sketch.log)
         self._driving = False
+        if driving and len(args) == 4:
+            b = args[1]; axis = {1:'x', 2:'y', 0:'aligned'}[args[2]]
+            if (round(b.geometry.x, 6), round(b.geometry.y, 6), axis) in REFUSE_DIMENSIONS:
+                raise RuntimeError('3 : VCS_SKETCH_OVER_CONSTRAINTS - Sketch geometry is over constrained')
         self.isDriving = driving
+        sketch.log.append(('dimension', len(args)))
+
+    def deleteMe(self):
+        if self._driving and len(self.args) == 4:
+            self.args[1].drivers.discard({1:'x', 2:'y', 0:'aligned'}[self.args[2]])
+        self._driving = False
+        self.sketch.log.append(('dimension_deleted',))
+        return True
 
     @property
     def isDriving(self):
@@ -325,7 +342,10 @@ class Sketch:
                 args[0].isFixed = args[1].isFixed
                 args[0].drivers.update(args[1].drivers)
             elif name in ('addHorizontalPoints','addVerticalPoints'):
-                args[1].drivers.add('y' if name=='addHorizontalPoints' else 'x')
+                axis = 'y' if name=='addHorizontalPoints' else 'x'
+                args[1].drivers.add(axis)
+                point = args[1]
+                return NS(deleteMe=lambda: point.drivers.discard(axis) or True)
             return True
         return call
 

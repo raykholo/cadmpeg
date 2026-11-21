@@ -186,3 +186,26 @@ class FusionRoundTwoTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FusionF35FixedPointTests(unittest.TestCase):
+    setUp = base.FusionTests.setUp
+    execute = base.FusionTests.execute
+
+    def test_point_whose_dimension_fusion_refuses_is_fixed_instead(self):
+        # Real Fusion (F35): with points at (+-10, +-10) on a face sketch it refused the x dimension of
+        # (-10, 10) and the y dimension of (10, -10) as over-constrained. The builder must remove that
+        # point's dimensions, fix the point, and still finish a fully constrained sketch.
+        mock_api = base.mock
+        refuse = {(-1.0, 1.0, 'x'), (1.0, -1.0, 'y')}
+        mock_api.REFUSE_DIMENSIONS.update(refuse)
+        self.addCleanup(mock_api.REFUSE_DIMENSIONS.difference_update, refuse)
+        points = [[-10,-10,10],[-10,10,10],[10,-10,10],[10,10,10]]
+        ops = BLOCK + [
+            {'type':'sketch','on_face':TOP,'dims':True,'entities':[{'type':'point','p':p} for p in points]},
+            {'type':'hole','at':points,'on_face':TOP,'hole_type':'simple','dia':5,'depth':6,'tip':'flat'}]
+        _,results,log,_,_ = self.execute({'recipes':[{'id':'T35','ops':ops}]})
+        self.assertEqual(results[0]['status'],'ok',results)
+        # (-10, 10) is refused on its first dimension (nothing to delete); (10, -10) loses its accepted x dimension.
+        self.assertEqual(sum(c==('dimension_deleted',) for c in log), 1)
+        self.assertIn(('hole_points',4), log)
