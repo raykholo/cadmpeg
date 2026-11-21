@@ -4,8 +4,10 @@ The executable front ends deliberately reject operations whose complete intent
 cannot be represented by this adapter. A rejected design is never partly saved.
 """
 import copy
+import datetime
 import json
 import math
+import sys
 
 # swUserPreferenceStringValue_e, documented in the public template-locations example.
 # https://help.solidworks.com/2011/english/api/sldworksapi/Get_Locations_and_Names_of_Document_Templates_Example_VB.htm
@@ -125,6 +127,51 @@ def _designs(spec):
     return result
 
 
+# The builder version is <date>.<n> (Ray, 2026-11-21). The date is the real build date, or the last
+# published date when that is later (2026.11.22.1 and .2 were published a day early on 2026-11-21, and
+# versions never go backwards). On the last published date the counter continues from it; on a later
+# date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
+# When a version is published, set LAST_PUBLISHED to it.
+BUILDER_VERSION = '2026.11.22.2'
+LAST_PUBLISHED = '2026.11.22.2'
+
+
+def _parse_version(version):
+    parts = version.split('.')
+    if len(parts) != 4 or not all(p.isdigit() for p in parts):
+        raise ValueError('builder version must be YYYY.MM.DD.N: ' + version)
+    return datetime.date(int(parts[0]), int(parts[1]), int(parts[2])), int(parts[3])
+
+
+def _today():
+    return datetime.datetime.now(datetime.timezone.utc).date()
+
+
+def next_version(last_published=None, today=None):
+    """date = max(today, last published date); counter = last + 1 on that same date, else 1."""
+    last_date, last_n = _parse_version(last_published or LAST_PUBLISHED)
+    date = max(today or _today(), last_date)
+    n = last_n + 1 if date == last_date else 1
+    return '%04d.%02d.%02d.%d' % (date.year, date.month, date.day, n)
+
+
+def check_version_date(version=None, today=None, last_published=None):
+    """Refuse a version dated after max(today UTC, last published date), or one behind the last published."""
+    version = version or BUILDER_VERSION
+    built, n = _parse_version(version)
+    last_date, last_n = _parse_version(last_published or LAST_PUBLISHED)
+    today = today or _today()
+    limit = max(today, last_date)
+    if built > limit:
+        raise ValueError('builder version %s is dated in the future (today is %s UTC, last published %s); next is %s'
+                         % (version, today.isoformat(), last_published or LAST_PUBLISHED,
+                            next_version(last_published, today)))
+    if (built, n) < (last_date, last_n):
+        raise ValueError('builder version %s goes backwards from the last published %s'
+                         % (version, last_published or LAST_PUBLISHED))
+    return built
+
+
 PY_RUNTIME = r'''
 import json
 import math
@@ -139,7 +186,7 @@ TOL = 1e-7  # contract's 1e-4 mm, in SolidWorks' metres
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
-BUILDER_VERSION = '2026.11.22.2'
+BUILDER_VERSION = '@@BUILDER_VERSION@@'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -2089,8 +2136,8 @@ if __name__ == '__main__':
 VB_RUNTIME = r'''Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.11.22.2 (sheet metal, expect.json checks, round 5).
-Private Const BUILDER_VERSION As String = "2026.11.22.2"
+' Fixture Builder version @@BUILDER_VERSION@@ (sheet metal, expect.json checks, round 5).
+Private Const BUILDER_VERSION As String = "@@BUILDER_VERSION@@"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
@@ -4041,7 +4088,8 @@ def emit(spec):
         from .solidworks_diagnostics import instrument_python, instrument_vba
     except ImportError:
         from solidworks_diagnostics import instrument_python, instrument_vba
-    python_runtime = instrument_python(PY_RUNTIME)
+    check_version_date()
+    python_runtime = instrument_python(PY_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION))
     exec(python_runtime, scope)
     reasons = []
     bodies = []
@@ -4060,7 +4108,7 @@ def emit(spec):
         reasons.append('        Case %d: Unsupported = %s' % (i, _vb(reason)))
         bodies.append('        Case %d: Build%d' % (i, i))
     ids = '\n'.join('        Case %d: DesignId = %s' % (i,_vb(d['id'])) for i,d in enumerate(designs))
-    vb = VB_RUNTIME.replace('DESIGN_COUNT', str(len(designs)))
+    vb = VB_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION).replace('DESIGN_COUNT', str(len(designs)))
     vb = vb.replace('SW_CONSTANT_DECLARATIONS', '\n'.join('Private Const %s As Long = %d' % pair for pair in SW_CONSTANTS.items()))
     vb += '\nPrivate Function DesignId(ByVal index As Long) As String\n    Select Case index\n' + ids + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Function Unsupported(ByVal index As Long) As String\n    Select Case index\n' + '\n'.join(reasons) + '\n    End Select\nEnd Function\n'
@@ -4110,3 +4158,7 @@ def emit(spec):
         raise ValueError('generated VBA uses reserved words as identifiers: ' + ', '.join(clashes))
     return {'builders/dist/solidworks/build_solidworks.py': py,
             'builders/dist/solidworks/FixtureBuilder.bas': vb}
+
+
+if __name__ == '__main__' and sys.argv[1:] == ['--next-version']:
+    print(next_version())
