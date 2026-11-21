@@ -22,24 +22,26 @@ def reason(design):
     for o in design['ops']:
         t = o['type']
         if t == 'assembly':
-            if o.get('suppressed') is not None:return 'Assembly suppression mapping is not implemented (Occurrence.Status is not a suppression setter)'
             c=o.get('constraint',{})
-            if c and c['type'] not in ('mate','flush','angle'):
+            if c and c['type'] not in ('mate','flush','angle','insert','tangent'):
                 return 'Assembly '+c['type']+' relationship mapping is not implemented; requires curved geometry references and Relations3d solver options'
             continue
         if t == 'sheetmetal':
-            if o['action'] not in ('base_flange','flange'):
+            if o['action'] not in ('base_flange','flange','corner_round','flat_pattern','hem'):
                 return 'Sheet-metal '+o['action']+' mapping is not implemented; native ordered API and saved-state validation required'
             a=o['app']
             if o['action']=='flange':
-                if len(a['edges'])!=1:return 'Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping'
+                if len(a['edges'])==2 and a.get('bend_relief')=='round' and a.get('bend_relief_width')=='default' and a.get('corner_relief')=='round' and a.get('corner_relief_size')==4 and a.get('corner_gap')==0.5:
+                    return 'Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults'
+                if len(a['edges']) not in (1,2):return 'Only one edge or the specified adjacent X/Y edge pair is implemented'
                 for k in ('height_datum','bend_position'):
-                    if a.get(k,'default')!='default':return 'Sheet-metal flange '+k+' alternative mapping is not implemented'
-                extra=set(a)-{'edges','height','angle','direction','height_datum','bend_position'}
+                    if a.get(k,'default') not in ('default','alternative_default_record_option'):return 'Unknown sheet-metal flange '+k+' choice'
+                if 'bend_transition' in a:return 'Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argument; COM BendTransition setter probe rejected the member (2026 CE)'
+                extra=set(a)-{'edges','height','angle','direction','height_datum','bend_position','bend_relief','bend_relief_width','bend_relief_depth','width_type','from_corner','offset','width','offset1','offset2','bend_radius','corner_relief','corner_relief_size','corner_gap'}
                 if extra:return 'Sheet-metal flange option mapping is not implemented: '+', '.join(sorted(extra))
             continue
         if t == 'app_specific':
-            if o['op'] not in ('mirror', 'work_plane'):
+            if o['op'] not in ('mirror', 'work_plane','appearance','model_state','view_representation','parameter'):
                 return 'Solid Edge mapping not implemented for '+o['op']+'; preserve requested '+('expression history' if o['op']=='parameter' else 'application semantics')
         elif t not in SUPPORTED_OPS:
             return 'Ordered operation not implemented: '+t
@@ -56,19 +58,13 @@ def reason(design):
             return 'A base Ordered extrusion requires a finite distance'
         if t=='hole' and not o.get('through_all') and 'depth' not in o:
             return 'Ordered hole to-face extent mapping is not implemented'
-        if t == 'extrude' and o.get('distance_expression'):
-            return 'Variable Table expression binding not implemented'
-    feature_types={o['name']:o['type'] for o in design['ops'] if 'name' in o}
-    for o in design['ops']:
-        if o['type']=='app_specific' and o['op']=='mirror':
-            kinds={feature_types.get(n) for n in o['params']['features']}
-            if len(kinds)>1:
-                return 'Mixed feature mirror needs a proven common installed interface array; Hole and Pattern arrays cannot be combined as Object()'
+        if t == 'extrude' and o.get('distance_expression') and not any(x['type']=='app_specific' and x['op']=='parameter' for x in design['ops']):
+            return 'Distance expression requires a declared native parameter'
     return ''
 
 
 def assembly_plan(design):
-    commands=[];occurrences={};grounds={};serial=[0]
+    commands=[];occurrences={};grounds={};joints=[];suppressed=set();serial=[0]
     def call(dest,receiver,member,*args,action='call'):
         commands.append([dest,receiver,member,list(args),action]);return '@'+dest
     def fresh(name):serial[0]+=1;return name+str(serial[0])
@@ -80,6 +76,11 @@ def assembly_plan(design):
         occurrence=occurrences[s['component']]
         model=call(fresh('componentmodel'),occurrence[1:]+'.OccurrenceDocument.Models','Item',1)
         entity=call(fresh('face'),'helpers','FaceAt',model,*[x/1000 for x in f['contains']],*v)
+        return call(fresh('reference'),'doc','CreateReference',occurrence,entity)
+    def edge(s):
+        e=s['edge'];occurrence=occurrences[s['component']]
+        model=call(fresh('componentmodel'),occurrence[1:]+'.OccurrenceDocument.Models','Item',1)
+        entity=call(fresh('edge'),'helpers','CurvedEdgeAt',model,*[x/1000 for x in e['through']],*e['tangent'])
         return call(fresh('reference'),'doc','CreateReference',occurrence,entity)
     for o in design['ops']:
         if 'insert' in o:
@@ -93,12 +94,46 @@ def assembly_plan(design):
             key=o['component']
             if 'grounded' in o:ground(key,o['grounded'])
             if 'visible' in o:call('',occurrences[key][1:],'Visible',o['visible'],action='set')
+            if 'suppressed' in o:
+                call('','helpers','SuppressOccurrence',occurrences[key],o['suppressed'])
+                if o['suppressed']:suppressed.add(key)
+                else:suppressed.discard(key)
+        elif o.get('type')=='app_specific' and o['op']=='appearance':
+            params=o['params']
+            call('', 'helpers','ApplyAppearance','@doc',occurrences[params['target']['component']],params['color'],'occurrence')
+        elif o.get('type')=='app_specific' and o['op'] in ('model_state','view_representation'):
+            params=o['params']
+            targets=[occurrences[n] for n in params.get('suppress',params.get('hide',[]))]
+            call('','helpers','AssemblyState','@doc',array('Occurrence',targets),params['name'],params['active'],o['op']=='model_state')
+            if o['op']=='model_state' and params['active']==params['name']:suppressed.update(params['suppress'])
         elif 'constraint' in o:
-            c=o['constraint'];a,b=face(c['a']),face(c['b'])
+            c=o['constraint']
+            if c['type']=='insert':
+                a,b=edge(c['a']),edge(c['b'])
+                axisfaces=[]
+                for original,normal in [(c['a'],'+X'),(c['b'],'-X')]:
+                    axisfaces.append(face({'component':original['component'],'face':{'contains':original['edge']['through'],'normal':normal}}))
+                axial=call(fresh('axial'),'doc.Relations3d','AddAxial',*axisfaces,False)
+                joints.append((axial,'axial',0.0,0.0,False))
+                selectors=[]
+                for original,normal in [(c['a'],'-Z'),(c['b'],'+Z')]:
+                    selectors.append({'component':original['component'],'face':{'contains':original['edge']['through'],'normal':normal}})
+                a,b=map(face,selectors)
+                relation=call(fresh('relation'),'doc.Relations3d','AddPlanar',a,b,False,array('Double',[x/1000 for x in c['a']['edge']['through']]),array('Double',[x/1000 for x in c['b']['edge']['through']]))
+                call('',relation[1:],'FixedOffset',True,action='set');call('',relation[1:],'Offset',c.get('offset',0)/1000,action='set');call('',relation[1:],'NormalsAligned',c['type']=='flush',action='set')
+                joints.append((relation,'planar',c.get('offset',0)/1000,0.0,False))
+                continue
+            a,b=face(c['a']),face(c['b'])
             if c['type'] in ('mate','flush'):
                 relation=call(fresh('relation'),'doc.Relations3d','AddPlanar',a,b,c['type']=='flush',array('Double',[x/1000 for x in c['a']['face']['contains']]),array('Double',[x/1000 for x in c['b']['face']['contains']]))
-                call('',relation[1:],'FixedOffset',True,action='set');call('',relation[1:],'Offset',c.get('offset',0)/1000,action='set')
-            else:call(fresh('relation'),'doc.Relations3d','AddAngular',a,b,False,False,a,b,math.radians(c['angle']),True,True,True)
+                call('',relation[1:],'FixedOffset',True,action='set');call('',relation[1:],'Offset',c.get('offset',0)/1000,action='set');call('',relation[1:],'NormalsAligned',c['type']=='flush',action='set')
+            elif c['type']=='tangent':
+                relation=call(fresh('relation'),'doc.Relations3d','AddTangent',a,b,array('Double',[x/1000 for x in c['a']['face']['contains']]),array('Double',[x/1000 for x in c['b']['face']['contains']]),0.0,c['solution']=='outside')
+            else:relation=call(fresh('relation'),'doc.Relations3d','AddAngular',a,b,False,False,occurrences[c['a']['component']],occurrences[c['b']['component']],math.radians(c['angle']),True,True,True)
+            joints.append((relation,{'mate':'planar','flush':'planar','angle':'angular','tangent':'tangent'}[c['type']],c.get('offset',0)/1000,math.radians(c.get('angle',0)),c['type']=='flush'))
+    for relation,kind,offset,angle,aligned in joints:
+        call('','helpers','CheckJoint',relation,kind,offset,angle,aligned)
+    call('','helpers','CheckAssembly','@doc',len(occurrences)-len(suppressed),len(grounds)+len(joints),len(joints))
     return commands
 
 
@@ -111,6 +146,13 @@ def plan(design):
     if reason(design):
         return []
     if design['ops'] and design['ops'][0]['type']=='assembly':return assembly_plan(design)
+    if any(o['type']=='app_specific' and o['op']=='parameter' for o in design['ops']):
+        parameter,sketch_op,extrude_op=design['ops']
+        entity=sketch_op['entities'][0]
+        if sketch_op['plane']!='XY' or entity['type']!='rect_center' or extrude_op['op']!='new' or extrude_op['direction']!='+':raise ValueError('Unsupported parametric plate semantics')
+        return [['model','helpers','ParametricPlate',['@doc',parameter['params']['name'],parameter['params']['value'],entity['h'],extrude_op['distance'],extrude_op['distance_expression']],'call'],
+                ['','helpers','CheckFeature',['@doc','@model',0.0,'add','parametric plate',True],'call']]
+
     commands, names, features = [], {}, {}
     profile_planes, profile_axes, profile_origins = {}, {}, {}
     serial = [0]
@@ -163,6 +205,7 @@ def plan(design):
         rp=plane(o.get('plane','XY'),o.get('on_face'))
         ps=call(fresh('ps'),'doc.ProfileSets','Add')
         p=call(fresh('profile'),ps[1:]+'.Profiles','Add',rp)
+        chain=[]
         for entity in o['entities']:
             kind=entity['type']; receiver=p[1:]
             if kind.startswith('rect_'):
@@ -191,20 +234,28 @@ def plan(design):
                     call(fresh('dimension'),receiver+'.Dimensions','AddCircularDiameter',e)
             elif kind=='line':
                 e=call(fresh('line'),receiver+'.Lines2d','AddBy2Points',*ptargs(p,entity['a'],entity['b']))
-                call('',receiver+'.Relations2d','AddFix',e)
+                if o.get('open'):chain.append((e,kind))
+                else:call('',receiver+'.Relations2d','AddFix',e)
                 if o.get('dims'):
                     call('',receiver+'.Dimensions','Constraint',False,action='set')
                     call(fresh('dimension'),receiver+'.Dimensions','AddLength',e)
             elif kind=='arc':
                 e=call(fresh('arc'),receiver+'.Arcs2d','AddByCenterStartEnd',*ptargs(p,entity['c'],entity['a'],entity['b']))
-                call('',receiver+'.Relations2d','AddFix',e)
+                if o.get('open'):chain.append((e,kind))
+                else:call('',receiver+'.Relations2d','AddFix',e)
                 if o.get('dims'):
                     call('',receiver+'.Dimensions','Constraint',False,action='set')
                     call(fresh('dimension'),receiver+'.Dimensions','AddCircularDiameter',e)
             elif kind=='point':
                 call(fresh('point'),receiver+('.Holes2d' if hole else '.Points2d'),'Add',*ptargs(p,entity.get('p',entity.get('at'))))
-        # Validate open paths for self intersection; closed solids require End(1).
-        call(fresh('validation'),p[1:],'End',8 if o.get('open') else 1,action='validate')
+        if chain:
+            for (previous,pkind),(current,ckind) in zip(chain,chain[1:]):
+                call('',p[1:]+'.Relations2d','AddKeypoint',previous,2 if pkind=='arc' else 1,current,1 if ckind=='arc' else 0)
+            # Fix the first primitive; keypoints keep a single ordered trace.
+            call('',p[1:]+'.Relations2d','AddFix',chain[0][0])
+        # Single-chain validation is essential: End(8) alone sweeps only the
+        # first disconnected segment on the installed 2026 kernel.
+        call(fresh('validation'),p[1:],'End',12 if o.get('open') else 1,action='validate')
         call('',p[1:],'Visible',False,action='set')
         profile_planes[p]=rp
         spec=o.get('plane','XY')
@@ -236,6 +287,20 @@ def plan(design):
                 for key,value in [('seSheetMetalGlobalMaterialThickness',a['thickness']/1000),('seSheetMetalGlobalBendRadius',a['bend_radius']/1000),('seSheetMetalGlobalNeutralFactor',a['k_factor'])]:
                     call('', 'doc','SetGlobalParameter',enum(key,'SheetMetalGlobalConstants'),value)
                 call('model','doc.Models','AddBaseTab',names[a.get('profile','last')],{'side':[profile_planes[names[a.get('profile','last')]],profile_axes[names[a.get('profile','last')]],2]})
+            elif o['action']=='hem':
+                before=helper('volume','BodyVolume','@doc')
+                gap=a.get('gap','default');length=a.get('length','default')
+                feature=helper('hem','MakeHem','@doc','@model',a['hem_type'],a['direction'],-1.0 if gap=='default' else gap/1000,-1.0 if length=='default' else length/1000,sheet_settings['thickness']/1000,sheet_settings['k_factor'])
+                call('','helpers','CheckFeature','@doc',feature,before,'add','hem',False)
+            elif o['action']=='flat_pattern':
+                call('','helpers','MakeFlatPattern','@doc','@model')
+            elif o['action']=='corner_round':
+                edges=[select({'edge':{'through':[c[0],c[1],sheet_settings['thickness']/2],'dir':'Z'}}) for c in a['corners']]
+                feature=call(fresh('round'),'model.Rounds','Add',len(edges),array('Edge',edges),array('Double',[a['r']/1000]*len(edges)))
+            elif len(a.get('edges',[]))==2:
+                before=helper('volume','BodyVolume','@doc')
+                feature=helper('corner','MultiFlange','@doc','@model',json.dumps(a,separators=(',',':')),sheet_settings['thickness']/1000,sheet_settings['bend_radius']/1000,sheet_settings['k_factor'])
+                call('','helpers','CheckFeature','@doc',feature,before,'add','multi-edge flange',False)
             else:
                 edge=select(a['edges'][0]);missing={'missing':True}
                 # Flange projection is relative to the selected sheet edge, not an
@@ -245,7 +310,14 @@ def plan(design):
                     raise ValueError('Unsupported flange direction '+a['direction'])
                 flange_side=enum('igLeft' if a['direction']=='+Z' else 'igRight')
                 helper('diagnostic','FlangeDiagnostic','@model',a['direction'],edge,flange_side,a['height']/1000,sheet_settings['bend_radius']/1000,sheet_settings['k_factor'],math.radians(a['angle']))
-                feature=call(fresh('flange'),'model.Flanges','Add',edge,flange_side,a['height']/1000,missing,sheet_settings['bend_radius']/1000,missing,missing,missing,missing,missing,sheet_settings['k_factor'],missing,math.radians(a['angle']),enum('igFlangeFullEdge'),enum('igNone'),0.0)
+                feature=call(fresh('flange'),'model.Flanges','Add',edge,flange_side,a['height']/1000,enum('igOutside') if a.get('bend_position','default')!='default' else missing,sheet_settings['bend_radius']/1000,enum('igLeft') if a.get('height_datum','default')!='default' else missing,missing,missing,missing,missing,sheet_settings['k_factor'],missing,math.radians(a['angle']),enum('igFlangeStartFromEndEdge' if a.get('width_type')=='width' else 'igFlangeFromBothEndsOfEdge' if a.get('width_type')=='offset' else 'igFlangeFullEdge'),enum('igNone'),0.0)
+                if a.get('width_type')=='width':
+                    call('','helpers','PartialFlange','@doc','@model',a['offset']/1000,a['width']/1000,-1.0)
+                elif a.get('width_type')=='offset':
+                    call('','helpers','PartialFlange','@doc','@model',a['offset1']/1000,-1.0,a['offset2']/1000)
+                if any(k in a for k in ('bend_relief','bend_relief_width','bend_relief_depth')):
+                    width=a.get('bend_relief_width','default');depth=a.get('bend_relief_depth','default')
+                    call('','helpers','FlangeRelief',feature,a.get('bend_relief','default'),-1.0 if width=='default' else width/1000,-1.0 if depth=='default' else depth/1000)
         elif t=='extrude':
             p=names[o.get('profile','last')]; side=3 if o.get('direction') in ('sym','symmetric','both') or o.get('symmetric') else 1 if o.get('direction')=='-' else 2
             rp=profile_planes[p]
@@ -313,8 +385,17 @@ def plan(design):
             params=o['params']
             if o['op']=='mirror':
                 fs=[features[n] for n in params['features']]
-                if len({k for _,k in fs})!=1:raise ValueError('mirror needs homogeneous feature array')
-                feature=call(fresh('mirror'),'model.MirrorCopies','Add',plane(params['plane']),len(fs),array(fs[0][1],[f for f,_ in fs]))
+                rp=plane(params['plane'])
+                kinds={k for _,k in fs}
+                # The installed mixed-feature VARIANT path accepts Object[];
+                # mirroring Pattern[] alone reports a failed/no-effect feature.
+                feature=call(fresh('mirror'),'model.MirrorCopies','Add',rp,len(fs),array(fs[0][1] if len(kinds)==1 else 'Object',[f for f,_ in fs]))
+            elif o['op']=='appearance':
+                target=params['target']
+                if target=='part':call('','helpers','ApplyAppearance','@doc','@model',params['color'],'model')
+                else:
+                    call('','helpers','ApplyAppearance','@doc','@model','red','model')
+                    call('','helpers','ApplyAppearance','@doc',select(target),params['color'],'face')
             elif o['op']=='work_plane':
                 spec=params.get('plane',params.get('base','XY'))
                 plane(dict(params,base=spec) if isinstance(spec,str) else dict(spec,**{k:v for k,v in params.items() if k!='plane'}))
@@ -384,7 +465,7 @@ def module_source(spec):
 
 def emit(spec):
     ds=designs(spec)
-    payload=json.dumps([{k:d[k] for k in ('id','scripted','why_not','progid','suffix')} for d in ds],separators=(',',':'))
+    payload=json.dumps([{k:d[k] for k in ('id','scripted','why_not','progid','suffix','expect')} for d in ds],separators=(',',':'))
     source=module_source(spec)
     diagnostic=_PS[:_PS.index('$designs =')].replace('__VB__',source)
     flange=diagnostic+'[SolidEdgeFixtureBuilder]::DiagnoseFlange($OutputFolder)\n'
@@ -423,7 +504,20 @@ Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
     Public RunFolder As String
-    Private stepName As String
+    Private currentRecipe As String
+    Private currentStep As String
+    Private Property stepName As String
+        Get
+            Return currentStep
+        End Get
+        Set(ByVal value As String)
+            currentStep=value
+            If RunFolder IsNot Nothing AndAlso Directory.Exists(RunFolder) Then
+                Dim serializer As New JavaScriptSerializer()
+                File.WriteAllText(Path.Combine(RunFolder,"progress.log"),serializer.Serialize(New Dictionary(Of String,Object) From {{"id",currentRecipe},{"step",value}}))
+            End If
+        End Set
+    End Property
     <System.Runtime.InteropServices.DllImport("oleaut32.dll", CharSet:=System.Runtime.InteropServices.CharSet.Unicode, PreserveSig:=False)>
     Private Sub LoadTypeLibEx(ByVal filename As String, ByVal kind As Integer, ByRef library As System.Runtime.InteropServices.ComTypes.ITypeLib)
     End Sub
@@ -1089,6 +1183,332 @@ Public Module SolidEdgeFixtureBuilder
         End Try
     End Function
 
+    Private jointRecords As New List(Of Object)()
+    Private Sub CheckJoint(ByVal relation As Object, ByVal kind As String, ByVal offset As Double, ByVal angle As Double, ByVal aligned As Boolean)
+        Dim status As Integer=CInt(relation.Status), detailed As Integer=CInt(relation.DetailedStatus)
+        Dim record As New Dictionary(Of String,Object) From {{"kind",kind},{"status",status},{"detailed_status",detailed}}
+        jointRecords.Add(record)
+        Dim misses As New List(Of String)()
+        CompareNumber(misses,"joint status",status,ApiConstant("Relation3dStatusConstants","igRelation3dStatusSolved"),0)
+        CompareNumber(misses,"joint detailed status",detailed,ApiConstant("Relation3dDetailedStatusConstants","igRelation3dDetailedStatusSolved"),0)
+        Dim topology1 As Boolean=False,topology2 As Boolean=False
+        Dim element1 As Object=relation.GetElement1(topology1),element2 As Object=relation.GetElement2(topology2)
+        record("references")=New Boolean(){element1 IsNot Nothing,element2 IsNot Nothing}
+        If element1 Is Nothing OrElse element2 Is Nothing OrElse relation.Occurrence1 Is Nothing OrElse relation.Occurrence2 Is Nothing Then misses.Add("joint must retain two occurrence geometry references")
+        If kind="planar" Then
+            record("offset_mm")=CDbl(relation.Offset)*1000
+            record("normals_aligned")=CBool(relation.NormalsAligned)
+            CompareNumber(misses,"joint offset mm",record("offset_mm"),offset*1000,LengthTolerance)
+            If CBool(record("normals_aligned"))<>aligned Then misses.Add("joint normal alignment: measured " & CStr(record("normals_aligned")) & ", expected " & CStr(aligned))
+        ElseIf kind="angular" Then
+            record("angle_deg")=CDbl(relation.Angle)*180/Math.PI
+            CompareNumber(misses,"joint angle deg",record("angle_deg"),angle*180/Math.PI,0.01)
+        End If
+        If misses.Count>0 Then
+            Dim ex As New Exception(String.Join("; ",misses.ToArray()))
+            ex.Data("ExpectationMismatch")=True
+            Throw ex
+        End If
+    End Sub
+    Private Sub CheckAssembly(ByVal doc As Object, ByVal components As Integer, ByVal relations As Integer, ByVal joints As Integer)
+        Dim misses As New List(Of String)()
+        CompareNumber(misses,"assembly components",doc.Occurrences.Count,components,0)
+        CompareNumber(misses,"assembly relationships",doc.Relations3d.Count,relations,0)
+        CompareNumber(misses,"assembly joints",jointRecords.Count,joints,0)
+        If misses.Count>0 Then
+            Dim ex As New Exception(String.Join("; ",misses.ToArray()))
+            ex.Data("ExpectationMismatch")=True
+            Throw ex
+        End If
+    End Sub
+
+    Private Function CurvedEdgeAt(ByVal model As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal tx As Double, ByVal ty As Double, ByVal tz As Double) As Object
+        Dim matches As New List(Of Object)()
+        Dim edges As Object=model.Body.Edges(ApiConstant("FeatureTopologyQueryTypeConstants","igQueryAll"))
+        For i As Integer=1 To CInt(edges.Count)
+            Dim edge As Object=edges.Item(i)
+            If Not CBool(edge.IsClosed) Then Continue For
+            Dim points() As Double={x,y,z}, guess(0), deviations(0), parameters(0), evaluated(2), tangent(2) As Double
+            Dim flags(0) As Integer
+            deviations(0)=0.0000001
+            edge.GetParamAtPoint(1,points,guess,deviations,parameters,flags)
+            edge.GetPointAtParam(1,parameters,evaluated)
+            edge.GetTangent(1,parameters,tangent)
+            Dim distance As Double=Math.Sqrt((evaluated(0)-x)^2+(evaluated(1)-y)^2+(evaluated(2)-z)^2)
+            Dim norm As Double=Math.Sqrt(tangent(0)^2+tangent(1)^2+tangent(2)^2)*Math.Sqrt(tx^2+ty^2+tz^2)
+            If flags(0)=0 AndAlso distance<0.0000001 AndAlso norm>0 AndAlso Math.Abs(tangent(0)*tx+tangent(1)*ty+tangent(2)*tz)/norm>0.999999 Then matches.Add(edge)
+        Next
+        Return Unique(matches,"closed curved edge")
+    End Function
+    Private Sub SuppressOccurrence(ByVal occurrence As Object, ByVal suppress As Boolean)
+        Dim variable As Object=If(CBool(occurrence.HasSuppressionVariable()),occurrence.GetSuppressionVariable(),occurrence.AddSuppressionVariable())
+        variable.Suppress=suppress
+        If CBool(variable.Suppress)<>suppress Then Throw New Exception("Occurrence suppression did not persist")
+    End Sub
+    Private Sub AssemblyState(ByVal doc As Object, ByVal occurrences As Array, ByVal name As String, ByVal active As String, ByVal modelState As Boolean)
+        BlankProperties(doc)
+        doc.Save()
+        If modelState Then
+            stepName="CreateFamilyFile"
+            doc.CreateFamilyFile("master",name,False)
+            Dim members As Object=doc.AssemblyFamilyMembers
+            stepName="Family.ActivateMember/second"
+            members.ActivateMember(name)
+            For Each occurrence As Object In occurrences
+                stepName="Family.ExcludeObject"
+                members.Item(name).ExcludeObject(occurrence)
+            Next
+            stepName="Family.ActivateMember/final"
+            members.ActivateMember(active)
+            If CStr(members.ActiveMember)<>active Then Throw New Exception("Assembly member activation did not persist")
+        Else
+            stepName="Configurations.Add/Default"
+            doc.Configurations.Add("Default")
+            For Each occurrence As Object In occurrences
+                occurrence.Visible=False
+            Next
+            stepName="Configurations.Add/View1"
+            doc.Configurations.Add(name)
+            stepName="Configurations.Apply"
+            doc.Configurations.Apply(active)
+            stepName="Configurations.Save"
+            doc.Configurations.Save()
+            For Each occurrence As Object In occurrences
+                If CBool(occurrence.Visible)<>(active="Default") Then Throw New Exception("View representation visibility did not persist")
+            Next
+        End If
+    End Sub
+
+    Private Function MultiFlange(ByVal doc As Object, ByVal model As Object, ByVal payload As String, ByVal thickness As Double, ByVal radius As Double, ByVal neutral As Double) As Object
+        Dim serializer As New JavaScriptSerializer(),settings As Object=serializer.DeserializeObject(payload)
+        Dim originalLow(2),originalHigh(2) As Double:model.Body.GetExactRange(originalLow,originalHigh)
+        If settings.ContainsKey("bend_radius") Then radius=CDbl(settings("bend_radius"))/1000
+        For Each selector As Object In settings("edges")
+            stepName="multi-edge Flanges.Add"
+            Dim geometry As Object=selector("edge"),point As Object=geometry("through")
+            Dim edge As Object=EdgeAt(model,CDbl(point(0))/1000,CDbl(point(1))/1000,CDbl(point(2))/1000,"XYZ".IndexOf(CStr(geometry("dir"))))
+            Dim before As Double=BodyVolume(doc),m As Object=System.Reflection.Missing.Value
+            Dim feature As Object=InvokeFlange(model.Flanges,New Object(){edge,If(CStr(settings("direction"))="+Z",1,2),CDbl(settings("height"))/1000,m,radius,m,m,m,m,m,neutral,m,CDbl(settings("angle"))*Math.PI/180,134,44,0.0})
+            If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Multi-edge flange Status=" & feature.Status)
+            CheckFeature(doc,feature,before,"add","multi flange edge",False)
+            Dim x1,y1,z1,x2,y2,z2 As Double
+            feature.Range(x1,y1,z1,x2,y2,z2)
+            If CStr(settings("direction"))="+Z" AndAlso (z2<=originalHigh(2)+0.0000001 OrElse z1<originalLow(2)-0.0000001) Then Throw New Exception("Multi-edge flange direction differs from +Z")
+            Dim relief As String=If(settings.ContainsKey("bend_relief"),CStr(settings("bend_relief")),"default")
+            Dim width As Double=-1
+            If settings.ContainsKey("bend_relief_width") AndAlso Not TypeOf settings("bend_relief_width") Is String Then width=CDbl(settings("bend_relief_width"))/1000
+            If relief<>"default" OrElse width>=0 Then FlangeRelief(feature,relief,width,-1)
+        Next
+        stepName="CloseCorners.Add/base thickness edge"
+        Dim input As Object=EdgeAt(model,originalHigh(0)-radius-thickness,originalHigh(1)-radius-thickness,(originalLow(2)+originalHigh(2))/2,2)
+        Dim treatment As Integer
+        Select Case CStr(settings("corner_relief"))
+        Case "round":treatment=5
+        Case "square":treatment=8
+        Case "tear":treatment=4
+        Case Else:Throw New Exception("Unknown corner relief shape")
+        End Select
+        Dim size As Double=CDbl(settings("corner_relief_size"))/1000,gap As Double=CDbl(settings("corner_gap"))/1000
+        Dim previous As Double=BodyVolume(doc)
+        Dim corner As Object=ApiType("CloseCorners").GetMethod("Add").Invoke(model.CloseCorners,New Object(){input,1,treatment,size,gap,0.5,0.0,size,Math.PI/4})
+        If CInt(corner.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Corner relief Status=" & corner.Status)
+        CheckFeature(doc,corner,previous,"change","corner relief",False)
+        If CInt(corner.TreatmentType)<>treatment OrElse Math.Abs(CDbl(corner.CornerGap)-gap)>0.000000001 Then Throw New Exception("Corner relief type/gap differs from recipe")
+        If treatment=5 AndAlso Math.Abs(CDbl(corner.TreatmentDiameter)-size)>0.000000001 Then Throw New Exception("Corner relief diameter differs from recipe")
+        If treatment=8 AndAlso Math.Abs(CDbl(corner.SquareSize)-size)>0.000000001 Then Throw New Exception("Square corner relief size differs from recipe")
+        Return corner
+    End Function
+
+    Private Function MakeHem(ByVal doc As Object, ByVal model As Object, ByVal kind As String, ByVal direction As String, ByVal gap As Double, ByVal length As Double, ByVal thickness As Double, ByVal neutral As Double) As Object
+        stepName="Hems.Add"
+        Dim low(2),high(2) As Double:model.Body.GetExactRange(low,high)
+        Dim y As Double=If(direction="-Y",high(1)-thickness,high(1))
+        Dim edge As Object=EdgeAt(model,(low(0)+high(0))/2,y,high(2),0)
+        Dim radius As Double,straight As Double,hemType As Integer
+        Select Case kind
+        Case "single"
+            hemType=2:radius=gap/2
+            straight=length-radius-thickness
+        Case "double"
+            hemType=3:radius=thickness/2:straight=4*thickness
+        Case "teardrop"
+            hemType=6:radius=1.5*thickness:straight=4*thickness
+        Case "rolled"
+            hemType=4:radius=1.5*thickness:straight=4*thickness
+        Case Else
+            Throw New Exception("Unknown hem type " & kind)
+        End Select
+        If radius<=0 OrElse straight<=0 Then Throw New Exception("Invalid hem radius or straight length")
+        Dim method As System.Reflection.MethodInfo=ApiType("Hems").GetMethod("Add")
+        Dim args As Object()={edge,hemType,radius,straight,9,11,14,thickness/2,4*thickness,1.5*Math.PI,0.0,thickness,thickness,neutral}
+        Dim feature As Object=method.Invoke(model.Hems,BindFlangeArguments(method,args))
+        If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Hem feature Status=" & feature.Status & "; type=" & hemType & ", radius=" & radius & ", straight=" & straight)
+        Dim afterLow(2),afterHigh(2) As Double:model.Body.GetExactRange(afterLow,afterHigh)
+        If direction="-Y" AndAlso afterHigh(1)>high(1)+0.0000001 Then Throw New Exception("Hem grew in +Y; expected -Y")
+        If direction="+Y" AndAlso afterHigh(1)<=high(1)+0.0000001 Then Throw New Exception("Hem did not grow in +Y")
+        Return feature
+    End Function
+
+    Private Sub SetFlangeVariable(ByVal doc As Object, ByVal suffix As String, ByVal value As Double)
+        Dim variables As Object=doc.Variables.Query("*"),matches As New List(Of Object)()
+        For i As Integer=1 To CInt(variables.Count)
+            Dim variable As Object=variables.Item(i)
+            If CStr(doc.Variables.GetName(variable)).EndsWith(suffix,StringComparison.OrdinalIgnoreCase) Then matches.Add(variable)
+        Next
+        If matches.Count<>1 Then Throw New Exception("Flange parameter " & suffix & " expected one match; measured " & matches.Count)
+        Dim selected As Object=matches(0)
+        selected.Value=value
+        If Math.Abs(CDbl(selected.Value)-value)>0.000000001 Then Throw New Exception("Flange parameter " & suffix & " did not retain " & value)
+    End Sub
+    Private Function UpperFlangeBounds(ByVal model As Object) As Double()
+        Dim bodyLow(2),bodyHigh(2) As Double
+        model.Body.GetExactRange(bodyLow,bodyHigh)
+        Dim matches As New List(Of Double())(),faces As Object=model.Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants","igQueryAll"))
+        For i As Integer=1 To CInt(faces.Count)
+            Dim low(2),high(2) As Double
+            faces.Item(i).GetRange(low,high)
+            If Math.Abs(low(1)-bodyHigh(1))<0.0000001 AndAlso Math.Abs(high(1)-bodyHigh(1))<0.0000001 AndAlso high(2)>0.01 AndAlso high(0)-low(0)>0.0000001 Then matches.Add(New Double(){low(0),high(0)})
+        Next
+        If matches.Count<>1 Then Throw New Exception("Partial flange outer face expected one match; measured " & matches.Count)
+        Return matches(0)
+    End Function
+    Private Sub PartialFlange(ByVal doc As Object, ByVal model As Object, ByVal firstOffset As Double, ByVal width As Double, ByVal secondOffset As Double)
+        stepName="partial flange dimensions"
+        Dim low(2),high(2) As Double:model.Body.GetExactRange(low,high)
+        Dim span As Double=high(0)-low(0)
+        If width>=0 Then SetFlangeVariable(doc,"_FlangeWidth",width)
+        SetFlangeVariable(doc,"_FlangeOffset1",firstOffset)
+        If secondOffset>=0 Then SetFlangeVariable(doc,"_FlangeOffset2",secondOffset)
+        Dim wantedHigh As Double=If(width>=0,firstOffset+width,span-secondOffset)
+        Dim actual() As Double=UpperFlangeBounds(model)
+        If Math.Abs(actual(0)-(low(0)+firstOffset))>0.0000001 OrElse Math.Abs(actual(1)-(low(0)+wantedHigh))>0.0000001 Then
+            ' The kernel may reference the opposite end of the selected edge.
+            SetFlangeVariable(doc,"_FlangeOffset1",If(width>=0,span-firstOffset-width,secondOffset))
+            If width<0 Then SetFlangeVariable(doc,"_FlangeOffset2",firstOffset)
+            actual=UpperFlangeBounds(model)
+        End If
+        If Math.Abs(actual(0)-(low(0)+firstOffset))>0.0000001 OrElse Math.Abs(actual(1)-(low(0)+wantedHigh))>0.0000001 Then Throw New Exception("Partial flange X bounds: measured " & actual(0)*1000 & "," & actual(1)*1000 & "; expected " & (low(0)+firstOffset)*1000 & "," & (low(0)+wantedHigh)*1000 & " mm")
+        If CInt(model.Flanges.Item(model.Flanges.Count).Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Partial flange edit left an unhealthy feature")
+    End Sub
+    Private Sub MakeFlatPattern(ByVal doc As Object, ByVal model As Object)
+        stepName="FlatPatternModels.Add"
+        Dim flat As Object=doc.FlatPatternModels.Add(model)
+        Dim edge As Object=EdgeAt(model,0.05,0,0,0)
+        Dim face As Object=FaceAt(model,0.05,0.03,0.002,0,0,1)
+        Dim method As System.Reflection.MethodInfo=ApiType("FlatPatterns").GetMethod("Add")
+        stepName="FlatPatterns.Add"
+        Dim feature As Object=method.Invoke(flat.FlatPatterns,New Object(){edge,face,edge.StartVertex,0})
+        If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Flat pattern feature Status=" & feature.Status)
+        Dim low(2),high(2) As Double
+        flat.Body.GetExactRange(low,high)
+        If (high(0)-low(0))*(high(1)-low(1))*(high(2)-low(2))<=0 Then Throw New Exception("Flat pattern has no solid bounds")
+        model.MakeActive()
+        If Not CBool(model.IsModelActive) Then Throw New Exception("Folded model did not reactivate")
+    End Sub
+
+    Private Function ParametricPlate(ByVal doc As Object, ByVal name As String, ByVal width As Double, ByVal height As Double, ByVal distance As Double, ByVal expression As String) As Object
+        stepName="Variables.Add/plate_w"
+        Dim variable As Object=doc.Variables.Add(name,width.ToString("R",Globalization.CultureInfo.InvariantCulture) & " mm",1)
+        Dim profile As Object=doc.ProfileSets.Add().Profiles.Add(BasePlane(doc,"XY"))
+        Dim points As Double(,)={{-width/2000,-height/2000},{width/2000,-height/2000},{width/2000,height/2000},{-width/2000,height/2000}}
+        Dim lines(3) As Object
+        For i As Integer=0 To 3
+            Dim j As Integer=(i+1) Mod 4
+            lines(i)=profile.Lines2d.AddBy2Points(Coordinate(profile,points(i,0),points(i,1),0,0),Coordinate(profile,points(i,0),points(i,1),0,1),Coordinate(profile,points(j,0),points(j,1),0,0),Coordinate(profile,points(j,0),points(j,1),0,1))
+        Next
+        For i As Integer=0 To 3
+            profile.Relations2d.AddKeypoint(lines(i),1,lines((i+1) Mod 4),0)
+        Next
+        profile.Relations2d.AddFix(lines(3))
+        profile.Relations2d.AddHorizontal(lines(0))
+        profile.Relations2d.AddVertical(lines(1))
+        profile.Relations2d.AddHorizontal(lines(2))
+        profile.Dimensions.Constraint=True
+        stepName="width dimension formula"
+        Dim dimension As Object=profile.Dimensions.AddLength(lines(0))
+        dimension.Value=width/1000
+        dimension.Formula=name
+        If CInt(profile.End(1))<>0 Then Throw New Exception("Parametric rectangle invalid")
+        Dim profiles As Array=TypedArray("Profile",New Object(){profile})
+        Dim model As Object=doc.Models.AddFiniteExtrudedProtrusion(1,profiles,PlaneSide(profile.Plane,2,2),distance/1000)
+        stepName="depth variable query"
+        Dim variables As Object=doc.Variables.Query("*")
+        Dim bound As Integer=0
+        For i As Integer=1 To CInt(variables.Count)
+            Dim candidate As Object=variables.Item(i)
+            Try
+                Dim variableName As String=CStr(doc.Variables.GetName(candidate))
+                If variableName<>name AndAlso Math.Abs(CDbl(candidate.Value)-distance/1000)<0.000000001 Then
+                    candidate.Formula=expression
+                    If CStr(candidate.Formula).Replace(" ","").ToLowerInvariant()<>expression.Replace(" ","").ToLowerInvariant() Then Throw New Exception("Depth formula did not persist")
+                    bound+=1
+                End If
+            Catch ex As System.MissingMemberException
+                ' Query can include non-numeric table rows; those cannot be depth dimensions.
+            End Try
+        Next
+        If bound<>1 Then Throw New Exception("Depth expression expected one dimension; bound " & bound)
+        If Math.Abs(CDbl(variable.Value)-width/1000)>0.000000001 OrElse CStr(dimension.Formula).ToLowerInvariant()<>name.ToLowerInvariant() Then Throw New Exception("Native width parameter binding differs from recipe")
+        Return model
+    End Function
+
+    Private Sub FlangeRelief(ByVal feature As Object, ByVal relief As String, ByVal width As Double, ByVal depth As Double)
+        If relief<>"default" Then
+            Dim value As Integer=ApiConstant("FlangeFeatureConstants",If(relief="round","seFlangeBendReliefRound","seFlangeBendReliefSquare"))
+            stepName="FlangeRelief/Type"
+            feature.BendReliefType=value
+            If CInt(feature.BendReliefType)<>value Then Throw New Exception("Flange relief type did not persist")
+        End If
+        If width>=0 Then
+            stepName="FlangeRelief/UseGlobalWidth"
+            feature.UseGlobalBendReliefWidth=False
+            stepName="FlangeRelief/Width"
+            feature.BendReliefWidth=width
+            If Math.Abs(CDbl(feature.BendReliefWidth)-width)>0.00000001 Then Throw New Exception("Flange relief width did not persist")
+        End If
+        If depth>=0 Then
+            feature.UseGlobalBendReliefDepth=False
+            stepName="FlangeRelief/Depth"
+            feature.BendReliefDepth=depth
+            If Math.Abs(CDbl(feature.BendReliefDepth)-depth)>0.00000001 Then Throw New Exception("Flange relief depth did not persist")
+        End If
+        If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Flange relief edit left unhealthy feature Status=" & feature.Status)
+    End Sub
+
+    Private Sub ApplyAppearance(ByVal doc As Object, ByVal target As Object, ByVal color As String, ByVal kind As String)
+        stepName="FaceStyles.Add"
+        Dim parent As String = ""
+        Dim style As Object=Nothing
+        Try
+            style=doc.FaceStyles.Item("FixtureBuilderSE_" & color)
+        Catch ex As Exception
+            style=doc.FaceStyles.Add("FixtureBuilderSE_" & color,parent)
+        End Try
+        Dim red As Single = If(color = "red", CSng(1), CSng(0)), blue As Single = If(color = "blue", CSng(1), CSng(0))
+        Dim green As Single = If(color = "green", CSng(1), CSng(0))
+        stepName="FaceStyle.SetDiffuse"
+        style.SetDiffuse(red, green, blue)
+        stepName="ApplyAppearance/" & kind
+        If kind = "model" Then
+            ApiType("Body").GetProperty("Style").SetValue(target.Body, style, Nothing)
+        ElseIf kind = "occurrence" Then
+            ApiType("Occurrence").GetProperty("FaceStyle").SetValue(target, style, Nothing)
+        Else
+            ApiType("Face").GetProperty("Style").SetValue(target, style, Nothing)
+        End If
+        Dim assigned As Object
+        If kind="model" Then
+            assigned=ApiType("Body").GetProperty("Style").GetValue(target.Body,Nothing)
+        ElseIf kind="occurrence" Then
+            assigned=ApiType("Occurrence").GetProperty("FaceStyle").GetValue(target,Nothing)
+        Else
+            assigned=ApiType("Face").GetProperty("Style").GetValue(target,Nothing)
+        End If
+        Dim r, g, b As Single
+        assigned.GetDiffuse(r,g,b)
+        If Math.Abs(r-red) > 0.00001 OrElse Math.Abs(g-green) > 0.00001 OrElse Math.Abs(b-blue) > 0.00001 Then Throw New Exception("Appearance did not retain requested RGB")
+    End Sub
+
     Private Function Dependency(ByVal id As String) As String
         Try
         Dim filename As String = Path.Combine(RunFolder, id & ".par")
@@ -1151,12 +1571,130 @@ Public Module SolidEdgeFixtureBuilder
         Next
     End Sub
 
+    ' Same acceptance tolerances as generated/freecad/gen.py; never adapted to results.
+    Private Const LengthTolerance As Double = 0.01
+    Private Const VolumeTolerance As Double = 0.0001
+    Private Function MeasurePart(ByVal doc As Object) As Dictionary(Of String, Object)
+        Dim low() As Double = {Double.PositiveInfinity, Double.PositiveInfinity, Double.PositiveInfinity}
+        Dim high() As Double = {Double.NegativeInfinity, Double.NegativeInfinity, Double.NegativeInfinity}
+        Dim volume As Double = 0, bodies As Integer = 0, faces As Integer = 0, edges As Integer = 0
+        Dim vertices As New SortedSet(Of String)()
+        For i As Integer = 1 To CInt(doc.Models.Count)
+            Dim body As Object = doc.Models.Item(i).Body
+            Dim a(2), b(2) As Double
+            body.GetExactRange(a, b)
+            volume += CDbl(body.Volume) * 1000000000.0
+            bodies += 1
+            faces += CInt(body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count)
+            edges += CInt(body.Edges(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count)
+            For j As Integer=1 To CInt(body.Vertices.Count)
+                Dim point(2) As Double
+                body.Vertices.Item(j).GetPointData(point)
+                vertices.Add(String.Join(",",Array.ConvertAll(point,Function(v) Math.Round(v*1000,6).ToString("F6",Globalization.CultureInfo.InvariantCulture))))
+            Next
+            For k As Integer = 0 To 2
+                low(k) = Math.Min(low(k), a(k) * 1000.0)
+                high(k) = Math.Max(high(k), b(k) * 1000.0)
+            Next
+        Next
+        If bodies = 0 OrElse Double.IsNaN(volume) OrElse Double.IsInfinity(volume) OrElse volume <= 0 Then Throw New Exception("Invalid measured solid volume")
+        For k As Integer = 0 To 2
+            If Double.IsNaN(low(k)) OrElse Double.IsInfinity(low(k)) OrElse Double.IsNaN(high(k)) OrElse Double.IsInfinity(high(k)) OrElse low(k) > high(k) Then Throw New Exception("Invalid measured bounds")
+        Next
+        Dim fingerprint As String
+        Using hash As System.Security.Cryptography.SHA256=System.Security.Cryptography.SHA256.Create()
+            fingerprint=Convert.ToBase64String(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(String.Join(";",vertices))))
+        End Using
+        Return New Dictionary(Of String, Object) From {{"vertex_fingerprint",fingerprint},{"volume", volume}, {"bbox", New Object() {low, high}}, {"size", New Double() {high(0)-low(0), high(1)-low(1), high(2)-low(2)}}, {"bodies", bodies}, {"faces", faces}, {"edges", edges}}
+    End Function
+    Private acceptedMeasurements As New Dictionary(Of String,Dictionary(Of String,Object))()
+    Private Sub MeasureSheet(ByVal doc As Object, ByVal measured As Dictionary(Of String,Object))
+        Dim settings As New Dictionary(Of String,Object)()
+        For Each entry As String() In New String()(){New String(){"thickness","seSheetMetalGlobalMaterialThickness"},New String(){"bend_radius","seSheetMetalGlobalBendRadius"},New String(){"k_factor","seSheetMetalGlobalNeutralFactor"}}
+            Dim value As Object=Nothing
+            doc.GetGlobalParameter(ApiConstant("SheetMetalGlobalConstants",entry(1)),value)
+            settings(entry(0))=CDbl(value)*If(entry(0)="k_factor",1,1000)
+        Next
+        measured("solidworks_sheet")=settings
+        If CInt(doc.FlatPatternModels.Count)>0 Then
+            Dim low(2),high(2) As Double
+            doc.FlatPatternModels.Item(1).Body.GetExactRange(low,high)
+            Dim sizes() As Double={(high(0)-low(0))*1000,(high(1)-low(1))*1000,(high(2)-low(2))*1000}
+            Array.Sort(sizes)
+            measured("flat")=New Double(){sizes(2),sizes(1)}
+        End If
+    End Sub
+    Private Sub CompareTwin(ByVal id As String, ByVal measured As Dictionary(Of String,Object), ByVal expected As Object, ByVal misses As List(Of String))
+        Dim baseId As String=Nothing
+        If expected.ContainsKey("differs_from") Then baseId=id.Substring(0,id.Length-1) & CStr(expected("differs_from"))
+        If expected.ContainsKey("manual") AndAlso (id="P05d" OrElse id="P05f") Then baseId=If(id="P05d","P05c","P05e")
+        If baseId Is Nothing Then Return
+        If Not acceptedMeasurements.ContainsKey(baseId) Then
+            misses.Add("differs_from: measured missing successful " & baseId & ", expected own base measurement")
+            Return
+        End If
+        Dim previous As Dictionary(Of String,Object)=acceptedMeasurements(baseId)
+        Dim same As Boolean=CDbl(previous("faces"))=CDbl(measured("faces")) AndAlso Math.Abs(CDbl(previous("volume"))-CDbl(measured("volume")))<=Math.Abs(CDbl(previous("volume")))*VolumeTolerance
+        For i As Integer=0 To 1
+            For k As Integer=0 To 2
+                If Math.Abs(CDbl(previous("bbox")(i)(k))-CDbl(measured("bbox")(i)(k)))>LengthTolerance Then same=False
+            Next
+        Next
+        If CStr(previous("vertex_fingerprint"))<>CStr(measured("vertex_fingerprint")) Then same=False
+        If same Then misses.Add("differs_from " & baseId & ": measured identical volume=" & measured("volume") & ", faces=" & measured("faces") & " and bounds/vertices; expected changed geometry")
+    End Sub
+
+    Private Sub CompareNumber(ByVal misses As List(Of String), ByVal label As String, ByVal actual As Object, ByVal expected As Object, ByVal tolerance As Double)
+        If expected Is Nothing Then Return
+        Dim a As Double = CDbl(actual), b As Double = CDbl(expected)
+        If Double.IsNaN(a) OrElse Double.IsInfinity(a) OrElse Math.Abs(a-b) > tolerance Then misses.Add(label & ": measured " & a.ToString("R", Globalization.CultureInfo.InvariantCulture) & ", expected " & b.ToString("R", Globalization.CultureInfo.InvariantCulture))
+    End Sub
+    Private Function CompareExpected(ByVal measured As Dictionary(Of String, Object), ByVal expected As Object) As List(Of String)
+        Dim misses As New List(Of String)()
+        If expected.ContainsKey("volume") AndAlso expected("volume") IsNot Nothing Then CompareNumber(misses, "volume", measured("volume"), expected("volume"), Math.Abs(CDbl(expected("volume"))) * VolumeTolerance)
+        If expected.ContainsKey("bbox") AndAlso expected("bbox") IsNot Nothing Then
+            For i As Integer = 0 To 1
+                For k As Integer = 0 To 2
+                    CompareNumber(misses, "bbox[" & i & "][" & k & "]", measured("bbox")(i)(k), expected("bbox")(i)(k), LengthTolerance)
+                Next
+            Next
+        End If
+        If expected.ContainsKey("size") AndAlso expected("size") IsNot Nothing Then
+            For k As Integer = 0 To 2
+                CompareNumber(misses, "size[" & k & "]", measured("size")(k), expected("size")(k), LengthTolerance)
+            Next
+        End If
+        For Each key As String In New String() {"bodies", "faces", "edges"}
+            If expected.ContainsKey(key) Then CompareNumber(misses, key, measured(key), expected(key), 0)
+        Next
+        If expected.ContainsKey("solidworks_sheet") Then
+            If Not measured.ContainsKey("solidworks_sheet") Then
+                misses.Add("sheet settings: measured missing, expected native sheet settings")
+            Else
+                For Each key As String In New String(){"thickness","bend_radius","k_factor"}
+                    If expected("solidworks_sheet").ContainsKey(key) Then CompareNumber(misses,"sheet." & key,measured("solidworks_sheet")(key),expected("solidworks_sheet")(key),If(key="k_factor",0.00000001,LengthTolerance))
+                Next
+            End If
+        End If
+        If expected.ContainsKey("flat") AndAlso expected("flat") IsNot Nothing Then
+            If Not measured.ContainsKey("flat") Then
+                misses.Add("flat: measured missing, expected flat dimensions")
+            Else
+                For k As Integer=0 To 1
+                    CompareNumber(misses,"flat[" & k & "]",measured("flat")(k),expected("flat")(k),LengthTolerance)
+                Next
+            End If
+        End If
+        Return misses
+    End Function
+
     Public Sub Run(ByVal output As String, ByVal payload As String)
         Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
         Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
         Dim serializer As New JavaScriptSerializer()
         serializer.MaxJsonLength = Integer.MaxValue
         Dim rows As New List(Of Object)()
+        acceptedMeasurements.Clear()
         Try
             app.DisplayAlerts = False
             Dim version As String = CStr(app.Version)
@@ -1170,6 +1708,7 @@ Public Module SolidEdgeFixtureBuilder
             Directory.CreateDirectory(RunFolder)
             For Each design As Object In CType(serializer.DeserializeObject(payload), Object())
                 Dim id As String = CStr(design("id"))
+                currentRecipe=id
                 Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
                 Dim nativeSuffix As String = CStr(design("suffix"))
                 Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
@@ -1182,7 +1721,26 @@ Public Module SolidEdgeFixtureBuilder
                         If CStr(design("suffix")) <> ".asm" Then doc.ModelingMode = 2
                         stepName = "runtime interop"
                         InitializeInterop(app)
+                        If nativeSuffix=".asm" Then
+                            stepName="privacy/initial assembly save"
+                            BlankProperties(doc)
+                            doc.SaveAs(Path.Combine(RunFolder,id & nativeSuffix))
+                        End If
                         BuildDesign(doc, id)
+                        If nativeSuffix=".asm" Then row("measured")=New Dictionary(Of String,Object) From {{"components",CInt(doc.Occurrences.Count)},{"relationships",CInt(doc.Relations3d.Count)},{"joints",jointRecords.ToArray()}}
+                        stepName = "measure/expect"
+                        If nativeSuffix <> ".asm" Then
+                            Dim measured As Dictionary(Of String, Object) = MeasurePart(doc)
+                            If nativeSuffix=".psm" Then MeasureSheet(doc,measured)
+                            row("measured") = measured
+                            Dim misses As List(Of String) = CompareExpected(measured, design("expect"))
+                            CompareTwin(id,measured,design("expect"),misses)
+                            row("mismatches") = misses
+                            If misses.Count > 0 Then
+                                row("status") = "fail"
+                                Throw New Exception(String.Join("; ", misses.ToArray()))
+                            End If
+                        End If
                         stepName = "privacy/native"
                         BlankProperties(doc)
                         stepName = "SaveAs/native"
@@ -1198,6 +1756,7 @@ Public Module SolidEdgeFixtureBuilder
                         row("status") = "ok"
                         row("error") = ""
                         row("files") = New String() {id & nativeSuffix, id & ".step"}
+                        If nativeSuffix<>".asm" Then acceptedMeasurements(id)=CType(row("measured"),Dictionary(Of String,Object))
                     End If
                 Catch ex As Exception
                     LogDispatchFailure(ex, stepName)
@@ -1205,7 +1764,8 @@ Public Module SolidEdgeFixtureBuilder
                     If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
                     Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex)
                     File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
-                    row("status") = "failed"
+                    If CStr(row("status")) <> "fail" Then row("status") = If(ex.Data.Contains("ExpectationMismatch"),"fail","failed")
+                    If nativeSuffix=".asm" Then row("joints")=jointRecords.ToArray()
                     row("error") = errorText
                 Finally
                     If doc IsNot Nothing Then
@@ -1216,10 +1776,10 @@ Public Module SolidEdgeFixtureBuilder
                             Dim errorText As String = id & ": Close: line " & CStr(Erl()) & ": " & SafeError(ex)
                             File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
                             row("status") = "failed"
-                            row("error") = errorText
+                            row("error") = If(CStr(row("error")) = "", errorText, CStr(row("error")) & "; " & errorText)
                         End Try
                     End If
-                    If CStr(row("status")) = "failed" Then
+                    If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" Then
                         ' Close first: Windows may lock a partially saved document.
                         For Each suffix As String In New String() {nativeSuffix, ".step"}
                             Try
@@ -1232,6 +1792,9 @@ Public Module SolidEdgeFixtureBuilder
                         Next
                         row("files") = New String() {}
                     End If
+                    doc=Nothing
+                    GC.Collect()
+                    GC.WaitForPendingFinalizers()
                     row("seconds") = clock.Elapsed.TotalSeconds
                     rows.Add(row)
                     File.WriteAllText(Path.Combine(RunFolder, "results.json"), serializer.Serialize(rows))
@@ -1248,6 +1811,7 @@ Public Module SolidEdgeFixtureBuilder
         Dim __ARRAY_LOCALS__ As Array
         Try
         flangeDiagnosticText = ""
+        jointRecords.Clear()
         Select Case id
 __CASES__
             Case Else

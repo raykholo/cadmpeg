@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 138 | 29 |
 | SolidWorks | 99 | 81 | 18 |
 | Fusion | 155 | 94 | 61 |
-| Solid Edge | 97 | 51 | 46 |
+| Solid Edge | 97 | 93 | 4 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge |
 |---|---|---|---|---|
@@ -42,14 +42,14 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P10b | scripted | scripted | — | scripted |
 | P11a | scripted | scripted | — | scripted |
 | P11b | scripted | scripted | — | scripted |
-| P12a | scripted | scripted | — | not yet: Solid Edge mapping not implemented for parameter; preserve requested expression history |
-| P12b | scripted | scripted | — | not yet: Solid Edge mapping not implemented for parameter; preserve requested expression history |
+| P12a | scripted | scripted | — | scripted |
+| P12b | scripted | scripted | — | scripted |
 | P13a | scripted | scripted | — | scripted |
 | P13b | scripted | scripted | — | scripted |
 | P14a | scripted | scripted | — | not yet: Solid Edge mapping not implemented for sketch3d; preserve requested application semantics |
 | P14b | scripted | scripted | — | not yet: Solid Edge mapping not implemented for sketch3d; preserve requested application semantics |
-| P15a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | not yet: Solid Edge mapping not implemented for appearance; preserve requested application semantics |
-| P15b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | not yet: Solid Edge mapping not implemented for appearance; preserve requested application semantics |
+| P15a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
+| P15b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
 | P16a | scripted | scripted | — | scripted |
 | X01a | scripted | — | — | — |
 | X01b | scripted | — | — | — |
@@ -111,33 +111,33 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S02a | scripted | scripted | — | scripted |
 | S02b | scripted | scripted | — | scripted |
 | S02c | scripted | scripted | — | scripted |
-| S02d | not yet: sheetmetal flange overrides height_datum: relational width/offset, alternative height datum/bend position and relief… | scripted | — | not yet: Sheet-metal flange height_datum alternative mapping is not implemented |
-| S02e | not yet: sheetmetal flange overrides bend_position: relational width/offset, alternative height datum/bend position and relief… | scripted | — | not yet: Sheet-metal flange bend_position alternative mapping is not implemented |
-| S02f | not yet: sheetmetal flange overrides from_corner, offset, width, width_type: relational width/offset, alternative height datum… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: from_corner, offset, width, width_type |
-| S02g | not yet: sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend posi… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: offset1, offset2, width_type |
-| S02h | not yet: sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and re… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief_depth |
-| S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (the documented members cover… | — | not yet: Sheet-metal flange option mapping is not implemented: bend_transition |
-| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S04a | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04b | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem double: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04d | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem teardrop: "its other values as they come" are SolidWorks PropertyManager defaults that the API does no… | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem rolled: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04f | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04g | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S06a | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
-| S06b | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
-| S06c | not yet: sheetmetal flange overrides bend_relief_width: relational width/offset, alternative height datum/bend position and re… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
-| S06d | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
-| S07a | scripted | scripted | — | not yet: Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
-| S07b | scripted | scripted | — | not yet: Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
-| S07c | scripted | scripted | — | not yet: Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
+| S02d | not yet: sheetmetal flange overrides height_datum: relational width/offset, alternative height datum/bend position and relief… | scripted | — | scripted |
+| S02e | not yet: sheetmetal flange overrides bend_position: relational width/offset, alternative height datum/bend position and relief… | scripted | — | scripted |
+| S02f | not yet: sheetmetal flange overrides from_corner, offset, width, width_type: relational width/offset, alternative height datum… | scripted | — | scripted |
+| S02g | not yet: sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend posi… | scripted | — | scripted |
+| S02h | not yet: sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and re… | scripted | — | scripted |
+| S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (the documented members cover… | — | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
+| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
+| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
+| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
+| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
+| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
+| S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
+| S04a | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
+| S04b | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
+| S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem double: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | scripted |
+| S04d | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem teardrop: "its other values as they come" are SolidWorks PropertyManager defaults that the API does no… | — | scripted |
+| S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem rolled: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | scripted |
+| S04f | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
+| S04g | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
+| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
+| S06a | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted |
+| S06b | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted |
+| S06c | not yet: sheetmetal flange overrides bend_relief_width: relational width/offset, alternative height datum/bend position and re… | scripted | — | scripted |
+| S06d | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted |
+| S07a | scripted | scripted | — | scripted |
+| S07b | scripted | scripted | — | scripted |
+| S07c | scripted | scripted | — | scripted |
 | S08a | scripted | — | — | — |
 | S08b | scripted | — | — | — |
 | S09a | not yet: sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preserv… | — | — | — |
@@ -148,8 +148,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S12a | scripted | — | — | — |
 | S13a | scripted | scripted | — | scripted |
 | S13b | scripted | scripted | — | scripted |
-| S13c | scripted | scripted | — | not yet: Mixed feature mirror needs a proven common installed interface array; Hole and Pattern arrays cannot be combined as O… |
-| S13d | scripted | scripted | — | not yet: Sheet-metal flat_pattern mapping is not implemented; native ordered API and saved-state validation required |
+| S13c | scripted | scripted | — | scripted |
+| S13d | scripted | scripted | — | scripted |
 | S14a | scripted | — | — | — |
 | S15a | scripted | — | — | — |
 | S15b | scripted | — | — | — |
@@ -157,25 +157,25 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A01b | scripted | scripted | — | scripted |
 | A01c | scripted | scripted | — | scripted |
 | A01d | scripted | scripted | — | scripted |
-| A01e | scripted | scripted | — | not yet: Assembly suppression mapping is not implemented (Occurrence.Status is not a suppression setter) |
+| A01e | scripted | scripted | — | scripted |
 | A02a | scripted | scripted | — | scripted |
 | A02b | scripted | scripted | — | scripted |
 | A03a | scripted | scripted | — | scripted |
 | A03b | scripted | scripted | — | scripted |
 | A04a | scripted | scripted | — | scripted |
 | A04b | scripted | scripted | — | scripted |
-| A05a | scripted | scripted | — | not yet: Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver o… |
-| A05b | scripted | scripted | — | not yet: Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver o… |
-| A06a | scripted | not yet: assembly constraint: tangent solution-side selection is not implemented | — | not yet: Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver… |
-| A06b | scripted | not yet: assembly constraint: tangent solution-side selection is not implemented | — | not yet: Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver… |
+| A05a | scripted | scripted | — | scripted |
+| A05b | scripted | scripted | — | scripted |
+| A06a | scripted | not yet: assembly constraint: tangent solution-side selection is not implemented | — | scripted |
+| A06b | scripted | not yet: assembly constraint: tangent solution-side selection is not implemented | — | scripted |
 | A07a | scripted | scripted | — | scripted |
 | A07b | scripted | scripted | — | scripted |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: app_specific configuration: native feature<path> adapter is not implemented | — | not yet: Solid Edge mapping not implemented for model_state; preserve requested application semantics |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: app_specific configuration: native feature<path> adapter is not implemented | — | not yet: Solid Edge mapping not implemented for model_state; preserve requested application semantics |
-| A09a | scripted | not yet: app_specific display_state: native feature<path> adapter is not implemented | — | not yet: Solid Edge mapping not implemented for view_representation; preserve requested application semantics |
-| A09b | scripted | not yet: app_specific display_state: native feature<path> adapter is not implemented | — | not yet: Solid Edge mapping not implemented for view_representation; preserve requested application semantics |
-| A10a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | not yet: Solid Edge mapping not implemented for appearance; preserve requested application semantics |
-| A10b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | not yet: Solid Edge mapping not implemented for appearance; preserve requested application semantics |
+| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: app_specific configuration: native feature<path> adapter is not implemented | — | scripted |
+| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: app_specific configuration: native feature<path> adapter is not implemented | — | scripted |
+| A09a | scripted | not yet: app_specific display_state: native feature<path> adapter is not implemented | — | scripted |
+| A09b | scripted | not yet: app_specific display_state: native feature<path> adapter is not implemented | — | scripted |
+| A10a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
+| A10b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
 | D04a | scripted | scripted | — | — |
 | D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | not yet: drawing: sheet templates, projected views, model dimensions and DXF export adapter are not implemented | — | — |
 | D06a | scripted | — | — | — |
