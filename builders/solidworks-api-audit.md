@@ -779,3 +779,193 @@ A drawing was not built partly: no `IDrawingDoc` call is emitted.
    read-back line in `FixtureBuilder.log` (`saved file read back: configurations=...`).
 3. A09a/b: that `Visible = 0` is stored per display state, and the read-back line (`display states=...`).
 4. A recipe that fails here fails with the measured values in its error; nothing is recorded as built that was not measured.
+
+## Round 7 (hems, bend transition, drawing), builder 2026.11.22.4
+
+Scope: D05a (the drawing) is scripted, 95 of 99 SolidWorks designs now. S04c, S04d and S04e (double, teardrop and rolled hems)
+and S02i (bend transition) stay NotScripted, each with the exact fact that stops it. Nothing was published on the strength of a
+guess: every call below is a member that exists in the interop, and what a value means where the interop is silent is marked
+"unverified" and fails loudly at run time.
+
+### Method
+
+help.solidworks.com is not readable from here, so no Help page was read. Every name, signature and enum value was read from the
+interop assemblies (SolidWorks.Interop.sldworks and swconst 25.5.0 = SolidWorks 2017, and 32.1.0 = 2024) with the reflection dumper in
+the scratchpad. Each member and value used exists in both, which is the 2018 floor. The one thing that exists only in 2024 in this area,
+`swDxfFormat_R2018 = 8`, is not used: the DXF is written as `swDxfFormat_R2000 = 3`, which the recipe allows ("AutoCAD 2018 (or 2000)").
+Round 6's audit said the DXF version would be R2018; that value is absent from the 2017 swconst, so it could not have worked at the floor.
+
+### 1. Hems (S04c double, S04d teardrop, S04e rolled): not scripted
+
+The plan was to build them with `IFeatureManager.CreateDefinition(swFmHem)`, which returns feature data pre-filled with SolidWorks' own
+defaults, setting only the hem type, the edge and the side, and reading the left-alone defaults back for the hand check. It cannot be
+done:
+
+- `swFeatureNameID_e` has no hem member. In swconst 25.5.0 (2017) the values run 0 to 86 and end at `swFmCrossBreak = 86`; in 32.1.0 (2024)
+  they run 0 to 127 and end at `swFmMateController = 127`. The sheet-metal members are `swFmSheetMetal = 30`, `swFmFlattenBends = 31`,
+  `swFmProcessBends = 32`, `swFmOneBend = 33`, `swFmBaseFlange = 34`, `swFmSketchBend = 35`, `swFmSM3dBend = 36`, `swFmEdgeFlange = 37`,
+  `swFmFlatPattern = 38`, `swFmBreakCorner = 70`, `swFmCornerTrim = 71`, `swFmCrossBreak = 86`, then (2024 only) `swFmSweptFlange = 117`,
+  `swFmSMGusset = 118`, `swFmCornerRelief = 120`. None is a hem.
+- `IHemFeatureData` exists in both assemblies (Type, Length, GapDistance, Angle, Radius, BendPosition, MiterGap, ReverseDirection,
+  Edges, UseDefaultBendAllowance, GetCustomBendAllowance / SetCustomBendAllowance), but nothing creates one: it is what
+  `IFeature.GetDefinition` returns for a hem that already exists.
+- The creation calls are `IFeatureManager.InsertSheetMetalHem` (two overloads) and `InsertSheetMetalHem2`. All take explicit
+  Type, Position, Reverse, DLength, DGap, DAngle, DRad and DMiterGap. The recipe's "its other values as they come" are exactly the
+  values these need, and the interop has no member that returns the PropertyManager's. Passing numbers of our own choosing would
+  build a hem that is not "as it comes", so it is not done.
+- Retained: S04a and S04b (single hem, explicit gap and length) are unchanged and still use `InsertSheetMetalHem2` as before.
+- A note on the spec, not changed here (it is not this builder's file): the capability note on S04c says SolidWorks has no Double hem type.
+  `swHemTypes_e` has `swHemTypeDouble = 4` in both assemblies (Open 0, Closed 1, TearDrop 2, Rolled 3, Double 4); what is missing is a
+  way to get the defaults, not the type.
+
+### 2. S02i (flange bend transition): not scripted
+
+`IEdgeFlangeFeatureData` has 26 members in 25.5.0 (Edge, UseDefaultBendRadius, BendRadius, BendAngle, OffsetType, OffsetReference,
+ReverseOffset, OffsetDistance, OffsetDimType, PositionType, UsePositionTrimSideBends, UsePositionOffset, PositionOffsetType,
+PositionOffsetReference, PositionOffsetDistance, ReversePositionOffset, AutoReliefType, UseReliefRatio, ReliefRatio, ReliefWidth,
+ReliefDepth, ReliefTearType, UseDefaultBendAllowance, UseDefaultBendRelief, Edges, GapDistance) and 30 in 32.1.0. The four added in 2024
+are AngleReference, LockAngle, PerpendicularToFace and NormalToFlangePlane. No member at either version is a bend transition, so it stays
+NotScripted (the reason now says what was counted).
+
+### 3. Drawing (D05a)
+
+The recipe: a drawing of D04a on one sheet at 1:1 from the default drawing template, a base view that shows the L, two views projected
+from it (one above or below, one beside), the four linear dimensions 40, 30, 5 and 25, saved beside D04a with the sheet exported as DXF.
+Its expect is empty, so the builder's own read-back is the only check.
+
+**Order.** D04a must have been built (its `.sldprt` is in the output folder, else NotScripted "the model D04a was not built successfully").
+The model is opened (`OpenDoc6(path, swDocPART = 1, swOpenDocOptions_Silent = 1)`), so the new drawing is the active document. A new document
+from the default drawing template (`resolve_template(..., 'drawing')`, the same discovery as parts and assemblies; the template's file name is
+logged, because the recipe asks for the metric one and this builder takes the install's default) is created with `ISldWorks.NewDocument`.
+Properties are blanked, the drawing is saved as `D05a.slddrw`, the sheet is exported as `D05a.dxf`, and the read-back below runs on the open
+drawing. Any mismatch fails the recipe and removes both files. The rebuild is not called on a drawing (its result is not defined for one).
+
+**Calls** (all members exist in 25.5.0 and 32.1.0; argument types are the interop's: D double, I integer, B boolean, S string, O object).
+
+| Interface | Member | Ordered arguments | Returns / notes | Confidence |
+|---|---|---|---|---|
+| IDrawingDoc | GetCurrentSheet | - | ISheet | high |
+| ISheet | SetScale | D D B B (Numerator, Denominator, ScaleAnnoPosition, ScaleAnnoTextHeight) | Boolean; called with 1, 1 before any view | high |
+| IDrawingDoc | CreateDrawViewFromModelView3 | S S D D D (ModelName, ViewName, LocX, LocY, LocZ) | IView; the base view, ViewName `*Top`, ModelName the full path of D04a.sldprt | medium |
+| IModelDocExtension | SelectByID2 | S S D D D B I O I | Boolean; selects the base view: Name = its `IView.GetName2()`, Type `DRAWINGVIEW` | medium |
+| IDrawingDoc | CreateUnfoldedViewAt3 | D D D B (X, Y, Z, NotAligned) | IView; the projected view of the selected view, in the direction of the point given relative to it (below: vertical, right: beside) | medium |
+| IView | ScaleDecimal / UseSheetScale (properties) | D / I | read after creation; a view that is not 1:1 gets `UseSheetScale = 0`, `ScaleDecimal = 1` | high |
+| IView | ModelToViewTransform (property), IMathTransform.ArrayData | - | 16 doubles: rotation 0-8, translation 9-11, scale 12; the same layout and row-vector convention as every transform here; only the axis the view looks along is read from it | medium |
+| IView | GetVisibleEntities2 | O I (Component2 = Nothing, swViewEntityType_e `swViewEntityType_Edge` = 1) | array of IEdge | medium |
+| IEdge / IVertex / ICurve | GetCurve, GetStartVertex, GetEndVertex, GetPoint, IsLine, IsCircle, CircleParams (property: centre xyz, axis xyz, radius) | - | the geometry of each visible edge | high |
+| IDrawingDoc | ActivateView | S | Boolean; the view the dimension goes into | medium |
+| ISelectData | View (property) | O | the view an edge is selected in | medium |
+| IEntity | Select4 | B O | the edge, with `data.View` set; the existing selection fallbacks apply on 2026 | medium |
+| IView | SelectEntity | O B | Boolean; fallback when Select4 fails (mitigation below) | medium |
+| IModelDoc2 | AddDimension2 | D D D | IDisplayDimension (already used for sketches); here the text position on the sheet | medium |
+| IDisplayDimension | GetDimension2(0), IDimension.SystemValue | I; - | the value in metres | high |
+| IDrawingDoc / IView / IDisplayDimension | GetFirstView, IView.GetFirstDisplayDimension5, IView.GetNextView, IDisplayDimension.GetNext3 | - | the read-back walk over every dimension in the drawing | high |
+| IView | GetName2, GetOutline | -; - | the name; (xmin, ymin, xmax, ymax) on the sheet, metres | high; the order of GetOutline is unverified and only places the text |
+| ISldWorks | GetUserPreferenceIntegerValue / SetUserPreferenceIntegerValue | I; I I | key `swDxfVersion = 0` set to `swDxfFormat_R2000 = 3`, read back, restored in a finally | high |
+| IModelDocExtension | SaveAs | S I I O L L | `.slddrw`, then `.dxf` (extension picks the format; already used for STEP) | medium |
+
+**Selecting the edge for each dimension (the projection).** No edge is picked by sheet position. The visible edges of each view are read
+from the view, flattened along the axis the view looks along (read from the rotation in `ModelToViewTransform`: its z column, cross-checked
+against the z row; the standard views are single-axis rotations, for which both readings give the same axis), and compared with the recipe's
+model points flattened the same way, to 1e-6 m. For each dimension the views are tried in order (base, vertical, beside) and the first view
+that can show it is used:
+
+- the two points are the two ends of one line: that edge is selected alone, and SolidWorks dimensions its length (40, 30 and 5: the L's own
+  edges in the Top view; the projection ignores which of the two depths the points lie on, so y = 0 edges match the visible y = 30 ones);
+- otherwise each point needs a reference: a circle centred on it, else a line through it perpendicular to the direction between the points.
+  The Top view cannot give the 25 (the hole is seen edge-on and the second point has no reference), the vertical projected view looks down
+  the hole axis, so there the 25 is the wall line at x = 0 and the hole's circle. A view that cannot give a dimension is skipped; if none
+  can, the recipe fails naming the dimension.
+
+**Unverified, and how each fails.** (a) The coordinates `GetVisibleEntities2` edges report: taken as model coordinates; if any edge point lies
+outside D04a's box (expect.json bbox) they are tried as view coordinates (the transform undone); if that does not fit either the recipe fails
+and prints both and the transform. The log says which one held. (b) `*Top` as the view name; `DRAWINGVIEW` as the select type; that the
+view projected below is the Front (third angle) or Back (first angle) view, either of which looks down the hole axis (a view that looks along
+anything else fails); (c) that selecting a line and a circle edge and calling `AddDimension2` measures to the circle's centre; if it measures
+to the tangent the value is 22 or 28 and the recipe fails with both numbers; (d) that `NewDocument` with a drawing template needs no paper size
+(0, 0, 0 is passed; the template's sheet is used); (e) that the DXF export needs no prompt with `swSaveAsOptions_Silent`. The DXF scale and
+text options (`swDxfOutputNoScale = 136`, `swDxfOutputFonts = 1`, both swUserPreferenceIntegerValue_e) are left at the user's settings: the
+interop gives no meaning for their values, so they are not set; the 1:1 sheet and views make the scale moot, and the log says that text options
+were not set.
+
+**Read-back.** After the four dimensions are added (each checked against its own value, to 1e-6 mm, right after it is created) the drawing is
+walked with `GetFirstView` / `GetNextView` and `GetFirstDisplayDimension5` / `GetNext3`, and the multiset of values read from the drawing
+(`SystemValue`, metres, converted to mm, rounded to 4 decimals) must be exactly {40, 30, 5, 25}: a missing, wrong or extra dimension fails. Then
+the DXF file must exist and not be empty. Not read back: the saved `.slddrw` is not reopened (A08 and A09 do that for their states).
+
+### Signatures recorded in `builders/mock/solidworks_signatures.py`
+
+`IDrawingDoc` (GetCurrentSheet, CreateDrawViewFromModelView3 SSDDD, CreateUnfoldedViewAt3 DDDB, ActivateView S, GetFirstView), `ISheet.SetScale`
+(DDBB), `IView` (GetName2, GetVisibleEntities2 OI, GetOutline, SelectEntity OB, GetFirstDisplayDimension5, GetNextView; properties
+ModelToViewTransform, ScaleDecimal, UseSheetScale), `IModelDocExtension.SelectByID2` (SSDDDBIOI), `IDisplayDimension.GetNext3`, `ICurve`
+(IsLine, IsCircle; property CircleParams), `ISelectData.View`. Enums added to the mock: `swDxfFormat_e` (2017 values only, so R2018 is rejected),
+`swViewEntityType_e`, `swDxfVersion = 0` in `swUserPreferenceIntegerValue_e`.
+
+### New mitigations
+
+`drawing-view-scale-explicit` (a view that is not 1:1 after `SetScale(1, 1)` is given the scale itself and re-read; fails if it will not take) and
+`drawing-select-entity-via-view` (Select4 failed for a view edge: `IView.SelectEntity`; fails if that does too). Both log on every revision, with
+`primary-failed` and `fallback-ok` counts.
+
+### What the volunteer's run will confirm
+
+1. D05a's rows in `FixtureBuilder.log` (step `option`): the template file name, which axis each view looks along, for each dimension which view
+   it went into and whether the entity coordinates were model or view coordinates, the value measured, and the read-back list; the DXF size.
+2. Whether the first view of a drawing is the sheet view with no dimensions (the read-back assumes it holds none).
+3. That the 25 measures to the circle's centre. If it does not, D05a fails with "measured 22 mm (or 28), not 25 mm" and the log names the edges.
+4. Whether the default template is metric (the file name tells), and that the DXF opens as R2000 with the L, the hole and the dimensions.
+5. A failed D05a leaves no `.slddrw` or `.dxf` and says which check failed, with the numbers.
+6. S04c, S04d, S04e and S02i report `not_scripted` with the reasons above; nothing about them is recorded as built.
+
+### Field result of builder 2026.11.22.3 (SolidWorks 2026 rev 34.4.0) and the follow-up in .4
+
+The first real run of builder .3 gave **55 ok / 39 failed / 5 not scripted**, with no regression against round 5 and 6. Newly ok: A02a-A05a,
+A09a/b, P05e/f, P12a/b. Six items were fixed in .4 (the version string stays 2026.11.22.4; nothing else was bumped). Every API member named
+below was read from the 25.5.0 (2017) and 32.1.0 (2024) interop dumps and exists in both; what a value means where the interop is silent is
+unverified and fails with the numbers.
+
+1. **Output folder (every builder).** The macro makes its own new folder, `FixtureBuilder-SolidWorks-<BUILDER_VERSION>`, under the parent
+   (`OUTPUT_FOLDER`, else `Documents\FixtureBuilder`); when that name, or a zip with that name, exists it tries `-2`, `-3`, ... until a name
+   is free. It never deletes or reuses a folder; the "Output folder already exists" error is gone. The zip is named after the folder, and the
+   `setup` line of `FixtureBuilder.log` carries the full path ("SolidWorks revision ...; output folder ..."). The Python twin does the same
+   (`new_output_folder`, `log_setup`; the zip is `folder.name + '.zip'`, because `with_suffix` would eat the version's last dot).
+   `builders/docs/solidworks.md` no longer asks volunteers for a fresh empty folder.
+2. **Base flange side (all 25 sheet-metal recipes).** On 34.4.0 `InsertSheetMetalBaseFlange2` returns nothing, and the feature-data route
+   (`baseflange-featuredata`) builds the plate but at z -2..0 for both `ReverseThickness = False` and `True`. `IBaseFlangeFeatureData`
+   has two reverse members, `ReverseThickness` and `ReverseDirection`, plus `AccessSelections` / `ReleaseSelectionAccess`; the data set
+   after `Initialize` and `Thickness` already was in the right order, so the flag set before `CreateFeature` is simply not honoured. The
+   order is now: (0) the recipe's side; (1) undo and rebuild with the reverse flag (`baseflange-thicken-reverse`, as before); (2) on the
+   feature-data route only, undo and rebuild with `IBaseFlangeFeatureData.ReverseDirection = True` and `ReverseThickness = False` (`baseflange-reverse-direction`);
+   (3) undo, rebuild as recipe says, then flip the built feature: `IFeature.GetDefinition`, `IBaseFlangeFeatureData.AccessSelections`,
+   toggle `ReverseThickness` (and, if the plate is still wrong, put it back and toggle `ReverseDirection`), `IFeature.ModifyDefinition`,
+   `ReleaseSelectionAccess`, measure again (`baseflange-modify-reverse`). The measured extent decides each step, never the flag; a plate on
+   the wrong side after all of it fails with the extent and every toggle tried. The values read back from both members are logged.
+   Confidence: medium; which step fixes it is exactly what the next run shows (the log has one mitigation line per step that fired).
+3. **A06a/b tangent side.** The mate was right, the check too strict: `IComponent2.GetBox` is padded (about 0.44 mm), so alignment 1 gave
+   -0.4401..5.4401 mm (centre +2.5 = the pin radius, outside) and alignment 0 gave -5.44..0.44 mm (centre -2.5, inside). The side is now
+   judged by the box **centre** along the plane normal against the cylinder radius: outside needs |centre - radius| <= 0.05 mm, inside
+   |centre + radius| <= 0.05 mm (`SIDE_TOL`). The radius is read from the face (`IFace2.GetSurface` -> `ISurface.CylinderParams`, element 6).
+   Both alignments' box, centre and radius are in the log line "tangent mate side check" and in the failure text. A06b should now take
+   alignment 0 first time. Confidence: high for the numbers above; the next run confirms the pin's exact radius reading.
+4. **A08a/b suppression.** `SetSuppression2(0)` returned something other than 2 on the component object fetched before
+   `AddConfiguration`/`ShowConfiguration2`. The component is fetched again in the now-active configuration (`IAssemblyDoc.GetComponentByName`
+   by its `Name2`) before each `SetSuppression2`; every return value is kept; if it is still not `swSuppressionChangeOk`, `EditRebuild3`
+   runs and the component is fetched and suppressed once more (`configuration-suppress-rebuild`). `active` still decides which configuration
+   is active at save (`params.active`: master or the new name; the recipe's "model state" wording is a configuration in SolidWorks).
+   Confidence: medium; the run shows the return value if it still fails.
+5. **A05b `AddMate5 error 0`.** A05b differs from A05a only in `offset: 2`: A05a is concentric + coincident (kind 0), A05b is concentric +
+   **distance** (swMateDISTANCE = 5, distance/upper/lower 0.002 m, flip False, align anti-aligned). No argument is evidently wrong, so no
+   guess was made: the error now names all 14 `AddMate5` arguments, the mate type, whether it was the concentric pass, both selectors, and
+   the selection counts (VBA: the selectors are in `callInputs`). Confidence: none that A05b passes; the next run names which mate failed and
+   with what.
+6. **P04d/e variable fillet.** `FilletItemsCount` was -1 right after `Edges`. `ISimpleFilletFeatureData2.AccessSelections` /
+   `ReleaseSelectionAccess` exist; when the count is not 2 the data now calls `AccessSelections(doc, Nothing)`, sets `Edges` again, reads the count
+   (`fillet-variable-access-selections`), and releases the access before `CreateFeature`. If the count is still wrong the message gives
+   both counts and the `AccessSelections` result. Confidence: low-medium; the interop gives no other documented way to the vertex items.
+
+Mock and signatures: `IAssemblyDoc.GetComponentByName` (S), `IBaseFlangeFeatureData.AccessSelections` / `ReleaseSelectionAccess` /
+`ReverseDirection`, `ISimpleFilletFeatureData2.AccessSelections` / `ReleaseSelectionAccess` were added to
+`builders/mock/solidworks_signatures.py`. The mock's `GetBox` is padded by 0.44 mm and has injectable `featuredata_side`,
+`stale_components_after_add`, `suppress_needs_rebuild` and `fillet_items_need_access` defects. Tests: `builders/tests/test_solidworks_round7.py`
+(`OutputFolderTests`, `BaseFlangeSideTests`, `TangentCentreTests`, `ConfigurationSuppressionTests`, `MateErrorTextTests`,
+`VariableFilletItemsTests`, `AuditSectionTests`).

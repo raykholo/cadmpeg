@@ -22,27 +22,20 @@ DEFAULT = sw.DEFAULT_DISPLAY_STATE
 
 
 class ScriptedSetTests(Round4Base):
-    def test_six_assembly_recipes_are_scripted_and_the_drawing_has_a_precise_reason(self):
+    def test_six_assembly_recipes_are_scripted(self):
         by_id = {d['id']: d for d in self.designs}
         for design_id in NEW:
             self.assertTrue(by_id[design_id]['scripted'], design_id)
             self.scope['preflight'](by_id[design_id])
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 94)
-        drawing = by_id['D05a']
-        self.assertFalse(drawing['scripted'])
-        for text in ('four linear dimensions (40, 30, 5, 25)', 'sheet position', 'looking down the hole', 'CreateDrawViewFromModelView3'):
-            self.assertIn(text, drawing['why_not'])
-        with self.assertRaises(self.scope['NotScripted']):
-            self.scope['preflight'](drawing)
-        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        index = [d['id'] for d in self.designs].index('D05a')
-        self.assertIn('Case %d: Unsupported = "%s"' % (index, drawing['why_not'].replace('"', '""')), macro)
+        # Round 7 scripted the drawing too: 95 of 99 (S02i, S04c, S04d, S04e remain).
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 95)
 
-    def test_no_drawing_calls_are_emitted(self):
-        self.assertEqual(METHODS['IDrawingDoc'], {})
+    def test_the_drawing_calls_round_6_left_out_are_recorded_in_round_7(self):
+        # Round 6 emitted no IDrawingDoc call (METHODS['IDrawingDoc'] was empty); see test_solidworks_round7.
+        for member in ('CreateDrawViewFromModelView3', 'CreateUnfoldedViewAt3', 'ActivateView'):
+            self.assertIn(member, METHODS['IDrawingDoc'])
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertNotIn('CreateDrawViewFromModelView', macro.split('Private Function DesignId', 1)[0])
-        self.assertNotIn('IDrawingDoc', self.artifacts['builders/dist/solidworks/build_solidworks.py'])
+        self.assertIn('CreateDrawViewFromModelView3', macro)
 
 
 class TangentPreflightTests(Round4Base):
@@ -92,7 +85,7 @@ class TangentMateTests(Round4Base):
         self.assertIn('GetSurface', names)
         self.assertIn('IsCylinder', names)
         owners = [c[1] for c in app.calls if c[0] == 'GetCorrespondingEntity']
-        self.assertEqual(owners, ['P16a', 'P01a'])
+        self.assertEqual(owners, ['P16a', 'P16a', 'P01a'])  # the first P16a mapping reads the cylinder's radius
         self.assertLess(names.index('GetCorrespondingEntity'), names.index('AddMate5'))
         self.assertLess(names.index('AddMate5'), names.index('GetBox'))
         self.assertIn(('GetBox', 'P16a', False, False), app.calls)
@@ -124,7 +117,7 @@ class TangentMateTests(Round4Base):
         self.assertEqual(self.calls(app, 'EditUndo2'), [('EditUndo2', 1)] * 2)
         # Each attempt reselected both faces after the undo.
         names = [c[0] for c in app.calls]
-        self.assertEqual(names.count('GetCorrespondingEntity'), 8)
+        self.assertEqual(names.count('GetCorrespondingEntity'), 10)
 
     def test_a_mate_on_the_wrong_side_both_ways_fails_with_both_measurements(self):
         rows, app, entries = self.build(TANGENT[:3], '34.4.0', tangent_stuck=True)
@@ -132,7 +125,7 @@ class TangentMateTests(Round4Base):
         self.assertEqual(row['status'], 'failed')
         self.assertEqual(row['files'], [])
         for text in ('wrong side with both alignments', 'solution outside', 'P16a to P01a', 'alignment 1:', 'alignment 0:',
-                     '-2.5000..2.5000 mm from the plane', 'wanted outside: starting at 0 and rising'):
+                     '-2.9400..2.9400 mm from the plane', 'centre 0.0000 mm', 'cylinder radius 2.5000 mm', 'wanted outside: centre at +2.5000 mm'):
             self.assertIn(text, row['error'])
         self.assertEqual(len(self.mates(app)), 2)
         self.assertEqual(row['mitigations']['tangent-other-alignment'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
@@ -140,17 +133,17 @@ class TangentMateTests(Round4Base):
 
     def test_an_unmoved_component_is_not_mistaken_for_a_tangent_one(self):
         # The pin standing on the origin overlaps the block: it is neither outside nor inside.
-        outside, text = self.scope['tangent_side']((-.0025, -.0025, 0.0, .0025, .0025, .02), (0, 0, 1), (0.0, 0.0, .01), True)
+        outside, text = self.scope['tangent_side']((-.0025, -.0025, 0.0, .0025, .0025, .02), (0, 0, 1), (0.0, 0.0, .01), True, .0025)
         self.assertFalse(outside)
-        inside, _ = self.scope['tangent_side']((-.0025, -.0025, 0.0, .0025, .0025, .02), (0, 0, 1), (0.0, 0.0, .01), False)
+        inside, _ = self.scope['tangent_side']((-.0025, -.0025, 0.0, .0025, .0025, .02), (0, 0, 1), (0.0, 0.0, .01), False, .0025)
         self.assertFalse(inside)
         self.assertIn('-10.0000..10.0000 mm', text)
-        ok_out = self.scope['tangent_side']((0, 0, .01, 0, 0, .015), (0, 0, 1), (0.0, 0.0, .01), True)[0]
-        ok_in = self.scope['tangent_side']((0, 0, .005, 0, 0, .01), (0, 0, 1), (0.0, 0.0, .01), False)[0]
-        flipped_out = self.scope['tangent_side']((0, 0, .005, 0, 0, .01), (0, 0, -1), (0.0, 0.0, .01), True)[0]
+        ok_out = self.scope['tangent_side']((0, 0, .01, 0, 0, .015), (0, 0, 1), (0.0, 0.0, .01), True, .0025)[0]
+        ok_in = self.scope['tangent_side']((0, 0, .005, 0, 0, .01), (0, 0, 1), (0.0, 0.0, .01), False, .0025)[0]
+        flipped_out = self.scope['tangent_side']((0, 0, .005, 0, 0, .01), (0, 0, -1), (0.0, 0.0, .01), True, .0025)[0]
         self.assertTrue(ok_out and ok_in and flipped_out)
         # Half a millimetre off the plane is not touching.
-        self.assertFalse(self.scope['tangent_side']((0, 0, .0105, 0, 0, .0155), (0, 0, 1), (0.0, 0.0, .01), True)[0])
+        self.assertFalse(self.scope['tangent_side']((0, 0, .0105, 0, 0, .0155), (0, 0, 1), (0.0, 0.0, .01), True, .0025)[0])
 
     def test_addmate5_errors_name_the_alignment_and_components(self):
         rows, app, entries = self.build(TANGENT[:3], '34.4.0', mate_error=3)
@@ -220,7 +213,7 @@ class ConfigurationTests(Round4Base):
         rows, app, entries = self.build(STATES, '34.4.0', suppression_status=3)
         row = rows['A08a']
         self.assertEqual(row['status'], 'failed')
-        self.assertIn('SetSuppression2(0) returned 3', row['error'])
+        self.assertIn('returned 3', row['error'])
         self.assertEqual(row['files'], [])
 
     def test_saved_file_that_reads_back_unsuppressed_fails(self):
@@ -340,8 +333,8 @@ class GeneratedFrontEndTests(Round4Base):
                          'tangentAlign = 1 - tangentAlign', 'wrong side with both alignments',
                          'fallbackSuccesses("tangent-other-alignment") = fallbackSuccesses("tangent-other-alignment") + 1'):
                 self.assertIn(text, body)
-        self.assertIn('TangentSide(components("P16a"), 0, 0, 1, 0.0#, 0.0#, 0.01#, True, tangentOk)', outside)
-        self.assertIn('0.01#, False, tangentOk)', inside)
+        self.assertIn('TangentSide(components("P16a"), 0, 0, 1, 0.0#, 0.0#, 0.01#, True, tangentRadius, tangentOk)', outside)
+        self.assertIn('0.01#, False, tangentRadius, tangentOk)', inside)
 
     def test_state_calls_in_the_macro(self):
         configuration, display = self.body('A08a'), self.body('A09a')

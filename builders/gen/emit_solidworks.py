@@ -49,9 +49,13 @@ SW_CONSTANTS = {
     'swMateTANGENT': 4, 'swMateAlignALIGNED': 0, 'swMateAlignANTI_ALIGNED': 1,
     'swComponentHidden': 0, 'swComponentVisible': 1, 'swSpecifyDisplayState': 3,
     'swDocASSEMBLY': 2, 'swOpenDocOptions_Silent': 1,
+    # Round 7. swconst 25.5.0 (2017) and 32.1.0 (2024), identical: swDocumentTypes_e Part 1;
+    # swViewEntityType_e Edge 1; swUserPreferenceIntegerValue_e swDxfVersion 0 (the DXF export
+    # version); swDxfFormat_e R2000 3 (R2018 = 8 exists only in 2024, so R2000, which the recipe allows).
+    'swDocPART': 1, 'swViewEntityType_Edge': 1, 'swDxfVersion': 0, 'swDxfFormat_R2000': 3,
 }
 
-SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal"})
+SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal", "drawing"})
 
 
 def _kind(op):
@@ -139,8 +143,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.3'
-LAST_PUBLISHED = '2026.11.22.3'
+BUILDER_VERSION = '2026.11.22.4'
+LAST_PUBLISHED = '2026.11.22.4'
 
 
 def _parse_version(version):
@@ -474,12 +478,15 @@ def resolve(doc, selector, cylindrical=False):
     return hits[0]
 
 
-def select(doc, entity, append=False, mark=0, topology=True):
+def select(doc, entity, append=False, mark=0, topology=True, view=None):
     global call_inputs
     if topology:
         entity = api_interface(entity, 'Entity')
     data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
+    if view is not None:
+        # An edge of a drawing view is selected in that view (ISelectData.View).
+        data.View = view
     modern = topology and sw_major >= 34
     # The count before Select4 is the baseline for every later check: round 3
     # measured it after a Select4 that returned False but had selected anyway.
@@ -668,13 +675,11 @@ def preflight(design):
         kind = op['kind']
         if kind == 'sheetmetal':
             sheetmetal_preflight(op, design['ops'][:position])
+        if kind == 'drawing':
+            drawing_preflight(op, design)
         if kind not in SUPPORTED:
             reason = {'thread': 'thread: thread-profile library and cosmetic thread callout adapter are not implemented',
-                      'assembly': 'assembly: component document loading, scoped topology and mate solver adapter are not implemented',
-                      'drawing': 'drawing: the four linear dimensions (40, 30, 5, 25) are not implemented: each needs a drawing-view edge selected by '
-                                 'its sheet position (the view transform of the model point) and its value read back, and the 25 only shows in '
-                                 'the view looking down the hole; the sheet, views and DXF export would otherwise be CreateDrawViewFromModelView3, '
-                                 'CreateUnfoldedViewAt3 and SaveAs with swDxfVersion'}
+                      'assembly': 'assembly: component document loading, scoped topology and mate solver adapter are not implemented'}
             raise NotScripted(reason.get(kind, kind + ': SolidWorks 2018 adapter is not implemented'))
         def inspect(value):
             if isinstance(value, dict):
@@ -835,6 +840,47 @@ def version_gate(design):
     return None
 
 
+DRAWING_VIEWS = ({'type': 'base', 'orientation': 'show_L', 'scale': '1:1'},
+                 {'type': 'projected', 'direction': 'vertical'}, {'type': 'projected', 'direction': 'beside'})
+# Sheet layout, metres. The values do not affect any measurement; they only keep the views apart.
+DRAWING_VIEW_POSITIONS = {'base': (0.08, 0.15), 'vertical': (0.08, 0.09), 'beside': (0.16, 0.15)}
+DRAWING_TEXT_STEP = 0.012
+
+
+def drawing_preflight(op, design):
+    """D05a: the sheet, the three views, the four linear dimensions and the DXF, exactly as the recipe
+    describes them; anything else is a precise NotScripted, never a drawing with fewer parts."""
+    if len(design['ops']) != 1:
+        raise NotScripted('drawing: the recipe must be a single drawing op, got %d ops' % len(design['ops']))
+    model = next((d for d in DESIGNS if d['id'] == op.get('model')), None)
+    if model is None or not model['scripted']:
+        raise NotScripted('drawing: the model ' + repr(op.get('model')) + ' is not a scripted recipe of this builder')
+    bbox = (model.get('expect') or {}).get('bbox')
+    if not bbox or any(not isinstance(v, (int, float)) for row in bbox for v in row):
+        raise NotScripted('drawing: ' + str(op['model']) + ' has no complete bounding box in its expect.json; the drawing views are '
+                          'checked against it')
+    if op.get('template') != 'default_metric' or op.get('title_block', 'default') != 'default':
+        raise NotScripted('drawing: only the default drawing template and its default title block are implemented, got '
+                          + repr(op.get('template')) + ' / ' + repr(op.get('title_block')))
+    if list(op.get('views') or []) != list(DRAWING_VIEWS):
+        raise NotScripted('drawing views: only a base view that shows the L at 1:1 with a vertical and a beside projected view are implemented, got '
+                          + json.dumps(op.get('views'), sort_keys=True))
+    dimensions = op.get('dimensions') or []
+    if not op.get('dims') or not dimensions:
+        raise NotScripted('drawing: the recipe asks for dimensions and lists none')
+    for dimension in dimensions:
+        between = dimension.get('between') or []
+        if dimension.get('type') != 'linear' or not isinstance(dimension.get('value'), (int, float)) or dimension['value'] <= 0 \
+                or len(between) != 2 or any(len(point) != 3 or not all(isinstance(v, (int, float)) for v in point) for point in between):
+            raise NotScripted('drawing dimension: only linear dimensions with a positive value between two [x, y, z] points are implemented, got '
+                              + json.dumps(dimension, sort_keys=True))
+        for point in between:
+            if any(not bbox[0][i] <= point[i] <= bbox[1][i] for i in range(3)):
+                raise NotScripted('drawing dimension ' + str(dimension['value']) + ': the point ' + str(point) + ' is outside the model box ' + str(bbox))
+    if (op.get('export') or {}).get('format') != 'DXF':
+        raise NotScripted('drawing export: only DXF is implemented, got ' + repr((op.get('export') or {}).get('format')))
+
+
 def base_flange_plane(previous):
     """Plane and offset (mm) of the sketch a base flange uses as its profile."""
     sketches = [o for o in previous if o['kind'] == 'sketch']
@@ -862,7 +908,9 @@ def sheetmetal_preflight(op, previous):
     if action == 'flange':
         if 'bend_transition' in p:
             raise NotScripted('sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member '
-                              '(the documented members cover relief type, ratio, width and depth only); not mapped')
+                              '(read from the interop: 26 members in sldworks 25.5.0 / SolidWorks 2017, 30 in 32.1.0 / 2024; '
+                              'the four added in 2024 are AngleReference, LockAngle, PerpendicularToFace and NormalToFlangePlane, and '
+                              'none is a bend transition; the others cover relief type, ratio, width and depth only); not mapped')
         extra = set(p) - SHEET_FLANGE_KEYS
         if extra:
             raise NotScripted('sheetmetal flange option mapping is not implemented: ' + ', '.join(sorted(extra)))
@@ -895,9 +943,15 @@ def sheetmetal_preflight(op, previous):
         return
     if action == 'hem':
         if p.get('hem_type') != 'single':
-            raise NotScripted('sheetmetal hem ' + str(p.get('hem_type')) + ': "its other values as they come" are '
-                              'SolidWorks PropertyManager defaults that the API does not expose (InsertSheetMetalHem2 '
-                              'needs explicit length, gap, angle and radius); not guessed')
+            # Round 7: the route through the feature data that carries SolidWorks' own defaults was
+            # read out of the interop and does not exist (see the audit, "Round 7", section 1).
+            raise NotScripted('sheetmetal hem ' + str(p.get('hem_type')) + ': CreateDefinition has no hem to create '
+                              '(swFeatureNameID_e has no hem member: its values end at swFmCrossBreak = 86 in swconst 25.5.0 / '
+                              'SolidWorks 2017 and swFmMateController = 127 in 32.1.0 / 2024; swFmBaseFlange = 34 and '
+                              'swFmEdgeFlange = 37 are there, none is a hem), so there is no way to get the PropertyManager '
+                              'defaults the recipe leaves "as they come". IHemFeatureData exists in both but only as the data of '
+                              'a hem that is already built (IFeature.GetDefinition). The one creation call, InsertSheetMetalHem2, '
+                              'needs explicit length, gap, angle and radius; not guessed')
         if not all(isinstance(p.get(k), (int, float)) for k in ('gap', 'length')):
             raise NotScripted('sheetmetal hem: needs a numeric gap and length')
         if not any(o['kind'] == 'sheetmetal' and o.get('action') == 'flange' for o in previous):
@@ -1019,23 +1073,33 @@ def tangent_plane(constraint):
     return axis(face['normal']), xyz(face['contains']), constraint.get('solution', 'outside') == 'outside'
 
 
-def tangent_side(box, normal, point, outside):
+def tangent_side(box, normal, point, outside, radius):
     """Is a component with this IComponent2.GetBox (xmin, ymin, zmin, xmax, ymax, zmax; metres) on the wanted side?
 
-    Outside: the box lies on the plane normal's side and touches the plane. Inside: it lies behind
-    the plane and touches it. Returns (ok, text)."""
+    Round 7 (field, revision 34.4.0): GetBox is padded by about 0.44 mm, so the box edge never touches the
+    plane. A cylinder tangent to the plane has its axis one radius from it, so the side is judged by the box
+    CENTRE along the plane normal: +radius is outside, -radius is inside (SIDE_TOL, 0.05 mm). Returns (ok, text)."""
     index = next(i for i in range(3) if normal[i])
     sign = normal[index]
     a, b = (sign*(float(box[index + 3*k]) - point[index]) for k in (0, 1))
     low, high = min(a, b), max(a, b)
+    centre = (low + high) / 2
     if outside:
-        ok = abs(low) <= SIDE_TOL and high > SIDE_TOL
+        ok = abs(centre - radius) <= SIDE_TOL
     else:
-        ok = abs(high) <= SIDE_TOL and low < -SIDE_TOL
-    text = 'component box along the plane normal %s%s is %.4f..%.4f mm from the plane (wanted %s)' % (
-        '+' if sign > 0 else '-', 'XYZ'[index], low*1000, high*1000,
-        'outside: starting at 0 and rising' if outside else 'inside: ending at 0 and falling')
+        ok = abs(centre + radius) <= SIDE_TOL
+    text = ('component box along the plane normal %s%s is %.4f..%.4f mm from the plane, centre %.4f mm, '
+            'cylinder radius %.4f mm (wanted %s: centre at %s%.4f mm +/- %.2f mm)') % (
+        '+' if sign > 0 else '-', 'XYZ'[index], low*1000, high*1000, round(centre*1000, 4) + 0.0, radius*1000,
+        'outside' if outside else 'inside', '+' if outside else '-', radius*1000, SIDE_TOL*1000)
     return ok, text
+
+
+def cylinder_radius(entity):
+    """Radius (metres) of a cylindrical face: IFace2.GetSurface -> ISurface.CylinderParams (origin xyz, axis xyz, radius)."""
+    surface = check(entity.GetSurface(), 'the cylindrical face has no surface')
+    params = check(surface.CylinderParams, 'the cylindrical face surface has no CylinderParams')
+    return float(params[6])
 
 
 def state_preflight(op, previous):
@@ -1128,6 +1192,126 @@ def endpoint_radii(edge, op):
     return double_array(radii)
 
 
+def drawing_axis(matrix):
+    """The model axis a drawing view looks along (0, 1, 2), from IView.ModelToViewTransform.ArrayData.
+
+    Row-vector convention (as every transform here): view = (model x R) * scale + t, so the view's z
+    axis is column 2 of R. The z row must name the same axis; for the standard views (single-axis
+    rotations) it does under either reading of the matrix, which is why only the axis is used."""
+    if not matrix_usable(matrix):
+        raise RuntimeError('the drawing view transform is not a rotation: ' + repr(tuple(matrix)))
+    column = (matrix[2], matrix[5], matrix[8])
+    row = (matrix[6], matrix[7], matrix[8])
+    a = max(range(3), key=lambda i: abs(column[i]))
+    b = max(range(3), key=lambda i: abs(row[i]))
+    if abs(abs(column[a]) - 1) > 1e-6 or abs(abs(row[b]) - 1) > 1e-6 or a != b:
+        raise RuntimeError('the drawing view is not an axis-aligned view: z column %s, z row %s' % (column, row))
+    return a
+
+
+def view_to_model(matrix, point):
+    """Undo IView.ModelToViewTransform for a point (row-vector convention, orthonormal rotation)."""
+    v = [(point[j] - matrix[9 + j]) / matrix[12] for j in range(3)]
+    return tuple(sum(v[j] * matrix[3 * i + j] for j in range(3)) for i in range(3))
+
+
+def flat(point, drop):
+    return tuple(point[i] for i in range(3) if i != drop)
+
+
+def near(a, b, tol=1e-6):
+    return all(abs(x - y) <= tol for x, y in zip(a, b))
+
+
+def drawing_edges(view, bbox):
+    """The visible line and circle edges of a drawing view, in model metres, flattened along the
+    view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
+    the model's box they are tried as view coordinates (undoing the view transform), and when that
+    fails too the recipe fails naming both. Returns (records, drop axis, space name)."""
+    name = view.GetName2()
+    matrix = tuple(float(v) for v in view.ModelToViewTransform.ArrayData)
+    drop = drawing_axis(matrix)
+    raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
+    entities = list(raw or ())
+    if not entities:
+        raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
+    found = []
+    for entity in entities:
+        curve = entity.GetCurve()
+        if curve is None:
+            continue
+        if curve.IsLine():
+            found.append(dict(kind='line', entity=entity, points=[tuple(entity.GetStartVertex().GetPoint()),
+                                                                     tuple(entity.GetEndVertex().GetPoint())]))
+        elif curve.IsCircle():
+            parameters = tuple(curve.CircleParams)
+            found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6]))
+    if not found:
+        raise RuntimeError('%s: none of its %d visible edges is a line or a circle' % (name, len(entities)))
+    low, high = ([c * MM for c in row] for row in bbox)
+    def inside(point):
+        return all(low[i] - 1e-6 <= point[i] <= high[i] + 1e-6 for i in range(3))
+    for space, convert in (('model', lambda p: p), ('view', lambda p: view_to_model(matrix, p))):
+        if all(inside(convert(p)) for record in found for p in record['points']):
+            break
+    else:
+        sample = found[0]['points'][0]
+        raise RuntimeError('%s: the visible edge points lie outside the model box %s mm as model coordinates and as view coordinates '
+                           '(first point %s, transform %s)' % (name, bbox, sample, matrix))
+    for record in found:
+        record['flat'] = [flat(convert(p), drop) for p in record['points']]
+    return found, drop, space
+
+
+def dimension_plan(records, first, second):
+    """The one or two edges whose selection makes SolidWorks measure the distance between two points
+    (flattened, metres): a line whose two ends are the points (its length), else two references, each a
+    circle centred on its point or a line through it that is perpendicular to the measuring direction.
+    None when the view cannot show it."""
+    delta = (second[0] - first[0], second[1] - first[1])
+    length = math.hypot(*delta)
+    if length < 1e-9:
+        raise RuntimeError('the two dimension points coincide in the view: %s' % (first,))
+    unit = (delta[0] / length, delta[1] / length)
+    lines = [r for r in records if r['kind'] == 'line']
+    for record in lines:
+        a, b = record['flat']
+        if (near(a, first) and near(b, second)) or (near(a, second) and near(b, first)):
+            return [record]
+
+    def reference(point):
+        for record in records:
+            if record['kind'] == 'circle' and near(record['flat'][0], point):
+                return record
+        for record in lines:
+            a, b = record['flat']
+            run = (b[0] - a[0], b[1] - a[1])
+            size = math.hypot(*run)
+            if size < 1e-9 or abs(run[0] * unit[0] + run[1] * unit[1]) > 1e-6 * size:
+                continue
+            along = ((point[0] - a[0]) * run[0] + (point[1] - a[1]) * run[1]) / (size * size)
+            off = abs((point[0] - a[0]) * run[1] - (point[1] - a[1]) * run[0]) / size
+            if -1e-9 <= along <= 1 + 1e-9 and off <= 1e-6:
+                return record
+        return None
+
+    one, two = reference(first), reference(second)
+    return [one, two] if one is not None and two is not None and one is not two else None
+
+
+def drawing_dimension_values(drawing):
+    """Every display dimension in the drawing, read from the drawing itself: (view name, millimetres)."""
+    found = []
+    view = drawing.GetFirstView()
+    while view is not None:
+        display = view.GetFirstDisplayDimension5()
+        while display is not None:
+            found.append((view.GetName2(), float(display.GetDimension2(0).SystemValue) / MM))
+            display = display.GetNext3()
+        view = view.GetNextView()
+    return found
+
+
 class Builder:
     def __init__(self, app, doc, folder=None):
         self.app, self.doc = app, doc
@@ -1147,6 +1331,7 @@ class Builder:
         self.driven = []
         self.width_dimension = None
         self.state_checks = []
+        self.drawing_interface = None
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -1417,8 +1602,23 @@ class Builder:
         check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: ' + call_inputs)
         data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
         count = data.FilletItemsCount
+        accessed = False
         if count != 2:
-            raise RuntimeError('variable fillet feature data reports %s fillet items for one edge; two end-vertex items expected (%s)' % (count, call_inputs))
+            # Round 7 (field, 34.4.0): FilletItemsCount was -1 right after Edges. The fillet items belong to the
+            # selections of the feature data, so ISimpleFilletFeatureData2.AccessSelections is called and the
+            # edge set again before the count is read.
+            record_mitigation('fillet-variable-access-selections', primary_failed=True, always=True)
+            first_count = count
+            call_inputs += '; FilletItemsCount=%s right after Edges' % (count,)
+            accessed = bool(data.AccessSelections(doc, None))
+            call_inputs += '; AccessSelections returned %s' % (accessed,)
+            data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
+            count = data.FilletItemsCount
+            if count != 2:
+                if accessed:
+                    data.ReleaseSelectionAccess()
+                raise RuntimeError('variable fillet feature data reports %s fillet items for one edge (%s before AccessSelections); two end-vertex items expected (%s)' % (count, first_count, call_inputs))
+            mitigations['fillet-variable-access-selections']['fallback_ok'] += 1
         ends = [(edge.GetStartVertex(), values[0]), (edge.GetEndVertex(), values[1])]
         assigned = set()
         for index in range(count):
@@ -1432,6 +1632,8 @@ class Builder:
                 raise RuntimeError('fillet item %d at %s matches no unassigned edge end (%s)' % (index, point, call_inputs))
             assigned.add(match[0])
             data.SetRadius(item, ends[match[0]][1])
+        if accessed:
+            data.ReleaseSelectionAccess()
         feature = fm.CreateFeature(data)
         if feature is not None:
             mitigations['fillet-variable-featuredata']['fallback_ok'] += 1
@@ -1439,7 +1641,7 @@ class Builder:
             call_inputs += '; CreateFeature(ISimpleFilletFeatureData2) returned no feature'
         return feature
 
-    def base_flange_feature(self, profile, t, r, k, reverse):
+    def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
         recipe on revision 34.4.0 (round 4). Three attempts, each failure kept:
         the corrected call, the API Help example's argument shape, and the
@@ -1447,6 +1649,7 @@ class Builder:
         global call_inputs
         doc, fm = self.doc, self.doc.FeatureManager
         failures = []
+        self.base_route = None
         base = 'Thickness(m)=%g ThickenDir=%s Radius(m)=%g KFactor=%g' % (t, reverse, r, k)
 
         def prepare(with_allowance=True):
@@ -1468,6 +1671,7 @@ class Builder:
         feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance,
             True, swSheetMetalReliefRectangular, t*0.5, t*0.5, 0.5, True, True, False, False)
         if feature is not None:
+            self.base_route = 'insert'
             return feature
         failures.append('InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc))
         # Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
@@ -1492,6 +1696,7 @@ class Builder:
             finally:
                 data.ReleaseSelectionAccess()
             check(modified, 'ModifyDefinition could not set the K-factor on the doc-example base flange: ' + call_inputs)
+            self.base_route = 'insert'
             return feature
         failures.append('InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc))
         # Attempt 3: the feature-data route that InsertSheetMetalBaseFlange2 is
@@ -1502,15 +1707,40 @@ class Builder:
         data = check(fm.CreateDefinition(swFmBaseFlange), 'CreateDefinition(swFmBaseFlange) returned nothing; ' + '; '.join(failures))
         data.Initialize(False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0.0, 0.0)
         data.Thickness = t
-        data.ReverseThickness = reverse
+        # Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side.
+        # It is set after Initialize and Thickness; the member that is set is named by the caller
+        # (ReverseThickness first, then ReverseDirection), and the value read back is kept.
+        if member == 'ReverseDirection':
+            data.ReverseThickness = False
+            data.ReverseDirection = reverse
+        else:
+            data.ReverseThickness = reverse
         data.BendRadius = r
         data.UseGaugeTable = False
+        call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
         feature = fm.CreateFeature(data)
         if feature is not None:
             mitigations['baseflange-featuredata']['fallback_ok'] += 1
+            self.base_route = 'featuredata'
             return feature
         failures.append('CreateFeature(IBaseFlangeFeatureData) returned no feature: ' + call_inputs + selection_summary(doc))
         raise RuntimeError('base flange failed three ways: ' + '; '.join(failures))
+
+    def flip_built_base_flange(self, member, tried):
+        """Toggle ReverseThickness or ReverseDirection on the built base flange: IFeature.GetDefinition,
+        IBaseFlangeFeatureData.AccessSelections, the member, IFeature.ModifyDefinition."""
+        doc = self.doc
+        flange = check(find_feature(doc, 'SMBaseFlange'), 'no base-flange feature to modify')
+        data = check(flange.GetDefinition(), 'base flange feature data unavailable')
+        check(data.AccessSelections(doc, None), 'IBaseFlangeFeatureData.AccessSelections failed')
+        try:
+            before = getattr(data, member)
+            setattr(data, member, not before)
+            modified = flange.ModifyDefinition(data, doc, None)
+        finally:
+            data.ReleaseSelectionAccess()
+        tried.append('%s %s -> %s, ModifyDefinition returned %s' % (member, before, not before, modified))
+        check(modified, 'ModifyDefinition could not toggle %s on the base flange (%s)' % (member, '; '.join(tried)))
 
     def base_flange(self, p):
         global call_inputs
@@ -1519,24 +1749,75 @@ class Builder:
         axis_index, sign = signed_axis(p.get('direction', '+Z'))
         t, r, k = p['thickness']*MM, p.get('bend_radius', 1)*MM, p.get('k_factor', 0.44)
         profile = self.reference('last')
-        reverse = False
-        for attempt in range(2):
-            feature = self.base_flange_feature(profile, t, r, k, reverse)
+        want_near, want_far = offset, offset + sign*p['thickness']
+
+        def judge():
             near, far = measured_extreme(doc, axis_index, -sign), measured_extreme(doc, axis_index, sign)
-            if abs(near - offset) <= 1e-3 and abs(far - (offset + sign*p['thickness'])) <= 1e-3:
-                break
-            wrong = abs(far - offset) <= 1e-3 and abs(near - (offset - sign*p['thickness'])) <= 1e-3
-            if attempt or not wrong:
-                raise RuntimeError('base flange thickness is not on the %s side of its sketch: extent %.4f..%.4f mm, '
-                                   'sketch plane at %.4f mm, thickness %.4g mm (%s)' % (p.get('direction', '+Z'),
-                                   min(near, far), max(near, far), offset, p['thickness'], call_inputs))
-            record_mitigation('baseflange-thicken-reverse', primary_failed=True, always=True)
+            if abs(near - want_near) <= 1e-3 and abs(far - want_far) <= 1e-3:
+                return 'ok', near, far
+            if abs(far - offset) <= 1e-3 and abs(near - (offset - sign*p['thickness'])) <= 1e-3:
+                return 'wrong', near, far
+            return 'other', near, far
+
+        def refuse(near, far):
+            raise RuntimeError('base flange thickness is not on the %s side of its sketch: extent %.4f..%.4f mm, '
+                               'sketch plane at %.4f mm, thickness %.4g mm (%s)' % (p.get('direction', '+Z'),
+                               min(near, far), max(near, far), offset, p['thickness'], call_inputs))
+
+        def undo():
             doc.EditUndo2(1)
             if find_feature(doc, 'SheetMetal') is not None:
                 raise RuntimeError('EditUndo2 did not remove the base flange built on the wrong side (%s)' % call_inputs)
-            reverse = True
-        if reverse:
-            mitigations['baseflange-thicken-reverse']['fallback_ok'] += 1
+
+        # Step 0: the recipe's side (ThickenDir / ReverseThickness False).
+        feature = self.base_flange_feature(profile, t, r, k, False)
+        verdict, near, far = judge()
+        if verdict == 'other':
+            refuse(near, far)
+        if verdict == 'wrong':
+            # Step 1: undo and rebuild with the reverse flag (ThickenDir / ReverseThickness True).
+            record_mitigation('baseflange-thicken-reverse', primary_failed=True, always=True)
+            undo()
+            feature = self.base_flange_feature(profile, t, r, k, True)
+            verdict, near, far = judge()
+            if verdict == 'ok':
+                mitigations['baseflange-thicken-reverse']['fallback_ok'] += 1
+            elif verdict == 'other' or self.base_route != 'featuredata':
+                refuse(near, far)
+            else:
+                # Round 7 field defect: on the feature-data route the flag set before CreateFeature had no effect.
+                # Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
+                record_mitigation('baseflange-reverse-direction', primary_failed=True, always=True)
+                undo()
+                feature = self.base_flange_feature(profile, t, r, k, True, 'ReverseDirection')
+                verdict, near, far = judge()
+                if verdict == 'ok':
+                    mitigations['baseflange-reverse-direction']['fallback_ok'] += 1
+                elif verdict == 'other':
+                    refuse(near, far)
+                else:
+                    # Step 3: build it as the recipe says, then flip the BUILT feature: GetDefinition,
+                    # AccessSelections, toggle the reverse member, ModifyDefinition, measure again.
+                    record_mitigation('baseflange-modify-reverse', primary_failed=True, always=True)
+                    undo()
+                    feature = self.base_flange_feature(profile, t, r, k, False)
+                    verdict, near, far = judge()
+                    tried = []
+                    for member in ('ReverseThickness', 'ReverseDirection'):
+                        if verdict == 'ok':
+                            break
+                        if verdict == 'other':
+                            refuse(near, far)
+                        self.flip_built_base_flange(member, tried)
+                        verdict, near, far = judge()
+                        tried.append('%s -> extent %.4f..%.4f mm' % (member, min(near, far), max(near, far)))
+                        if verdict == 'wrong' and member == 'ReverseThickness':
+                            self.flip_built_base_flange(member, tried)  # put it back before the other member
+                            verdict, near, far = judge()
+                    if verdict != 'ok':
+                        raise RuntimeError('base flange thickness stays on the wrong side of its sketch after the reverse flag before '
+                                           'CreateFeature, ReverseDirection and a ModifyDefinition toggle of each (%s; %s)' % (call_inputs, '; '.join(tried)))
+                    mitigations['baseflange-modify-reverse']['fallback_ok'] += 1
         self.sheet = dict(p, normal=axis_index)
         if self.folder is not None:
             log_line(self.folder, 'option', 'base flange: corner_relief and corner_gap have no Sheet-Metal setting in '
@@ -1727,6 +2008,134 @@ class Builder:
             raise RuntimeError('InsertSheetMetalHem2 returned a %s feature' % feature.GetTypeName2())
         return feature
 
+    def drawing_view(self, drawing, path, orientation, label, source=None):
+        """Create the base view (a model view by name) or a projected view of `source`, check its scale."""
+        global call_inputs
+        doc = self.doc
+        x, y = DRAWING_VIEW_POSITIONS[label]
+        doc.ClearSelection2(True)
+        if source is None:
+            call_inputs = 'model=%s view=%s at(m)=%g,%g,0' % (pathlib.Path(path).name, orientation, x, y)
+            view = drawing.CreateDrawViewFromModelView3(path, orientation, x, y, 0.0)
+        else:
+            call_inputs = 'projected from %s at(m)=%g,%g,0' % (source.GetName2(), x, y)
+            check(doc.Extension.SelectByID2(source.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0),
+                  'the base view could not be selected to project from: ' + call_inputs)
+            view = drawing.CreateUnfoldedViewAt3(x, y, 0.0, False)
+        check(view, 'the %s view was not created: %s' % (label, call_inputs))
+        doc.ClearSelection2(True)
+        if abs(float(view.ScaleDecimal) - 1.0) > 1e-9:
+            # The sheet scale was set to 1:1 first; a view that still is not 1:1 is given the scale itself.
+            record_mitigation('drawing-view-scale-explicit', primary_failed=True, always=True)
+            view.UseSheetScale = 0
+            view.ScaleDecimal = 1.0
+            if abs(float(view.ScaleDecimal) - 1.0) > 1e-9:
+                raise RuntimeError('the %s view scale is %g, not 1:1, after setting it: %s' % (label, float(view.ScaleDecimal), call_inputs))
+            mitigations['drawing-view-scale-explicit']['fallback_ok'] += 1
+        return view
+
+    def drawing_dimension(self, view, plan, position, expected, label):
+        """Select the planned edges in the view, add the dimension and read its value back."""
+        global call_inputs
+        doc = self.doc
+        call_inputs = '%s view=%s edges=%s text(m)=%g,%g expected(mm)=%g' % (
+            label, view.GetName2(), [r['kind'] for r in plan], position[0], position[1], expected)
+        check(self.drawing_interface.ActivateView(view.GetName2()), 'ActivateView failed: ' + call_inputs)
+        doc.ClearSelection2(True)
+        for index, record in enumerate(plan):
+            try:
+                select(doc, record['entity'], index > 0, 0, True, view)
+            except RuntimeError as exc:
+                record_mitigation('drawing-select-entity-via-view', primary_failed=True, always=True)
+                check(view.SelectEntity(record['entity'], index > 0), 'IView.SelectEntity failed after: %s: %s' % (exc, call_inputs))
+                mitigations['drawing-select-entity-via-view']['fallback_ok'] += 1
+        selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        if selected != len(plan):
+            raise RuntimeError('%d edges are selected, not %d: %s' % (selected, len(plan), call_inputs))
+        display = check(doc.AddDimension2(position[0], position[1], 0.0), 'AddDimension2 returned no dimension: ' + call_inputs)
+        measured = float(check(display.GetDimension2(0), 'the new dimension has no value object: ' + call_inputs).SystemValue) / MM
+        if abs(measured - expected) > 1e-6:
+            raise RuntimeError('the drawing dimension measured %.6f mm, not %g mm: %s' % (measured, expected, call_inputs))
+        doc.ClearSelection2(True)
+        return measured
+
+    def drawing(self, op):
+        """D05a: sheet at 1:1 from the default drawing template, a base view of the model, two projected views,
+        every linear dimension on the view edges that its model points project to, then a read-back of every
+        dimension in the drawing against the recipe's values."""
+        global call_inputs
+        doc = self.doc
+        drawing = self.drawing_interface = api_interface(doc, 'DrawingDoc')
+        model = next(d for d in DESIGNS if d['id'] == op['model'])
+        bbox = model['expect']['bbox']
+        path = str(self.folder / (op['model'] + '.sldprt'))
+        sheet = check(drawing.GetCurrentSheet(), 'the new drawing has no current sheet')
+        call_inputs = 'Numerator=1 Denominator=1'
+        check(sheet.SetScale(1.0, 1.0, False, False), 'ISheet.SetScale(1, 1) failed: ' + call_inputs)
+        base = self.drawing_view(drawing, path, '*Top', 'base')
+        vertical = self.drawing_view(drawing, path, '', 'vertical', base)
+        beside = self.drawing_view(drawing, path, '', 'beside', base)
+        views = (('base', base), ('vertical', vertical), ('beside', beside))
+        axes = {label: drawing_axis(tuple(float(v) for v in view.ModelToViewTransform.ArrayData)) for label, view in views}
+        if axes['base'] != 1 or axes['vertical'] != 2:
+            raise RuntimeError('the views look along the wrong axes (base %s, vertical %s; the L is seen along Y and the hole along Z)'
+                               % tuple('XYZ'[axes[k]] for k in ('base', 'vertical')))
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'drawing: sheet scale 1:1, views %s' % ', '.join(
+                '%s %s looks along %s' % (label, view.GetName2(), 'XYZ'[axes[label]]) for label, view in views))
+        cache = {}
+        for index, dimension in enumerate(op['dimensions']):
+            first, second = (tuple(c * MM for c in point) for point in dimension['between'])
+            chosen = None
+            for label, view in views:
+                if label not in cache:
+                    cache[label] = drawing_edges(view, bbox)
+                records, drop, space = cache[label]
+                plan = dimension_plan(records, flat(first, drop), flat(second, drop))
+                if plan:
+                    chosen = (label, view, plan, space)
+                    break
+            if chosen is None:
+                raise RuntimeError('no view shows the edges for the %g dimension between %s and %s' % (
+                    dimension['value'], dimension['between'][0], dimension['between'][1]))
+            label, view, plan, space = chosen
+            outline = view.GetOutline()
+            position = (max(outline[0], outline[2]) + DRAWING_TEXT_STEP * (index + 1), max(outline[1], outline[3]) + DRAWING_TEXT_STEP * (index + 1))
+            measured = self.drawing_dimension(view, plan, position, float(dimension['value']), 'dimension %d' % (index + 1))
+            if self.folder is not None:
+                log_line(self.folder, 'option', 'drawing dimension %g: %s view %s, %s, entity coordinates were %s coordinates, measured %.6f mm'
+                         % (dimension['value'], label, view.GetName2(), ' + '.join(r['kind'] for r in plan), space, measured))
+        found = drawing_dimension_values(drawing)
+        want = sorted(round(float(d['value']), 4) for d in op['dimensions'])
+        got = sorted(round(value, 4) for _, value in found)
+        if got != want:
+            raise RuntimeError('the drawing holds the dimensions %s mm, not the recipe\'s %s mm' % (got, want))
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'drawing read-back: %s' % ', '.join('%s %g mm' % pair for pair in found))
+        return doc
+
+    def export_drawing(self, path):
+        """Save a copy of the sheet as DXF (R2000, which the recipe allows) and check the file."""
+        global step
+        app = self.app
+        previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
+        try:
+            check(app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000), 'cannot set the DXF version')
+            if app.GetUserPreferenceIntegerValue(swDxfVersion) != swDxfFormat_R2000:
+                raise RuntimeError('the DXF version did not stay at R2000 (%d)' % swDxfFormat_R2000)
+            save(self.doc, path)
+        finally:
+            # Do not let restoring the setting replace the failing call's diagnostic.
+            failing_step = step
+            app.SetUserPreferenceIntegerValue(swDxfVersion, previous)
+            step = failing_step
+        set_step('DXF file check')
+        if not path.is_file() or path.stat().st_size == 0:
+            raise RuntimeError('the DXF export wrote no data to ' + path.name)
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'drawing DXF: %s, %d bytes, DXF version R2000 (3), previous setting %d restored; scale and '
+                     'text options left at the user defaults (the interop does not say what their values mean)' % (path.name, path.stat().st_size, previous))
+
     def sheetmetal(self, op):
         global call_inputs
         p, action = op.get('app', {}), op['action']
@@ -1805,6 +2214,7 @@ class Builder:
         moving = self.components[constraint['a']['component']]
         first = swMateAlignANTI_ALIGNED if outside else swMateAlignALIGNED
         tried = []
+        radius = cylinder_radius(self.component_entity(constraint['a'], True))
         for attempt, align in enumerate((first, swMateAlignANTI_ALIGNED + swMateAlignALIGNED - first)):
             self.doc.ClearSelection2(True)
             select(self.doc, self.component_entity(constraint['a'], True), False, 1)
@@ -1816,11 +2226,13 @@ class Builder:
                     errors.value, align, constraint['a']['component'], constraint['b']['component'], constraint.get('solution', 'outside')))
             check(feature, 'mate API returned no mate')
             box = check(moving.GetBox(False, False), 'component box unavailable after the tangent mate')
-            ok, text = tangent_side(box, normal, point, outside)
+            ok, text = tangent_side(box, normal, point, outside, radius)
             tried.append('alignment %d: %s' % (align, text))
             if ok:
                 if attempt:
                     mitigations['tangent-other-alignment']['fallback_ok'] += 1
+                if self.folder is not None:
+                    log_line(self.folder, 'option', 'tangent mate side check: ' + '; '.join(tried))
                 return feature
             if attempt == 0:
                 record_mitigation('tangent-other-alignment', primary_failed=True, always=True)
@@ -1848,7 +2260,7 @@ class Builder:
         for label, component in self.components.items():
             instances[label] = str(component.Name2)
         for target in p['suppress']:
-            self.component_state(self.components[target], {'suppressed': True})
+            self.suppress_in_active_configuration(target, p['name'])
         wanted = master if p.get('active', 'master') == 'master' else p['name']
         check(doc.ShowConfiguration2(wanted), 'cannot activate configuration %r (configurations: %s)' % (wanted, ', '.join(existing + [p['name']])))
         if str(manager.ActiveConfiguration.Name) != wanted:
@@ -1966,7 +2378,10 @@ class Builder:
             feature = assembly.AddMate5(*mate_arguments(constraint, concentric), errors)
             # swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown).
             if errors.value != swAddMateError_NoError:
-                raise RuntimeError('SolidWorks AddMate5 error %s' % errors.value)
+                raise RuntimeError('SolidWorks AddMate5 error %s (%s mate, concentric=%s; arguments (Type, Align, Flip, Dist, DistUpper, DistLower, '
+                                   'GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = %s; a=%s; b=%s%s)' % (
+                    errors.value, constraint['type'], concentric, ', '.join(repr(v) for v in mate_arguments(constraint, concentric)),
+                    json.dumps(constraint['a'], sort_keys=True), json.dumps(constraint['b'], sort_keys=True), selection_summary(self.doc)))
             check(feature, 'mate API returned no mate')
         return feature
 
@@ -2016,6 +2431,38 @@ class Builder:
         self.component_state(component, op)
         return component
 
+    def suppress_in_active_configuration(self, label, config):
+        """Suppress a component in the now-active new configuration.
+
+        Round 7 (field, revision 34.4.0): SetSuppression2(0) on the component object fetched before the
+        configuration switch did not return swSuppressionChangeOk. The component is fetched again
+        (IAssemblyDoc.GetComponentByName by its instance name) after the switch; if that still fails the
+        document is rebuilt (EditRebuild3) and the component fetched and suppressed once more. Every
+        return value is kept."""
+        doc = self.doc
+        assembly = api_interface(doc, 'AssemblyDoc')
+        instance = str(self.components[label].Name2)
+        statuses = []
+        for attempt in range(2):
+            if attempt:
+                record_mitigation('configuration-suppress-rebuild', primary_failed=True, always=True)
+                rebuilt = doc.EditRebuild3()
+                statuses.append('EditRebuild3 returned %s' % rebuilt)
+            doc.ClearSelection2(True)
+            component = check(assembly.GetComponentByName(instance),
+                              'GetComponentByName(%r) returned nothing in configuration %r' % (instance, config))
+            self.components[label] = component
+            status = component.SetSuppression2(0)
+            statuses.append('SetSuppression2(0) on %s in configuration %r returned %s' % (instance, config, status))
+            if status == swSuppressionChangeOk:
+                if attempt:
+                    mitigations['configuration-suppress-rebuild']['fallback_ok'] += 1
+                if self.folder is not None:
+                    log_line(self.folder, 'option', 'configuration suppression: ' + '; '.join(statuses))
+                return
+        raise RuntimeError('component suppression failed: ' + '; '.join(statuses) + ' (swSuppressionError_e: 0 bad component, '
+                           '1 bad state, 2 ok, 3 change failed)')
+
     def component_state(self, component, state):
         self.doc.ClearSelection2(True)
         if 'grounded' in state:
@@ -2044,6 +2491,8 @@ class Builder:
         kind = op['kind']
         if kind == 'assembly':
             feature = self.assembly(op)
+        elif kind == 'drawing':
+            feature = self.drawing(op)
         elif kind == 'sketch':
             feature = self.sketch(op)
         else:
@@ -2283,6 +2732,29 @@ def run(app, output):
         app.SetUserPreferenceToggle(swInputDimValOnCreate, old_input)
 
 
+def new_output_folder(parent):
+    # Never delete or reuse a folder: take the first free name, -2, -3, ...
+    base = 'FixtureBuilder-SolidWorks-' + BUILDER_VERSION
+    parent = pathlib.Path(parent)
+    parent.mkdir(parents=True, exist_ok=True)
+    number = 1
+    while True:
+        folder = parent / (base if number == 1 else '%s-%d' % (base, number))
+        try:
+            folder.mkdir(exist_ok=False)
+            return folder
+        except FileExistsError:
+            number += 1
+
+
+def log_setup(folder, revision):
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup',
+                 step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description':
+                 'SolidWorks revision %s; output folder %s' % (revision, folder)})
+    with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
+        stream.write(json.dumps(entry) + '\n')
+
+
 def run_quiet(app, output):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations
     api_inputs = call_inputs = ''
@@ -2292,8 +2764,8 @@ def run_quiet(app, output):
     sw_major = major
     version = str(major + 1992)
     build = '-'.join(re.sub(r'[^0-9A-Za-z_-]', '_', p) for p in parts[1:]) or '0'
-    folder = pathlib.Path(output) / ('SolidWorks-%s-%s' % (version, build))
-    folder.mkdir(parents=True, exist_ok=False)
+    folder = new_output_folder(output)
+    log_setup(folder, revision)
     results = []
     write_results(folder, results)
     old_step = app.GetUserPreferenceIntegerValue(78)  # swStepAP
@@ -2310,6 +2782,7 @@ def run_quiet(app, output):
             doc = None
             builder = None
             old_feature_errors = None
+            early = []
             try:
                 if major < 26:
                     raise NotScripted('needs SolidWorks 2018+')
@@ -2318,32 +2791,54 @@ def run_quiet(app, output):
                 if gate and major < gate[0]:
                     raise NotScripted(gate[1] + str(major))
                 is_assembly = any(o['kind'] == 'assembly' for o in design['ops'])
+                drawing_op = next((o for o in design['ops'] if o['kind'] == 'drawing'), None)
+                is_drawing = drawing_op is not None
                 for op in design['ops']:
                     if op['kind'] == 'assembly' and 'insert' in op:
                         dependency = op['insert']['recipe']
                         if not any(r['id'] == dependency and r['status'] == 'ok' for r in results):
                             raise NotScripted('assembly insert: component ' + dependency + ' was not built successfully')
-                template = resolve_template(app, 'assembly' if is_assembly else 'part')
+                if is_drawing and not any(r['id'] == drawing_op['model'] and r['status'] == 'ok' for r in results):
+                    raise NotScripted('drawing: the model ' + drawing_op['model'] + ' was not built successfully')
+                template = resolve_template(app, 'drawing' if is_drawing else 'assembly' if is_assembly else 'part')
+                if is_drawing:
+                    # The model is opened first, so the new drawing is the active document afterwards.
+                    set_step('model open')
+                    import pythoncom
+                    from win32com.client import VARIANT
+                    errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    model = app.OpenDoc6(str(folder / (drawing_op['model'] + '.sldprt')), swDocPART, swOpenDocOptions_Silent, '', errors, warnings)
+                    if errors.value:
+                        raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
+                    early.append(check(model, 'the drawing model could not be opened').GetTitle())
                 doc = app.NewDocument(template, 0, 0.0, 0.0)
                 if doc is None:
                     raise TemplateError('Template could not be opened. Paths tried: ' + template)
+                if is_drawing:
+                    log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
                 # https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~ShowFeatureErrorDialog.html
                 old_feature_errors = doc.ShowFeatureErrorDialog
                 doc.ShowFeatureErrorDialog = False
                 builder = Builder(app, doc, folder)
                 for op in design['ops']:
                     builder.apply(op)
-                check(doc.EditRebuild3(), 'rebuild failed')
+                if not is_drawing:
+                    check(doc.EditRebuild3(), 'rebuild failed')
                 builder.verify_equations()
-                if not is_assembly and design.get('expect'):
+                if not is_assembly and not is_drawing and design.get('expect'):
                     set_step('expect check')
                     log_line(folder, 'expect check', verify_expect(doc, design['expect']))
-                native = design['id'] + ('.sldasm' if is_assembly else '.sldprt')
-                step_file = design['id'] + '.step'
+                native = design['id'] + ('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt')
+                step_file = design['id'] + ('.dxf' if is_drawing else '.step')
                 privacy(doc)
                 save(doc, folder / native)
-                privacy(doc)
-                save(doc, folder / step_file)
+                if is_drawing:
+                    set_step('dxf export')
+                    builder.export_drawing(folder / step_file)
+                else:
+                    privacy(doc)
+                    save(doc, folder / step_file)
                 if builder.state_checks:
                     # Close the assembly, reopen the saved file and read its states back.
                     set_step('saved-file check')
@@ -2371,6 +2866,13 @@ def run_quiet(app, output):
                         log_error(folder, exc)
                         row.update(status='failed', error=diagnostic_error(exc), files=[])
                         write_results(folder, results)
+                for title in early:
+                    try:
+                        app.CloseDoc(title)
+                    except Exception as exc:
+                        log_error(folder, exc)
+                        row.update(status='failed', error=diagnostic_error(exc), files=[])
+                        write_results(folder, results)
                 if builder is not None:
                     for title in builder.loaded:
                         try:
@@ -2380,7 +2882,7 @@ def run_quiet(app, output):
                             row.update(status='failed', error=diagnostic_error(exc), files=[])
                             write_results(folder, results)
                 if row['status'] != 'ok':
-                    for extension in ('.sldprt', '.sldasm', '.step'):
+                    for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
                         try:
                             (folder / (design['id'] + extension)).unlink(missing_ok=True)
                         except Exception as exc:
@@ -2390,7 +2892,7 @@ def run_quiet(app, output):
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
                 log_mitigations(folder)
-        archive = folder.with_suffix('.zip')
+        archive = folder.parent / (folder.name + '.zip')
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             # Only this run's successful files; stale or failed partial files never enter the zip.
             names = ['results.json'] + [n for r in results for n in r['files']]
@@ -2436,6 +2938,7 @@ Private lastFeature As Object
 Private root As String
 Private currentFolder As String
 Private components As Object
+Private baseRoute As String
 Private stateChecks As Collection
 Private loadedDocs As Collection
 Private step As String
@@ -2461,10 +2964,13 @@ Private drivenLabels(15) As String
 Private drivenCount As Long
 Private flangeEdges(7) As Object
 Private flangeSketches(7) As Object
+Private pickView As Object
+Private drawingInterface As Object
+Private dimensionValue As Object
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
-    Dim target As String, folder As String, i As Long
+    Dim target As String, folder As String, i As Long, attempt As Long
     Dim oldStep As Long, fs As Object, shell As Object, command As String, preferenceSet As Boolean
     Dim oldInput As Boolean, inputSaved As Boolean, oldRebuild As Boolean, rebuildSaved As Boolean
     Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
@@ -2503,17 +3009,22 @@ Public Sub main()
         target = fs.BuildPath(CreateObject("WScript.Shell").SpecialFolders("MyDocuments"), "FixtureBuilder")
         If Not fs.FolderExists(target) Then fs.CreateFolder target
     End If
-    root = "SolidWorks-" & version & "-" & build
+    ' Always a NEW folder: FixtureBuilder-SolidWorks-<version>, then -2, -3 ... Never deleted or reused.
+    root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION
     folder = fs.BuildPath(target, root)
-    ' Refuse reuse so failed partials or previous-run files cannot enter the zip.
-    If fs.FolderExists(folder) Then Err.Raise 5, , "Output folder already exists"
+    attempt = 1
+    Do While fs.FolderExists(folder) Or fs.FileExists(folder & ".zip")
+        attempt = attempt + 1
+        root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION & "-" & CStr(attempt)
+        folder = fs.BuildPath(target, root)
+    Loop
     fs.CreateFolder folder
     oldStep = app.GetUserPreferenceIntegerValue(78)
     preferenceSet = True
     If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
     resultRows = ""
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
-    AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision
+    AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder
     For i = 0 To DESIGN_COUNT - 1
         RunDesign i, folder, version, build, CLng(pieces(0))
     Next i
@@ -2553,7 +3064,7 @@ End Sub
 Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long)
     Dim identity As String, status As String, message As String, files As String
     Dim started As Double, elapsed As Double, native As String, stepFile As String
-    Dim fs As Object, title As Variant, template As String
+    Dim fs As Object, title As Variant, template As String, model As Object, modelErrors As Long, modelWarnings As Long
     Dim oldFeatureErrors As Boolean, featureErrorsSaved As Boolean
     Dim resultRow As String, priorRows As String
     Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
@@ -2587,23 +3098,41 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     Set stateChecks = New Collection
     Set loadedDocs = New Collection
     Set lastFeature = Nothing
-    template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+    If IsDrawing(index) Then
+        template = ResolveTemplate("drawing")
+        ' The model is opened first, so the new drawing is the active document afterwards.
+        step = identity & ": model open"
+        Set model = app.OpenDoc6(folder & "\" & DrawingModel(index) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", modelErrors, modelWarnings)
+        If modelErrors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(modelErrors) & " opening the drawing model"
+        Require model, "The drawing model could not be opened"
+        loadedDocs.Add model.GetTitle()
+    Else
+        template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+    End If
     Set doc = app.NewDocument(template, 0, 0#, 0#)
     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
+    If IsDrawing(index) Then AppendLog folder, currentIdentity, "option", 0, 0, "drawing template: " & CreateObject("Scripting.FileSystemObject").GetFileName(template)
     oldFeatureErrors = doc.ShowFeatureErrorDialog
     featureErrorsSaved = True
     doc.ShowFeatureErrorDialog = False
     BuildDesign index
-    If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
+    If Not IsDrawing(index) Then
+        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
+    End If
     VerifyEquations
-    If Not IsAssembly(index) Then VerifyDesign index
+    If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
     Set fs = CreateObject("Scripting.FileSystemObject")
-    native = identity & IIf(IsAssembly(index), ".sldasm", ".sldprt")
-    stepFile = identity & ".step"
+    native = identity & IIf(IsDrawing(index), ".slddrw", IIf(IsAssembly(index), ".sldasm", ".sldprt"))
+    stepFile = identity & IIf(IsDrawing(index), ".dxf", ".step")
     BlankProperties
     SaveFile fs.BuildPath(folder, native)
-    BlankProperties
-    SaveFile fs.BuildPath(folder, stepFile)
+    If IsDrawing(index) Then
+        step = identity & ": dxf export"
+        ExportDrawing fs.BuildPath(folder, stepFile)
+    Else
+        BlankProperties
+        SaveFile fs.BuildPath(folder, stepFile)
+    End If
     If stateChecks.Count > 0 Then
         ' Close the assembly, reopen the saved file and read its states back.
         step = identity & ": saved-file check"
@@ -2632,6 +3161,8 @@ Finished:
         Set fs = CreateObject("Scripting.FileSystemObject")
         If fs.FileExists(fs.BuildPath(folder, identity & ".sldprt")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".sldprt")
         If fs.FileExists(fs.BuildPath(folder, identity & ".sldasm")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".sldasm")
+        If fs.FileExists(fs.BuildPath(folder, identity & ".slddrw")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".slddrw")
+        If fs.FileExists(fs.BuildPath(folder, identity & ".dxf")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".dxf")
         If fs.FileExists(fs.BuildPath(folder, identity & ".step")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".step")
     End If
     If Not doc Is Nothing Then
@@ -2895,6 +3426,8 @@ Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As 
     callInputs = callInputs & " append=" & CStr(append) & " mark=" & CStr(mark)
     Set data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
+    ' An edge of a drawing view is selected in that view (ISelectData.View).
+    If Not pickView Is Nothing Then Set data.View = pickView
     If TypeOf entity Is SldWorks.SketchSegment Then
         Set sketchSegment = entity
         If Not sketchSegment.Select4(append, data) Then Err.Raise 5, , "Sketch segment selection failed"
@@ -3084,7 +3617,7 @@ Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal f
     Dim errors As Long
     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
     ' swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown); round 4 failed every mate on 1.
-    If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors)
+    If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), width)) & "; " & callInputs & SelectionSummary() & ")"
     Require CreateMate, "Mate API returned no mate"
 End Function
 
@@ -3149,10 +3682,11 @@ Failed:
     Err.Raise 5, , message
 End Function
 
-Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double, ByVal px As Double, ByVal py As Double, ByVal pz As Double, ByVal wantOutside As Boolean, ByRef sideOk As Boolean) As String
-    ' Is the component (IComponent2.GetBox, assembly coordinates, metres) on the wanted side of the plane it touches?
+Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double, ByVal px As Double, ByVal py As Double, ByVal pz As Double, ByVal wantOutside As Boolean, ByVal radius As Double, ByRef sideOk As Boolean) As String
+    ' Round 7: IComponent2.GetBox (assembly coordinates, metres) is padded by about 0.44 mm, so the side is
+    ' judged by the box CENTRE along the plane normal: +radius is outside, -radius is inside (SIDE_TOL).
     Dim box As Variant, index As Long, sign As Double, plane As Double
-    Dim a As Double, b As Double, low As Double, high As Double
+    Dim a As Double, b As Double, low As Double, high As Double, centre As Double
     box = component.GetBox(False, False)
     If Not IsArray(box) Then Err.Raise 5, , "Component box unavailable after the tangent mate"
     If nx <> 0 Then
@@ -3168,12 +3702,23 @@ Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVa
     If b < a Then
         low = b: high = a
     End If
+    centre = (low + high) / 2
     If wantOutside Then
-        sideOk = Abs(low) <= SIDE_TOL And high > SIDE_TOL
+        sideOk = Abs(centre - radius) <= SIDE_TOL
     Else
-        sideOk = Abs(high) <= SIDE_TOL And low < -SIDE_TOL
+        sideOk = Abs(centre + radius) <= SIDE_TOL
     End If
-    TangentSide = "component box along the plane normal is " & Replace(Format$(low * 1000, "0.0000"), ",", ".") & ".." & Replace(Format$(high * 1000, "0.0000"), ",", ".") & " mm from the plane (wanted " & IIf(wantOutside, "outside: starting at 0 and rising", "inside: ending at 0 and falling") & ")"
+    TangentSide = "component box along the plane normal is " & Replace(Format$(low * 1000, "0.0000"), ",", ".") & ".." & Replace(Format$(high * 1000, "0.0000"), ",", ".") & " mm from the plane, centre " & Replace(Format$(centre * 1000, "0.0000"), ",", ".") & " mm, cylinder radius " & Replace(Format$(radius * 1000, "0.0000"), ",", ".") & " mm (wanted " & IIf(wantOutside, "outside: centre at +radius", "inside: centre at -radius") & ")"
+End Function
+
+Private Function CylinderRadius(ByVal entity As Object) As Double
+    ' IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius (metres).
+    Dim surface As Object, params As Variant
+    Set surface = entity.GetSurface()
+    Require surface, "The cylindrical face has no surface"
+    params = surface.CylinderParams
+    If Not IsArray(params) Then Err.Raise 5, , "The cylindrical face surface has no CylinderParams"
+    CylinderRadius = CDbl(params(6))
 End Function
 
 Private Function ArrayHas(ByVal values As Variant, ByVal wanted As String) As Boolean
@@ -3197,6 +3742,7 @@ Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As V
     ' A second configuration with some components suppressed in it.
     Dim configManager As Object, config As Object, existing As Variant, item As Variant, names As String
     Dim master As String, wanted As String, entry As Object, component As Object
+    Dim instance As String, statuses As String, attempt As Long, status As Long
     Set configManager = doc.ConfigurationManager
     Require configManager, "Configuration manager unavailable"
     existing = doc.GetConfigurationNames()
@@ -3220,9 +3766,28 @@ Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As V
         fallbackSuccesses("configuration-activate-after-add") = fallbackSuccesses("configuration-activate-after-add") + 1
     End If
     For Each item In targets
-        Set component = components(CStr(item))
-        doc.ClearSelection2 True
-        If component.SetSuppression2(0) <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: SetSuppression2(0) did not return swSuppressionChangeOk (2) for " & CStr(item) & " in configuration " & configName
+        ' Round 7: fetch the component again in the now-active configuration (the object from before the
+        ' switch can be stale); if SetSuppression2 still fails, rebuild once and try again.
+        instance = CStr(components(CStr(item)).Name2)
+        statuses = ""
+        For attempt = 0 To 1
+            If attempt = 1 Then
+                RecordMitigation "configuration-suppress-rebuild", True, True
+                statuses = statuses & "EditRebuild3 returned " & CStr(doc.EditRebuild3()) & "; "
+            End If
+            doc.ClearSelection2 True
+            Set component = AssemblyDocument(doc).GetComponentByName(instance)
+            Require component, "GetComponentByName(" & instance & ") returned nothing in configuration " & configName
+            Set components(CStr(item)) = component
+            status = component.SetSuppression2(0)
+            statuses = statuses & "SetSuppression2(0) on " & instance & " in configuration " & configName & " returned " & CStr(status) & "; "
+            If status = swSuppressionChangeOk Then
+                If attempt = 1 Then fallbackSuccesses("configuration-suppress-rebuild") = fallbackSuccesses("configuration-suppress-rebuild") + 1
+                AppendLog currentFolder, currentIdentity, "option", 0, 0, "configuration suppression: " & statuses
+                Exit For
+            End If
+        Next attempt
+        If status <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: " & statuses & "(swSuppressionError_e: 0 bad component, 1 bad state, 2 ok, 3 change failed)"
     Next item
     wanted = master
     If requestedActive <> "master" Then wanted = configName
@@ -3798,18 +4363,20 @@ Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor
     Set PrepareBaseFlange = allowance
 End Function
 
-Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean) As Object
+Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String) As Object
     ' Round 5. InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
     ' recipe on revision 34.4.0 (round 4). Three attempts, each failure kept: the
     ' corrected call, the API Help example's argument shape, then the
     ' IBaseFlangeFeatureData route (CreateDefinition(swFmBaseFlange)).
     Dim allowance As Object, feature As Object, failures As String, baseInputs As String
     Dim sheet As Object, sheetData As Object, baseData As Object, modified As Boolean
+    baseRoute = ""
     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
     callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
     If Not feature Is Nothing Then
+        baseRoute = "insert"
         Set BaseFlangeFeature = feature
         Exit Function
     End If
@@ -3834,6 +4401,7 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
         modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
         sheetData.ReleaseSelectionAccess
         If Not modified Then Err.Raise 5, , "ModifyDefinition could not set the K-factor on the doc-example base flange: " & callInputs
+        baseRoute = "insert"
         Set BaseFlangeFeature = feature
         Exit Function
     End If
@@ -3846,12 +4414,21 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     If baseData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmBaseFlange) returned nothing; " & failures
     baseData.Initialize False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0#, 0#
     baseData.Thickness = thickness
-    baseData.ReverseThickness = reverseSide
+    ' Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side. The
+    ' member named by the caller (ReverseThickness first, then ReverseDirection) is set after Initialize and Thickness.
+    If reverseMember = "ReverseDirection" Then
+        baseData.ReverseThickness = False
+        baseData.ReverseDirection = reverseSide
+    Else
+        baseData.ReverseThickness = reverseSide
+    End If
     baseData.BendRadius = radius
     baseData.UseGaugeTable = False
+    callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
     Set feature = doc.FeatureManager.CreateFeature(baseData)
     If Not feature Is Nothing Then
         fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
+        baseRoute = "featuredata"
         Set BaseFlangeFeature = feature
         Exit Function
     End If
@@ -3859,29 +4436,105 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     Err.Raise 5, , "Base flange failed three ways: " & failures
 End Function
 
+Private Sub FlipBuiltBaseFlange(ByVal member As String, ByRef tried As String)
+    ' IFeature.GetDefinition -> IBaseFlangeFeatureData.AccessSelections, toggle the member, IFeature.ModifyDefinition.
+    Dim flange As Object, baseFlangeData As Object, before As Boolean, modified As Boolean
+    Set flange = FindFeature("SMBaseFlange")
+    Require flange, "No base-flange feature to modify"
+    Set baseFlangeData = flange.GetDefinition()
+    Require baseFlangeData, "Base flange feature data unavailable"
+    If Not baseFlangeData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
+    If member = "ReverseDirection" Then
+        before = baseFlangeData.ReverseDirection
+        baseFlangeData.ReverseDirection = Not before
+    Else
+        before = baseFlangeData.ReverseThickness
+        baseFlangeData.ReverseThickness = Not before
+    End If
+    modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
+    baseFlangeData.ReleaseSelectionAccess
+    tried = tried & member & " " & CStr(before) & " -> " & CStr(Not before) & ", ModifyDefinition returned " & CStr(modified) & "; "
+    If Not modified Then Err.Raise 5, , "ModifyDefinition could not toggle " & member & " on the base flange (" & tried & ")"
+End Sub
+
+Private Function BaseFlangeSide(ByVal axisIndex As Long, ByVal side As Long, ByVal origin As Double, ByVal depth As Double, ByRef near As Double, ByRef far As Double) As String
+    ' "ok", "wrong" (the thickness is on the other side of the sketch) or "other", with the measured extent in mm.
+    near = MeasuredExtreme(axisIndex, -side)
+    far = MeasuredExtreme(axisIndex, side)
+    If Abs(near - origin) <= 0.001 And Abs(far - (origin + side * depth)) <= 0.001 Then
+        BaseFlangeSide = "ok"
+    ElseIf Abs(far - origin) <= 0.001 And Abs(near - (origin - side * depth)) <= 0.001 Then
+        BaseFlangeSide = "wrong"
+    Else
+        BaseFlangeSide = "other"
+    End If
+End Function
+
+Private Sub BaseFlangeRefuse(ByVal near As Double, ByVal far As Double, ByVal origin As Double)
+    Err.Raise 5, , "Base flange thickness is not on the requested side of its sketch: extent " & NumberList(Array(near, far)) & " mm, sketch plane at " & NumberList(Array(origin)) & " mm (" & callInputs & ")"
+End Sub
+
+Private Sub BaseFlangeUndo()
+    doc.EditUndo2 1
+    If Not FindFeature("SheetMetal") Is Nothing Then Err.Raise 5, , "EditUndo2 did not remove the base flange built on the wrong side (" & callInputs & ")"
+End Sub
+
 Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal planeOffset As Double) As Object
-    ' thickness, radius and planeOffset in metres. Thickness must lie on the
-    ' requested side of the sketch plane; ThickenDir's sense is not documented,
-    ' so a wrong side is undone once and rebuilt with ThickenDir reversed.
-    Dim profileFeature As Object, feature As Object, attempt As Long
-    Dim reverseSide As Boolean, near As Double, far As Double, origin As Double, depth As Double, wrong As Boolean
+    ' thickness, radius and planeOffset in metres. Thickness must lie on the requested side of the sketch plane;
+    ' a wrong side is undone and rebuilt: ThickenDir reversed, then (feature-data route) ReverseDirection, then
+    ' the built feature is flipped with ModifyDefinition. Never accepts the wrong side.
+    Dim profileFeature As Object, feature As Object, tried As String, member As Variant
+    Dim near As Double, far As Double, origin As Double, depth As Double, verdict As String
     Set profileFeature = lastFeature
     Require profileFeature, "Base flange profileFeature sketch missing"
     origin = planeOffset * 1000#
     depth = thickness * 1000#
-    For attempt = 0 To 1
-        Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, reverseSide)
-        near = MeasuredExtreme(axisIndex, -side)
-        far = MeasuredExtreme(axisIndex, side)
-        If Abs(near - origin) <= 0.001 And Abs(far - (origin + side * depth)) <= 0.001 Then Exit For
-        wrong = Abs(far - origin) <= 0.001 And Abs(near - (origin - side * depth)) <= 0.001
-        If attempt = 1 Or Not wrong Then Err.Raise 5, , "Base flange thickness is not on the requested side of its sketch: extent " & NumberList(Array(near, far)) & " mm, sketch plane at " & NumberList(Array(origin)) & " mm (" & callInputs & ")"
+    ' Step 0: the recipe's side.
+    Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
+    verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+    If verdict = "other" Then BaseFlangeRefuse near, far, origin
+    If verdict = "wrong" Then
+        ' Step 1: undo and rebuild with the reverse flag.
         RecordMitigation "baseflange-thicken-reverse", True, True
-        doc.EditUndo2 1
-        If Not FindFeature("SheetMetal") Is Nothing Then Err.Raise 5, , "EditUndo2 did not remove the base flange built on the wrong side (" & callInputs & ")"
-        reverseSide = True
-    Next attempt
-    If reverseSide Then fallbackSuccesses("baseflange-thicken-reverse") = fallbackSuccesses("baseflange-thicken-reverse") + 1
+        BaseFlangeUndo
+        Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseThickness")
+        verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+        If verdict = "ok" Then
+            fallbackSuccesses("baseflange-thicken-reverse") = fallbackSuccesses("baseflange-thicken-reverse") + 1
+        ElseIf verdict = "other" Or baseRoute <> "featuredata" Then
+            BaseFlangeRefuse near, far, origin
+        Else
+            ' Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
+            RecordMitigation "baseflange-reverse-direction", True, True
+            BaseFlangeUndo
+            Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseDirection")
+            verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+            If verdict = "ok" Then
+                fallbackSuccesses("baseflange-reverse-direction") = fallbackSuccesses("baseflange-reverse-direction") + 1
+            ElseIf verdict = "other" Then
+                BaseFlangeRefuse near, far, origin
+            Else
+                ' Step 3: build it as the recipe says, then flip the BUILT feature with ModifyDefinition.
+                RecordMitigation "baseflange-modify-reverse", True, True
+                BaseFlangeUndo
+                Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
+                verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+                For Each member In Array("ReverseThickness", "ReverseDirection")
+                    If verdict = "ok" Then Exit For
+                    If verdict = "other" Then BaseFlangeRefuse near, far, origin
+                    FlipBuiltBaseFlange CStr(member), tried
+                    verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+                    tried = tried & CStr(member) & " -> extent " & NumberList(Array(near, far)) & " mm; "
+                    If verdict = "wrong" And CStr(member) = "ReverseThickness" Then
+                        FlipBuiltBaseFlange CStr(member), tried
+                        verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+                    End If
+                Next member
+                If verdict <> "ok" Then Err.Raise 5, , "Base flange thickness stays on the wrong side of its sketch after the reverse flag before CreateFeature, ReverseDirection and a ModifyDefinition toggle of each (" & callInputs & "; " & tried & ")"
+                fallbackSuccesses("baseflange-modify-reverse") = fallbackSuccesses("baseflange-modify-reverse") + 1
+            End If
+        End If
+    End If
     AppendLog currentFolder, currentIdentity, "option", 0, 0, "base flange: corner_relief and corner_gap have no Sheet-Metal setting in SolidWorks; they belong to Corner Relief features and a flat base flange has no corners"
     Set BaseFlange = feature
 End Function
@@ -4115,6 +4768,381 @@ Private Function FlangeTop(ByVal recipeValue As Double, ByVal axisIndex As Long,
     End If
 End Function
 
+Private Function DrawingDocument(ByVal model As Object) As SldWorks.DrawingDoc
+    Set DrawingDocument = model
+End Function
+
+Private Function ViewDrop(ByVal view As Object) As Long
+    ' The model axis a drawing view looks along: the z column of its model-to-view rotation
+    ' (row-vector convention), cross-checked against the z row. Only the axis is used.
+    Dim matrix As Variant, i As Long, first As Long, columnAxis As Long, rowAxis As Long, columnBest As Double, rowBest As Double
+    matrix = view.ModelToViewTransform.ArrayData
+    If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
+    first = LBound(matrix)
+    columnBest = -1#
+    rowBest = -1#
+    For i = 0 To 2
+        If Abs(CDbl(matrix(first + 3 * i + 2))) > columnBest Then
+            columnBest = Abs(CDbl(matrix(first + 3 * i + 2)))
+            columnAxis = i
+        End If
+        If Abs(CDbl(matrix(first + 6 + i))) > rowBest Then
+            rowBest = Abs(CDbl(matrix(first + 6 + i)))
+            rowAxis = i
+        End If
+    Next i
+    If Abs(columnBest - 1#) > 0.000001 Or Abs(rowBest - 1#) > 0.000001 Or columnAxis <> rowAxis Then Err.Raise 5, , "The drawing view is not an axis-aligned view: " & NumberList(matrix)
+    ViewDrop = columnAxis
+End Function
+
+Private Function ViewToModel(ByVal matrix As Variant, ByVal point As Variant) As Variant
+    ' Undo IView.ModelToViewTransform: view = (model x R) * scale + t, R orthonormal.
+    Dim first As Long, i As Long, j As Long, v(2) As Double, result(2) As Double
+    first = LBound(matrix)
+    For j = 0 To 2
+        v(j) = (CDbl(point(j)) - CDbl(matrix(first + 9 + j))) / CDbl(matrix(first + 12))
+    Next j
+    For i = 0 To 2
+        For j = 0 To 2
+            result(i) = result(i) + v(j) * CDbl(matrix(first + 3 * i + j))
+        Next j
+    Next i
+    ViewToModel = Array(result(0), result(1), result(2))
+End Function
+
+Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Variant
+    Select Case drop
+        Case 0: FlatPoint = Array(CDbl(point(1)), CDbl(point(2)))
+        Case 1: FlatPoint = Array(CDbl(point(0)), CDbl(point(2)))
+        Case Else: FlatPoint = Array(CDbl(point(0)), CDbl(point(1)))
+    End Select
+End Function
+
+Private Function NearFlat(ByVal a As Variant, ByVal b As Variant) As Boolean
+    NearFlat = Abs(CDbl(a(0)) - CDbl(b(0))) <= 0.000001 And Abs(CDbl(a(1)) - CDbl(b(1))) <= 0.000001
+End Function
+
+Private Function InsideBox(ByVal point As Variant, ByVal low As Variant, ByVal high As Variant) As Boolean
+    Dim i As Long
+    For i = 0 To 2
+        If CDbl(point(i)) < CDbl(low(i)) - 0.000001 Or CDbl(point(i)) > CDbl(high(i)) + 0.000001 Then Exit Function
+    Next i
+    InsideBox = True
+End Function
+
+Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal convert As Long, ByVal matrix As Variant) As Variant
+    ' A record's stored point as model metres: as reported (convert = 0) or with the view transform undone (1).
+    Dim stored As Variant
+    stored = record(key)
+    If convert = 0 Then
+        RecordPoint = Array(CDbl(stored(0)), CDbl(stored(1)), CDbl(stored(2)))
+    Else
+        RecordPoint = ViewToModel(matrix, stored)
+    End If
+End Function
+
+Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String) As Collection
+    ' The view's visible line and circle edges, flattened along its axis, in model metres. Entity
+    ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
+    ' are tried as view coordinates, and if that fails too the recipe fails.
+    Dim matrix As Variant, raw As Variant, entity As Variant, curve As Object, found As Collection, record As Object
+    Dim parameters As Variant, convert As Long, ok As Boolean, chosen As Long, viewName As String
+    viewName = view.GetName2()
+    matrix = view.ModelToViewTransform.ArrayData
+    drop = ViewDrop(view)
+    raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
+    If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
+    Set found = New Collection
+    For Each entity In raw
+        Set curve = entity.GetCurve()
+        If Not curve Is Nothing Then
+            If curve.IsLine() Then
+                Set record = CreateObject("Scripting.Dictionary")
+                record("kind") = "line"
+                Set record("entity") = entity
+                record("p0") = entity.GetStartVertex().GetPoint()
+                record("p1") = entity.GetEndVertex().GetPoint()
+                found.Add record
+            ElseIf curve.IsCircle() Then
+                parameters = curve.CircleParams
+                Set record = CreateObject("Scripting.Dictionary")
+                record("kind") = "circle"
+                Set record("entity") = entity
+                record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
+                found.Add record
+            End If
+        End If
+    Next entity
+    If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
+    chosen = -1
+    For convert = 0 To 1
+        ok = True
+        For Each record In found
+            If Not InsideBox(RecordPoint(record, "p0", convert, matrix), low, high) Then ok = False
+            If record("kind") = "line" Then
+                If Not InsideBox(RecordPoint(record, "p1", convert, matrix), low, high) Then ok = False
+            End If
+        Next record
+        If ok Then
+            chosen = convert
+            Exit For
+        End If
+    Next convert
+    If chosen < 0 Then Err.Raise 5, , viewName & ": the visible edge points lie outside the model box as model coordinates and as view coordinates (transform " & NumberList(matrix) & ")"
+    spaceName = IIf(chosen = 0, "model", "view")
+    For Each record In found
+        record("a") = FlatPoint(RecordPoint(record, "p0", chosen, matrix), drop)
+        If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
+    Next record
+    Set DrawingEdges = found
+End Function
+
+Private Function PlanSingle(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant) As Object
+    ' A line whose two ends are the two points: selecting it alone dimensions its length.
+    Dim record As Object
+    For Each record In records
+        If record("kind") = "line" Then
+            If (NearFlat(record("a"), first) And NearFlat(record("b"), second)) Or (NearFlat(record("a"), second) And NearFlat(record("b"), first)) Then
+                Set PlanSingle = record
+                Exit Function
+            End If
+        End If
+    Next record
+End Function
+
+Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
+    ' A circle centred on the point, else a line through it that is perpendicular to the measuring direction.
+    Dim record As Object, a As Variant, b As Variant, runX As Double, runY As Double, size As Double, along As Double, off As Double
+    For Each record In records
+        If record("kind") = "circle" Then
+            If NearFlat(record("a"), point) Then
+                Set PlanReference = record
+                Exit Function
+            End If
+        End If
+    Next record
+    For Each record In records
+        If record("kind") = "line" Then
+            a = record("a")
+            b = record("b")
+            runX = b(0) - a(0)
+            runY = b(1) - a(1)
+            size = Sqr(runX * runX + runY * runY)
+            If size > 0.000000001 Then
+                If Abs(runX * ux + runY * uy) <= 0.000001 * size Then
+                    along = ((point(0) - a(0)) * runX + (point(1) - a(1)) * runY) / (size * size)
+                    off = Abs((point(0) - a(0)) * runY - (point(1) - a(1)) * runX) / size
+                    If along >= -0.000000001 And along <= 1.000000001 And off <= 0.000001 Then
+                        Set PlanReference = record
+                        Exit Function
+                    End If
+                End If
+            End If
+        End If
+    Next record
+End Function
+
+Private Function DimensionPlan(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant) As Collection
+    ' The one or two edges whose selection makes SolidWorks measure the distance between two flattened
+    ' points, or Nothing when the view cannot show it.
+    Dim lineRecord As Object, one As Object, two As Object, dx As Double, dy As Double, length As Double
+    dx = second(0) - first(0)
+    dy = second(1) - first(1)
+    length = Sqr(dx * dx + dy * dy)
+    If length < 0.000000001 Then Err.Raise 5, , "The two dimension points coincide in the view"
+    Set lineRecord = PlanSingle(records, first, second)
+    If Not lineRecord Is Nothing Then
+        Set DimensionPlan = New Collection
+        DimensionPlan.Add lineRecord
+        Exit Function
+    End If
+    Set one = PlanReference(records, first, dx / length, dy / length)
+    Set two = PlanReference(records, second, dx / length, dy / length)
+    If one Is Nothing Or two Is Nothing Then Exit Function
+    If one Is two Then Exit Function
+    Set DimensionPlan = New Collection
+    DimensionPlan.Add one
+    DimensionPlan.Add two
+End Function
+
+Private Function TryPick(ByVal entity As Object, ByVal append As Boolean) As Boolean
+    On Error GoTo Failed
+    Pick entity, append, 0
+    TryPick = True
+    Exit Function
+Failed:
+    TryPick = False
+End Function
+
+Private Function DrawingView(ByVal path As String, ByVal orientation As String, ByVal label As String, ByVal x As Double, ByVal y As Double, ByVal source As Object) As Object
+    ' The base view (a model view by name) or a projected view of `source`, at scale 1:1.
+    Dim created As Object
+    doc.ClearSelection2 True
+    If source Is Nothing Then
+        callInputs = "view=" & orientation & " at(m)=" & NumberList(Array(x, y))
+        Set created = drawingInterface.CreateDrawViewFromModelView3(path, orientation, x, y, 0#)
+    Else
+        callInputs = "projected from " & source.GetName2() & " at(m)=" & NumberList(Array(x, y))
+        If Not doc.Extension.SelectByID2(source.GetName2(), "DRAWINGVIEW", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "The base view could not be selected to project from: " & callInputs
+        Set created = drawingInterface.CreateUnfoldedViewAt3(x, y, 0#, False)
+    End If
+    Require created, "The " & label & " view was not created: " & callInputs
+    doc.ClearSelection2 True
+    If Abs(created.ScaleDecimal - 1#) > 0.000000001 Then
+        RecordMitigation "drawing-view-scale-explicit", True, True
+        created.UseSheetScale = 0
+        created.ScaleDecimal = 1#
+        If Abs(created.ScaleDecimal - 1#) > 0.000000001 Then Err.Raise 5, , "The " & label & " view scale is " & NumberList(Array(created.ScaleDecimal)) & ", not 1:1, after setting it: " & callInputs
+        fallbackSuccesses("drawing-view-scale-explicit") = fallbackSuccesses("drawing-view-scale-explicit") + 1
+    End If
+    Set DrawingView = created
+End Function
+
+Private Function AddDrawingDimension(ByVal view As Object, ByVal plan As Collection, ByVal textX As Double, ByVal textY As Double, ByVal expectedMm As Double, ByVal label As String) As Double
+    ' Select the planned edges in the view, add the dimension, and read its value back.
+    Dim record As Object, i As Long, selected As Long, display As Object, measured As Double, kinds As String
+    For Each record In plan
+        If Len(kinds) > 0 Then kinds = kinds & "+"
+        kinds = kinds & CStr(record("kind"))
+    Next record
+    callInputs = label & " view=" & view.GetName2() & " edges=" & kinds & " text(m)=" & NumberList(Array(textX, textY)) & " expected(mm)=" & NumberList(Array(expectedMm))
+    If Not drawingInterface.ActivateView(view.GetName2()) Then Err.Raise 5, , "ActivateView failed: " & callInputs
+    doc.ClearSelection2 True
+    Set pickView = view
+    i = 0
+    For Each record In plan
+        If Not TryPick(record("entity"), i > 0) Then
+            RecordMitigation "drawing-select-entity-via-view", True, True
+            If Not view.SelectEntity(record("entity"), i > 0) Then Err.Raise 5, , "IView.SelectEntity failed after the Select4 selection failed: " & callInputs
+            fallbackSuccesses("drawing-select-entity-via-view") = fallbackSuccesses("drawing-select-entity-via-view") + 1
+        End If
+        i = i + 1
+    Next record
+    Set pickView = Nothing
+    selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    If selected <> plan.Count Then Err.Raise 5, , CStr(selected) & " edges are selected, not " & CStr(plan.Count) & ": " & callInputs
+    Set display = doc.AddDimension2(textX, textY, 0#)
+    Require display, "AddDimension2 returned no dimension: " & callInputs
+    Set dimensionValue = display.GetDimension2(0)
+    Require dimensionValue, "The new dimension has no value object: " & callInputs
+    measured = dimensionValue.SystemValue / 0.001
+    If Abs(measured - expectedMm) > 0.000001 Then Err.Raise 5, , "The drawing dimension measured " & NumberList(Array(measured)) & " mm, not " & NumberList(Array(expectedMm)) & " mm: " & callInputs
+    doc.ClearSelection2 True
+    AddDrawingDimension = measured
+End Function
+
+Private Function DrawingReadBack(ByVal expected As Variant) As String
+    ' Every display dimension in the drawing, read from the drawing, must be exactly the recipe's values.
+    Dim seen As Object, view As Object, display As Object, key As String, listing As String, i As Long
+    Set seen = CreateObject("Scripting.Dictionary")
+    Set view = drawingInterface.GetFirstView()
+    Do While Not view Is Nothing
+        Set display = view.GetFirstDisplayDimension5()
+        Do While Not display Is Nothing
+            key = CStr(Round(display.GetDimension2(0).SystemValue * 1000#, 4))
+            If Len(listing) > 0 Then listing = listing & ", "
+            listing = listing & view.GetName2() & " " & key & " mm"
+            If seen.Exists(key) Then
+                seen(key) = seen(key) + 1
+            Else
+                seen.Add key, 1
+            End If
+            Set display = display.GetNext3()
+        Loop
+        Set view = view.GetNextView()
+    Loop
+    For i = LBound(expected) To UBound(expected)
+        key = CStr(Round(CDbl(expected(i)), 4))
+        If Not seen.Exists(key) Then Err.Raise 5, , "The drawing is missing the dimension " & key & " mm; it holds: " & listing
+        If seen(key) = 1 Then
+            seen.Remove key
+        Else
+            seen(key) = seen(key) - 1
+        End If
+    Next i
+    If seen.Count > 0 Then Err.Raise 5, , "The drawing holds more dimensions than the recipe's: " & listing
+    DrawingReadBack = listing
+End Function
+
+Private Sub BuildDrawing(ByVal modelId As String, ByVal low As Variant, ByVal high As Variant, ByVal dims As Variant, ByVal layout As Variant)
+    ' D05a: sheet 1:1, base view, two projected views, each linear dimension on the view edges its model
+    ' points project to, then a read-back of every dimension in the drawing. layout: the three view
+    ' positions (x, y pairs) and the dimension text step, metres.
+    Dim sheetObject As Object, views(2) As Object, labels As Variant, axes(2) As Long, k As Long, index As Long
+    Dim cacheRecords(2) As Collection, cacheDrop(2) As Long, cacheSpace(2) As String, cacheDone(2) As Boolean
+    Dim dimensionItem As Variant, plan As Collection, chosenView As Long, activeView As Object, outline As Variant
+    Dim expected() As Double, measured As Double, text As String, viewText As String
+    Set drawingInterface = DrawingDocument(doc)
+    Set sheetObject = drawingInterface.GetCurrentSheet()
+    Require sheetObject, "The new drawing has no current sheet"
+    callInputs = "Numerator=1 Denominator=1"
+    If Not sheetObject.SetScale(1#, 1#, False, False) Then Err.Raise 5, , "ISheet.SetScale(1, 1) failed: " & callInputs
+    labels = Array("base", "vertical", "beside")
+    Set views(0) = DrawingView(currentFolder & "\" & modelId & ".sldprt", "*Top", "base", layout(0), layout(1), Nothing)
+    Set views(1) = DrawingView(currentFolder & "\" & modelId & ".sldprt", "", "vertical", layout(2), layout(3), views(0))
+    Set views(2) = DrawingView(currentFolder & "\" & modelId & ".sldprt", "", "beside", layout(4), layout(5), views(0))
+    For k = 0 To 2
+        Set activeView = views(k)
+        axes(k) = ViewDrop(activeView)
+        If Len(viewText) > 0 Then viewText = viewText & ", "
+        viewText = viewText & labels(k) & " " & activeView.GetName2() & " looks along " & Mid$("XYZ", axes(k) + 1, 1)
+    Next k
+    If axes(0) <> 1 Or axes(1) <> 2 Then Err.Raise 5, , "The views look along the wrong axes (" & viewText & "; the L is seen along Y and the hole along Z)"
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: sheet scale 1:1, views " & viewText
+    ReDim expected(UBound(dims))
+    For index = 0 To UBound(dims)
+        dimensionItem = dims(index)
+        expected(index) = CDbl(dimensionItem(0))
+        chosenView = -1
+        For k = 0 To 2
+            If Not cacheDone(k) Then
+                Set activeView = views(k)
+                Set cacheRecords(k) = DrawingEdges(activeView, low, high, cacheDrop(k), cacheSpace(k))
+                cacheDone(k) = True
+            End If
+            Set plan = DimensionPlan(cacheRecords(k), FlatPoint(dimensionItem(1), cacheDrop(k)), FlatPoint(dimensionItem(2), cacheDrop(k)))
+            If Not plan Is Nothing Then
+                chosenView = k
+                Exit For
+            End If
+        Next k
+        If chosenView < 0 Then Err.Raise 5, , "No view shows the edges for the " & NumberList(Array(dimensionItem(0))) & " dimension between " & NumberList(dimensionItem(1)) & " and " & NumberList(dimensionItem(2)) & " (m)"
+        Set activeView = views(chosenView)
+        outline = activeView.GetOutline()
+        measured = AddDrawingDimension(activeView, plan, IIf(outline(0) > outline(2), outline(0), outline(2)) + layout(6) * (index + 1), IIf(outline(1) > outline(3), outline(1), outline(3)) + layout(6) * (index + 1), CDbl(dimensionItem(0)), "dimension " & CStr(index + 1))
+        text = ""
+        For k = 0 To plan.Count - 1
+            If k > 0 Then text = text & " + "
+            text = text & plan(k + 1)("kind")
+        Next k
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing dimension " & NumberList(Array(dimensionItem(0))) & ": " & labels(chosenView) & " view " & activeView.GetName2() & ", " & text & ", entity coordinates were " & cacheSpace(chosenView) & " coordinates, measured " & Replace(Format$(measured, "0.000000"), ",", ".") & " mm"
+    Next index
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing read-back: " & DrawingReadBack(expected)
+End Sub
+
+Private Sub ExportDrawing(ByVal path As String)
+    ' A copy of the sheet as DXF (R2000, which the recipe allows); the file must exist and hold data.
+    Dim previous As Long, fs As Object, failureNumber As Long, failure As String, failingStep As String
+    previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
+    If Not app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000) Then Err.Raise 5, , "Cannot set the DXF version"
+    On Error Resume Next
+    If app.GetUserPreferenceIntegerValue(swDxfVersion) <> swDxfFormat_R2000 Then Err.Raise 5, , "The DXF version did not stay at R2000"
+    If Err.Number = 0 Then SaveFile path
+    failureNumber = Err.Number
+    failure = Err.Description
+    failingStep = step
+    Err.Clear
+    app.SetUserPreferenceIntegerValue swDxfVersion, previous
+    step = failingStep
+    On Error GoTo 0
+    If failureNumber <> 0 Then Err.Raise failureNumber, , failure
+    step = currentIdentity & ": DXF file check"
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If Not fs.FileExists(path) Then Err.Raise 5, , "The DXF export wrote no file"
+    If fs.GetFile(path).Size = 0 Then Err.Raise 5, , "The DXF export wrote an empty file"
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing DXF: " & fs.GetFileName(path) & ", " & CStr(fs.GetFile(path).Size) & " bytes, DXF version R2000 (3), previous setting " & CStr(previous) & " restored; scale and text options left at the user defaults (the interop does not say what their values mean)"
+End Sub
+
 Private Function BreakCornerFeature(ByVal radius As Double) As Object
     doc.InsertSheetMetalBreakCorner swBreakCornerTypeFillet, radius
     Set BreakCornerFeature = NewestFeature()
@@ -4190,7 +5218,7 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
     ' item. The item-to-vertex mapping is checked, never assumed.
     Dim filletData As Object, edgeArray(0) As Object, edgeList As Variant, count As Long, index As Long
     Dim filletItem As Object, point As Variant, ends(1) As Object, endRadius(1) As Double, matched As Long, k As Long
-    Dim assigned(1) As Boolean, failure As String
+    Dim assigned(1) As Boolean, failure As String, firstCount As Long, accessed As Boolean
     RecordMitigation "fillet-variable-featuredata", True, True
     endRadius(0) = radii(LBound(radii)): endRadius(1) = radii(LBound(radii) + 1)
     callInputs = callInputs & "; doc-example retry (options 195, arrays 0) also returned no feature; featuredata: Type=VariableRadius edge radii(m) start,end=" & NumberList(Array(endRadius(0), endRadius(1)))
@@ -4203,7 +5231,21 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
     edgeList = edgeArray
     filletData.Edges = edgeList
     count = filletData.FilletItemsCount
-    If count <> 2 Then Err.Raise 5, , "Variable fillet feature data reports " & CStr(count) & " fillet items for one edge; two end-vertex items expected (" & callInputs & ")"
+    If count <> 2 Then
+        ' Round 7 (field, 34.4.0): FilletItemsCount was -1 right after Edges. AccessSelections first, edge set again.
+        RecordMitigation "fillet-variable-access-selections", True, True
+        firstCount = count
+        callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " right after Edges"
+        accessed = filletData.AccessSelections(doc, Nothing)
+        callInputs = callInputs & "; AccessSelections returned " & CStr(accessed)
+        filletData.Edges = edgeList
+        count = filletData.FilletItemsCount
+        If count <> 2 Then
+            If accessed Then filletData.ReleaseSelectionAccess
+            Err.Raise 5, , "Variable fillet feature data reports " & CStr(count) & " fillet items for one edge (" & CStr(firstCount) & " before AccessSelections); two end-vertex items expected (" & callInputs & ")"
+        End If
+        fallbackSuccesses("fillet-variable-access-selections") = fallbackSuccesses("fillet-variable-access-selections") + 1
+    End If
     Set ends(0) = edge.GetStartVertex()
     Set ends(1) = edge.GetEndVertex()
     For index = 0 To count - 1
@@ -4225,6 +5267,7 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
         assigned(matched) = True
         filletData.SetRadius filletItem, endRadius(matched)
     Next index
+    If accessed Then filletData.ReleaseSelectionAccess
     Set VariableFilletFeatureData = doc.FeatureManager.CreateFeature(filletData)
     If VariableFilletFeatureData Is Nothing Then
         callInputs = callInputs & "; CreateFeature(ISimpleFilletFeatureData2) returned no feature"
@@ -4414,6 +5457,15 @@ def _vb_ops(ops, helpers):
                           '    Require display, "The extrude has no depth dimension to drive"',
                           '    DriveDimension display.GetDimension2(0), ' + _vb(equation_rhs(op['distance_expression'])) + ', '
                           + _vb(helpers['expression_value'](op['distance_expression'], parameters)*.001) + ', "extrude depth"']
+        elif kind == 'drawing':
+            model = next(d for d in helpers['DESIGNS'] if d['id'] == op['model'])
+            low, high = ([c*.001 for c in row] for row in model['expect']['bbox'])
+            dims = ', '.join('Array(%s, Array(%s), Array(%s))' % (_vb(float(d['value'])), ', '.join(_vb(c*.001) for c in d['between'][0]),
+                                                                   ', '.join(_vb(c*.001) for c in d['between'][1])) for d in op['dimensions'])
+            layout = [c for label in ('base', 'vertical', 'beside') for c in helpers['DRAWING_VIEW_POSITIONS'][label]] + [helpers['DRAWING_TEXT_STEP']]
+            lines.append('    BuildDrawing %s, Array(%s), Array(%s), Array(%s), Array(%s)' % (
+                _vb(op['model']), ', '.join(map(_vb, low)), ', '.join(map(_vb, high)), dims, ', '.join(map(_vb, layout))))
+            lines.append('    Set feature = doc')
         elif kind == 'assembly':
             if 'insert' in op:
                 insertion = op['insert']
@@ -4427,12 +5479,12 @@ def _vb_ops(ops, helpers):
                 first = helpers['swMateAlignANTI_ALIGNED'] if outside else helpers['swMateAlignALIGNED']
                 moving, fixed = constraint['a']['component'], constraint['b']['component']
                 wording = 'Tangent mate of %s to %s is on the wrong side with both alignments, solution %s; ' % (moving, fixed, constraint.get('solution', 'outside'))
-                lines += ['    tangentTry = 0', '    tangentAlign = ' + str(first), '    tangentLog = ""', '    Do',
+                lines += ['    tangentRadius = CylinderRadius(' + _vb_geom(constraint['a'], True) + ')', '    tangentTry = 0', '    tangentAlign = ' + str(first), '    tangentLog = ""', '    Do',
                           '        doc.ClearSelection2 True',
                           '        Pick ' + _vb_geom(constraint['a'], True) + ', False, 1',
                           '        Pick ' + _vb_geom(constraint['b']) + ', True, 1',
                           '        Set feature = CreateMate(' + ', '.join(['swMateTANGENT', 'tangentAlign'] + [_vb(v) for v in helpers['tangent_arguments'](0)[2:]]) + ')',
-                          '        tangentText = TangentSide(components(' + _vb(moving) + '), ' + ', '.join(map(_vb, list(normal) + list(point))) + ', ' + _vb(outside) + ', tangentOk)',
+                          '        tangentText = TangentSide(components(' + _vb(moving) + '), ' + ', '.join(map(_vb, list(normal) + list(point))) + ', ' + _vb(outside) + ', tangentRadius, tangentOk)',
                           '        tangentLog = tangentLog & "alignment " & CStr(tangentAlign) & ": " & tangentText & "; "',
                           '        If tangentOk Then Exit Do',
                           '        If tangentTry > 0 Then Err.Raise 5, , ' + _vb(wording) + ' & tangentLog',
@@ -4440,10 +5492,12 @@ def _vb_ops(ops, helpers):
                           '        doc.EditUndo2 1',
                           '        tangentAlign = 1 - tangentAlign',
                           '        tangentTry = tangentTry + 1', '    Loop',
-                          '    If tangentTry > 0 Then fallbackSuccesses("tangent-other-alignment") = fallbackSuccesses("tangent-other-alignment") + 1']
+                          '    If tangentTry > 0 Then fallbackSuccesses("tangent-other-alignment") = fallbackSuccesses("tangent-other-alignment") + 1',
+                          '    AppendLog currentFolder, currentIdentity, "option", 0, 0, "tangent mate side check: " & tangentLog']
             elif 'constraint' in op:
                 constraint = op['constraint']
                 for concentric in ([True, False] if constraint['type'] == 'insert' else [False]):
+                    lines.append('    callInputs = ' + _vb('mate ' + constraint['type'] + ('' if not concentric else ' concentric') + ' a=' + json.dumps(constraint['a'], sort_keys=True) + ' b=' + json.dumps(constraint['b'], sort_keys=True)))
                     lines.append('    doc.ClearSelection2 True')
                     for i, key in enumerate(('a','b')):
                         lines.append('    Pick ' + _vb_geom(constraint[key]) + ', ' + _vb(i > 0) + ', 1')
@@ -4749,10 +5803,19 @@ def emit(spec):
     for i, design in enumerate(designs):
         vb += '        Case %d: IsAssembly = %s\n' % (i, _vb(any(o['kind'] == 'assembly' for o in design['ops'])))
     vb += '    End Select\nEnd Function\n'
+    vb += '\nPrivate Function IsDrawing(ByVal index As Long) As Boolean\n    IsDrawing = Len(DrawingModel(index)) > 0\nEnd Function\n'
+    vb += '\nPrivate Function DrawingModel(ByVal index As Long) As String\n    Select Case index\n'
+    for i, design in enumerate(designs):
+        model = next((o['model'] for o in design['ops'] if o['kind'] == 'drawing'), '') if design['scripted'] else ''
+        if model:
+            vb += '        Case %d: DrawingModel = %s\n' % (i, _vb(model))
+    vb += '    End Select\nEnd Function\n'
     vb += '\nPrivate Function MissingDependency(ByVal index As Long, ByVal folder As String) As String\n    Select Case index\n'
     for i, design in enumerate(designs):
         vb += '        Case %d\n' % i
         for op in design['ops']:
+            if op['kind'] == 'drawing' and design['scripted']:
+                vb += '            If Len(Dir$(folder & "\\" & %s)) = 0 Then MissingDependency = %s\n' % (_vb(op['model']+'.sldprt'), _vb('drawing: the model '+op['model']+' was not built successfully'))
             if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
                 dependency = op['insert']['recipe']
                 vb += '            If Len(Dir$(folder & "\\" & %s)) = 0 Then MissingDependency = %s\n' % (_vb(dependency+'.sldprt'), _vb('assembly insert: component '+dependency+' was not built successfully'))
@@ -4761,7 +5824,7 @@ def emit(spec):
         body = '' if reasons[i] != '        Case %d: Unsupported = ""' % i else _vb_ops(design['ops'], scope)
         vb += '\nPrivate Sub Build%d()\n' % i
         # Emit only used declarations, keeping the structural lint meaningful.
-        declarations = {'data':'Object', 'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant', 'span':'Variant', 'display':'Object', 'tangentTry':'Long', 'tangentAlign':'Long', 'tangentLog':'String', 'tangentText':'String', 'tangentOk':'Boolean'}
+        declarations = {'data':'Object', 'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant', 'span':'Variant', 'display':'Object', 'tangentTry':'Long', 'tangentAlign':'Long', 'tangentLog':'String', 'tangentText':'String', 'tangentOk':'Boolean', 'tangentRadius':'Double'}
         import re
         # A name inside a string literal (the logged recipe parameters) is not a use.
         code = re.sub(r'"(?:[^"]|"")*"', '""', body)

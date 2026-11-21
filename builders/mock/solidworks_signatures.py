@@ -20,6 +20,11 @@ IConfiguration.CreateDisplayState / ApplyDisplayState / GetDisplayStates, ICompo
 SetVisibility / IsSuppressed / Name2, IModelDoc2.ShowConfiguration2 / ConfigurationManager,
 IAssemblyDoc.GetComponents, IFace2.GetSurface, ISurface.IsCylinder / CylinderParams all exist in
 both; the doc source of each is in builders/solidworks-api-audit.md, "Round 6".
+Round 7 entries (drawing D05a: IDrawingDoc, IView, ISheet, IDisplayDimension.GetNext3, ICurve.IsLine /
+IsCircle / CircleParams, ISelectData.View, IModelDocExtension.SelectByID2, DXF version preferences) were read
+from the same two interop assemblies; every member exists in both (2017 and 2024). The one 2024-only value
+in the area, swDxfFormat_R2018, is not used (R2000 is). help.solidworks.com was not readable in round 7, so
+the source of each is the interop dump named in builders/solidworks-api-audit.md, "Round 7".
 Property signatures include index arguments; puts append the assigned value.
 This table is intentionally independent of the emitter and mock implementations.
 """
@@ -50,7 +55,7 @@ METHODS = {
         'InsertSketchForEdgeFlange': 'ODB', 'EditUndo2': 'I', 'InsertSheetMetalBreakCorner': 'ID',
     },
     'IPartDoc': {'GetBodies2': 'IB'},
-    'IAssemblyDoc': {'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
+    'IAssemblyDoc': {'GetComponentByName': 'S', 'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
                      'FixComponent': '', 'UnfixComponent': '',
                      # Round 6: IAssemblyDoc.GetComponents(TopLevelOnly) -> array of IComponent2.
                      'GetComponents': 'B'},
@@ -61,9 +66,23 @@ METHODS = {
     # IConfiguration.GetDisplayStates() -> array of names; CreateDisplayState / ApplyDisplayState(Name) -> Boolean.
     'IConfiguration': {'GetDisplayStates': '', 'CreateDisplayState': 'S', 'ApplyDisplayState': 'S'},
     'ISurface': {'IsCylinder': ''},
-    'IDrawingDoc': {},  # No drawing calls emitted: drawing recipes fail preflight.
+    # Round 7. IDrawingDoc.GetCurrentSheet() -> ISheet; CreateDrawViewFromModelView3(ModelName, ViewName, LocX,
+    # LocY, LocZ) -> IView; CreateUnfoldedViewAt3(X, Y, Z, NotAligned) -> IView (the projected view of the
+    # selected view); ActivateView(ViewName) -> Boolean; GetFirstView() -> IView (the sheet's own view first).
+    'IDrawingDoc': {'GetCurrentSheet': '', 'CreateDrawViewFromModelView3': 'SSDDD', 'CreateUnfoldedViewAt3': 'DDDB',
+                    'ActivateView': 'S', 'GetFirstView': ''},
+    # ISheet.SetScale(Numerator, Denominator, ScaleAnnoPosition, ScaleAnnoTextHeight) -> Boolean.
+    'ISheet': {'SetScale': 'DDBB'},
+    # IView.GetName2() -> String; GetVisibleEntities2(Component2, swViewEntityType_e) -> array of IEntity (IEdge for
+    # swViewEntityType_Edge = 1); GetOutline() -> double[4] (sheet metres); SelectEntity(Entity, Append) -> Boolean;
+    # GetFirstDisplayDimension5() -> IDisplayDimension; GetNextView() -> IView.
+    'IView': {'GetName2': '', 'GetVisibleEntities2': 'OI', 'GetOutline': '', 'SelectEntity': 'OB',
+              'GetFirstDisplayDimension5': '', 'GetNextView': ''},
     'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
-                           'DeleteSelection2': 'I'},
+                           'DeleteSelection2': 'I',
+                           # Round 7: SelectByID2(Name, Type, X, Y, Z, Append, Mark, Callout, SelectOption) -> Boolean;
+                           # a drawing view is selected with Type "DRAWINGVIEW" and its name.
+                           'SelectByID2': 'SSDDDBIOI'},
     'ISketchManager': {'InsertSketch': 'B', 'Insert3DSketch': 'B',
         'CreateCornerRectangle': 'DDDDDD', 'CreateCircleByRadius': 'DDDD',
         'CreateLine': 'DDDDDD', 'CreateCenterLine': 'DDDDDD', 'CreatePoint': 'DDD',
@@ -103,7 +122,8 @@ METHODS = {
     'ISelectionMgr': {'CreateSelectData': '', 'GetSelectedObjectCount2': 'I'},
     'IMathUtility': {'CreatePoint': 'A', 'CreateTransform': 'A'},
     'IMathPoint': {'MultiplyTransform': 'O'},
-    'IDisplayDimension': {'GetDimension2': 'I'}, 'IDimension': {},
+    # Round 7: IDisplayDimension.GetNext3() -> the next display dimension of the view (Nothing at the end).
+    'IDisplayDimension': {'GetDimension2': 'I', 'GetNext3': ''}, 'IDimension': {},
     'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI'},
     # Round 6: GetBox(IncludeRefPlanes, IncludeSketches) -> double[6] (assembly coordinates, metres);
     # IsSuppressed() -> Boolean; SetVisibility(State, Config_opt, Config_names) is a Sub.
@@ -116,10 +136,10 @@ METHODS = {
     # Round 5. IBaseFlangeFeatureData.Initialize(UseMaterialSheetMetalParameters,
     # OverrideDefaultBendAllowance, CustomBendAllowance, OverrideDefaultBendRelief,
     # ReliefType, UseReliefRatio, ReliefRatio, ReliefWidth, ReliefDepth) (9), Void.
-    'IBaseFlangeFeatureData': {'Initialize': 'BBOBIBDDD'},
+    'IBaseFlangeFeatureData': {'Initialize': 'BBOBIBDDD', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
     # ISimpleFilletFeatureData2.Initialize(FilletType) -> Boolean; GetFilletItemAtIndex(Index);
     # SetRadius(FilletItem, Radius) is a Sub.
-    'ISimpleFilletFeatureData2': {'Initialize': 'I', 'GetFilletItemAtIndex': 'I', 'SetRadius': 'OD', 'GetRadius': 'O'},
+    'ISimpleFilletFeatureData2': {'AccessSelections': 'OO', 'ReleaseSelectionAccess': '', 'Initialize': 'I', 'GetFilletItemAtIndex': 'I', 'SetRadius': 'OD', 'GetRadius': 'O'},
     # ICornerReliefFeatureData (2022+): Initialize(CornerType) -> Boolean;
     # CollectAllCorners(ReliefType, ByRef Corners) -> swCornerReliefError_e;
     # GetCornerAtIndex(CornerIndex, ByRef Corner) -> swCornerReliefError_e.
@@ -131,7 +151,7 @@ METHODS = {
     # Round 6: IFace2.GetSurface() -> ISurface.
     'IFace2': {'GetClosestPointOn': 'DDD', 'GetSurface': ''},
     'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': ''},
-    'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI'},
+    'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI', 'IsLine': '', 'IsCircle': ''},
 }
 PROPERTIES = {
     'ISldWorks': {'Visible': ('', 'B')},
@@ -144,7 +164,8 @@ PROPERTIES = {
     'ISketch': {'ModelToSketchTransform': ('', None)},
     'ISketchSegment': {'ConstructionGeometry': ('', 'B')},
     'IModelDocExtension': {'CustomPropertyManager': ('S', None)},
-    'ISelectData': {'Mark': ('', 'I')}, 'IFeature': {'Name': ('', None)},
+    # Round 7: ISelectData.View is the drawing view an edge is selected in.
+    'ISelectData': {'Mark': ('', 'I'), 'View': ('', 'O')}, 'IFeature': {'Name': ('', None)},
     'IMathPoint': {'ArrayData': ('', 'A')}, 'IMathTransform': {'ArrayData': ('', 'A')},
     'IDimension': {'SystemValue': ('', 'D'), 'FullName': ('', None)},
     'IFace2': {'Normal': ('', None), 'MaterialPropertyValues': ('', 'A')},
@@ -155,12 +176,16 @@ PROPERTIES = {
     'IConfigurationManager': {'ActiveConfiguration': ('', None)},
     'IConfiguration': {'Name': ('', None)},
     'ISurface': {'CylinderParams': ('', None)},
+    # Round 7: ICurve.CircleParams (centre xyz, axis xyz, radius; metres); IView.ModelToViewTransform (IMathTransform),
+    # ScaleDecimal and UseSheetScale (0 = the view has its own scale).
+    'ICurve': {'CircleParams': ('', None)},
+    'IView': {'ModelToViewTransform': ('', None), 'ScaleDecimal': ('', 'D'), 'UseSheetScale': ('', 'I')},
     'ISketchPoint': {'X': ('', 'D'), 'Y': ('', 'D')},
     'ICustomBendAllowance': {'Type': ('', 'I'), 'KFactor': ('', 'D')},
     'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D'), 'BendAllowanceType': ('', 'I'),
                                'KFactor': ('', 'D')},
     'IBaseFlangeFeatureData': {'Thickness': ('', 'D'), 'ReverseThickness': ('', 'B'), 'BendRadius': ('', 'D'),
-                               'UseGaugeTable': ('', 'B')},
+                               'UseGaugeTable': ('', 'B'), 'ReverseDirection': ('', 'B')},
     # Variable-radius fillet through ISimpleFilletFeatureData2 (Type is read-only; Initialize sets it).
     'ISimpleFilletFeatureData2': {'Edges': ('', 'O'), 'DefaultRadius': ('', 'D'), 'FilletItemsCount': ('', None)},
     # ISMCornerReliefData members (returned by CollectAllCorners / GetCornerAtIndex).
@@ -182,8 +207,8 @@ VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDo
     ('ISketchManager', 'InsertSketch'), ('ISketchManager', 'Insert3DSketch'),
     ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent'),
     ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner'),
-    ('ISheetMetalFeatureData', 'ReleaseSelectionAccess'), ('IBaseFlangeFeatureData', 'Initialize'),
-    ('ISimpleFilletFeatureData2', 'SetRadius'), ('IComponent2', 'SetVisibility')}
+    ('ISheetMetalFeatureData', 'ReleaseSelectionAccess'), ('IBaseFlangeFeatureData', 'Initialize'), ('IBaseFlangeFeatureData', 'ReleaseSelectionAccess'),
+    ('ISimpleFilletFeatureData2', 'SetRadius'), ('ISimpleFilletFeatureData2', 'ReleaseSelectionAccess'), ('IComponent2', 'SetVisibility')}
 
 
 def validate_call(interface, member, args, access='method'):

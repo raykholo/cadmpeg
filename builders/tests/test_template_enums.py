@@ -70,7 +70,12 @@ class TemplateTests(unittest.TestCase):
                   'swComponentVisible': ('swComponentVisibilityState_e', 'swComponentVisible'),
                   'swSpecifyDisplayState': ('swDisplayStateOpts_e', 'swSpecifyDisplayState'),
                   'swDocASSEMBLY': ('swDocumentTypes_e', 'swDocASSEMBLY'),
-                  'swOpenDocOptions_Silent': ('swOpenDocOptions_e', 'swOpenDocOptions_Silent')}
+                  'swOpenDocOptions_Silent': ('swOpenDocOptions_e', 'swOpenDocOptions_Silent'),
+                  # Round 7
+                  'swDocPART': ('swDocumentTypes_e', 'swDocPART'),
+                  'swViewEntityType_Edge': ('swViewEntityType_e', 'swViewEntityType_Edge'),
+                  'swDxfVersion': ('swUserPreferenceIntegerValue_e', 'swDxfVersion'),
+                  'swDxfFormat_R2000': ('swDxfFormat_e', 'swDxfFormat_R2000')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)
@@ -145,7 +150,7 @@ class TemplateTests(unittest.TestCase):
         message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
         self.assertTrue(row['error'].endswith(message), row['error'])
         self.assertTrue(row['error'].startswith('T: '))
-        saved = json.loads((self.root / 'output' / 'SolidWorks-2023-5-0' / 'results.json').read_text())
+        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.22.4' / 'results.json').read_text())
         self.assertEqual(saved, rows)
         self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
 
