@@ -16758,6 +16758,7 @@ esac
         assert_eq!(j["built"], 2);
         assert_eq!(j["failed"], 1);
         assert_eq!(j["not_scripted"], 1);
+        assert!(j["previous"].is_null(), "a first run has no previous batch");
         let recorded: Vec<&str> = j["recorded"]
             .as_array()
             .unwrap()
@@ -16828,8 +16829,28 @@ esac
         let again = pair_json(r).await;
         assert_eq!(again["batch"], j["batch"]);
         assert_eq!(again["already"], serde_json::json!(["P01a", "P01b"]));
+        assert!(again["previous"].is_null());
         assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 1);
         assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 2);
+        // A later run on the same flow names the one before it, with its counts and builder.
+        let results2 = builder_results(&[("P01a", "ok"), ("P01b", "ok"), ("P02a", "ok")]);
+        let files2 = [
+            ("results", "results.json", results2.as_str()),
+            ("log", "FixtureBuilder.log", BUILDER_LOG),
+            ("file", "P02a.SLDPRT", "sw part c"),
+            ("file", "P02a.step", "ISO-10303-21; c"),
+        ];
+        let r = builder_post(&st, Some("bot-secret"), &files2, &fields).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let second = pair_json(r).await;
+        assert_eq!(second["built"], 3);
+        let prev = &second["previous"];
+        assert_eq!(prev["batch"], j["batch"]);
+        assert_eq!(prev["built"], 2);
+        assert_eq!(prev["failed"], 1);
+        assert_eq!(prev["not_scripted"], 1);
+        assert_eq!(prev["builder"], "2026.11.21.2");
+        assert!(prev["created"].as_i64().unwrap() > 0);
         assert!(std::fs::read_dir(st.data_dir.join("builder"))
             .unwrap()
             .all(|e| !e

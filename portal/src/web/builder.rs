@@ -514,6 +514,32 @@ pub(crate) fn base_name(name: &str) -> Option<String> {
     .then(|| n.to_string())
 }
 
+/// The same volunteer's run before this batch on the same flow (counts, builder version, when
+/// it was recorded), or null on a first run, so the bot can say how this run compares.
+fn previous_batch(st: &AppState, volunteer: i64, flow: &str, batch: i64) -> serde_json::Value {
+    let Ok(c) = st.conn() else {
+        return serde_json::Value::Null;
+    };
+    c.query_row(
+        "SELECT id,built,failed,not_scripted,builder,created FROM builder_batches WHERE volunteer_id=?1 AND flow=?2 AND id<?3 ORDER BY id DESC LIMIT 1",
+        rusqlite::params![volunteer, flow, batch],
+        |r| {
+            Ok(serde_json::json!({
+                "batch": r.get::<_, i64>(0)?,
+                "built": r.get::<_, i64>(1)?,
+                "failed": r.get::<_, i64>(2)?,
+                "not_scripted": r.get::<_, i64>(3)?,
+                "builder": r.get::<_, String>(4)?,
+                "created": r.get::<_, i64>(5)?,
+            }))
+        },
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .unwrap_or(serde_json::Value::Null)
+}
+
 fn receipt_json(
     st: &AppState,
     v: &Volunteer,
@@ -543,9 +569,10 @@ fn receipt_json(
             })),
         }
     }
-    let _ = st;
+    let previous = previous_batch(st, v.id, run.app.key().as_str(), r.batch);
     serde_json::json!({
         "batch": r.batch,
+        "previous": previous,
         "handle": v.handle,
         "flow": run.app.key(),
         "program": run.app.label(),
