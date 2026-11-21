@@ -21,7 +21,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.11.22.1"
+Private Const BuilderVersion As String = "2026.11.21.1"
 Private planes As Dictionary(Of String, Object)
 
 Sub Main()
