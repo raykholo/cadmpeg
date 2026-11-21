@@ -393,6 +393,9 @@ pub fn open(path: &Path) -> Res<Connection> {
         ("stopped_why", "TEXT"),
         ("discord_username", "TEXT"),
         ("discord_display_name", "TEXT"),
+        // Set when the pair was really Fixture Builder output and was moved into the recipe
+        // intake (`refile-as-fixtures`): what it became. A refiled pair is no submission.
+        ("refiled", "TEXT"),
     ] {
         let has = c
             .prepare(&format!(
@@ -410,6 +413,25 @@ pub fn open(path: &Path) -> Res<Connection> {
         }
     }
     migrate_pair_statuses(&c)?;
+    // Fixture Builder runs recorded as recipe uploads: one batch per run, with every row of its
+    // results.json (built or not) and the upload each built recipe became.
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS builder_batches(
+          id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+          flow TEXT NOT NULL, builder TEXT NOT NULL, app_version TEXT NOT NULL,
+          consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), consent_note TEXT,
+          via TEXT NOT NULL CHECK(via IN ('bot','refile')), origin TEXT,
+          results_sha256 TEXT NOT NULL, dir TEXT NOT NULL,
+          built INTEGER NOT NULL, failed INTEGER NOT NULL, not_scripted INTEGER NOT NULL,
+          created INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS builder_results(
+          batch_id INTEGER NOT NULL REFERENCES builder_batches(id), recipe TEXT NOT NULL,
+          status TEXT NOT NULL CHECK(status IN ('ok','failed','not_scripted')),
+          error TEXT NOT NULL DEFAULT '', mitigations TEXT, seconds REAL, upload_id INTEGER,
+          PRIMARY KEY(batch_id, recipe));
+        CREATE INDEX IF NOT EXISTS builder_results_upload ON builder_results(upload_id);",
+    )
+    .map_err(e)?;
     c.execute_batch("CREATE INDEX IF NOT EXISTS pairs_report ON pairs(report_id)")
         .map_err(e)?;
     if setting(&c, "large_pairs_migrated")?.is_none() {
@@ -1477,6 +1499,12 @@ pub fn delete_upload(c: &Connection, id: i64) -> Res<Option<(i64, String, String
         .optional()
         .map_err(e)?;
     if row.is_some() {
+        // A builder result keeps its row (status, error) without the deleted file.
+        c.execute(
+            "UPDATE builder_results SET upload_id=NULL WHERE upload_id=?1",
+            [id],
+        )
+        .map_err(e)?;
         c.execute("DELETE FROM uploads WHERE id=?1", [id])
             .map_err(e)?;
     }

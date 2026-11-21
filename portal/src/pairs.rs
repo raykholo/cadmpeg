@@ -325,11 +325,15 @@ pub(crate) fn design_sql(alias: &str) -> String {
         .map(|ext| format!("'{ext}'"))
         .collect::<Vec<_>>()
         .join(",");
-    format!("{alias}.note_of IS NULL AND lower({alias}.native_ext) NOT IN ({extensions})")
+    format!("{alias}.note_of IS NULL AND {alias}.refiled IS NULL AND lower({alias}.native_ext) NOT IN ({extensions})")
 }
 
+/// A design submission: not a note on another pair, not a non-design file, and not Fixture
+/// Builder output moved into the recipe intake.
 fn is_design_pair(p: &Value) -> bool {
-    p["note_of"].is_null() && !not_a_design(p["native_ext"].as_str().unwrap_or(""))
+    p["note_of"].is_null()
+        && p["refiled"].is_null()
+        && !not_a_design(p["native_ext"].as_str().unwrap_or(""))
 }
 
 const NOTE_WINDOW: i64 = 7 * 86400;
@@ -1077,7 +1081,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0),note_of,(SELECT COUNT(*) FROM pair_notes WHERE pair_id=pairs.id),updated FROM pairs ORDER BY id DESC").map_err(sql)?;
+        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0),note_of,(SELECT COUNT(*) FROM pair_notes WHERE pair_id=pairs.id),updated,refiled FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| { let mut v = json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
@@ -1089,6 +1093,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         v["note_of"] = json!(r.get::<_,Option<i64>>(43)?);
         v["notes"] = json!(r.get::<_,i64>(44)?);
         v["updated"] = json!(r.get::<_,i64>(45)?);
+        v["refiled"] = json!(r.get::<_,Option<String>>(46)?);
         v["report_id"] = json!(r.get::<_,Option<String>>(41)?);
         v["report_group"] = json!(r.get::<_,Option<i64>>(42)?);
         // Only a pair a tool step stopped carries these; older rows and ordinary results do not.
@@ -1141,6 +1146,7 @@ fn public(st: &AppState, p: &Value) -> Value {
             "discord_username",
             "discord_display_name",
             "is_test",
+            "refiled",
             "portal_login",
             "github_username",
             "created_at",
@@ -1656,6 +1662,70 @@ async fn bot_latest_note(State(st): St, mp: Upload) -> R {
 }
 
 /// Reclassify a submission without moving or deleting any of its files.
+/// A pair that was really Fixture Builder output, as `refile-as-fixtures` needs it.
+pub(crate) struct RefileSource {
+    pub id: i64,
+    pub volunteer_id: Option<i64>,
+    pub discord_user_id: Option<String>,
+    pub discord_username: Option<String>,
+    pub consent: String,
+    pub created: i64,
+    /// The stored design and the name it was sent as ("P04a.SLDPRT").
+    pub native: PathBuf,
+    pub native_name: String,
+    /// Its STEP export, when one came with it, and the name it was sent as.
+    pub step: Option<(PathBuf, String)>,
+    pub refiled: Option<String>,
+    pub is_test: bool,
+}
+
+pub(crate) fn refile_source(
+    c: &Connection,
+    data: &std::path::Path,
+    id: i64,
+) -> Result<RefileSource, String> {
+    let p = row(c, id).map_err(|_| format!("no pair #{id}"))?;
+    let text = |k: &str| p[k].as_str().map(str::to_string);
+    let ext = text("native_ext").unwrap_or_default();
+    let dir = data.join("pairs").join(id.to_string());
+    let native_name = text("native_name").unwrap_or_else(|| format!("native.{ext}"));
+    let step = p["step_sha256"].is_string().then(|| {
+        let stem = native_name
+            .rsplit_once('.')
+            .map_or(native_name.as_str(), |x| x.0);
+        (dir.join("step.step"), format!("{stem}.step"))
+    });
+    Ok(RefileSource {
+        id,
+        volunteer_id: p["volunteer_id"].as_i64(),
+        discord_user_id: text("discord_user_id"),
+        discord_username: text("discord_username"),
+        consent: text("consent").unwrap_or_else(|| "private".into()),
+        created: p["created"].as_i64().unwrap_or(0),
+        native: dir.join(format!("native.{ext}")),
+        native_name,
+        step,
+        refiled: text("refiled"),
+        is_test: p["is_test"] == true,
+    })
+}
+
+/// Marks a pair as Fixture Builder output moved into the recipe intake: from then on it is no
+/// submission (owner queue, checkers, leaderboard, progress), and `what` says what it became.
+pub(crate) fn mark_refiled(c: &Connection, id: i64, what: &str) -> Result<(), String> {
+    let changed = c
+        .execute(
+            "UPDATE pairs SET refiled=?2,updated=MAX(updated+1,?3) WHERE id=?1 AND refiled IS NULL",
+            params![id, what, db::now()],
+        )
+        .map_err(sql)?;
+    if changed == 1 {
+        Ok(())
+    } else {
+        Err(format!("pair #{id} is missing or already refiled"))
+    }
+}
+
 pub fn pair_note_of(c: &mut Connection, id: i64, target: i64) -> Result<i64, String> {
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)

@@ -48,6 +48,13 @@ const USAGE: &str = "usage: fixture-portal <command>
                           portal (P01a.ipt, F10a.f3z, …), in booklet order; a redo named
                           S03a-v2.ipt counts as S03a (the highest -vN wins); --keep-note keeps
                           the ones that don't match, with that note
+  refile-as-fixtures PAIR... [--flow solidworks-2026] [--builder VER] [--app-version VER]
+                     [--results results.json] [--log FixtureBuilder.log] [--booklet VER] [--dry-run]
+                          move pairs that were really Fixture Builder output (P04a.SLDPRT …) into
+                          the recipe intake as one builder batch (PAIR may be a range, 334-348);
+                          each keeps its consent, and each refiled pair stops counting as a
+                          submission (owner queue, checkers, leaderboard, progress); logged;
+                          --dry-run says what it would do and changes nothing
   baseline [KIND [FILE...]]
                           the files every helper of an app makes first (fusion F01a F01b …);
                           after them each helper gets the files the fewest others have
@@ -689,6 +696,59 @@ async fn run() -> Result<(), String> {
             }
             Ok(())
         }
+        "refile-as-fixtures" => {
+            let opts = [
+                "--flow",
+                "--builder",
+                "--app-version",
+                "--results",
+                "--log",
+                "--booklet",
+            ];
+            let mut ids = Vec::new();
+            let mut given: std::collections::HashMap<&str, String> = Default::default();
+            let mut rest = args.iter().skip(1);
+            let mut dry_run = false;
+            while let Some(a) = rest.next() {
+                if a == "--dry-run" {
+                    dry_run = true;
+                } else if let Some(o) = opts.iter().find(|o| **o == a.as_str()) {
+                    let value = rest.next().ok_or_else(|| format!("{o} needs a value"))?;
+                    if given.insert(o, value.clone()).is_some() {
+                        return Err(format!("{o} given twice"));
+                    }
+                } else if let Some((lo, hi)) = a.split_once('-') {
+                    let (lo, hi): (i64, i64) = (
+                        lo.parse().map_err(|_| format!("not a pair range: {a}"))?,
+                        hi.parse().map_err(|_| format!("not a pair range: {a}"))?,
+                    );
+                    if lo > hi || hi - lo > 500 {
+                        return Err(format!("not a pair range: {a}"));
+                    }
+                    ids.extend(lo..=hi);
+                } else {
+                    ids.push(a.parse().map_err(|_| format!("not a pair number: {a}"))?);
+                }
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            let admin = admin_token(&conn)?;
+            let st = app_state(conn, data, admin)?;
+            let path = |k: &str| given.get(k).map(std::path::Path::new);
+            let refile = web::RefileArgs {
+                flow: given.get("--flow").map(String::as_str),
+                builder: given.get("--builder").map(String::as_str),
+                app_version: given.get("--app-version").map(String::as_str),
+                results: path("--results"),
+                log: path("--log"),
+                booklet: given.get("--booklet").map(String::as_str),
+                dry_run,
+            };
+            for line in web::refile_pairs(&st, &ids, &refile).await? {
+                println!("{line}");
+            }
+            Ok(())
+        }
         "baseline" => {
             // The files every helper of an app makes first.
             let kind = args.get(1).and_then(|k| steps::Kind::from_key(k));
@@ -856,8 +916,9 @@ async fn run() -> Result<(), String> {
             match db::delete_upload(&conn, id)? {
                 Some((_, step, path)) => {
                     let file = data.join(&path);
-                    // A drawing's exports sit beside it under the same name.
-                    for e in ["pdf", "dxf", "zip"] {
+                    // A drawing's exports (and a builder file's STEP) sit beside it under the
+                    // same name.
+                    for e in ["pdf", "dxf", "zip", "step"] {
                         if file.extension().and_then(|x| x.to_str()) != Some(e) {
                             let _ = std::fs::remove_file(file.with_extension(e));
                         }
