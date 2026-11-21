@@ -168,6 +168,8 @@ class Measure:
         self.app = app
     def GetMinimumDistance(self, entity, point):
         self.app.calls.append(("Measure.GetMinimumDistance", entity.kind))
+        if self.app.inventor_2016 and self.app.geometry_dirty:
+            raise RuntimeError("E_INVALIDARG: deferred topology needs Document.Update2")
         return entity.point.DistanceTo(point)
 
 class Definition:
@@ -178,11 +180,11 @@ class Definition:
         if "Flange" in name:
             self.CornerOptions = Settings(app,"CornerOptions")
         if "Extrude" in name:
-            self.TaperAngle = Settings(app, "TaperAngle")
+            object.__setattr__(self, "TaperAngle", 0.0)
     def __setattr__(self,name,value):
         if name == "Direction":
             validate_enum("PartFeatureExtentDirectionEnum", value)
-        if name in ("Direction","BendRadius","MiterGap","NaturalYDirection","YCount","YSpacing") and hasattr(self,"app"):
+        if name in ("Direction","BendRadius","MiterGap","NaturalYDirection","YCount","YSpacing","TaperAngle") and hasattr(self,"app"):
             self.app.calls.append(("Definition."+name,value))
         object.__setattr__(self,name,value)
     def SetDistanceExtent(self, distance, direction):
@@ -210,13 +212,13 @@ METHODS = {
         "AddCSinkByDistanceExtent": 8, "AddCSinkByThroughAllExtent": 5},
     "FilletFeatures": {"AddSimple": 2, "CreateFilletDefinition": 0, "Add": 1},
     "ChamferFeatures": {"AddUsingDistance": 2, "AddUsingTwoDistances": 4, "AddUsingDistanceAndAngle": 4},
-    "RectangularPatternFeatures": {"CreateDefinition": 5, "AddByDefinition": 1},
-    "CircularPatternFeatures": {"CreateDefinition": 6, "AddByDefinition": 1},
+    "RectangularPatternFeatures": {"Add": 5, "CreateDefinition": 5, "AddByDefinition": 1},
+    "CircularPatternFeatures": {"Add": 6, "CreateDefinition": 6, "AddByDefinition": 1},
     "ShellFeatures": {"CreateShellDefinition": 3, "Add": 1},
     "LoftFeatures": {"CreateLoftDefinition": 2, "Add": 1},
     "SweepFeatures": {"CreateSweepDefinition": 4, "Add": 1},
     "ThreadFeatures": {"CreateStandardThreadInfo": 5, "Add": 7},
-    "MirrorFeatures": {"Add": 2},
+    "MirrorFeatures": {"Add": 4},
     "UserParameters": {"AddByExpression": 3},
     "FaceFeatures": {"CreateFaceFeatureDefinition": 1, "Add": 1},
     "FlangeFeatures": {"CreateFlangeDefinition": 3, "Add": 1},
@@ -240,20 +242,49 @@ class Methods:
     def __getattr__(self, name):
         if name not in METHODS[self.name]:
             raise AttributeError(self.name + "." + name)
-        def call(*args):
+        def call(*args, **kwargs):
             member = self.name + "." + name
             if self.app.reject_vb_late_binding and member in (
                     "DimensionConstraints.AddTwoPointDistance", "GeometricConstraints.AddGround"):
                 raise RuntimeError("DISP_E_MEMBERNOTFOUND: " + member)
+            if self.app.inventor_2016 and member in (
+                    "RectangularPatternFeatures.CreateDefinition", "CircularPatternFeatures.CreateDefinition"):
+                raise RuntimeError("DISP_E_UNKNOWNNAME: " + member + " needs Inventor 2017+")
+            if self.name == "AssemblyConstraints" and self.app.inventor_2016:
+                if any(not getattr(entity, "is_geometry_proxy", False) for entity in args[:2]):
+                    raise RuntimeError("DISP_E_TYPEMISMATCH: constraint needs occurrence geometry proxies")
+                if not isinstance(args[-1], (float, str)):
+                    raise RuntimeError("DISP_E_TYPEMISMATCH: constraint offset/angle needs Double or expression")
+            if self.app.inventor_2016 and member == "GeometricConstraints.AddGround" and getattr(args[0], "periodic_fit_point", False):
+                raise RuntimeError("E_FAIL: grounding periodic spline fit points independently")
+            if kwargs and member != "RectangularPatternFeatures.Add":
+                raise TypeError("Unexpected named arguments: " + member)
             expected = METHODS[self.name][name]
-            if len(args) != expected:
+            valid_counts = (5, 11) if member == "RectangularPatternFeatures.Add" else (expected,)
+            if len(args) not in valid_counts:
                 raise TypeError("%s.%s expects %d arguments, got %d" % (self.name, name, expected, len(args)))
             for position, group in ENUM_ARGUMENTS.get(self.name + "." + name, {}).items():
                 validate_enum(group, args[position])
             self.app.calls.append((self.name + "." + name, *args))
+            if self.app.inventor_2016 and member == "MirrorFeatures.Add" and args[3] != 47361:
+                raise RuntimeError("E_FAIL: legacy optimized mirror; use identical compute")
+            if self.app.inventor_2016 and member == "GeometricConstraints.AddGround" and getattr(args[0], "projected_anchor", False):
+                raise RuntimeError("E_INVALIDARG: projected endpoint is already fixed")
+            if member == "UnfoldFeatures.Add" and self.app.inventor_2016:
+                self.app.stationary_face = args[0]
+                faces = self.app.current_document.ComponentDefinition.SurfaceBodies.Item(1).Faces
+                faces.Add(args[0])
+                faces.Add(args[0])
+            if member == "RefoldFeatures.Add" and self.app.inventor_2016 and args[0] is not self.app.stationary_face:
+                raise RuntimeError("E_INVALIDARG: refold must retain the unfold stationary face")
             if self.app.fail_method == self.name + "." + name:
                 raise RuntimeError("fixture application error")
-            return Definition(self.app, self.name + "." + name, args)
+            if name.startswith("Add") and self.name.endswith("Features"):
+                self.app.geometry_dirty = True
+            result = Definition(self.app, self.name + "." + name, args)
+            for key, value in kwargs.items():
+                setattr(result, key, value)
+            return result
         return call
 
 class SketchLines:
@@ -261,14 +292,15 @@ class SketchLines:
         self.sketch = sketch
     def AddByTwoPoints(self, a, b):
         self.sketch.app.calls.append(("SketchLines.AddByTwoPoints", a, b))
-        line = NS(StartSketchPoint=NS(Geometry=a), EndSketchPoint=NS(Geometry=b), Construction=False)
+        line = NS(Type=83896064, StartSketchPoint=NS(Geometry=a), EndSketchPoint=NS(Geometry=b), Construction=False)
         self.sketch.SketchEntities.Add(line)
+        line.StartSketchPoint.projected_anchor = self.sketch.projected
         line.Geometry = NS(StartPoint=a, EndPoint=b)
         return line
     def AddAsTwoPointRectangle(self, a, b):
         self.sketch.app.calls.append(("SketchLines.AddAsTwoPointRectangle", a, b))
         corners = [a, Point(b.X,a.Y), b, Point(a.X,b.Y)]
-        lines = [NS(StartSketchPoint=NS(Geometry=corners[i]), EndSketchPoint=NS(Geometry=corners[(i+1)%4])) for i in range(4)]
+        lines = [NS(Type=83896064, Construction=False, StartSketchPoint=NS(Geometry=corners[i]), EndSketchPoint=NS(Geometry=corners[(i+1)%4])) for i in range(4)]
         for line in lines:
             line.Geometry = NS(StartPoint=line.StartSketchPoint.Geometry, EndPoint=line.EndSketchPoint.Geometry)
             self.sketch.SketchEntities.Add(line)
@@ -278,10 +310,13 @@ class SketchLines:
 class Sketch:
     def __init__(self, app, plane):
         self.app, self.plane = app, plane
+        self.Type = 83924736
         normals = {"XY":Point(0,0,1),"XZ":Point(0,-1,0),"YZ":Point(1,0,0)}
         self.PlanarEntityGeometry = NS(Normal=normals.get(plane,Point(0,0,1)) if isinstance(plane,str) else Point(0,0,1))
         self.SketchEntities = Collection()
         self.loops = []
+        self.profile_epoch = 0
+        self.projected = False
         self.SketchLines = SketchLines(self)
         self.SketchArcs = NS(AddByThreePoints=self.arc_three, AddByCenterStartEndPoint=self.arc_center, AddByFillet=self.fillet)
         self.SketchCircles = NS(AddByCenterRadius=self.circle)
@@ -299,20 +334,21 @@ class Sketch:
         return Point(point.X, point.Y)
     def AddByProjectingEntity(self, entity):
         self.app.calls.append(("Sketch.AddByProjectingEntity", entity))
+        self.projected = True
         return entity
-    def arc_three(self, a, b, through):
-        self.app.calls.append(("SketchArcs.AddByThreePoints", a, b, through))
-        arc = NS(CenterSketchPoint=NS(Geometry=through))
+    def arc_three(self, a, through, b):
+        self.app.calls.append(("SketchArcs.AddByThreePoints", a, through, b))
+        arc = NS(Type=83898880, Construction=False, CenterSketchPoint=NS(Geometry=through))
         self.SketchEntities.Add(arc)
         return arc
     def arc_center(self, center, a, b, ccw):
         self.app.calls.append(("SketchArcs.AddByCenterStartEndPoint", center, a, b, ccw))
-        arc = NS(CenterSketchPoint=NS(Geometry=center))
+        arc = NS(Type=83898880, Construction=False, CenterSketchPoint=NS(Geometry=center))
         self.SketchEntities.Add(arc)
         return arc
     def circle(self, center, radius):
         self.app.calls.append(("SketchCircles.AddByCenterRadius", center, radius))
-        circle = NS(CenterSketchPoint=NS(Geometry=center))
+        circle = NS(Type=83899648, Construction=False, CenterSketchPoint=NS(Geometry=center))
         self.SketchEntities.Add(circle)
         circle.Geometry = NS(Center=center, Radius=radius)
         self.loops.append([circle.Geometry])
@@ -322,23 +358,44 @@ class Sketch:
         return NS()
     def point(self, point, hole):
         self.app.calls.append(("SketchPoints.Add", point, hole))
-        return NS(Geometry=point)
+        result = NS(Type=83896576, Geometry=point)
+        self.SketchEntities.Add(result)
+        return result
     def spline(self, points):
         self.app.calls.append(("SketchSplines.Add", points))
         spline = Settings(self.app, "SketchSpline")
+        object.__setattr__(spline, "Type", 83899136)
+        object.__setattr__(spline, "Construction", False)
         object.__setattr__(spline, "FitPointCount", points.Count)
-        object.__setattr__(spline, "FitPoint", lambda i: NS(Geometry=points.Item(i)))
+        object.__setattr__(spline, "FitPoint", lambda i: NS(Geometry=points.Item(i), periodic_fit_point=True))
         return spline
     def profile(self, combine=True):
         self.app.calls.append(("Profiles.AddForSolid", combine))
         loops = self.loops
         if getattr(self.app, "region_loops", None) is not None:
             loops = [[NS(StartPoint=Point(a[0]/10,a[1]/10), EndPoint=Point(b[0]/10,b[1]/10)) for a,b in zip(loop,loop[1:]+loop[:1])] for loop in self.app.region_loops]
-        profile = Collection()
+        self.profile_epoch += 1
+        profile = Profile(self)
         for loop in loops:
             path = ProfilePath(self.app, profile, [NS(Curve=curve) for curve in loop])
             profile.Add(path)
         return profile
+
+class Profile(Collection):
+    def __init__(self, sketch):
+        super().__init__()
+        self.sketch, self.epoch = sketch, sketch.profile_epoch
+    def validate(self):
+        if self.sketch.app.inventor_2016 and self.epoch != self.sketch.profile_epoch:
+            raise RuntimeError("RPC_E_DISCONNECTED: profile replaced by AddForSolid")
+    @property
+    def Count(self):
+        self.validate()
+        return super().Count
+    def Item(self, index):
+        self.validate()
+        return super().Item(index)
+
 
 class ProfilePath(Collection):
     def __init__(self, app, profile, curves):
@@ -349,7 +406,15 @@ class ProfilePath(Collection):
         if name == "AddsMaterial" and hasattr(self, "app"):
             self.app.calls.append(("ProfilePath.AddsMaterial", self, value))
         object.__setattr__(self, name, value)
+    @property
+    def Count(self):
+        self.profile.validate()
+        return super().Count
+    def Item(self, index):
+        self.profile.validate()
+        return super().Item(index)
     def Delete(self):
+        self.profile.validate()
         self.app.calls.append(("ProfilePath.Delete", self))
         self.profile.values.remove(self)
 
@@ -358,10 +423,13 @@ class Sketches3D:
         self.app = app
     def Add(self):
         self.app.calls.append(("Sketches3D.Add",))
+        entities = Collection()
         def line(a,b):
             self.app.calls.append(("SketchLines3D.AddByTwoPoints", a, b))
-            return NS(StartPoint=a, EndPoint=b)
-        return NS(SketchLines3D=NS(AddByTwoPoints=line), GeometricConstraints3D=Methods(self.app, "GeometricConstraints3D"))
+            result = NS(Type=83937280, Construction=False, StartPoint=a, EndPoint=b)
+            entities.Add(result)
+            return result
+        return NS(Type=83936256, SketchEntities3D=entities, SketchLines3D=NS(AddByTwoPoints=line), GeometricConstraints3D=Methods(self.app, "GeometricConstraints3D"))
 
 class Sketches:
     def __init__(self, app):
@@ -397,7 +465,10 @@ class Occurrence:
         object.__setattr__(self,name,value)
     def CreateGeometryProxy(self, entity):
         self.app.calls.append(("Occurrence.CreateGeometryProxy",self.component,entity.kind))
-        return entity
+        proxy = NS(**entity.__dict__)
+        proxy.is_geometry_proxy = True
+        proxy.native_entity = entity
+        return proxy
     def Suppress(self):
         self.app.calls.append(("Occurrence.Suppress",self.component))
     def Unsuppress(self):
@@ -434,11 +505,20 @@ class WorkPlanes(Collection):
 class Document:
     def __init__(self, app):
         self.app = app
+        app.current_document = self
         features = NS(**{name: Methods(app,name) for name in METHODS if name.endswith("Features")})
         def create_path(entity):
             app.calls.append(("Features.CreatePath", entity))
             return Definition(app,"Path",(entity,))
         features.CreatePath = create_path
+        def specified_path(curves):
+            app.calls.append(("Features.CreateSpecifiedPath", curves))
+            if not curves.Count:
+                raise RuntimeError("E_INVALIDARG: empty path")
+            if any(e.Type in (83896576, 83937792) for e in curves.values):
+                raise RuntimeError("E_INVALIDARG: path contains a sketch point")
+            return Definition(app, "Path", (curves,))
+        features.CreateSpecifiedPath = specified_path
         self.ComponentDefinition = NS(Features=features, Sketches=Sketches(app), Sketches3D=Sketches3D(app),
             WorkPlanes=WorkPlanes(app), WorkAxes=Collection(["X","Y","Z"]),
             SurfaceBodies=Collection([NS(IsSolid=True, Edges=Collection(app.edges), Faces=Collection(app.faces), Vertices=Collection(app.vertices))]))
@@ -464,6 +544,7 @@ class Document:
         self.PropertySets = Collection([Collection(Property(app,name) for name in PRIVACY)])
     def Update2(self, accept_errors):
         self.app.calls.append(("Document.Update2", accept_errors))
+        self.app.geometry_dirty = False
         return True
     def SaveAs(self, path, copy):
         assert all(p.Value == "" for ps in self.PropertySets.values for p in ps.values)
@@ -484,8 +565,10 @@ class Translator:
         Path(medium.FileName).write_text("recording fake STEP file", encoding="utf-8")
 
 class Application:
-    def __init__(self, design=None, major=22, reject_vb_late_binding=False, metric_templates=True):
+    def __init__(self, design=None, major=22, reject_vb_late_binding=False, metric_templates=True, inventor_2016=None):
         self.calls = []
+        self.geometry_dirty = False
+        self.inventor_2016 = major == 20 if inventor_2016 is None else inventor_2016
         # Opt-in VB binder simulation; pywin32 uses its own dispatch and needs no proxy.
         self.reject_vb_late_binding = reject_vb_late_binding
         self.metric_templates = metric_templates

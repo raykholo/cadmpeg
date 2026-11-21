@@ -142,8 +142,10 @@ class InventorContractTests(unittest.TestCase):
             self.assertEqual({call[1] for call in blanks}, set(module.PRIVACY))
             self.assertTrue(all(call[2] == '' for call in blanks))
             self.assertLess(max(i for i,c in enumerate(names) if c == 'Property.Value'), names.index('Document.SaveAs'))
-            actual = [c[0] for c in app.calls if c[0] in set(FINAL_METHODS.values()) or (c[0].startswith(('HoleFeatures.Add','ChamferFeatures.Add','AssemblyConstraints.Add','Occurrences.Add','OccurrencePatterns.Add','FaceFeatures.Add','FlangeFeatures.Add','SheetMetal.Unfold','UserParameters.AddByExpression','MirrorFeatures.Add','CornerRoundFeatures.Add','ContourFlangeFeatures.Add','CoilFeatures.Add','SplitFeatures.Split','SplitFeatures.Trim','BendFeatures.Add','UnfoldFeatures.Add','RefoldFeatures.Add','CutFeatures.Add','Sketches3D.Add','SketchSplines.Add','DesignViewRepresentations.Add')))]
+            actual = [c[0] for c in app.calls if c[0] in set(FINAL_METHODS.values()) or (c[0].startswith(('HoleFeatures.Add','ChamferFeatures.Add','AssemblyConstraints.Add','Occurrences.Add','OccurrencePatterns.Add','FaceFeatures.Add','FlangeFeatures.Add','SheetMetal.Unfold','UserParameters.AddByExpression','MirrorFeatures.Add','CornerRoundFeatures.Add','ContourFlangeFeatures.Add','CoilFeatures.Add','SplitFeatures.Split','SplitFeatures.Trim','BendFeatures.Add','UnfoldFeatures.Add','RefoldFeatures.Add','CutFeatures.Add','Sketches3D.Add','SketchSplines.Add','DesignViewRepresentations.Add','RectangularPatternFeatures.Add','CircularPatternFeatures.Add')))]
             expected = [feature_method(op) for op in design['ops'] if feature_method(op) is not None]
+            if major < 22:
+                expected = [name.replace('PatternFeatures.AddByDefinition', 'PatternFeatures.Add') for name in expected]
             self.assertEqual(actual, expected)
             if any(op['type']=='sketch' and op.get('dims',True) for op in design['ops']):
                 self.assertTrue(any(n.startswith('DimensionConstraints.Add') for n in names))
@@ -154,7 +156,10 @@ class InventorContractTests(unittest.TestCase):
                 if kind == 'extrude' and op.get('extent','distance') == 'distance':
                     call = next(c for c in calls if c[0] == 'ExtrudeDefinition.SetDistanceExtent')
                     self.assertEqual(call[1], op.get('distance_expression',op['distance']/10))
-                    self.assertEqual(call[2], {'+':20993,'-':20994,'sym':20995,'two_sides':20993}[op.get('direction','+')])
+                    expected_direction = {'+':20993,'-':20994,'sym':20995,'two_sides':20993}[op.get('direction','+')]
+                    if design['id'] == 'D04a':
+                        expected_direction = 20994  # world +Y is opposite the XZ plane normal
+                    self.assertEqual(call[2], expected_direction)
                 elif kind == 'hole':
                     call = next(c for c in calls if c[0] == feature_method(op))
                     self.assertAlmostEqual(call[2], op['dia']/10)
@@ -342,12 +347,12 @@ class InventorContractTests(unittest.TestCase):
             'E01c':[('ExtrudeDefinition.SetDistanceExtent',1.0,20993), ('ExtrudeDefinition.SetDistanceExtentTwo',0.4)],
             'E01d':[('ExtrudeDefinition.SetToExtent','XY',False)],
             'E01e':[('ExtrudeDefinition.SetFromToExtent','XY',False,'XY',False)],
-            'E01f':[('ExtrudeDefinition.SetDistanceExtent',1.0,20993), ('TaperAngle.Expression','-5 deg')],
+            'E01f':[('ExtrudeDefinition.SetDistanceExtent',1.0,20993), ('Definition.TaperAngle','-5 deg')],
         }.items():
             with self.subTest(design=did):
                 module, design = self.real_design(did)
                 app, _ = self.execute(module, design)
-                calls = [c for c in app.calls if c[0].startswith(('ExtrudeDefinition.', 'TaperAngle.'))]
+                calls = [c for c in app.calls if c[0].startswith(('ExtrudeDefinition.', 'Definition.TaperAngle'))]
                 self.assertEqual(calls, expected)
                 names = [c[0] for c in app.calls]
                 self.assertLess(names.index(expected[-1][0]), names.index('ExtrudeFeatures.Add'))
@@ -413,8 +418,9 @@ class InventorContractTests(unittest.TestCase):
         lines = [c for c in app.calls if c[0]=='SketchLines3D.AddByTwoPoints']
         self.assertEqual(len(lines),2)
         self.assertEqual((lines[1][2].X,lines[1][2].Y,lines[1][2].Z),(2,2,1))
-        path = next(c for c in app.calls if c[0]=='Features.CreatePath')
-        self.assertEqual((path[1].StartPoint.X,path[1].EndPoint.X),(0,2))
+        path = next(c for c in app.calls if c[0]=='Features.CreateSpecifiedPath')
+        self.assertEqual(path[1].Count, 2)
+        self.assertEqual((path[1].Item(1).StartPoint.X,path[1].Item(1).EndPoint.X),(0,2))
         self.assertEqual(len([c for c in app.calls if c[0]=='GeometricConstraints3D.AddGround']),2)
         module, design = self.real_design('X09a')
         app, _ = self.execute(module, design)
@@ -460,7 +466,7 @@ class InventorContractTests(unittest.TestCase):
         outputs = emitter.emit(json.loads(REAL.read_text()))
         py = next(t for p,t in outputs.items() if p.endswith('.py'))
         vb = next(t for p,t in outputs.items() if p.endswith('.vb'))
-        calls = ('SetDistanceExtentTwo','SetToExtent','SetFromToExtent','TaperAngle.Expression',
+        calls = ('SetDistanceExtentTwo','SetToExtent','SetFromToExtent','TaperAngle',
                  'CreateCornerRoundDefinition','CornerRoundFeatures.Add','CreateContourFlangeDefinition',
                  'ContourFlangeFeatures.Add','CreateBendDefinition','BendFeatures.Add','UnfoldFeatures',
                  'RefoldFeatures','CreateCutDefinition','CutFeatures.Add','SplitBody','TrimSolid','SplitFaces',
