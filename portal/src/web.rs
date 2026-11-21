@@ -18058,9 +18058,16 @@ esac
         );
         // Attach a STEP to the existing pair, as the attach path does.
         st.conn().unwrap().execute("UPDATE pairs SET step_sha256=?1, step_size=3, step_name='Design.step', updated=1 WHERE id=1", ["b".repeat(64)]).unwrap();
-        let pairs =
-            pair_json(bot_call(&st, "/api/check/progress/pairs", Some("worker-secret"), None).await)
-                .await;
+        let pairs = pair_json(
+            bot_call(
+                &st,
+                "/api/check/progress/pairs",
+                Some("worker-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
         assert_eq!(pairs["pairs"][0]["has_step"], true);
         assert_eq!(pairs["pairs"][0]["step_sha256"], "b".repeat(64));
         let response = bot_call(
@@ -18357,9 +18364,16 @@ esac
                 StatusCode::NOT_FOUND
             );
         }
-        let pairs =
-            pair_json(bot_call(&st, "/api/check/progress/pairs", Some("worker-secret"), None).await)
-                .await;
+        let pairs = pair_json(
+            bot_call(
+                &st,
+                "/api/check/progress/pairs",
+                Some("worker-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
         assert_eq!(pairs["pairs"].as_array().unwrap().len(), 2);
         assert_eq!(pairs["pairs"][0]["created"], "1970-01-01T00:00:00Z");
         for (file, expected) in [("native", b"CAD".as_slice()), ("step", b"STEP".as_slice())] {
