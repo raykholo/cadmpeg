@@ -8,7 +8,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 |---|---:|---:|---:|
 | Inventor | 167 | 138 | 29 |
 | SolidWorks | 99 | 52 | 47 |
-| Fusion | 155 | 83 | 72 |
+| Fusion | 155 | 94 | 61 |
 | Solid Edge | 97 | 51 | 46 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge |
@@ -289,30 +289,30 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F28a | — | — | scripted | — |
 | F28b | — | — | scripted | — |
 | F28c | — | — | not yet: Component body visibility requires a persistent body reference; not implemented | — |
-| F29a | — | — | not yet: Extrude explicit profile-region picking is not implemented | — |
-| F29b | — | — | not yet: Extrude explicit profile-region picking is not implemented | — |
-| F29c | — | — | not yet: Extrude explicit profile-region picking is not implemented | — |
-| F29d | — | — | not yet: Extrude explicit profile-region picking is not implemented | — |
+| F29a | — | — | scripted | — |
+| F29b | — | — | scripted | — |
+| F29c | — | — | scripted | — |
+| F29d | — | — | scripted | — |
 | F30a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — |
 | F30b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — |
-| F32a | — | — | not yet: Unsupported extrude settings: start, start_face | — |
-| F32b | — | — | not yet: Unsupported extrude settings: start, start_face | — |
-| F32c | — | — | not yet: Unsupported extrude settings: start, start_face | — |
-| F33a | — | — | not yet: Extrude explicit profile-region picking is not implemented | — |
-| F33b | — | — | not yet: Extrude explicit profile-region picking is not implemented | — |
+| F32a | — | — | scripted | — |
+| F32b | — | — | scripted | — |
+| F32c | — | — | not yet: Unsupported chamfer settings: edges | — |
+| F33a | — | — | scripted | — |
+| F33b | — | — | scripted | — |
 | F34a | — | — | not yet: Unsupported sketch settings: fillets | — |
 | F35a | — | — | scripted | — |
 | F35b | — | — | scripted | — |
 | F35c | — | — | scripted | — |
 | F36a | — | — | scripted | — |
 | F36b | — | — | scripted | — |
-| F37a | — | — | not yet: Unsupported extrude settings: start, start_face | — |
-| F37b | — | — | not yet: Unsupported extrude settings: start, start_face | — |
-| F37c | — | — | not yet: Unsupported extrude settings: start, start_face | — |
-| F37d | — | — | not yet: Unsupported extrude settings: start, start_face | — |
-| F37e | — | — | not yet: Unsupported extrude settings: start, start_face | — |
-| F37f | — | — | not yet: Unsupported extrude settings: start, start_face | — |
-| F37g | — | — | not yet: Unsupported extrude settings: start, start_face | — |
+| F37a | — | — | scripted | — |
+| F37b | — | — | scripted | — |
+| F37c | — | — | scripted | — |
+| F37d | — | — | not yet: Assembly constraints, occurrence patterns, suppression, and non-root activation are not implemented | — |
+| F37e | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — |
+| F37f | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — |
+| F37g | — | — | not yet: Native Fusion combine feature/history semantics are not implemented | — |
 | F38a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
 | F38b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
 | F39a | — | — | not yet: Native sheet-metal contour_flange requires native creation/rule APIs still in October 2026 preview; distributed runne… | — |
