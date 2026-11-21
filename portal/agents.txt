@@ -5,6 +5,10 @@ The private link supplied by the contributor is the only credential. Keep its
 /v/<token> URL private. Never share it or post it in a channel, issue, or log.
 Use it only with the portal host that supplied it. Files are private by default.
 
+Send a named User-Agent header with every request (for example
+"my-fixture-client/1.0"). The site's edge refuses some generic library agents,
+such as Python's default "Python-urllib/3.x", with HTTP 403 (error code 1010).
+
 Fixture Builders
 ================
 For volunteers who want to run a scripted batch in their own Inventor,
