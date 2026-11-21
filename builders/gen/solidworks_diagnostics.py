@@ -47,7 +47,7 @@ def instrument_vba(source):
         line = raw.strip()
         if re.match(r'(Public|Private) (Sub|Function) ', line):
             in_procedure = True
-            diagnostic_helper = bool(re.match(r'(Public|Private) (Sub|Function) (AppendLog|CleanError|WriteUtf8)\b', line))
+            diagnostic_helper = bool(re.match(r'(Public|Private) (Sub|Function) (AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson)\b', line))
         # Ignore strings, comments and continuation lines when finding API statements.
         clean = re.sub(r'"(?:[^"]|"")*"', '""', line).split("'", 1)[0]
         api_text = re.sub(r'\bErr\.\w+', '', clean)
@@ -59,7 +59,9 @@ def instrument_vba(source):
             if attrs and not diagnostic_helper:
                 # Last member is outermost in VBA's left-to-right notation.
                 label = attrs[-1]
-                output.append('    step = currentIdentity & ": ' + label + '"')
+                geometric_call = label.startswith(('Create', 'Select', 'InsertSketch', 'Insert3DSketch', 'MultiSelect')) or label in ('ActiveSketch', 'MultiplyTransform')
+                details = ' & " " & apiInputs & " " & callInputs' if geometric_call else ''
+                output.append('    step = currentIdentity & ": ' + label + '"' + details)
             # Snapshot the original Erl before any numbered handler statement can
             # obscure it. Diagnostic code also must not replace the failing step.
             if re.match(r'(failureLine|fatalLine|lineNumber) = Erl:', clean):

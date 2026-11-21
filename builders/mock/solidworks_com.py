@@ -138,6 +138,7 @@ def install_pywin32():
     pythoncom.VT_BYREF, pythoncom.VT_I4 = 16384, 3
     pythoncom.IID_IDispatch = 'IDispatch'
     pythoncom.VT_ARRAY, pythoncom.VT_R8 = 8192, 5
+    pythoncom.VT_DISPATCH = 9
     client = types.ModuleType('win32com.client')
     client.VARIANT = Variant
     client.Dispatch = lambda obj: obj
@@ -307,6 +308,7 @@ class SketchManager:
     def __init__(self, app):
         self.app = app
         self.ActiveSketch = Sketch(app)
+        self.AddToDB = False
 
     def Insert3DSketch(self, update):
         self.app.record('Insert3DSketch', update)
@@ -465,6 +467,16 @@ class Extension:
     def SelectByRay(self, x, y, z, dx, dy, dz, radius, typ, append, mark, options):
         self.app.record('SelectByRay', x, y, z, dx, dy, dz, radius, typ, append, mark, options)
         return True
+
+    def MultiSelect2(self, objects, append, data):
+        if objects.kind != 8201:
+            raise TypeError('MultiSelect2 requires a dispatch array')
+        entities = objects.value
+        if not append:
+            self.app.selections = []
+        self.app.selections = getattr(self.app, 'selections', []) + [(e, data.Mark) for e in entities]
+        self.app.record('MultiSelect2', len(entities), append, data.Mark)
+        return len(entities)
 
 
     def SaveAs(self, path, version, options, export, errors, warnings):
