@@ -244,7 +244,21 @@ def coverage_table(specs=None):
     return render(specs or load_specs())
 
 
-def write_coverage(path=None, specs=None):
+def write_coverage(path=None, specs=None, json_path=None):
+    try:
+        from .coverage import mock_results, coverage_table as render
+    except ImportError:
+        from coverage import mock_results, coverage_table as render
+    specs = specs or load_specs()
+    results = {app: {row['id']: row for row in mock_results(app, specs[app])} for app in APPS}
     target = Path(path or BUILDERS/'COVERAGE.md')
-    target.write_text(coverage_table(specs), encoding='utf-8')
+    target.write_text(render(specs, results), encoding='utf-8')
+    if json_path is not None:
+        totals = {}
+        for app, rows in results.items():
+            scripted = sum(row['status'] == 'ok' for row in rows.values())
+            totals[app] = dict(designs=len(rows), scripted=scripted, not_yet=len(rows)-scripted)
+        json_target = Path(json_path)
+        json_target.parent.mkdir(parents=True, exist_ok=True)
+        json_target.write_text(json.dumps(totals, indent=2)+'\n', encoding='utf-8')
     return target

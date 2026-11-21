@@ -28,10 +28,11 @@ def fusion_archive(outputs):
 def generate(output_dir=None, coverage_only=False):
     specs = core.load_specs()
     written = []
-    if coverage_only:
-        core.write_coverage(specs=specs)
-        return written
     destination = Path(output_dir or core.BUILDERS/'dist').resolve()
+    coverage = destination/'coverage.json'
+    if coverage_only:
+        core.write_coverage(specs=specs, json_path=coverage)
+        return [coverage]
     for app, spec in specs.items():
         emitter = core.load_emitter(app)
         if emitter is None:
@@ -58,7 +59,8 @@ def generate(output_dir=None, coverage_only=False):
             archive = destination/app/'FixtureBuilder.zip'
             archive.write_bytes(fusion_archive(outputs))
             written.append(archive)
-    core.write_coverage(specs=specs)
+    core.write_coverage(specs=specs, json_path=coverage)
+    written.append(coverage)
     return written
 
 

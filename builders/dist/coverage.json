@@ -1,0 +1,17 @@
+{
+  "inventor": {
+    "designs": 167,
+    "scripted": 138,
+    "not_yet": 29
+  },
+  "solidworks": {
+    "designs": 99,
+    "scripted": 52,
+    "not_yet": 47
+  },
+  "fusion": {
+    "designs": 155,
+    "scripted": 83,
+    "not_yet": 72
+  }
+}
