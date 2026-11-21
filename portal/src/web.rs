@@ -16429,6 +16429,7 @@ esac
     #[test]
     fn guided_twins_copy_before_changing_in_every_app() {
         let st = bot_state(None);
+        let derived_base = regex::Regex::new(r"^(?:Copy of )?([PSAFXEDM]\d\d[a-z])\b").unwrap();
         for kind in Kind::ALL {
             let app = App {
                 kind,
@@ -16447,22 +16448,36 @@ esac
                     assert!(items[0].starts_with("Open "), "{}", step.key());
                     assert!(items[1].contains(&p.name(step)), "{}", step.key());
                     assert!(items[1].contains("Save"), "{}", step.key());
+                    if kind == Kind::Creo {
+                        assert!(items[1].contains("Save a Copy"), "{}", step.key());
+                    }
                     assert!(items[2].starts_with("Open the copy "), "{}", step.key());
                     assert!(items[3].starts_with("Change only this:"), "{}", step.key());
                     if !step.is_drawing() {
                         assert_eq!(items[4], "Save.", "{}", step.key());
                     }
-                } else if step.variant == 'a'
-                    && items.first().is_some_and(|it| {
-                        it.starts_with("Open ") && it.contains("then open that copy")
-                    })
-                {
-                    derived += 1;
-                    assert!(items[0].contains(&p.name(step)), "{}", step.key());
+                } else if step.variant == 'a' {
+                    // Identify derived recipes from the goal, independently of the
+                    // rendered steps: a missing copy instruction must fail too.
+                    if let Some(base) = derived_base.captures(&strip_tags(&r.make_html)) {
+                        derived += 1;
+                        assert!(items[0].starts_with("Open "), "{}", step.key());
+                        assert!(items[0].contains(&base[1]), "{}", step.key());
+                        assert!(items[0].contains("then open that copy"), "{}", step.key());
+                        assert!(items[0].contains(&p.name(step)), "{}", step.key());
+                        assert!(items[0].contains("Save"), "{}", step.key());
+                        if kind == Kind::Creo {
+                            assert!(items[0].contains("Save a Copy"), "{}", step.key());
+                        }
+                    }
                 }
             }
-            assert!(twins > 0, "{}", app.key());
-            if kind != Kind::Onshape {
+            if kind == Kind::Onshape {
+                // Its nine independent document recipes have no twins or bases.
+                assert_eq!((twins, derived), (0, 0), "{}", app.key());
+                assert_eq!(p.app_steps(app).len(), 9);
+            } else {
+                assert!(twins > 0, "{}", app.key());
                 assert!(derived > 0, "{}", app.key());
             }
         }
@@ -16490,6 +16505,8 @@ esac
                 None,
                 &format!("{},{}", main.key(), extra.key()),
             );
+            // Home renders the guided dashboard only after onboarding.
+            db::set_card(&st.conn().unwrap(), v.id, "{}").unwrap();
             for planned in [false, true] {
                 if planned {
                     let plan = Plan {
@@ -16512,25 +16529,36 @@ esac
                 let toc = vol_toc(State(st.clone()), Path((v.token.clone(), extra.key())))
                     .await
                     .unwrap();
-                let mut screens = vec![flow, home, toc];
+                let mut screens = vec![
+                    ("flow".to_string(), flow),
+                    ("home".to_string(), home),
+                    ("toc".to_string(), toc),
+                ];
                 for file in ["P01a", "P01b", "P03a"] {
-                    screens.push(
+                    screens.push((
+                        format!("step/{file}"),
                         vol_step(
                             State(st.clone()),
                             Path((v.token.clone(), format!("{}:{file}", extra.key()))),
                         )
                         .await
                         .unwrap(),
-                    );
+                    ));
                 }
-                for screen in screens {
+                for (screen_name, screen) in screens {
+                    assert_eq!(
+                        screen.status(),
+                        StatusCode::OK,
+                        "{} {screen_name} planned={planned}",
+                        extra.key()
+                    );
                     let bytes = axum::body::to_bytes(screen.into_body(), 2_000_000)
                         .await
                         .unwrap();
                     let html = std::str::from_utf8(&bytes).unwrap();
                     assert!(
                         html.contains(FRESH_RELEASE_RULE),
-                        "{} planned={planned}",
+                        "{} {screen_name} planned={planned}",
                         extra.key()
                     );
                 }
