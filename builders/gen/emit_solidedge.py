@@ -115,7 +115,19 @@ def plan(design):
     profile_planes, profile_axes = {}, {}
     serial = [0]
     def call(dest, receiver, member, *args, action='call'):
+        creates = member.startswith('Add') and (receiver == 'doc.Models' or receiver.startswith('model.'))
+        if creates:
+            label = receiver+'.'+member
+            before = fresh('volume')
+            commands.append([before, 'helpers', 'BodyVolume', ['@doc'], 'call'])
         commands.append([dest, receiver, member, list(args), action])
+        if creates:
+            effect = 'add' if receiver == 'doc.Models' or receiver.endswith(('Protrusions', 'Flanges')) else 'change'
+            if receiver in ('model.Patterns','model.MirrorCopies'):
+                source_array=args[1 if receiver=='model.Patterns' else 2]
+                if source_array['array'] in ('ExtrudedProtrusion','RevolvedProtrusion','SweptProtrusion','LoftedProtrusion','Flange','Tab'):
+                    effect='add'
+            commands.append(['', 'helpers', 'CheckFeature', ['@doc', '@'+dest, '@'+before, effect, label, receiver == 'doc.Models'], 'call'])
         return '@'+dest
     def fresh(stem):
         serial[0] += 1
@@ -215,7 +227,14 @@ def plan(design):
                 call('model','doc.Models','AddBaseTab',names[a.get('profile','last')],{'side':[profile_planes[names[a.get('profile','last')]],profile_axes[names[a.get('profile','last')]],2]})
             else:
                 edge=select(a['edges'][0]);missing={'missing':True}
-                feature=call(fresh('flange'),'model.Flanges','Add',edge,2,a['height']/1000,missing,sheet_settings['bend_radius']/1000,missing,missing,missing,missing,missing,sheet_settings['k_factor'],missing,math.radians(a['angle']))
+                # Flange projection is relative to the selected sheet edge, not an
+                # extrusion's profile-plane side. For the supported XY tab, the
+                # upper X edge projects up with igLeft; reverse uses igRight.
+                if a['direction'] not in ('+Z','-Z'):
+                    raise ValueError('Unsupported flange direction '+a['direction'])
+                flange_side=enum('igLeft' if a['direction']=='+Z' else 'igRight')
+                helper('diagnostic','FlangeDiagnostic','@model',a['direction'],edge,flange_side,a['height']/1000,sheet_settings['bend_radius']/1000,sheet_settings['k_factor'],math.radians(a['angle']))
+                feature=call(fresh('flange'),'model.Flanges','Add',edge,flange_side,a['height']/1000,missing,sheet_settings['bend_radius']/1000,missing,missing,missing,missing,missing,sheet_settings['k_factor'],missing,math.radians(a['angle']),enum('igFlangeFullEdge'))
         elif t=='extrude':
             p=names[o.get('profile','last')]; side=3 if o.get('direction') in ('sym','symmetric','both') or o.get('symmetric') else 1 if o.get('direction')=='-' else 2
             rp=profile_planes[p]
@@ -591,6 +610,7 @@ Public Module SolidEdgeFixtureBuilder
             Dim kinds As Array = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection"), ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
             Dim origins As Object() = {New Double() {0, 0}, New Double() {0, 0}}
             Dim result As Object = TrySectionShapes(doc.Models, "AddLoftedProtrusion", New Object() {2, TypedArray("Profile", profiles.ToArray()), kinds, origins, Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), none, 0.0, Nothing, none, 0.0, Nothing, none, 0.0, none, 0.0})
+            CheckFeature(doc, result, 0, "add", "diagnose Models.AddLoftedProtrusion", True)
             LogMessage("Diagnostic loft succeeded; volume=" & CStr(result.Body.Volume))
         Finally
             Try
@@ -601,6 +621,50 @@ Public Module SolidEdgeFixtureBuilder
         End Try
     End Sub
 
+    Private Function BodyVolume(ByVal doc As Object) As Double
+        Dim total As Double = 0
+        For i As Integer = 1 To doc.Models.Count
+            Dim volume As Double = CDbl(doc.Models.Item(i).Body.Volume)
+            If Double.IsNaN(volume) OrElse Double.IsInfinity(volume) OrElse volume <= 0 Then Throw New Exception("Invalid body volume")
+            total += volume
+        Next
+        Return total
+    End Function
+    Private Sub CheckFeature(ByVal doc As Object, ByVal feature As Object, ByVal before As Double, ByVal effect As String, ByVal label As String, ByVal isModel As Boolean)
+        ' Real Solid Edge 2026: reading Status (or a Model's Features) on a good feature can raise E_FAIL, and
+        ' Status codes vary by feature type. The volume change is the dependable signal: a feature that leaves
+        ' the body unchanged (or an additive one that does not add) is a silent failure.
+        If feature Is Nothing Then Throw New Exception(label & ": returned no feature")
+        Dim after As Double = BodyVolume(doc)
+        Dim tolerance As Double = Math.Max(0.000000000000001, Math.Abs(before) * 0.000000001)
+        If Math.Abs(after - before) <= tolerance OrElse (effect = "add" AndAlso after <= before + tolerance) Then Throw New Exception(label & ": feature changed nothing or did not add material; volume before=" & CStr(before) & " after=" & CStr(after) & " m^3")
+        If label = "model.Flanges.Add" Then
+            Dim low(2), high(2) As Double
+            doc.Models.Item(1).Body.GetRange(low, high)
+            If (flangeDirection = "+Z" AndAlso high(2) <= flangeBeforeHigh(2) + 0.0000001) OrElse (flangeDirection = "-Z" AndAlso low(2) >= flangeBeforeLow(2) - 0.0000001) Then Throw New Exception(label & ": flange did not grow in requested direction " & flangeDirection)
+        End If
+    End Sub
+    Private flangeBeforeLow(2), flangeBeforeHigh(2) As Double
+    Private flangeDirection As String
+    Private Function FlangeDiagnostic(ByVal model As Object, ByVal direction As String, ByVal edge As Object, ByVal side As Object, ByVal height As Double, ByVal radius As Double, ByVal neutral As Double, ByVal angle As Double) As Object
+        Dim start(2), finish(2) As Double
+        flangeDirection = direction
+        model.Body.GetRange(flangeBeforeLow, flangeBeforeHigh)
+        edge.StartVertex.GetPointData(start)
+        edge.EndVertex.GetPointData(finish)
+        flangeDiagnosticText = "Flanges.Add endpoints(m)=(" & String.Join(",", Array.ConvertAll(Of Double, String)(start, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & ") -> (" & String.Join(",", Array.ConvertAll(Of Double, String)(finish, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & "); args=[pLocatedEdge=chosen edge, FlangeSide=" & CStr(side) & ", FlangeLength(m)=" & CStr(height) & ", ThicknessSide=Missing, InsideRadius(m)=" & CStr(radius) & ", DimSide=Missing, BRType=Missing, BRWidth=Missing, BRLength=Missing, CRType=Missing, NeutralFactor=" & CStr(neutral) & ", BnParamType=Missing, BendAngle(rad)=" & CStr(angle) & ", FlangeType=igFlangeFullEdge]"
+        Dim method As System.Reflection.MethodInfo = ApiType("Flanges").GetMethod("Add")
+        If method Is Nothing Then Throw New Exception("Installed Flanges.Add signature missing")
+        Dim parameters As System.Reflection.ParameterInfo() = method.GetParameters()
+        Dim expected As String() = {"pLocatedEdge", "FlangeSide", "FlangeLength", "ThicknessSide", "InsideRadius", "DimSide", "BRType", "BRWidth", "BRLength", "CRType", "NeutralFactor", "BnParamType", "BendAngle", "FlangeType"}
+        If parameters.Length < expected.Length Then Throw New Exception("Installed Flanges.Add signature too short")
+        For i As Integer = 0 To expected.Length - 1
+            If parameters(i).Name <> expected(i) Then Throw New Exception("Installed Flanges.Add parameter " & CStr(i + 1) & " is " & parameters(i).Name & "; expected " & expected(i))
+        Next
+        If parameters(1).ParameterType.Name <> "FeaturePropertyConstants" OrElse parameters(2).ParameterType IsNot GetType(Double) Then Throw New Exception("Installed Flanges.Add side/length types differ from audited signature")
+        If height <= 0 Then Throw New Exception("FlangeLength must be positive metres")
+        Return Nothing
+    End Function
     Private Function PlaneSide(ByVal plane As Object, ByVal axis As Integer, ByVal side As Integer) As Integer
         Try
         If side = 3 Then Return side
@@ -927,16 +991,19 @@ Public Module SolidEdgeFixtureBuilder
         End Try
     End Sub
 
+    Private flangeDiagnosticText As String = ""
     Private Sub BuildDesign(ByVal doc As Object, ByVal id As String)
         Dim __LOCALS__ As Object
         Dim __ARRAY_LOCALS__ As Array
         Try
+        flangeDiagnosticText = ""
         Select Case id
 __CASES__
             Case Else
                 Throw New Exception("No emitted design: " & id)
         End Select
         Catch ex As Exception
+            If flangeDiagnosticText <> "" Then LogMessage(id & ": " & flangeDiagnosticText)
             If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try

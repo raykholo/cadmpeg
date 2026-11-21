@@ -24,7 +24,7 @@ Runtime imports use the attached Application.ProcessID, its process MainModule.F
 | Planes / sketches | Principal planes found by normals and origin; offset and angle with edge pivot; sketches on selected faces. World XYZ coordinates converted with Profile.Convert3DCoordinate. |
 | Geometry / dimensions | Rectangles, lines, arcs, circles, points and hole points; fixed written geometry plus length/diameter reference dimensions. Line coincidence uses end=1/start=0. |
 | Assemblies | Occurrences.AddByFilename, initial transform, AddGround/Delete, visibility, CreateReference, AddPlanar and AddAngular. Missing successful native dependency is an error. Insert/tangent and suppression/configuration/representation/appearance mappings remain unsupported. |
-| Sheet metal | SheetMetalDocument; material thickness, bend radius, neutral factor globals; base tabs, single full-width default flanges, holes and rectangular patterns. Alternative flange datums, width/relief overrides, multi-edge corners, hems, flat patterns and corner rounds remain unsupported with specific reasons. |
+| Sheet metal | SheetMetalDocument; material thickness, bend radius, neutral factor globals; base tabs, single full-width flanges with explicit projection side and full-edge type, holes and rectangular patterns. Alternative flange datums, width/relief overrides, multi-edge corners, hems, flat patterns and corner rounds remain unsupported with specific reasons. |
 
 ## Feature signatures (read from the installed type libraries)
 
@@ -78,6 +78,20 @@ SweptProtrusions.Add(NumCurves: Int32, TraceCurves: Object, TraceCurveTypes: Obj
 Thinwalls.Add(ThicknessSide: FeaturePropertyConstants, CommonThickness: Double, OpenFaces: Object (optional), NumberOfUniqueThicknesses: Object (optional), UniqueThicknessesArray: Object (optional), UniqueThicknessFaceListArray: Object (optional)) -> ThinWall
 ```
 
+## Feature health and S02 correction
+
+The previous S02a/b saves contained only the 12000 mm³ base. Saving successfully did not prove feature creation. Every solid-feature Add now has an immediate health guard, including base tabs/extrusions/revolutions/sweeps/lofts and every individual round group. A base-model Add returns a Model, so its created feature is obtained through `model.Features.Item(model.Features.Count)`; subsequent Adds validate their returned feature directly. `Status` must equal the installed `FeatureStatusConstants.igFeatureOK`. Any failed, warned, suppressed, rolled-back, missing or unreadable status fails the recipe. Sketches retain their `Profile.End` validation; reference geometry and assembly relations are not solid features with this status contract.
+
+Before each Add, sum current `Model.Body.Volume` values in m³ (zero for an empty document). After checking status, read the volume again. Every solid operation must change it; additive operations must increase it. Base features, protrusions, flanges and patterns/mirrors of additive features use the increase test. Shells and patterns of cuts use the change test. Tolerance is max(1e-15 m³, abs(previous volume) × 1e-9); non-finite/non-positive body volumes fail. An unavailable volume/status API fails closed. Failures follow the normal failed-results, no-saved-pair path. The standalone loft diagnostic also checks its created feature.
+
+The supplied installed 2026 signature is `Flanges.Add`, returning `Flange`; no `EdgebarFlanges.Add` signature was supplied, so the builder does not guess one or switch collections. It now verifies the first fourteen parameter names and the side/length types against the running installation before dispatch. The first thirteen argument positions were already correct, including height/1000 and radians; they alone did not explain the silent skip. The correction replaces hard-coded `2` with an explicit imported projection constant and supplies argument 14, `FlangeType=igFlangeFullEdge`, rather than relying on the optional type default.
+
+For the supported S02 XY tab, the recipe selects the actual upper X edge through (50,60,2) mm, uniquely, from `model.Body.Edges(igQueryAll)`. Its endpoints must be (0,60,2) and (100,60,2) mm, in either order. Proposed projection mapping: +Z → `igLeft` (1), −Z → `igRight` (2). This is edge projection, separate from extrusion plane sides or `igNormal`/`igReverseNormal` (20/192). **The mapping and optional defaults require a real 2026 run**; the installed signature describes parameter types, not geometric orientation. The post-check also requires growth of the body's Z bound in the requested direction, so an inverted flange cannot pass as ok. Heights are 0.020/0.025 m, inside radius 0.001 m, neutral factor 0.44, bend angle π/2 (S02c: π/3). Thickness side, dimension side, reliefs and bend-position defaults remain Missing; alternative datums remain explicitly unsupported.
+
+Before dispatch, capture the chosen edge's actual StartVertex/EndVertex coordinates, the body bounds, and all fourteen call arguments. Any flange dispatch, status, volume or direction failure writes these endpoints (metres) and arguments to FixtureBuilder.log, along with the recipe and failing source step. Selection fails before dispatch when no unique edge matches. The mock now builds the 100×60×2 mm tab topology, refuses foreign edges even if their coordinates match, models Status and volume effects, and supports injected unhealthy/no-effect/wrong-direction results. Its right-angle analytic flange subtracts base and upright outside setbacks and adds the annular bend; it is not a CAD kernel.
+
+Supporting primary API contracts: [Flange.Status](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgePart~Flange~Status.html), [FeatureStatusConstants](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeConstants~FeatureStatusConstants.html), [Body.Volume](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeGeometry~Body~Volume.html), [Flanges.Add](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgePart~Flanges~Add.html). These published contracts supplement the supplied installed signature snapshot; no installed Solid Edge libraries or kernel are available on this Linux host.
+
 ## Geometry adapters and lifecycle calls a real run must confirm
 
 ```text
@@ -97,6 +111,8 @@ Face.GetParamAtPoint(1, ByRef Double(), ByRef Double(), ByRef Double(), ByRef Do
 Face.GetNormal(1, ByRef Double(), ByRef Double())
 Face.GetPointAtParam(1, ByRef Double(), ByRef Double())
 Face.GetParamOnFace(1, ByRef Double(), ByRef Boolean())
+Model.Features.Count / Item(index).Status; FeatureStatusConstants.igFeatureOK
+Body.Volume (Double, m³), Body.GetRange(ByRef Double(), ByRef Double())
 Edge.GetRange(ByRef Double(), ByRef Double()), Edge.StartVertex / EndVertex / ID; Face.Edges, Face.ID (Edge has no Faces property)
 Vertex.GetPointData(ByRef Double())
 Occurrence.Relations3d.Count / Item(index).Delete(), Occurrence.Visible=False
@@ -109,7 +125,7 @@ Faces require point-on-surface distance ≤ 1e-7 m, matching outward normal, uni
 
 Primary geometry contracts: [Face.GetParamAtPoint](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeGeometry~Face~GetParamAtPoint.html), [Face.GetParamOnFace](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeGeometry~Face~GetParamOnFace.html), [Face.GetPointAtParam](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeGeometry~Face~GetPointAtParam.html), [Edge.GetRange](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeGeometry~Edge~GetRange.html), [reference enum](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeConstants~ReferenceElementConstants.html). ReferenceElementConstants uses igNormalSide=2/igReverseNormalSide=1; feature sides use igRight=2/igLeft=1.
 
-The recording mock validates dispatch and typed descriptors; its analytic topology covers axis-aligned extruded boxes, with signature-only geometry stand-ins for revolutions, assemblies and sheet metal. It does not execute the generated VB, convert real type libraries, emulate a CAD kernel, or certify SAFEARRAY marshalling, trimmed-surface evaluation or native feature validity. The VB10 gate compiles all generated code; Framework-only type-library-import APIs have throwing signature stubs on the Linux .NET 8 compile host.
+The recording mock validates dispatch and typed descriptors; its analytic topology covers axis-aligned extruded boxes, plus base-tab box topology and an analytic full-width flange volume effect. Revolutions and assemblies still use signature stand-ins; non-right-angle flange volume is approximate. It does not execute the generated VB, convert real type libraries, emulate a CAD kernel, or certify SAFEARRAY marshalling, trimmed-surface evaluation or native feature validity. The VB10 gate compiles all generated code; Framework-only type-library-import APIs have throwing signature stubs on the Linux .NET 8 compile host.
 
 ## Real-run acceptance
 
