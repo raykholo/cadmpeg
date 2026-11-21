@@ -174,7 +174,7 @@ class EnumBoundaryTests(unittest.TestCase):
         for kind in (12290, 12291, 12292):
             template = app.FileManager.GetTemplateFile(kind)
             app.Documents.Add(kind, template, True)
-            self.assertIn(('FileManager.GetTemplateFile', kind), app.calls)
+            self.assertIn(('FileManager.GetTemplateFile', kind, 8961), app.calls)
         for bad in (1, 8, 999):
             with self.assertRaises(ValueError):
                 app.FileManager.GetTemplateFile(bad)

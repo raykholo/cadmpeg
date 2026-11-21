@@ -737,7 +737,7 @@ fn booklet_link(st: &AppState) -> String {
 }
 
 const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 4] = [
-    ("inventor", "Inventor", "Inventor 2018+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["build_inventor.vb", "build_inventor.py"]),
+    ("inventor", "Inventor", "Inventor 2016+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["build_inventor.vb", "build_inventor.py"]),
     ("solidworks", "SolidWorks", "SolidWorks 2018+", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
     ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["build_solidedge.ps1"]),
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
@@ -16356,7 +16356,7 @@ esac
             .unwrap();
             assert_eq!(body.matches("class=\"panel builder-card\"").count(), 4);
             for text in [
-                "Inventor 2018+",
+                "Inventor 2016+",
                 "SolidWorks 2018+",
                 "Current Fusion",
                 "Solid Edge 2026",
