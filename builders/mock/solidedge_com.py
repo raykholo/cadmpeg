@@ -2,6 +2,7 @@
 
 This validates dispatch shape, not proprietary COM marshalling or CAD geometry.
 """
+import math
 import itertools
 import json
 from pathlib import Path
@@ -63,8 +64,8 @@ SIGNATURES['Occurrences']={'AddByFilename':(1,'Occurrence',())}
 SIGNATURES['Occurrence']={'PutTransform':(6,None,())}
 SIGNATURES['Relations3d']={'AddGround':(1,'Ground',()),'AddPlanar':(5,'PlanarRelation',(3,4)),'AddAngular':(10,'AngularRelation',())}
 SIGNATURES['Ground']={'Delete':(0,None,())}
-SIGNATURES['Flanges']={'Add':(13,'Flange',())}
-SIGNATURES['helpers'].update({'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
+SIGNATURES['Flanges']={'Add':(14,'Flange',())}
+SIGNATURES['helpers'].update({'BodyVolume':(1,'Double',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset'}})
@@ -118,7 +119,7 @@ def try_section_shapes(member,args,invoke,log):
 
 # Non-measured enum values remain symbolic; the runtime resolves the installed enum.
 ENUM_NAMES={
- 'FeaturePropertyConstants': {'igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection'},
+ 'FeaturePropertyConstants': {'igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection'},
  'SheetMetalGlobalConstants': {'seSheetMetalGlobalMaterialThickness','seSheetMetalGlobalBendRadius','seSheetMetalGlobalNeutralFactor'},
  'ReferenceElementConstants': {'igReverseNormalSide','igNormalSide','igPivotStart'},
  'PatternOffsetTypeConstants': {'sePatternFixedOffset'},
@@ -141,7 +142,7 @@ ARRAY_TYPES={
  ('Chamfers','AddEqualSetback'):{1:'Edge'}, ('Chamfers','AddUnequalSetback'):{2:'Edge'}, ('Chamfers','AddSetbackAngle'):{2:'Edge'},
  ('Thinwalls','Add'):{2:'Face'}, ('Relations3d','AddPlanar'):{3:'Double',4:'Double'}, ('Patterns','AddByCircular'):{5:'Double'},
 }
-FEATURE_TYPES={'Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
+FEATURE_TYPES={'Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
 def validate_call(kind,name,args):
     key=(kind,name)
     for index,want in ARRAY_TYPES.get(key,{}).items():
@@ -238,6 +239,12 @@ def box_topology(app,low,high):
     return faces,edges
 
 
+def body_volume(doc):
+    volumes=[m.values['volume'] for m in doc.values.get('models',[])]
+    if any(not math.isfinite(v) or v<=0 for v in volumes):raise RuntimeError('Invalid body volume')
+    return sum(volumes)
+
+
 def adjacent_faces(model,edge):
     # Face edge IDs remain stable across wrappers; Edge has no Faces member.
     return [face for face in model.values['faces'] if any(e.values['ID']==edge.values['ID'] for e in face.values['edges'])]
@@ -247,7 +254,7 @@ def adjacent_faces(model,edge):
 class Node:
     def __init__(self, app, kind, label=None):
         self.app, self.kind, self.label = app, kind, label or kind
-        self.values = {}
+        self.values = {'Status': 1216476310} if kind in FEATURE_TYPES else {}
         self.parent=None
         self.children={}
 
@@ -264,6 +271,20 @@ class Node:
         self.app.record(self.kind+'.'+name, value)
         self.values[name] = value
 
+    def created_feature(self,name,model,kind,delta):
+        member=self.kind+'.'+name
+        feature=Node(self.app,kind)
+        feature.values['Status']=self.app.feature_status.get(member,1216476310)
+        if feature.values['Status']!=1216476310:delta=0
+        delta=self.app.volume_effect.get(member,delta)
+        feature.values['volume_effect']=delta
+        model.values.setdefault('features',[]).append(feature)
+        model.values['volume']=model.values.get('volume',0)+delta
+        if self.kind=='Models' and self.parent is not None:
+            self.parent.values.setdefault('models',[]).append(model)
+            model.values['thickness']=self.parent.values.get('seSheetMetalGlobalMaterialThickness',.002)
+        return feature
+
     def call(self, name, *args):
         if name not in SIGNATURES.get(self.kind, {}):
             raise TypeError('invalid member: '+self.kind+'.'+name)
@@ -276,6 +297,30 @@ class Node:
                 raise TypeError(name+': argument must be an array')
         validate_call(self.kind, name, args)
         self.app.record(self.kind+'.'+name, *args)
+        if self.kind == 'helpers' and name == 'BodyVolume':
+            return body_volume(args[0])
+        if self.kind == 'helpers' and name == 'CheckFeature':
+            doc,feature,before,effect,label,is_model=args
+            if feature is None:raise RuntimeError(label+': returned no feature')
+            if is_model:feature=feature.values['features'][-1]
+            status=feature.values.get('Status')
+            self.app.record('Feature.Status',feature,status)
+            if status!=1216476310:raise RuntimeError(label+': feature Status='+str(status)+' (expected igFeatureOK)')
+            after=body_volume(doc)
+            tolerance=max(1e-15,abs(before)*1e-9)
+            if abs(after-before)<=tolerance or effect=='add' and after<=before+tolerance:
+                raise RuntimeError(label+': feature changed nothing or did not add material; volume before='+str(before)+' after='+str(after)+' m^3')
+            if label=='model.Flanges.Add':
+                model=doc.values['models'][0];low,high,direction=self.app.flange_before
+                if direction=='+Z' and model.values['high'][2]<=high[2]+1e-7 or direction=='-Z' and model.values['low'][2]>=low[2]-1e-7:
+                    raise RuntimeError(label+': flange did not grow in requested direction '+direction)
+            return None
+        if self.kind == 'helpers' and name == 'FlangeDiagnostic':
+            model,direction,edge,side,height,radius,neutral,angle=args
+            self.app.flange_before=(model.values['low'][:],model.values['high'][:],direction)
+            self.app.flange_diagnostic='Flanges.Add endpoints(m)='+str(edge.values['low'])+' -> '+str(edge.values['high'])+'; args='+str((side,height,None,radius,None,None,None,None,None,neutral,None,angle,'FeaturePropertyConstants.igFlangeFullEdge'))
+            if height<=0:raise RuntimeError('FlangeLength must be positive metres')
+            return None
         if self.kind == 'Documents':
             if args[0] not in ('SolidEdge.PartDocument','SolidEdge.AssemblyDocument','SolidEdge.SheetMetalDocument'):
                 raise TypeError('unsupported document ProgID')
@@ -303,17 +348,54 @@ class Node:
             for key in ('low','high'):
                 if all(abs(x-y)<1e-7 for x,y in zip(edge.values[key],args[1:])):vertices.append(Node(self.app,'Vertex'))
             return unique(vertices,'vertex')
-        if self.kind == 'Models' and name == 'AddFiniteExtrudedProtrusion':
-            profile=args[1][0];points=profile.values.get('world_points',[])
+        if self.kind == 'Models' and name in ('AddFiniteExtrudedProtrusion','AddBaseTab'):
+            profile=args[0] if name=='AddBaseTab' else args[1][0]
+            side=args[1] if name=='AddBaseTab' else args[2]
+            depth=self.parent.values['seSheetMetalGlobalMaterialThickness'] if name=='AddBaseTab' else args[3]
+            points=profile.values.get('world_points',[])
             node=Node(self.app,'Model')
             if points and not profile.values.get('circle'):
                 low=[min(p[k] for p in points) for k in range(3)];high=[max(p[k] for p in points) for k in range(3)]
                 axis={'XY':2,'XZ':1,'YZ':0}[profile.values.get('plane','XY')]
-                if args[2]==1:low[axis]-=args[3]
-                elif args[2]==3:low[axis]-=args[3]/2;high[axis]+=args[3]/2
-                else:high[axis]+=args[3]
+                if side==1:low[axis]-=depth
+                elif side==3:low[axis]-=depth/2;high[axis]+=depth/2
+                else:high[axis]+=depth
                 node.values['faces'],node.values['edges']=box_topology(self.app,low,high)
+                node.values.update(low=low,high=high)
+                volume=math.prod(hi-lo for lo,hi in zip(low,high))
+            else:volume=1e-5
+            self.created_feature(name,node,'Tab' if name=='AddBaseTab' else 'ExtrudedProtrusion',volume)
             return node
+        if self.kind=='Document' and name=='SetGlobalParameter':
+            self.values[str(args[0]).split('.')[-1]]=args[1]
+        if self.kind=='Models' and name.startswith('Add'):
+            node=Node(self.app,'Model')
+            kind={'AddFiniteRevolvedProtrusion':'RevolvedProtrusion','AddSweptProtrusion':'SweptProtrusion','AddLoftedProtrusion':'LoftedProtrusion'}[name]
+            self.created_feature(name,node,kind,1e-5)
+            return node
+        if self.kind=='Flanges' and name=='Add':
+            model=self.parent;edge=args[0]
+            if edge not in model.values.get('edges',[]):raise RuntimeError('Flange edge is not on the base body')
+            if args[13]!='FeaturePropertyConstants.igFlangeFullEdge':raise TypeError('full-edge flange required')
+            if args[1] not in (1,2) or args[2]<=0:raise TypeError('invalid flange side/length')
+            length=max(hi-lo for lo,hi in zip(edge.values['low'],edge.values['high']))
+            # Analytic full-width flange using an outside height and 90 degree
+            # annular bend: subtract both base and upright outside setbacks.
+            # Non-right angles have an approximate positive effect.
+            thickness=model.values['thickness'];radius=args[4];height=args[2];angle=args[12]
+            delta=length*(thickness*(height-2*(radius+thickness))+(math.pi/2)*(radius*thickness+thickness**2/2))
+            feature=self.created_feature(name,model,'Flange',delta)
+            feature.values.update(edge=edge,height=height,side=args[1],angle=angle)
+            if feature.values['volume_effect']>0:
+                side=self.app.flange_side_override or args[1]
+                if side==1:model.values['high'][2]=max(model.values['high'][2],height)
+                else:model.values['low'][2]=min(model.values['low'][2],-height)
+            return feature
+        if self.parent is not None and self.parent.kind=='Model':
+            if name=='Item':return next(f for f in self.parent.values.get('features',[]) if f.kind==result)
+            if name.startswith('Add') and result in FEATURE_TYPES:
+                delta=-1e-7 if self.kind in ('ExtrudedCutouts','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls') else 1e-7
+                return self.created_feature(name,self.parent,result,delta)
         if self.kind=='Circles2d':self.parent.values['circle']=True
         if self.kind == 'RefPlanes' and name == 'AddParallelByDistance':
             node=Node(self.app,'Plane');node.values.update(args[0].values);return node
@@ -342,6 +424,10 @@ class Application(Node):
         self.version = '226.00.01.04'
         self.validation = 0
         self.fail_member = None
+        self.feature_status = {}
+        self.volume_effect = {}
+        self.flange_diagnostic = ''
+        self.flange_side_override = None
 
     def record(self, member, *args):
         self.calls.append((member, *args))
@@ -427,6 +513,7 @@ def run(designs, app, output):
                     doc = app.child('Documents').call('Add', d.get('progid','SolidEdge.PartDocument'))
                     trace[:] = ['ModelingMode', 2]
                     if d.get('suffix')!='.asm':doc.set('ModelingMode', 2)
+                    app.flange_diagnostic=''
                     execute(d['plan'], doc, trace)
                     for suffix in (d.get('suffix','.par'), '.step'):
                         trace[:] = ['privacy/'+suffix, 3]
@@ -437,6 +524,7 @@ def run(designs, app, output):
             except Exception as ex:
                 error = d['id']+': '+trace[0]+': line '+str(trace[1])+': '+re.sub(r'[A-Z]:\\[^\r\n]+', '<path>', str(ex))
                 with (folder/'FixtureBuilder.log').open('a') as log:
+                    if app.flange_diagnostic:log.write(d['id']+': '+app.flange_diagnostic+'\n')
                     log.write(error+'\n')
                 app.record('log', d['id'])
                 row.update(status='failed', error=error)

@@ -2,7 +2,7 @@
 
 Please use a licensed copy.
 
-For Windows with a running licensed Solid Edge install, 64-bit Windows PowerShell 5.1 and .NET Framework 4.x. Target: Solid Edge 2026; the previous real run saved 42 of 51 scripted designs. Corrections for the remaining nine await a new real run. The builder attaches to your running application and makes Ordered (history) features in metres internally. It scripts 51 of 97 designs: 32 parts, seven sheet-metal designs and 12 assemblies. Parts include ordered extrusions, revolutions, holes, constant/variable rounds, chamfers, patterns, mirrors, thinwalls, sweeps and lofts. Sheet metal includes tabs, basic full-width flanges, holes and patterns. Assemblies include occurrences, grounding, visibility, planar and angular relations. Every remaining design appears in results.json with a specific not_scripted reason.
+For Windows with a running licensed Solid Edge install, 64-bit Windows PowerShell 5.1 and .NET Framework 4.x. Target: Solid Edge 2026; the previous real run saved 42 of 51 scripted designs, but S02a/b contained only their base tabs. Corrections for the remaining nine await a new real run. The builder attaches to your running application and makes Ordered (history) features in metres internally. It scripts 51 of 97 designs: 32 parts, seven sheet-metal designs and 12 assemblies. Parts include ordered extrusions, revolutions, holes, constant/variable rounds, chamfers, patterns, mirrors, thinwalls, sweeps and lofts. Sheet metal includes tabs, basic full-width flanges, holes and patterns. Assemblies include occurrences, grounding, visibility, planar and angular relations. Every remaining design appears in results.json with a specific not_scripted reason.
 
 ## Download and run
 
@@ -21,6 +21,12 @@ Download [diagnose_loft.ps1](https://fixtures.dutchmancad.xyz/builders/solidedge
 
 Loft/sweep try Profile[] and Object[] sections, Int32[] / Object[] of Int32 / imported enum[] section types, Object[] of Double[2] / Double[n,2] / Nothing origins, and Nothing / empty Object[] segment maps. Sweeps also vary trace arrays independently. The original Object[] of Double[2] origins and Nothing segment maps remain the first choices. Only type-mismatch and invalid-argument errors permit another attempt. The log explains shape numbers and prints the installed method parameter list on those failures. The first accepted shape ends that call's search; no shape is cached across recipes.
 
+## Flange correction and feature checks
+
+Every solid feature is checked immediately after creation. A failed, warned, missing or unreadable status, unchanged body volume, or additive feature that removes material fails the recipe before saving. Base tabs and the other base features are included. S02 selects the actual upper X edge through (50,60,2) mm, passes heights 0.020/0.025 metres, uses explicit igLeft for +Z and full-edge flange type, and checks growth in the requested Z direction. This projection mapping and the remaining optional defaults still need a real Solid Edge 2026 geometry check: S02a/b should measure 15428.32/16428.32 mm³ with upper Z bounds 20/25 mm. The previous 12000 mm³ base-only result must fail.
+
+A flange failure logs its chosen edge endpoints in metres and its call arguments to FixtureBuilder.log. The running installation's Flanges.Add parameter names and side/length types are checked before the call. Include this log with real-run observations if the flange is rejected or grows in the wrong direction.
+
 ## Output and privacy
 
 The default destination is `Documents\FixtureBuilder`. Inside it, a folder such as `SolidEdge-226.00.01.04-Build-01.04` holds each saved .par, .psm or .asm and matching .step, plus results.json. The zip beside that folder has the same name. Existing run folders are refused. Only documents created by the builder are closed. DisplayAlerts is disabled during the batch and restored even on error; no completion dialog appears.
@@ -29,7 +35,7 @@ Before each save, the builder blanks Author, Company and Manager through Summary
 
 Solid Edge also records your Windows user name and computer name inside each native file (not only in its properties). Your files stay private unless you choose CC0; if you do, we replace those names in every stream before anything is published, and check that the file still opens with the same geometry. The STEP copies do not contain them.
 
-results.json is rewritten after every design, including failures and unsupported designs. Failed recipes log the recipe, API step and numbered VB source line to FixtureBuilder.log before their result is recorded. Partial native/STEP pairs are removed on a recipe error. The zip includes the log if present. Assembly dependencies must have succeeded earlier in the same batch; a missing native dependency fails the assembly with a logged reason. `ok` means files were saved, not that their geometry has passed portal checks. The verified 2026 facts are Ordered=2, closed Profile.End(1), line start/end keypoints 0/1, and feature left/right/symmetric=1/2/3. Open sweep paths use End(8) to check self-intersection.
+results.json is rewritten after every design, including failures and unsupported designs. Failed recipes log the recipe, API step and numbered VB source line to FixtureBuilder.log before their result is recorded. Partial native/STEP pairs are removed on a recipe error. The zip includes the log if present. Assembly dependencies must have succeeded earlier in the same batch; a missing native dependency fails the assembly with a logged reason. `ok` now requires each solid feature to report igFeatureOK and change body volume (increase for additive operations) before files are saved. Portal geometry checks are still required. The verified 2026 facts are Ordered=2, closed Profile.End(1), line start/end keypoints 0/1, and feature left/right/symmetric=1/2/3. Open sweep paths use End(8) to check self-intersection.
 
 ## Send the zip
 

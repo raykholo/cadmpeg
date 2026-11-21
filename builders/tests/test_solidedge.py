@@ -258,8 +258,81 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertTrue(any(c[0]=='Models.AddBaseTab' for c in calls))
             settings=[c for c in calls if c[0]=='Document.SetGlobalParameter'];self.assertEqual([c[2] for c in settings],[.002,.001,.44])
             if rid.startswith('S02'):
-                c=next(c for c in calls if c[0]=='Flanges.Add');self.assertAlmostEqual(c[-1],math.radians(60 if rid=='S02c' else 90));self.assertEqual(c[3],.025 if rid=='S02b' else .02)
+                c=next(c for c in calls if c[0]=='Flanges.Add');self.assertAlmostEqual(c[13],math.radians(60 if rid=='S02c' else 90));self.assertEqual(c[3],.025 if rid=='S02b' else .02)
             if rid=='S13b':self.assertTrue(any(c[0]=='Patterns.AddByRectangular' for c in calls))
+
+    def test_every_solid_creation_has_immediate_health_and_volume_guard(self):
+        count=0
+        for d in self.designs:
+            for i,(dest,receiver,member,args,action) in enumerate(d['plan']):
+                if member.startswith('Add') and (receiver=='doc.Models' or receiver.startswith('model.')):
+                    count+=1
+                    self.assertEqual(d['plan'][i-1][2],'BodyVolume',d['id'])
+                    self.assertEqual(d['plan'][i+1][2],'CheckFeature',d['id'])
+                    self.assertEqual(d['plan'][i+1][3][1],'@'+dest)
+        self.assertGreater(count,60)
+
+    def test_failed_features_and_unchanged_bodies_never_save(self):
+        for member,rid in [('Models.AddBaseTab','S02a'),('Flanges.Add','S02a'),
+                           ('Models.AddFiniteExtrudedProtrusion','P01a'),('Rounds.Add','P04a'),
+                           ('Holes.AddThroughAll','S13a')]:
+            for failure in ('status','volume'):
+                with self.subTest(member=member,failure=failure),tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as folder:
+                    app=Application()
+                    if failure=='status':app.feature_status[member]=1216476311
+                    else:app.volume_effect[member]=0
+                    row=run([self.by_id[rid]],app,folder)[0]
+                    self.assertEqual(row['status'],'failed',row)
+                    self.assertEqual(row['files'],[])
+                    self.assertIn('Status=' if failure=='status' else ('Invalid body volume' if member.startswith('Models.') else 'changed nothing'),row['error'])
+                    self.assertFalse(any(c[0]=='Document.SaveAs' for c in app.calls))
+                    log=next(Path(folder).glob('*/FixtureBuilder.log')).read_text()
+                    if member=='Flanges.Add':
+                        self.assertIn('endpoints(m)=[0.0, 0.06, 0.002] -> [0.1, 0.06, 0.002]',log)
+                        self.assertIn('args=(1, 0.02,',log)
+
+    def test_unhealthy_status_codes_and_additive_volume_decrease_fail(self):
+        for status in (0,1216476311,1216476312,1216476313,1216476314,None):
+            app=Application();app.feature_status['Flanges.Add']=status
+            with self.subTest(status=status),self.assertRaisesRegex(RuntimeError,'Status='):
+                execute(self.by_id['S02a']['plan'],Node(app,'Document'),['',0])
+        app=Application();app.volume_effect['Flanges.Add']=-1e-7
+        with self.assertRaisesRegex(RuntimeError,'did not add material'):
+            execute(self.by_id['S02a']['plan'],Node(app,'Document'),['',0])
+
+    def test_sheet_flange_real_edge_units_volume_and_reverse_direction(self):
+        volumes=[]
+        for rid in ('S02a','S02b'):
+            app=Application();doc=Node(app,'Document');execute(self.by_id[rid]['plan'],doc,['',0])
+            model=doc.values['models'][0];feature=model.values['features'][-1]
+            self.assertEqual(feature.kind,'Flange');self.assertEqual(feature.values['Status'],1216476310)
+            self.assertEqual(feature.values['edge'].values['low'],[0,.06,.002])
+            self.assertEqual(feature.values['edge'].values['high'],[.1,.06,.002])
+            self.assertEqual(feature.values['side'],1)
+            volumes.append(model.values['volume'])
+            foreign=Node(app,'Edge');foreign.values.update(feature.values['edge'].values)
+            args=next(c[1:] for c in app.calls if c[0]=='Flanges.Add')
+            with self.assertRaisesRegex(RuntimeError,'not on the base body'):
+                model.child('Flanges').call('Add',foreign,*args[1:])
+        # Analytic mock geometry is independent of the recipe expectation.
+        self.assertAlmostEqual(volumes[0]*1e9,15428.3185307,places=5)
+        self.assertAlmostEqual((volumes[1]-volumes[0])*1e9,1000,places=5)
+        reverse=copy.deepcopy(self.by_id['S02a']);reverse['ops'][-1]['app']['direction']='-Z'
+        self.assertEqual(next(c for c in self.execute_design(reverse).calls if c[0]=='Flanges.Add')[2],2)
+        app=Application();app.flange_side_override=2
+        with self.assertRaisesRegex(RuntimeError,'requested direction'):
+            execute(self.by_id['S02a']['plan'],Node(app,'Document'),['',0])
+
+    def test_bad_flange_selector_and_dispatch_failure_are_reported(self):
+        bad=copy.deepcopy(self.by_id['S02a'])
+        bad['ops'][-1]['app']['edges'][0]['edge']['through'][2]=1
+        with self.assertRaisesRegex(RuntimeError,'found 0'):
+            self.execute_design(bad)
+        app=Application();app.fail_member='Flanges.Add'
+        row=run([self.by_id['S02a']],app,self.tmp.name)[0]
+        self.assertEqual(row['status'],'failed')
+        log=next(Path(self.tmp.name).glob('*/FixtureBuilder.log')).read_text()
+        self.assertIn('endpoints(m)',log);self.assertIn('args=',log)
 
     def test_every_array_call_rejects_untyped_and_wrong_interface(self):
         app=self.execute_design(self.by_id['P04c'])
