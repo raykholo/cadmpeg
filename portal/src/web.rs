@@ -18049,7 +18049,7 @@ esac
             bot_call(
                 &st,
                 "/api/check/progress/1",
-                Some("check-secret"),
+                Some("worker-secret"),
                 Some(&v.to_string())
             )
             .await
@@ -18059,14 +18059,14 @@ esac
         // Attach a STEP to the existing pair, as the attach path does.
         st.conn().unwrap().execute("UPDATE pairs SET step_sha256=?1, step_size=3, step_name='Design.step', updated=1 WHERE id=1", ["b".repeat(64)]).unwrap();
         let pairs =
-            pair_json(bot_call(&st, "/api/check/progress/pairs", Some("check-secret"), None).await)
+            pair_json(bot_call(&st, "/api/check/progress/pairs", Some("worker-secret"), None).await)
                 .await;
         assert_eq!(pairs["pairs"][0]["has_step"], true);
         assert_eq!(pairs["pairs"][0]["step_sha256"], "b".repeat(64));
         let response = bot_call(
             &st,
             "/api/check/progress/1",
-            Some("check-secret"),
+            Some("worker-secret"),
             Some(&v.to_string()),
         )
         .await;
@@ -18079,7 +18079,7 @@ esac
         let response = bot_call(
             &st,
             "/api/check/progress/1",
-            Some("check-secret"),
+            Some("worker-secret"),
             Some(&v.to_string()),
         )
         .await;
@@ -18358,7 +18358,7 @@ esac
             );
         }
         let pairs =
-            pair_json(bot_call(&st, "/api/check/progress/pairs", Some("check-secret"), None).await)
+            pair_json(bot_call(&st, "/api/check/progress/pairs", Some("worker-secret"), None).await)
                 .await;
         assert_eq!(pairs["pairs"].as_array().unwrap().len(), 2);
         assert_eq!(pairs["pairs"][0]["created"], "1970-01-01T00:00:00Z");
@@ -18366,7 +18366,7 @@ esac
             let r = bot_call(
                 &st,
                 &format!("/api/check/progress/pairs/1/{file}"),
-                Some("check-secret"),
+                Some("worker-secret"),
                 None,
             )
             .await;
@@ -18402,7 +18402,7 @@ esac
                 bot_call(
                     &st,
                     "/api/check/progress/1",
-                    Some("check-secret"),
+                    Some("worker-secret"),
                     Some(&v.to_string())
                 )
                 .await
@@ -18432,7 +18432,7 @@ esac
         let response = bot_call(
             &st,
             "/api/check/progress/1",
-            Some("check-secret"),
+            Some("worker-secret"),
             Some(&bad.to_string()),
         )
         .await;
@@ -18447,7 +18447,7 @@ esac
         let response = bot_call(
             &st,
             "/api/check/progress/1",
-            Some("check-secret"),
+            Some("worker-secret"),
             Some(&bad.to_string()),
         )
         .await;
@@ -18462,7 +18462,7 @@ esac
         let response = bot_call(
             &st,
             "/api/check/progress/1",
-            Some("check-secret"),
+            Some("worker-secret"),
             Some(&bad.to_string()),
         )
         .await;
@@ -18483,37 +18483,37 @@ esac
             (
                 "GET",
                 "/api/check/progress/pairs/999/native",
-                Some("check-secret"),
+                Some("worker-secret"),
                 StatusCode::NOT_FOUND,
             ),
             (
                 "GET",
                 "/api/check/progress/pairs/2/native",
-                Some("check-secret"),
+                Some("worker-secret"),
                 StatusCode::NOT_FOUND,
             ),
             (
                 "GET",
                 "/api/check/progress/pairs/1/unknown",
-                Some("check-secret"),
+                Some("worker-secret"),
                 StatusCode::NOT_FOUND,
             ),
             (
                 "GET",
                 "/api/check/progress/pairs/bad/native",
-                Some("check-secret"),
+                Some("worker-secret"),
                 StatusCode::BAD_REQUEST,
             ),
             (
                 "POST",
                 "/api/check/progress/bad",
-                Some("check-secret"),
+                Some("worker-secret"),
                 StatusCode::BAD_REQUEST,
             ),
             (
                 "DELETE",
                 "/api/check/progress/pairs",
-                Some("check-secret"),
+                Some("worker-secret"),
                 StatusCode::METHOD_NOT_ALLOWED,
             ),
         ] {
@@ -18535,7 +18535,7 @@ esac
             bot_call(
                 &st,
                 "/api/check/progress/999",
-                Some("check-secret"),
+                Some("worker-secret"),
                 Some(&v.to_string())
             )
             .await
@@ -18546,7 +18546,7 @@ esac
             bot_call(
                 &st,
                 "/api/check/progress/1",
-                Some("check-secret"),
+                Some("worker-secret"),
                 Some(&" ".repeat(2 * 1024 * 1024 + 1))
             )
             .await
@@ -18616,7 +18616,7 @@ esac
             bot_call(
                 &st,
                 "/api/check/progress/1",
-                Some("check-secret"),
+                Some("worker-secret"),
                 Some(&next.to_string())
             )
             .await
