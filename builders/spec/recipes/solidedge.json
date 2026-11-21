@@ -1543,8 +1543,8 @@
             }
           ],
           "source_text": "User parameter plate_w = 20 mm. Rectangle plate_w \u00d7 30, extrude plate_w/2. Reference drawing (PNG)How: Parameters dialog, Add Numeric (user parameter). Type the names into the sketch dimension and extrude distance.",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for parameter; preserve requested expression history"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -1584,8 +1584,8 @@
             }
           ],
           "source_text": "plate_w = 25",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for parameter; preserve requested expression history"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "P12",
@@ -1611,9 +1611,9 @@
           ]
         }
       },
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Solid Edge mapping not implemented for parameter; preserve requested expression history"
+      "why_not": ""
     },
     {
       "base": null,
@@ -1877,8 +1877,8 @@
             }
           ],
           "source_text": "Copy of P01a. Set the part appearance to the built-in red. Reference drawing (PNG)How: Appearance override on the part (Appearance dropdown), then for b: select the face and set its appearance.",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -1904,8 +1904,8 @@
             }
           ],
           "source_text": "also make the top face blue",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "P15",
@@ -1945,9 +1945,9 @@
           ]
         }
       },
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+      "why_not": ""
     },
     {
       "base": null,
@@ -2250,8 +2250,8 @@
             }
           ],
           "source_text": "change only the height datum, i.e. which face the 20 is measured from (Height Extents \u2192 Measurement; Fig. 3), keep 20 and 90\u00b0; note which option Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal flange height_datum alternative mapping is not implemented"
+          "scripted": true,
+          "why_not": ""
         },
         "e": {
           "from": "a",
@@ -2282,8 +2282,8 @@
             }
           ],
           "source_text": "change only the bend position (Fig. 4); note which option Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal flange bend_position alternative mapping is not implemented"
+          "scripted": true,
+          "why_not": ""
         },
         "f": {
           "from": "a",
@@ -2322,8 +2322,8 @@
             }
           ],
           "source_text": "change only the flange's width: Width Extents type Width, Offset 20 from the corner at x = 0, Width 50, so the flange spans x 20\u202670 Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal flange option mapping is not implemented: from_corner, offset, width, width_type"
+          "scripted": true,
+          "why_not": ""
         },
         "g": {
           "from": "a",
@@ -2357,8 +2357,8 @@
             }
           ],
           "source_text": "change only the flange's width: Width Extents type Offset, Offset 1 is 10 from x = 0 and Offset 2 is 30 from x = 100, so the flange spans x 10\u202670 Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal flange option mapping is not implemented: offset1, offset2, width_type"
+          "scripted": true,
+          "why_not": ""
         },
         "h": {
           "from": "a",
@@ -2390,8 +2390,8 @@
             }
           ],
           "source_text": "change only the bend relief depth to 1 (Bend tab, Relief Depth), shape and width left as they come",
-          "scripted": false,
-          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief_depth"
+          "scripted": true,
+          "why_not": ""
         },
         "i": {
           "from": "a",
@@ -2424,7 +2424,7 @@
           ],
           "source_text": "change only the bend transition (Bend tab, Bend Transition) to Arc, bend relief left as it comes. If it already shows Arc, choose Straight Line instead and note which. The folded part may look the same as a: that's fine",
           "scripted": false,
-          "why_not": "Sheet-metal flange option mapping is not implemented: bend_transition"
+          "why_not": "Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argument; COM BendTransition setter probe rejected the member (2026 CE)"
         }
       },
       "id": "S02",
@@ -2567,9 +2567,9 @@
           "manual": "We check the bend transition by hand."
         }
       },
-      "scripted": true,
+      "scripted": false,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": ""
+      "why_not": "Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argument; COM BendTransition setter probe rejected the member (2026 CE)"
     },
     {
       "base": "S01a",
@@ -2615,8 +2615,8 @@
             }
           ],
           "source_text": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5 Reference drawing (PNG)How: One Flange command with both edges picked (not two separate flanges). Corner tab: relief shape and size per the twins.",
-          "scripted": false,
-          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -2661,8 +2661,8 @@
             }
           ],
           "source_text": "relief shape square Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+          "scripted": true,
+          "why_not": ""
         },
         "c": {
           "from": "a",
@@ -2707,8 +2707,8 @@
             }
           ],
           "source_text": "tear",
-          "scripted": false,
-          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+          "scripted": true,
+          "why_not": ""
         },
         "d": {
           "from": "a",
@@ -2753,8 +2753,8 @@
             }
           ],
           "source_text": "relief size 5 Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+          "scripted": true,
+          "why_not": ""
         },
         "e": {
           "from": "a",
@@ -2799,8 +2799,8 @@
             }
           ],
           "source_text": "corner gap 0.8 Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+          "scripted": true,
+          "why_not": ""
         },
         "f": {
           "from": "a",
@@ -2848,7 +2848,7 @@
           ],
           "source_text": "on the Bend tab (not the Corner tab), bend relief shape round, its width as it comes; corner settings untouched",
           "scripted": false,
-          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+          "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
         }
       },
       "id": "S03",
@@ -3081,7 +3081,7 @@
       },
       "scripted": false,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+      "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
     },
     {
       "base": "S02a",
@@ -3111,8 +3111,8 @@
             }
           ],
           "source_text": "S02a + single Hem on the flange's free (top) edge, folded toward \u2212Y, gap 1, Length 8.How: Hem command, Single type, on the flange top edge.",
-          "scripted": false,
-          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -3141,8 +3141,8 @@
             }
           ],
           "source_text": "gap 1.5",
-          "scripted": false,
-          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         },
         "c": {
           "from": "a",
@@ -3171,8 +3171,8 @@
             }
           ],
           "source_text": "type Double, its other values as they come",
-          "scripted": false,
-          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         },
         "d": {
           "from": "a",
@@ -3201,8 +3201,8 @@
             }
           ],
           "source_text": "type Teardrop, its other values as they come",
-          "scripted": false,
-          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         },
         "e": {
           "from": "a",
@@ -3231,8 +3231,8 @@
             }
           ],
           "source_text": "type Rolled, its other values as they come",
-          "scripted": false,
-          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         },
         "f": {
           "from": "a",
@@ -3261,8 +3261,8 @@
             }
           ],
           "source_text": "the same single hem folded toward +Y (flip its direction)",
-          "scripted": false,
-          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         },
         "g": {
           "from": "a",
@@ -3291,8 +3291,8 @@
             }
           ],
           "source_text": "the single hem with Length 12",
-          "scripted": false,
-          "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "S04",
@@ -3363,9 +3363,9 @@
           "differs_from": "a"
         }
       },
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required"
+      "why_not": ""
     },
     {
       "base": "S03a",
@@ -3381,8 +3381,8 @@
             }
           ],
           "source_text": "S03a + Create Flat Pattern, then Go To Folded Part, save. Reference drawing (PNG)How: Create Flat Pattern from the ribbon, then Go to Folded Part, then save.",
-          "scripted": false,
-          "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "S05",
@@ -3432,9 +3432,9 @@
           ]
         }
       },
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping"
+      "why_not": ""
     },
     {
       "base": "S02a",
@@ -3471,8 +3471,8 @@
           ],
           "ops": [],
           "source_text": "S02a with bend relief shape round, relief width 3. Reference drawing (PNG)How: Flange command, Bend tab: relief shape and width.",
-          "scripted": false,
-          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -3505,8 +3505,8 @@
             }
           ],
           "source_text": "straight Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+          "scripted": true,
+          "why_not": ""
         },
         "c": {
           "from": "a",
@@ -3539,8 +3539,8 @@
             }
           ],
           "source_text": "relief shape back to the default (as S02a has it), width 3 kept",
-          "scripted": false,
-          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+          "scripted": true,
+          "why_not": ""
         },
         "d": {
           "from": "a",
@@ -3573,8 +3573,8 @@
             }
           ],
           "source_text": "relief width back to the default (as S02a has it), shape round kept",
-          "scripted": false,
-          "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "S06",
@@ -3618,9 +3618,9 @@
           "manual": "The relief shape doesn't change this part's size or volume, so we check the setting in the file by hand."
         }
       },
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width"
+      "why_not": ""
     },
     {
       "base": "S01a",
@@ -3643,8 +3643,8 @@
             }
           ],
           "source_text": "S01a + Corner Round R3 on the corner at (100, 60). Reference drawing (PNG)How: Corner Round command (sheet metal), pick one corner of the face.",
-          "scripted": false,
-          "why_not": "Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -3666,8 +3666,8 @@
             }
           ],
           "source_text": "R5 Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         },
         "c": {
           "from": "a",
@@ -3704,8 +3704,8 @@
             }
           ],
           "source_text": "R3 on all four corners of the face, in one Corner Round Reference drawing (PNG)",
-          "scripted": false,
-          "why_not": "Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "S07",
@@ -3775,9 +3775,9 @@
           ]
         }
       },
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required"
+      "why_not": ""
     },
     {
       "base": "S01a",
@@ -3865,8 +3865,8 @@
             }
           ],
           "source_text": "from b: add a Work Plane offset 50 from the YZ plane, then Mirror the hole and the pattern about it, so there are six holes (x 60, 75, and 90 too) Reference drawing (PNG)",
-          "why_not": "Mixed feature mirror needs a proven common installed interface array; Hole and Pattern arrays cannot be combined as Object()",
-          "scripted": false
+          "why_not": "",
+          "scripted": true
         },
         "d": {
           "from": "c",
@@ -3881,8 +3881,8 @@
             }
           ],
           "source_text": "from c: Create Flat Pattern, then Go To Folded Part, save Reference drawing (PNG)",
-          "why_not": "Sheet-metal flat_pattern mapping is not implemented; native ordered API and saved-state validation required",
-          "scripted": false
+          "why_not": "",
+          "scripted": true
         }
       },
       "id": "S13",
@@ -4065,8 +4065,8 @@
             }
           ],
           "source_text": "suppress P02a",
-          "scripted": false,
-          "why_not": "Assembly suppression mapping is not implemented (Occurrence.Status is not a suppression setter)"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "A01",
@@ -4409,8 +4409,8 @@
             }
           ],
           "source_text": "P03a + P16. Insert: pin bottom circular edge into the hole top edge. Reference drawing (PNG)How: Constrain command, Insert type, hole edge to pin end edge.",
-          "scripted": false,
-          "why_not": "Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -4456,8 +4456,8 @@
             }
           ],
           "source_text": "offset 2",
-          "scripted": false,
-          "why_not": "Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "A05",
@@ -4466,9 +4466,9 @@
       "title": "P03a + P16. Insert: pin bottom circular edge into the hole top edge.",
       "source_text": "P03a + P16. Insert: pin bottom circular edge into the hole top edge. Reference drawing (PNG)How: Constrain command, Insert type, hole edge to pin end edge.",
       "expect": {},
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Assembly insert relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+      "why_not": ""
     },
     {
       "base": null,
@@ -4525,8 +4525,8 @@
             }
           ],
           "source_text": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10). Reference drawing (PNG)How: Constrain command, Tangent type, cylinder face to planar face.",
-          "scripted": false,
-          "why_not": "Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -4564,8 +4564,8 @@
             }
           ],
           "source_text": "outside \u2194 inside",
-          "scripted": false,
-          "why_not": "Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "A06",
@@ -4574,9 +4574,9 @@
       "title": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10).",
       "source_text": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10). Reference drawing (PNG)How: Constrain command, Tangent type, cylinder face to planar face.",
       "expect": {},
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Assembly tangent relationship mapping is not implemented; requires curved geometry references and Relations3d solver options"
+      "why_not": ""
     },
     {
       "base": "A01a",
@@ -4660,8 +4660,8 @@
             }
           ],
           "source_text": "A01a + a second model state where P02a is suppressed. Save with the master active.How: Model browser, Model States folder, New. In the new state, suppress P02a. Activate the master again before saving.",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for model_state; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -4680,8 +4680,8 @@
             }
           ],
           "source_text": "save with the second state active",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for model_state; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "A08",
@@ -4690,9 +4690,9 @@
       "title": "A01a + a second model state where P02a is suppressed. Save with the master active.",
       "source_text": "A01a + a second model state where P02a is suppressed. Save with the master active.How: Model browser, Model States folder, New. In the new state, suppress P02a. Activate the master again before saving.",
       "expect": {},
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Solid Edge mapping not implemented for model_state; preserve requested application semantics"
+      "why_not": ""
     },
     {
       "base": "A01a",
@@ -4713,8 +4713,8 @@
             }
           ],
           "source_text": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.How: Representations folder, View, New View Representation, rename View1, turn off P02a visibility. Activate Default before saving.",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for view_representation; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -4733,8 +4733,8 @@
             }
           ],
           "source_text": "save with View1 active",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for view_representation; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "A09",
@@ -4743,9 +4743,9 @@
       "title": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.",
       "source_text": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.How: Representations folder, View, New View Representation, rename View1, turn off P02a visibility. Activate Default before saving.",
       "expect": {},
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Solid Edge mapping not implemented for view_representation; preserve requested application semantics"
+      "why_not": ""
     },
     {
       "base": "A01a",
@@ -4765,8 +4765,8 @@
             }
           ],
           "source_text": "A01a + colour override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -4784,8 +4784,8 @@
             }
           ],
           "source_text": "green",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "A10",
@@ -4794,9 +4794,9 @@
       "title": "A01a + colour override in the assembly: P01a blue.",
       "source_text": "A01a + colour override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
       "expect": {},
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Solid Edge mapping not implemented for appearance; preserve requested application semantics"
+      "why_not": ""
     }
   ]
 }

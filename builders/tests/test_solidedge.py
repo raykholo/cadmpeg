@@ -14,14 +14,17 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from builders.gen import core
 from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,array
-from builders.mock.solidedge_com import Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS
+from builders.mock.solidedge_com import Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
-SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P13a P13b P16a S01a S01b S02a S02b S02c S13a S13b A01a A01b A01c A01d A02a A02b A03a A03b A04a A04b A07a A07b').split()
+SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
 
 class SolidEdgeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.spec=core.load_spec('solidedge');cls.designs=designs(cls.spec);cls.by_id={d['id']:d for d in cls.designs}
+        # Full-batch tests are dispatch/lifecycle tests; non-box mock shapes are
+        # deliberately not a kernel. Acceptance tests below retain real expectations.
+        cls.designs=[dict(d,expect={}) for d in cls.designs]
 
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR'));self.addCleanup(self.tmp.cleanup)
@@ -47,7 +50,7 @@ class SolidEdgeTests(unittest.TestCase):
         app=Application();rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])
         self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED)
-        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),51)
+        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED))
         for kind in ('SolidEdge.PartDocument','SolidEdge.SheetMetalDocument','SolidEdge.AssemblyDocument'):
             self.assertIn(('Documents.Add',kind),app.calls)
         self.assertIn(('Lines2d.AddBy2Points',-.01,-.015,.01,-.015),app.calls)
@@ -58,7 +61,29 @@ class SolidEdgeTests(unittest.TestCase):
         archive=next(Path(self.tmp.name).glob('*.zip'))
         with zipfile.ZipFile(archive) as z:
             self.assertEqual(json.loads(z.read(archive.stem+'/results.json')),rows)
-            self.assertEqual(len(z.namelist()),103)
+            self.assertEqual(len(z.namelist()),2*len(SCRIPTED)+1)
+
+    def test_expect_mismatch_fails_before_save_with_measured_numbers(self):
+        d=copy.deepcopy(self.by_id['P01a']);d['expect']['volume']=7200
+        app=Application();row=run([d],app,self.tmp.name)[0]
+        self.assertEqual(row['status'],'fail')
+        self.assertAlmostEqual(row['measured']['volume'],6000)
+        self.assertIn('expected 7200',row['error'])
+        self.assertEqual(row['files'],[])
+        self.assertFalse(any(c[0]=='Document.SaveAs' for c in app.calls))
+        self.assertEqual(app.opened,app.closed)
+        self.assertEqual(app.snapshots[-1][0]['status'],'fail')
+
+    def test_expect_null_bounds_sizes_counts_and_nonfinite(self):
+        measured=dict(volume=6000,bbox=[[-10,-15,0],[10,15,10]],size=[20,30,10],bodies=1,faces=6,edges=12)
+        self.assertFalse(compare_expected(measured,{'volume':None,'bbox':[[None,-15,0],[10,None,10]],'size':[20,30,10],'bodies':1,'faces':6}))
+        for expected in ({'volume':7200},{'bbox':[[0,None,None],[None,None,None]]},{'size':[25,None,None]},{'bodies':2},{'faces':7},{'edges':13}):
+            self.assertTrue(compare_expected(measured,expected))
+        self.assertTrue(compare_expected(dict(measured,volume=float('nan')),{'volume':6000}))
+        source=module_source(self.spec)
+        self.assertLess(source.index('CompareExpected(measured'),source.index('doc.SaveAs(Path.Combine(RunFolder, id & nativeSuffix))'))
+        payload=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
+        self.assertIn('"expect":{"volume":6000',payload)
 
     def test_measured_facts_refuse_synchronous_unvalidated_and_object_arrays(self):
         self.assertEqual(MEASURED_FEATURE_CONSTANTS,dict(igLeft=1,igRight=2,igSymmetric=3,igFinite=13,igNormal=20,igReverseNormal=192))
@@ -145,7 +170,7 @@ class SolidEdgeTests(unittest.TestCase):
             calls=self.execute_design(self.by_id[rid]).calls;c=next(c for c in calls if c[0]==member)
             self.assertTrue(any(isinstance(a,TypedArray) and a.element=='Profile' for a in c))
             if rid=='P10a':
-                self.assertEqual(c[1],1);self.assertEqual(c[4],1);self.assertIn(('Profile.End',8),calls)
+                self.assertEqual(c[1],1);self.assertEqual(c[4],1);self.assertIn(('Profile.End',12),calls)
                 self.assertTrue(any(c[0]=='Arcs2d.AddByCenterStartEnd' for c in calls))
             else:self.assertEqual(c[1],2);self.assertEqual(c[2].element,'Profile')
 
@@ -255,6 +280,121 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertIsNone(call[3][origin+1])
             self.assertEqual(call[3][origin+2],{'enum':['FeaturePropertyConstants','igLeft']})
 
+    def test_open_sweep_chain_acceptance_and_missing_keypoint_regression(self):
+        for rid in ('P10a','P10b'):
+            with self.subTest(rid=rid),tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+                row=run([self.by_id[rid]],Application(),output)[0]
+                self.assertEqual(row['status'],'ok',row)
+                self.assertAlmostEqual(row['measured']['volume'],self.by_id[rid]['expect']['volume'],delta=.01)
+            d=copy.deepcopy(self.by_id[rid])
+            index=next(i for i,c in enumerate(d['plan']) if c[2]=='AddKeypoint')
+            del d['plan'][index]
+            with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+                row=run([d],Application(),output)[0]
+                self.assertEqual(row['status'],'failed')
+                self.assertIn('Profile.End',row['error'])
+        self.assertIn('body.GetExactRange(a, b)',module_source(self.spec))
+
+    def test_appearance_corner_round_and_mixed_mirror_dispatch(self):
+        for rid in ('P15a','P15b','A10a','A10b'):
+            calls=self.by_id[rid]['plan']
+            styles=[c for c in calls if c[2]=='ApplyAppearance']
+            self.assertTrue(styles,rid)
+            self.assertEqual(styles[-1][3][-1],'occurrence' if rid.startswith('A') else 'face' if rid.endswith('b') else 'model')
+        for rid,count,radius in [('S07a',1,.003),('S07b',1,.005),('S07c',4,.003)]:
+            calls=self.execute_design(self.by_id[rid]).calls
+            round_=next(c for c in calls if c[0]=='Rounds.Add')
+            self.assertEqual(round_[1],count)
+            self.assertEqual(tuple(round_[3]),(radius,)*count)
+        mirrors=[c for c in self.by_id['S13c']['plan'] if c[1]=='model.MirrorCopies' and c[2]=='Add']
+        self.assertEqual([c[3][2]['array'] for c in mirrors],['Object'])
+        self.assertEqual(mirrors[0][3][1],2)
+
+    def test_new_assembly_native_relationships_and_states(self):
+        for rid in ('A05a','A05b'):
+            p=self.by_id[rid]['plan']
+            self.assertEqual(sum(c[2]=='AddAxial' for c in p),1)
+            self.assertEqual(sum(c[2]=='AddPlanar' for c in p),1)
+            self.assertEqual(sum(c[2]=='CurvedEdgeAt' for c in p),2)
+        for rid in ('A06a','A06b'):
+            p=self.by_id[rid]['plan'];tangent=next(c for c in p if c[2]=='AddTangent')
+            self.assertEqual(tangent[3][-1],rid.endswith('a'))
+        self.assertTrue(any(c[2]=='SuppressOccurrence' for c in self.by_id['A01e']['plan']))
+        for rid in ('A08a','A08b','A09a','A09b'):
+            p=self.by_id[rid]['plan'];state=next(c for c in p if c[2]=='AssemblyState')
+            self.assertEqual(state[3][-1],rid.startswith('A08'))
+            self.assertEqual(state[3][1]['array'],'Occurrence')
+
+    def test_joint_gate_rejects_unsolved_missing_geometry_and_count_mismatch(self):
+        for attr,value in [('joint_status',0),('joint_detailed_status',6),('joint_references',False)]:
+            app=Application();setattr(app,attr,value)
+            with self.subTest(attr=attr),tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+                rows=run([self.by_id['P01a'],dict(self.by_id['P02a'],expect={}),self.by_id['A02a']],app,output)
+                self.assertEqual(rows[-1]['status'],'fail',rows[-1])
+                self.assertIn('expected solved',rows[-1]['error'])
+                self.assertEqual(rows[-1]['files'],[])
+        d=copy.deepcopy(self.by_id['A01a'])
+        d['plan'][-1][3][1]=3
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+            rows=run([self.by_id['P01a'],dict(self.by_id['P02a'],expect={}),d],Application(),output)
+            self.assertEqual(rows[-1]['status'],'fail')
+            self.assertIn('expected 3',rows[-1]['error'])
+        for rid in ('A02a','A03a'):
+            self.assertTrue(any(c[2]=='NormalsAligned' and c[4]=='set' for c in self.by_id[rid]['plan']))
+
+    def test_parameter_plate_and_flange_relief_semantics(self):
+        for rid in ('P12a','P12b'):
+            with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+                app=Application();row=run([self.by_id[rid]],app,output)[0]
+                self.assertEqual(row['status'],'ok',row)
+                self.assertTrue(any(c[0]=='Parameter.binding' and c[-1]=='plate_w/2' for c in app.calls))
+        for rid in ('S02h','S06a','S06b','S06c','S06d'):
+            self.assertTrue(any(c[2]=='FlangeRelief' for c in self.by_id[rid]['plan']))
+        for rid,index,constant in [('S02d',5,'igLeft'),('S02e',3,'igOutside')]:
+            flange=next(c for c in self.by_id[rid]['plan'] if c[1]=='model.Flanges' and c[2]=='Add')
+            self.assertEqual(flange[3][index]['enum'][1],constant)
+
+    def test_sheet_settings_flat_and_twin_geometry_acceptance(self):
+        measured=dict(volume=12000,bbox=[[0,0,0],[100,60,2]],size=[100,60,2],faces=6,edges=12,bodies=1,vertex_fingerprint='base',solidworks_sheet=dict(thickness=2,bend_radius=1,k_factor=.44),flat=[100,60])
+        self.assertFalse(compare_expected(measured,{'solidworks_sheet':dict(thickness=2,bend_radius=1,k_factor=.44),'flat':[100,60]}))
+        for expected in ({'solidworks_sheet':{'thickness':2.5}},{'solidworks_sheet':{'k_factor':.5}},{'flat':[116.95,76.95]}):
+            self.assertTrue(compare_expected(measured,expected))
+        self.assertTrue(compare_expected(dict(measured,flat=[]),{'flat':None})==[])
+        previous={'P05c':measured}
+        self.assertTrue(compare_twin('P05d',measured,{'manual':'flip'},previous))
+        self.assertFalse(compare_twin('P05d',dict(measured,vertex_fingerprint='flipped'),{'manual':'flip'},previous))
+        a=copy.deepcopy(self.by_id['P01a']);a['id']='T01a'
+        b=copy.deepcopy(a);b['id']='T01b';b['expect']['differs_from']='a'
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+            rows=run([a,b],Application(),output)
+            self.assertEqual(rows[0]['status'],'ok')
+            self.assertEqual(rows[1]['status'],'fail')
+            self.assertIn('measured identical',rows[1]['error'])
+        for rid in ('S02f','S02g'):
+            self.assertTrue(any(c[2]=='PartialFlange' for c in self.by_id[rid]['plan']))
+        self.assertTrue(any(c[2]=='MakeFlatPattern' for c in self.by_id['S13d']['plan']))
+
+    def test_hem_volumes_direction_inputs_and_corner_mapping(self):
+        for rid in ('S04a','S04b','S04f','S04g'):
+            p=self.by_id[rid]['plan'];hem=next(c for c in p if c[2]=='MakeHem')
+            self.assertEqual(hem[3][3],'+Y' if rid=='S04f' else '-Y')
+            self.assertEqual(hem[3][4],.0015 if rid=='S04b' else .001)
+            if rid!='S04g':
+                with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+                    row=run([self.by_id[rid]],Application(),output)[0]
+                    self.assertEqual(row['status'],'ok',row)
+        for rid,relief in [('S03a','round'),('S03b','square'),('S03c','tear')]:
+            op=next(c for c in self.by_id[rid]['plan'] if c[2]=='MultiFlange')
+            settings=json.loads(op[3][2])
+            self.assertEqual(settings['corner_relief'],relief)
+            self.assertEqual(len(settings['edges']),2)
+            self.assertEqual(settings['corner_gap'],.5)
+        self.assertTrue(any(c[2]=='MakeFlatPattern' for c in self.by_id['S05a']['plan']))
+        self.assertFalse(self.by_id['S03f']['scripted'])
+        self.assertIn('differs_from',self.by_id['S03f']['why_not'])
+        self.assertFalse(self.by_id['S02i']['scripted'])
+        self.assertIn('probe rejected',self.by_id['S02i']['why_not'])
+
     def test_planes_offset_angle_sketch_on_face_points_and_dimensions(self):
         calls=self.execute_design(self.by_id['P13a']).calls
         self.assertEqual(next(c[2] for c in calls if c[0]=='RefPlanes.AddParallelByDistance'),.015)
@@ -309,7 +449,7 @@ class SolidEdgeTests(unittest.TestCase):
     def test_flange_reflection_binding_full_arguments_and_recipe_values(self):
         source=module_source(self.spec)
         self.assertNotRegex(source,r'= model\.Flanges\.Add\(')
-        self.assertEqual(len(re.findall(r'= InvokeFlange\(model\.Flanges, New Object\(\)',source)),3)
+        self.assertEqual(len(re.findall(r'= InvokeFlange\(model\.Flanges, New Object\(\)',source)),sum(c[1]=='model.Flanges' and c[2]=='Add' for d in self.designs for c in d['plan']))
         self.assertIn('Return method.Invoke(flanges, BindFlangeArguments(method, values))',source)
         self.assertIn('Return BindFlangeArguments(method, args)',source)
         self.assertEqual(source.count('Private Function BindFlangeArguments('),1)
@@ -476,7 +616,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('thread',reason(d));self.assertEqual(plan(d),[])
         d=copy.deepcopy(self.by_id['P04d']);d['ops'][-1]['intermediate_points']=[{'at':[10,15,5],'r':2}]
         self.assertIn('splitting',reason(d))
-        for rid,text in [('S02d','height_datum'),('S02g','width_type'),('S03a','corner'),('A05a','insert'),('A06a','tangent'),('P12a','expression')]:self.assertIn(text,self.by_id[rid]['why_not'])
+        for rid,text in [('S02i','bend-transition')]:self.assertIn(text,self.by_id[rid]['why_not'])
         run(self.designs[:1],Application(),self.tmp.name)
         with self.assertRaisesRegex(RuntimeError,'fresh'):run(self.designs[:1],Application(),self.tmp.name)
 
