@@ -556,7 +556,7 @@
               }
             }
           ],
-          "source_text": "edit a's chamfer to Two Distances on the same edge (the top edge along X at y = +15, z = 10): Distance 1 = 1, Distance 2 = 2. Leave the sides as Inventor puts them (don't press Flip) and change nothing else. Write on the card which face got the 2: the top face or the +Y end face"
+          "source_text": "edit a's chamfer to two unequal distances on the same edge (the top edge along X at y = +15, z = 10): Distance 1 = 1, Distance 2 = 2. Leave the sides as your app puts them (don't press Flip) and change nothing else. Write on the card which face got the 2: the top face or the +Y end face"
         },
         "d": {
           "from": "c",
@@ -594,7 +594,7 @@
               }
             }
           ],
-          "source_text": "edit a's chamfer to Distance and Angle on the same edge: Distance 2, Angle 30°. If Inventor asks for a face, pick the top face (z = 10). Leave the sides as they come (don't press Flip) and change nothing else. Write on the card which face the 2 runs along: the top face or the +Y end face"
+          "source_text": "edit a's chamfer to Distance and Angle on the same edge: Distance 2, Angle 30°. If your app asks for a face, pick the top face (z = 10). Leave the sides as they come (don't press Flip) and change nothing else. Write on the card which face the 2 runs along: the top face or the +Y end face"
         },
         "f": {
           "from": "e",
@@ -610,7 +610,7 @@
         }
       },
       "id": "P05",
-      "rev": 4,
+      "rev": 5,
       "app": "solidworks",
       "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1",
       "source_text": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1 Reference drawing (PNG)How: Chamfer command, Distance mode, select one edge.",

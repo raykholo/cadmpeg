@@ -5463,6 +5463,12 @@
     "booklet": "1.54",
     "kind": "wording",
     "what": "SolidWorks: chamfer wording, and d swaps the two distances."
+   },
+   {
+    "rev": 5,
+    "booklet": "1.70",
+    "kind": "wording",
+    "what": "App-neutral unequal-distance chamfer wording and side assignment."
    }
   ],
   "P09": [

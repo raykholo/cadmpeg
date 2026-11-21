@@ -1,6 +1,6 @@
 # Run the Fixture Builder in Inventor
 
-Please use a licensed copy: commercial, trial, education and hobby/maker licences are all fine.
+Please use a licensed copy.
 
 For volunteers with Inventor 2018 or newer on Windows. You do not need to write code. The builder makes the supported booklet recipes with real Inventor features, then saves native files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
 

@@ -1,6 +1,6 @@
 # Run the Fixture Builder in Fusion
 
-Please use a licensed copy: commercial, trial, education and hobby/maker licences are all fine.
+Please use a licensed copy.
 
 For volunteers with a current Fusion installation on Windows or macOS. You do not need to write code or install Python separately. The builder makes the supported booklet recipes with real Fusion features and a timeline, then exports local `.f3d` files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
 
