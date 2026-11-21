@@ -717,8 +717,155 @@ fn fixes(c: &Connection, release: &str) -> Res<Vec<String>> {
     }
     c.prepare("SELECT r.id FROM reports r JOIN report_groups g ON g.id=r.signature_group WHERE r.deleted=0 AND g.status='fixed' AND g.fixed_in=?1 ORDER BY r.id").map_err(err)?.query_map([release],|row|row.get::<_,String>(0)).map_err(err)?.map(|r|r.map(|id|format!("{:x}",Sha256::digest(id.as_bytes())))).collect::<Result<Vec<_>,_>>().map_err(err)
 }
+// Only the digest is persisted; minting rotates the reader credential independently
+// of the bot and workers. Refuse existing files (including symlinks).
+fn reader_token(c: &Connection, out: &FsPath) -> Res<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let token = crate::web::new_token();
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(out)
+        .map_err(|_| "cannot create reader token file (must not already exist)".to_string())?;
+    let result = (|| {
+        writeln!(file, "{token}").map_err(|_| "cannot write reader token file".to_string())?;
+        file.sync_all()
+            .map_err(|_| "cannot sync reader token file".to_string())?;
+        db::set_setting(
+            c,
+            "report_reader_token_sha256",
+            &format!("{:x}", Sha256::digest(token.as_bytes())),
+        )
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(out);
+    }
+    result
+}
+
+pub fn reader_authorized(c: &Connection, headers: &axum::http::HeaderMap) -> Res<bool> {
+    use subtle::ConstantTimeEq;
+    let supplied = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .unwrap_or("");
+    let stored = db::setting(c, "report_reader_token_sha256")?;
+    let digest = format!("{:x}", Sha256::digest(supplied.as_bytes()));
+    Ok(stored.is_some_and(|s| bool::from(s.as_bytes().ct_eq(digest.as_bytes()))))
+}
+
+#[derive(Default, Deserialize)]
+struct ReaderQuery {
+    personal: Option<u8>,
+    status: Option<String>,
+    /// Unix seconds, inclusive. Lists are newest first, with id as the tie breaker.
+    since: Option<i64>,
+    limit: Option<i64>,
+}
+fn reader_detail(c: &Connection, data: &FsPath, id: &str, personal: bool) -> Res<Value> {
+    let mut row = detail(c, id)?;
+    let (kind, contact): (Option<String>, Option<String>) = c
+        .query_row(
+            "SELECT kind,discord_user_id FROM reports WHERE id=?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .map_err(err)?;
+    row["kind"] = json!(kind);
+    row["signature_group"] = row["group"].clone();
+    let path = bundle_path(data, id)?;
+    row["bundle_path"] = if row["deleted"] != true && path.is_file() {
+        json!(path)
+    } else {
+        Value::Null
+    };
+    if personal {
+        row["discord_user_id"] = json!(contact);
+    }
+    let counts = c.prepare("SELECT status,fixed_in,kind,COUNT(*) FROM reports WHERE signature_group=?1 GROUP BY status,fixed_in,kind ORDER BY status,fixed_in,kind").map_err(err)?
+        .query_map([row["signature_group"].as_i64()], |r| Ok(json!({
+            "status":r.get::<_,String>(0)?, "fixed_in":r.get::<_,Option<String>>(1)?,
+            "kind":r.get::<_,Option<String>>(2)?, "n":r.get::<_,i64>(3)?
+        }))).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
+    row["group_counts"] = json!(counts);
+    Ok(row)
+}
+fn reader_error(status: StatusCode, message: &str) -> Response {
+    (
+        status,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"error":message})),
+    )
+        .into_response()
+}
+fn reader_json(value: Value) -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
+}
+async fn reader_show(
+    State(st): State<Arc<AppState>>,
+    Path(prefix): Path<String>,
+    Query(q): Query<ReaderQuery>,
+) -> R {
+    if prefix.is_empty()
+        || prefix.len() > 64
+        || !prefix
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Ok(reader_error(
+            StatusCode::BAD_REQUEST,
+            "invalid report prefix",
+        ));
+    }
+    let c = st.conn()?;
+    let ids = c
+        .prepare("SELECT id FROM reports WHERE id>=?1 AND id<(?1 || 'g') ORDER BY id LIMIT 2")
+        .map_err(err)?
+        .query_map([&prefix], |r| r.get::<_, String>(0))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    // A full ID wins even if another longer ID shares its prefix.
+    let id = if ids.contains(&prefix) {
+        &prefix
+    } else {
+        match ids.as_slice() {
+            [id] => id,
+            [] => return Ok(reader_error(StatusCode::NOT_FOUND, "report not found")),
+            _ => {
+                return Ok(reader_error(
+                    StatusCode::CONFLICT,
+                    "ambiguous report prefix",
+                ))
+            }
+        }
+    };
+    Ok(reader_json(reader_detail(
+        &c,
+        &st.data_dir,
+        id,
+        q.personal == Some(1),
+    )?))
+}
+async fn reader_list(State(st): State<Arc<AppState>>, Query(q): Query<ReaderQuery>) -> R {
+    let c = st.conn()?;
+    let ids = c.prepare("SELECT id FROM reports WHERE (?1 IS NULL OR status=?1) AND received>=?2 ORDER BY received DESC,id LIMIT ?3").map_err(err)?
+        .query_map(params![q.status,q.since.unwrap_or(0),q.limit.unwrap_or(50).clamp(1,100)], |r| r.get::<_,String>(0)).map_err(err)?
+        .collect::<Result<Vec<_>,_>>().map_err(err)?;
+    let rows = ids
+        .iter()
+        .map(|id| reader_detail(&c, &st.data_dir, id, q.personal == Some(1)))
+        .collect::<Res<Vec<_>>>()?;
+    Ok(reader_json(json!({"reports":rows})))
+}
+
 pub async fn command(c: &Connection, data: &FsPath, args: &[String]) -> Res<()> {
     match args.first().map(String::as_str) {
+        Some("reader-token") if args.len() == 3 && args[1] == "--out" => {
+            reader_token(c, FsPath::new(&args[2]))
+        }
         Some("pull") if args.len() == 1 => {
             sweep(c, data, db::now())?;
             let Some(w) = Worker::configured()? else {
@@ -756,12 +903,14 @@ pub async fn command(c: &Connection, data: &FsPath, args: &[String]) -> Res<()> 
         }
         Some("delete") if args.len() == 2 => delete(c, data, &args[1]),
         Some("ask") if args.len() == 3 => ask(c, &args[1], &args[2]),
-        _ => Err("usage: fixture-portal reports pull|list|known|show ID|confirm ID|unconfirm ID|status ID STATUS [VERSION]|delete ID|ask ID TEXT|fixes VERSION".into()),
+        _ => Err("usage: fixture-portal reports reader-token --out PATH|pull|list|known|show ID|confirm ID|unconfirm ID|status ID STATUS [VERSION]|delete ID|ask ID TEXT|fixes VERSION".into()),
     }
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
+        .route("/api/reports", get(reader_list))
+        .route("/api/reports/{id}", get(reader_show))
         .route("/api/bot/reports", get(bot_list))
         .route("/api/bot/reports/notices", get(bot_notices))
         .route("/api/bot/reports/claim", post(bot_claim))

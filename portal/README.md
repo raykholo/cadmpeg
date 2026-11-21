@@ -1052,3 +1052,53 @@ other twins explicitly link their base reference. Drawing links are kept out of
 recipe instructions and checks. Release installation copies `drawings/` beside
 `recipes.html`; Caddy allows `/drawings/*` publicly. See
 [`../drawings/README.md`](../drawings/README.md) for generation and coverage.
+
+### Permanent report reader
+
+`GET /api/reports/<id-or-unique-hex-prefix>` returns one report object.
+`GET /api/reports?status=new&since=0&limit=50` returns `{"reports":[...]}`,
+newest first (id breaks ties). `since` is an inclusive Unix timestamp in seconds;
+`limit` defaults to 50 and is clamped to 1–100. An exact id wins; an ambiguous
+prefix returns 409, a missing report 404, and an invalid prefix 400.
+
+Both routes require the dedicated report-reader bearer credential, minted with
+`fixture-portal reports reader-token --out PATH`. This writes a new mode-0600 file,
+prints no token, and stores only its SHA-256 digest in the portal settings. It
+refuses an existing output path, including symlinks. Minting again to a new path
+rotates the credential immediately for both running portal instances. The bot,
+worker, volunteer and admin credentials do not grant report-reader access.
+Authentication failures use 404, like the bot API.
+
+The object includes all `reports show` fields, `kind`, `signature_group` (also
+available as `group`), `bundle_path` when the stored bundle exists, and
+`group_counts`: `{status,fixed_in,kind,n}` counts for the same signature group.
+These are the summary/diagnostic fields currently retained by pull; bundles are
+opaque files and are not decoded by this API. The only stored contact field,
+`discord_user_id`, is omitted unless `personal=1` is supplied (on either route).
+The portal does not currently store email, IP or user-agent fields for reports.
+Deleted reports remain visible with `deleted: true` and their erased fields null.
+
+Reading never updates the database or downloads/pulls a report. Responses use
+`Cache-Control: no-store`. Each portal process allows 120 authenticated reader
+requests in a rolling minute, then returns 429 with `Retry-After: 60`. Restarting
+that process clears its in-memory budget. GET/HEAD are the only supported methods.
+Keep these routes on the existing tailnet-only portal origin on port 8443;
+the public Caddy allowlist excludes `/api/reports`.
+
+Install the fleet client on each reader machine (there is no shared portal client
+installer):
+
+```sh
+install -Dm755 portal/deploy/report-read ~/.local/bin/report-read
+report-read abcd1234
+report-read abcd1234 --personal --json
+report-read --list --status new --limit 20
+```
+
+It reads `~/.secrets/fixtures-report-reader-token`, sends
+`User-Agent: fixtures-report-read/1.0`, and uses `FIXTURES_REPORT_URL` or
+`FH_ADMIN_BASE_URL` if set. Otherwise it uses the origin of the existing
+`~/.config/fixture-portal/admin-url` (`FIXTURES_ADMIN_URL_FILE` can override that
+configuration path); the admin token in that URL is discarded. URLs must be HTTPS
+origins; redirects are refused. The client needs Python 3 and tailnet access.
+See [DEPLOY.md](DEPLOY.md#installing-the-report-reader) for credential installation.

@@ -895,3 +895,47 @@ group has been fixed for 30 days. Deletion on request scrubs the local entry and
 `DELETE /internal/reports/<id>/all`; unsuccessful deliveries retry on later runs.
 No Worker status delivery is configured. Keep report admin and bot routes out of the
 public Caddy allowlist.
+
+## Installing the report reader
+
+Deploy a release containing the report-reader routes and CLI to both portal
+instances through the usual release process. No environment variable, service
+restart for minting, Caddy allowlist change, or reader sudo rule is needed.
+The API is reached on the existing tailnet-only portal HTTPS origin on port 8443.
+
+One-time provisioning on `fixtures-vm` (administrative access is needed only for
+provisioning; replace `/home/ray` and `ray:ray` with the actual reader account):
+
+```sh
+# Run as an administrator on the VM. Mint as the DB service account.
+# The staging file must not already exist; choose a fresh path when rotating.
+sudo -u fixtures env FH_DATA=/var/lib/fixture-portal \
+  /opt/fixture-portal/current/fixture-portal reports reader-token \
+  --out /var/lib/fixture-portal/report-reader-token.new
+sudo install -d -m 700 -o ray -g ray /home/ray/.secrets
+sudo install -m 600 -o ray -g ray \
+  /var/lib/fixture-portal/report-reader-token.new \
+  /home/ray/.secrets/fixtures-report-reader-token
+sudo rm /var/lib/fixture-portal/report-reader-token.new
+```
+
+On each fleet reader machine, install the client from this checkout and copy the
+credential from the VM reader account without printing it:
+
+```sh
+install -Dm755 portal/deploy/report-read ~/.local/bin/report-read
+install -d -m 700 ~/.secrets
+(umask 077; scp fixtures-vm:.secrets/fixtures-report-reader-token \
+  ~/.secrets/fixtures-report-reader-token)
+chmod 600 ~/.secrets/fixtures-report-reader-token
+# Existing ~/.config/fixture-portal/admin-url supplies the portal origin.
+# If absent, set FIXTURES_REPORT_URL to the existing tailnet HTTPS origin :8443.
+report-read --list --limit 5
+report-read REPORT_PREFIX --json
+```
+
+Use the VM's actual reader home if it is `/var/home/ray` rather than `/home/ray`.
+Readers need neither SSH nor DB access after installation. Mint once and distribute
+that same dedicated credential to authorized readers; each mint rotates it, so
+refresh all installed copies when rotating. A missing token or failed pull is not
+silently replaced with a privileged DB query. No live token is included in this repo.
