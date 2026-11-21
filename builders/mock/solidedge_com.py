@@ -2,6 +2,8 @@
 
 This validates dispatch shape, not proprietary COM marshalling or CAD geometry.
 """
+import copy
+import re as _re
 import math
 import itertools
 import hashlib
@@ -60,6 +62,7 @@ SIGNATURES.update({
  'helpers': {'BasePlane': (2,'Plane',()), 'FaceAt': (7,'Face',()), 'EdgeAt': (5,'Edge',()), 'VertexAt': (4,'Vertex',()), 'ChamferFace': (3,'Face',()), 'OtherFace': (3,'Face',())},
 })
 SIGNATURES['Models'].update({'Item':(1,'Model',()),'AddBaseTab':(2,'Model',())})
+SIGNATURES['helpers'].update({'Path3D':(2,'Path3D',()),'Sweep3D':(3,'Model',())})
 SIGNATURES['Document'].update({'SetGlobalParameter':(2,None,()),'CreateReference':(2,'Reference',())})
 SIGNATURES['Occurrences']={'AddByFilename':(1,'Occurrence',())}
 SIGNATURES['Occurrence']={'PutTransform':(6,None,())}
@@ -139,7 +142,7 @@ def constant(group,name):
 ARRAY_TYPES={
  ('Relations3d','AddTangent'):{2:'Double',3:'Double'},
  ('helpers','AssemblyState'):{1:'Occurrence'},
- ('helpers','ValidateLoftSections'):{0:'Profile',1:'Object'},
+ ('helpers','ValidateLoftSections'):{0:'Profile',1:'Object'}, ('helpers','Path3D'):{1:'Double'},
  ('Models','AddFiniteExtrudedProtrusion'):{1:'Profile'}, ('Models','AddFiniteRevolvedProtrusion'):{1:'Profile'},
  ('Models','AddSweptProtrusion'):{1:'Profile',2:'Int32',4:'Profile',5:'Int32',6:'Object'},
  ('Models','AddLoftedProtrusion'):{1:'Profile',2:'Int32',3:'Object'},
@@ -389,6 +392,21 @@ class Node:
                 ex=RuntimeError('joint gate: measured status='+str(self.app.joint_status)+' detailed='+str(self.app.joint_detailed_status)+' references='+str(self.app.joint_references)+'; expected solved status=1, detailed=1, two references')
                 ex.expectation_mismatch=True
                 raise ex
+        if self.kind=='helpers' and name=='Path3D':
+            doc,points=args
+            if len(points)%3 or len(points)<6 or any(not isinstance(v,(int,float)) or not math.isfinite(v) for v in points):raise TypeError('3D path needs finite XYZ triples, at least two points')
+            node=Node(self.app,'Path3D');node.values['points']=[tuple(points[i:i+3]) for i in range(0,len(points),3)]
+            return node
+        if self.kind=='helpers' and name=='Sweep3D':
+            doc,path,section=args
+            if not isinstance(path,Node) or path.kind!='Path3D':raise TypeError('Sweep3D requires a 3D path')
+            if not isinstance(section,Node) or section.kind!='Profile' or not section.values.get('radius'):raise TypeError('Sweep3D requires a circular profile')
+            # Independent analytic oracle: a mitered/corner sweep of a circle has volume area x centreline length.
+            length=sum(math.dist(a,b) for a,b in zip(path.values['points'],path.values['points'][1:]))
+            node=Node(self.app,'Model')
+            self.created_feature('Sweep3D',node,'SweptProtrusion',length*math.pi*section.values['radius']**2)
+            doc.values.setdefault('models',[]).append(node)
+            return node
         if self.kind == 'helpers' and name == 'BodyVolume':
             return body_volume(args[0])
         if self.kind == 'helpers' and name == 'CheckFeature':
@@ -559,6 +577,7 @@ class Application(Node):
         self.feature_status = {}
         self.volume_effect = {}
         self.flange_diagnostic = ''
+        self.readback_override = {}
         self.flange_side_override = None
         self.joint_status=1
         self.joint_detailed_status=1
@@ -675,13 +694,46 @@ def compare_twin(ident,measured,expected,accepted):
     return [f"differs_from {base}: measured identical volume={measured['volume']}, faces={measured['faces']} and bounds/vertices; expected changed geometry"] if same else []
 
 
+# The emitter's own constant (the mock is also loaded standalone, so read it from the source).
+BUILDER_VERSION=_re.search(r"^BUILDER_VERSION = '([^']+)'",(Path(__file__).resolve().parents[1]/'gen'/'emit_solidedge.py').read_text(),_re.M).group(1)
+
+
+def readback(app,d,row,folder,doc):
+    """Recording oracle for the emitted Readback: reopen the saved native file, then the STEP through a metric template."""
+    suffix=d.get('suffix','.par');report={}
+    measured=row['measured'] if suffix!='.asm' else dict(components=len(doc.values.get('occurrences',[])),relationships=len(doc.values.get('relations',[])))
+    for s in (suffix,'.step'):
+        kind='STEP' if s=='.step' else 'native';path=str(folder/(d['id']+s));misses=[]
+        if s=='.step':app.record('Documents.OpenWithTemplate',path,'Template/ANSI Metric/ansi metric '+('assembly.asm' if suffix=='.asm' else 'part.par'),False)
+        else:app.record('Documents.Open',path)
+        if not (folder/(d['id']+s)).exists():raise RuntimeError('saved '+kind+' file is missing')
+        got=app.readback_override.get(kind,lambda m:m)(copy.deepcopy(measured))
+        if suffix=='.asm':
+            if got['components']<measured['components']:misses.append(f"{d['id']} {kind} components: measured {got['components']}, expected at least {measured['components']}")
+            if s!='.step' and got['relationships']!=measured['relationships']:misses.append(f"{d['id']} native relationships: measured {got['relationships']}, expected {measured['relationships']}")
+            report[kind]={'components':got['components']}
+        else:
+            if abs(got['volume']-measured['volume'])>abs(measured['volume'])*1e-4:misses.append(f"{d['id']} {kind} volume: measured {got['volume']}, expected {measured['volume']}")
+            for i in range(2):
+                for k in range(3):
+                    if abs(got['bbox'][i][k]-measured['bbox'][i][k])>.01:misses.append(f"{d['id']} {kind} bbox[{i}][{k}]: measured {got['bbox'][i][k]}, expected {measured['bbox'][i][k]}")
+            if s!='.step' and got['faces']!=measured['faces']:misses.append(f"{d['id']} native faces: measured {got['faces']}, expected {measured['faces']}")
+            report[kind]={key:got[key] for key in ('volume','bbox','faces')}
+        app.record('readback.close',kind,path)
+        if misses:raise RuntimeError('saved '+kind+' readback differs: '+'; '.join(misses))
+    row['readback']=report
+
+
 def run(designs, app, output):
     """Lifecycle oracle for the PS/VB host; plan calls are shared with generation."""
     old = app.alerts
-    folder = Path(output)/('SolidEdge-'+app.version+'-Build-'+'.'.join(app.version.split('.')[2:]))
-    if folder.exists() or folder.with_suffix(folder.suffix+'.zip').exists():
-        raise RuntimeError('Choose a fresh output folder')
+    stem='build_solidedge-SolidEdge-'+BUILDER_VERSION;n=1
+    while True:
+        folder=Path(output)/(stem if n==1 else stem+'-'+str(n))
+        if not folder.exists() and not folder.with_suffix(folder.suffix+'.zip').exists():break
+        n+=1
     folder.mkdir(parents=True)
+    (folder/'FixtureBuilder.log').write_text('Output folder: '+str(folder.resolve())+'\n')
     app.folder=folder
     rows = []
     accepted={}
@@ -689,7 +741,7 @@ def run(designs, app, output):
         app.set('DisplayAlerts', False)
         for d in designs:
             start = time.monotonic()
-            row = dict(id=d['id'], app='SolidEdge', version=app.version, build='.'.join(app.version.split('.')[2:]),
+            row = dict(id=d['id'], app='SolidEdge', version=app.version, build='.'.join(app.version.split('.')[2:]), output=str(folder.resolve()),
                        status='not_scripted', error=d['why_not'], files=[], seconds=0)
             doc, trace = None, ['Documents.Add', 1]
             try:
@@ -735,6 +787,15 @@ def run(designs, app, output):
                             log.write(error+'\n')
                         app.record('log', d['id'])
                         row.update(status='failed', error=error)
+                if row['status']=='ok':
+                    try:
+                        trace[:]=['readback',6]
+                        readback(app,d,row,folder,doc)
+                    except Exception as ex:
+                        error=d['id']+': readback: line 6: '+re.sub(r'[A-Z]:\\[^\r\n]+','<path>',str(ex))
+                        with (folder/'FixtureBuilder.log').open('a') as log:log.write(error+'\n')
+                        app.record('log',d['id'])
+                        row.update(status='failed',error=error)
                 if row['status'] in ('failed','fail'):
                     row['files'] = []
                     for suffix in (d.get('suffix','.par'), '.step'):

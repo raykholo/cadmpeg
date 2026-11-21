@@ -1,10 +1,52 @@
 """Ordered Solid Edge call plans; measured 2026 constants and runtime interop arrays."""
+import datetime
 import json
 import math
 try:
     from .core import iter_recipes
 except ImportError:
     from core import iter_recipes
+
+# Builder version YYYY.MM.DD.N (Ray, 2026-11-21): date = max(today UTC, last published date), never in the future,
+# same date -> counter + 1, later date -> 1, never backwards. It is part of every run folder name
+# (build_solidedge-SolidEdge-<version>[-n]). Nothing is published yet, so LAST_PUBLISHED is None; when a version
+# is published set it to that version. Local copy of the shared guard's semantics (builders/gen/version_guard.py
+# is not on this base); replace with the shared module when it lands.
+BUILDER_VERSION = '2026.11.21.1'
+LAST_PUBLISHED = None
+
+
+def _parse_version(version):
+    parts = version.split('.')
+    if len(parts) != 4 or not all(p.isdigit() for p in parts):
+        raise ValueError('builder version must be YYYY.MM.DD.N: ' + version)
+    return datetime.date(int(parts[0]), int(parts[1]), int(parts[2])), int(parts[3])
+
+
+def next_version(last_published=None, today=None):
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    if not last_published:
+        return '%04d.%02d.%02d.1' % (today.year, today.month, today.day)
+    last_date, last_n = _parse_version(last_published)
+    date = max(today, last_date)
+    n = last_n + 1 if date == last_date else 1
+    return '%04d.%02d.%02d.%d' % (date.year, date.month, date.day, n)
+
+
+def check_version_date(version=None, today=None, last_published=None):
+    """Refuse a version dated after max(today UTC, last published date), or one behind the last published."""
+    version = version or BUILDER_VERSION
+    last_published = last_published or LAST_PUBLISHED
+    built, n = _parse_version(version)
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    limit = max(today, _parse_version(last_published)[0]) if last_published else today
+    if built > limit:
+        raise ValueError('builder version %s is dated in the future (today is %s UTC, last published %s); next is %s'
+                         % (version, today.isoformat(), last_published, next_version(last_published, today)))
+    if last_published and (built, n) < _parse_version(last_published):
+        raise ValueError('builder version %s goes backwards from the last published %s' % (version, last_published))
+    return built
+
 
 SUPPORTED_OPS = frozenset(('sketch extrude revolve hole fillet fillet_variable chamfer pattern_rect pattern_circ shell sweep loft').split())
 
@@ -41,7 +83,7 @@ def reason(design):
                 if extra:return 'Sheet-metal flange option mapping is not implemented: '+', '.join(sorted(extra))
             continue
         if t == 'app_specific':
-            if o['op'] not in ('mirror', 'work_plane','appearance','model_state','view_representation','parameter'):
+            if o['op'] not in ('mirror', 'work_plane','appearance','model_state','view_representation','parameter','sketch3d'):
                 return 'Solid Edge mapping not implemented for '+o['op']+'; preserve requested '+('expression history' if o['op']=='parameter' else 'application semantics')
         elif t not in SUPPORTED_OPS:
             return 'Ordered operation not implemented: '+t
@@ -155,6 +197,7 @@ def plan(design):
 
     commands, names, features = [], {}, {}
     profile_planes, profile_axes, profile_origins = {}, {}, {}
+    paths3d=set()
     serial = [0]
     def call(dest, receiver, member, *args, action='call'):
         creates = member.startswith('Add') and (receiver == 'doc.Models' or receiver.startswith('model.'))
@@ -372,6 +415,13 @@ def plan(design):
             else:
                 full=abs(o['angle'])==360;spacing=math.radians(o['angle'])/(o['count'] if full else o['count']-1)
                 feature=call(fresh('pattern'),'model.Patterns','AddByCircular',1,a,base,o['count'],spacing,array('Double',[0,0,0]),enum('sePatternFixedOffset','PatternOffsetTypeConstants'),enum('sePatternCurveLeftSide','PatternCurveAnchorSideConstants'),not full)
+        elif t=='sweep' and o['path'] in paths3d:
+            # The path is a connected 3D polyline; the sweep follows the derived composite curve of its edges.
+            before=fresh('volume')
+            commands.append([before,'helpers','BodyVolume',['@doc'],'call'])
+            commands.append(['model','helpers','Sweep3D',['@doc',names[o['path']],names[o['profile']]],'call'])
+            commands.append(['','helpers','CheckFeature',['@doc','@model','@'+before,'add','doc.Models.AddSweptProtrusion',True],'call'])
+            feature=call(fresh('feature'),'model.SweptProtrusions','Item',1)
         elif t in ('sweep','loft'):
             ps=[names[n] for n in (o['profiles'] if t=='loft' else [o['profile']])];n=len(ps)
             if t=='loft':
@@ -381,6 +431,15 @@ def plan(design):
             else:args=tail+[enum('igNone'),0,enum('igNone'),0]
             call('model','doc.Models','AddSweptProtrusion' if t=='sweep' else 'AddLoftedProtrusion',*args)
             feature=call(fresh('feature'),'model.'+('SweptProtrusions' if t=='sweep' else 'LoftedProtrusions'),'Item',1)
+        elif t=='app_specific' and o['op']=='sketch3d':
+            params=o['params'];points=[]
+            for entity in params['entities']:
+                if entity['type']!='line':raise ValueError('3D sketch supports connected lines only')
+                if points and points[-3:]!=entity['a']:raise ValueError('3D sketch lines must form one connected chain')
+                points.extend(entity['a'] if not points else [])
+                points.extend(entity['b'])
+            names[params['name']]=helper('path','Path3D','@doc',array('Double',[v/1000 for v in points]))
+            paths3d.add(params['name'])
         elif t=='app_specific':
             params=o['params']
             if o['op']=='mirror':
@@ -450,7 +509,7 @@ def module_source(spec):
             lines.append('                '+statement)
             if action=='validate':lines.append('                If CInt('+dest+') <> 0 Then Throw New Exception("Profile.End returned " & CStr('+dest+'))')
         cases.extend(lines)
-    raw=_VB.replace('__CASES__','\n'.join(cases)).replace('__LOCALS__',', '.join(sorted(locals_))).replace('__ARRAY_LOCALS__', ', '.join(sorted(array_locals)))
+    raw=_VB.replace('__BUILDER_VERSION__',BUILDER_VERSION).replace('__CASES__','\n'.join(cases)).replace('__LOCALS__',', '.join(sorted(locals_))).replace('__ARRAY_LOCALS__', ', '.join(sorted(array_locals)))
     # Every generated statement and host operation has a source label for Erl().
     numbered=[];in_cases=False
     for number,line in enumerate(raw.splitlines(),1):
@@ -464,6 +523,7 @@ def module_source(spec):
 
 
 def emit(spec):
+    check_version_date()
     ds=designs(spec)
     payload=json.dumps([{k:d[k] for k in ('id','scripted','why_not','progid','suffix','expect')} for d in ds],separators=(',',':'))
     source=module_source(spec)
@@ -491,6 +551,7 @@ __DESIGNS__
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $run = [SolidEdgeFixtureBuilder]::RunFolder
 [IO.Compression.ZipFile]::CreateFromDirectory($run, ($run + '.zip'), [IO.Compression.CompressionLevel]::Optimal, $true)
+Write-Output ('Output folder: ' + $run)
 Write-Output ($run + '.zip')
 '''
 
@@ -503,6 +564,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
+    Public Const BuilderVersion As String = "__BUILDER_VERSION__"
     Public RunFolder As String
     Private currentRecipe As String
     Private currentStep As String
@@ -630,6 +692,58 @@ Public Module SolidEdgeFixtureBuilder
             Next
         End If
         Return TypedArray(If(values, If(kind = 0, "Int32", If(kind = 1, "Object", "FeaturePropertyConstants")), If(kind = 0, "Profile", "Object")), items)
+    End Function
+    Private Function ExactVolume(ByVal body As Object) As Double
+        ' Body.Volume runs at a reduced default accuracy: on oblique curved geometry it is off by up to 0.2 percent
+        ' (a 3D sweep read 300.25 against an exact 299.43). Full requested accuracy converges to the exact volume.
+        Try
+            Dim volume, area, mass, achieved As Double, status As Integer
+            Dim cog(2), cov(2), moments(5), principal(2), axes(8), radii(2) As Double
+            body.ComputePhysicalProperties(1.0, 1.0, volume, area, mass, cog, cov, moments, principal, axes, radii, achieved, status)
+            If status = 1 AndAlso volume > 0 AndAlso Not Double.IsNaN(volume) AndAlso Not Double.IsInfinity(volume) Then Return volume
+            LogMessage("Exact volume status=" & CStr(status) & "; using Body.Volume")
+        Catch ex As Exception
+            LogMessage("Exact volume unavailable: " & SafeError(ex) & "; using Body.Volume")
+        End Try
+        Return CDbl(body.Volume)
+    End Function
+    Private Function Path3D(ByVal doc As Object, ByVal points As Array) As Object
+        Try
+        ' One connected 3D polyline as locked lines; the sweep follows the composite curve derived from its edges.
+        Dim count As Integer = points.Length \ 3 - 1
+        If count < 1 Then Throw New Exception("A 3D path needs at least two points")
+        Dim sketch As Object = doc.Sketches3D.Add()
+        sketch.Active = True
+        Dim lines(count - 1) As Object
+        For i As Integer = 0 To count - 1
+            lines(i) = sketch.Lines3D.Add(CDbl(points.GetValue(3 * i)), CDbl(points.GetValue(3 * i + 1)), CDbl(points.GetValue(3 * i + 2)), CDbl(points.GetValue(3 * i + 3)), CDbl(points.GetValue(3 * i + 4)), CDbl(points.GetValue(3 * i + 5)))
+        Next
+        For i As Integer = 0 To count - 1
+            sketch.Sketch3DRelations.AddLock(lines(i))
+        Next
+        sketch.Active = False
+        Dim found As Object = sketch.Sketch3DFeature.Edges(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll"))
+        If CInt(found.Count) <> count Then Throw New Exception("3D path has " & CStr(found.Count) & " edges; expected " & CStr(count))
+        Dim items(count - 1) As Object
+        For i As Integer = 0 To count - 1
+            items(i) = found.Item(i + 1)
+        Next
+        Dim derived As Object = doc.Constructions.DerivedCurves.Add(count, TypedArray("Edge", items), ApiConstant("DerivedCurveTypeConstants", "igDCComposite"))
+        Return derived.Edges(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll"))
+        Catch ex As Exception
+            If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+            Throw
+        End Try
+    End Function
+    Private Function Sweep3D(ByVal doc As Object, ByVal path As Object, ByVal section As Object) As Object
+        Try
+        ' Edge-based trace curve (49), one profile-based cross section (48), material side igLeft, no start/end extents.
+        Dim args As Object() = {1, TypedArray("Object", New Object() {path}), TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igEdgeBasedCrossSection")}), 1, TypedArray("Profile", New Object() {section}), TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")}), TypedArray("Object", New Object() {New Double() {0, 0}}), Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igNone"), 0.0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0.0, Nothing}
+        Return InvokeModels(doc.Models, "AddSweptProtrusion", args)
+        Catch ex As Exception
+            If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+            Throw
+        End Try
     End Function
     Private Function InvokeModels(ByVal models As Object, ByVal member As String, ByVal args As Object()) As Object
         ' Invoke the imported signature directly so Object parameters retain their VARIANT shape.
@@ -1388,7 +1502,21 @@ Public Module SolidEdgeFixtureBuilder
             actual=UpperFlangeBounds(model)
         End If
         If Math.Abs(actual(0)-(low(0)+firstOffset))>0.0000001 OrElse Math.Abs(actual(1)-(low(0)+wantedHigh))>0.0000001 Then Throw New Exception("Partial flange X bounds: measured " & actual(0)*1000 & "," & actual(1)*1000 & "; expected " & (low(0)+firstOffset)*1000 & "," & (low(0)+wantedHigh)*1000 & " mm")
-        If CInt(model.Flanges.Item(model.Flanges.Count).Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Partial flange edit left an unhealthy feature")
+        ' Installed 2026 CE raises an intermittent E_FAIL when a good feature's Status is read right after an edit
+        ' (S02f and S02g each failed there on different runs although the bounds and volume were right). Use the
+        ' Status when it can be read; otherwise the exact bounds above and the volume acceptance are the gate.
+        Dim healthy As Integer = -1
+        For attempt As Integer = 1 To 3
+            Try
+                healthy = CInt(model.Flanges.Item(model.Flanges.Count).Status)
+                Exit For
+            Catch ex As Exception
+                If ex.HResult <> -2147467259 Then Throw
+                LogMessage("Partial flange Status unreadable (attempt " & CStr(attempt) & "): " & SafeError(ex))
+                System.Threading.Thread.Sleep(300)
+            End Try
+        Next
+        If healthy <> -1 AndAlso healthy <> CInt(ApiConstant("FeatureStatusConstants","igFeatureOK")) Then Throw New Exception("Partial flange edit left an unhealthy feature")
     End Sub
     Private Sub MakeFlatPattern(ByVal doc As Object, ByVal model As Object)
         stepName="FlatPatternModels.Add"
@@ -1583,7 +1711,7 @@ Public Module SolidEdgeFixtureBuilder
             Dim body As Object = doc.Models.Item(i).Body
             Dim a(2), b(2) As Double
             body.GetExactRange(a, b)
-            volume += CDbl(body.Volume) * 1000000000.0
+            volume += ExactVolume(body) * 1000000000.0
             bodies += 1
             faces += CInt(body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count)
             edges += CInt(body.Edges(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count)
@@ -1649,6 +1777,64 @@ Public Module SolidEdgeFixtureBuilder
         Dim a As Double = CDbl(actual), b As Double = CDbl(expected)
         If Double.IsNaN(a) OrElse Double.IsInfinity(a) OrElse Math.Abs(a-b) > tolerance Then misses.Add(label & ": measured " & a.ToString("R", Globalization.CultureInfo.InvariantCulture) & ", expected " & b.ToString("R", Globalization.CultureInfo.InvariantCulture))
     End Sub
+    Private Function ImportTemplate(ByVal pattern As String) As String
+        ' STEP import needs a template; any installed metric template of the right kind works, ANSI Metric preferred.
+        Dim root As String = Path.Combine(Path.GetDirectoryName(programFolder), "Template")
+        If Not Directory.Exists(root) Then Return Nothing
+        Dim found As New List(Of String)(Directory.GetFiles(root, pattern, SearchOption.AllDirectories))
+        found.Sort(StringComparer.OrdinalIgnoreCase)
+        For Each candidate As String In found
+            If candidate.IndexOf("ANSI Metric", StringComparison.OrdinalIgnoreCase) >= 0 Then Return candidate
+        Next
+        Return If(found.Count > 0, found(0), Nothing)
+    End Function
+    Private Sub Readback(ByVal app As Object, ByVal id As String, ByVal nativeSuffix As String, ByVal row As Dictionary(Of String, Object))
+        ' Reopen what was just saved (native, then the STEP translated back in) and compare with the pre-save measurement.
+        Dim measured As Dictionary(Of String, Object) = CType(row("measured"), Dictionary(Of String, Object))
+        Dim report As New Dictionary(Of String, Object)()
+        For Each suffix As String In New String() {nativeSuffix, ".step"}
+            Dim doc As Object = Nothing
+            Dim misses As New List(Of String)()
+            Dim kind As String = If(suffix = ".step", "STEP", "native")
+            Try
+                stepName = "readback/open " & kind
+                Dim target As String = Path.Combine(RunFolder, id & suffix)
+                If suffix = ".step" Then
+                    Dim template As String = ImportTemplate(If(nativeSuffix = ".asm", "*metric assembly.asm", "*metric part.par"))
+                    If template Is Nothing Then
+                        report(kind) = "skipped: no installed metric template for STEP import"
+                        Continue For
+                    End If
+                    doc = app.Documents.OpenWithTemplate(target, template, False)
+                Else
+                    doc = app.Documents.Open(target)
+                End If
+                stepName = "readback/measure " & kind
+                If nativeSuffix = ".asm" Then
+                    ' A suppressed or excluded occurrence is not counted by the live session but is stored in the file, so a
+                    ' reopened assembly may hold more occurrences, never fewer.
+                    If CInt(doc.Occurrences.Count) < CInt(measured("components")) Then misses.Add(id & " " & kind & " components: measured " & CStr(doc.Occurrences.Count) & ", expected at least " & CStr(measured("components")))
+                    If suffix <> ".step" Then CompareNumber(misses, id & " native relationships", doc.Relations3d.Count, measured("relationships"), 0)
+                    report(kind) = New Dictionary(Of String, Object) From {{"components", CInt(doc.Occurrences.Count)}}
+                Else
+                    Dim got As Dictionary(Of String, Object) = MeasurePart(doc)
+                    CompareNumber(misses, id & " " & kind & " volume", got("volume"), measured("volume"), Math.Abs(CDbl(measured("volume"))) * 0.0001)
+                    Dim lowGot As Double() = DirectCast(DirectCast(got("bbox"), Object())(0), Double()), highGot As Double() = DirectCast(DirectCast(got("bbox"), Object())(1), Double())
+                    Dim lowWant As Double() = DirectCast(DirectCast(measured("bbox"), Object())(0), Double()), highWant As Double() = DirectCast(DirectCast(measured("bbox"), Object())(1), Double())
+                    For k As Integer = 0 To 2
+                        CompareNumber(misses, id & " " & kind & " bbox low[" & CStr(k) & "]", lowGot(k), lowWant(k), 0.01)
+                        CompareNumber(misses, id & " " & kind & " bbox high[" & CStr(k) & "]", highGot(k), highWant(k), 0.01)
+                    Next
+                    If suffix <> ".step" Then CompareNumber(misses, id & " native faces", got("faces"), measured("faces"), 0)
+                    report(kind) = New Dictionary(Of String, Object) From {{"volume", got("volume")}, {"bbox", got("bbox")}, {"faces", got("faces")}}
+                End If
+            Finally
+                If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
+            End Try
+            If misses.Count > 0 Then Throw New Exception("saved " & kind & " readback differs: " & String.Join("; ", misses.ToArray()))
+        Next
+        row("readback") = report
+    End Sub
     Private Function CompareExpected(ByVal measured As Dictionary(Of String, Object), ByVal expected As Object) As List(Of String)
         Dim misses As New List(Of String)()
         If expected.ContainsKey("volume") AndAlso expected("volume") IsNot Nothing Then CompareNumber(misses, "volume", measured("volume"), expected("volume"), Math.Abs(CDbl(expected("volume"))) * VolumeTolerance)
@@ -1701,15 +1887,21 @@ Public Module SolidEdgeFixtureBuilder
             Dim parts As String() = version.Split("."c)
             If parts.Length <> 4 Then Throw New Exception("Expected Solid Edge aa.bb.cc.dd version")
             Dim build As String = parts(2) & "." & parts(3)
-            Dim label As String = "SolidEdge-" & version & "-Build-" & build
-            label = System.Text.RegularExpressions.Regex.Replace(label, "[^A-Za-z0-9_.-]", "-")
-            RunFolder = Path.Combine(output, label)
-            If Directory.Exists(RunFolder) OrElse File.Exists(RunFolder & ".zip") Then Throw New Exception("Choose a fresh output folder")
+            ' Never reuse, empty or overwrite an existing folder: take the first free build_solidedge-<version>[-n].
+            Dim stem As String = "build_solidedge-SolidEdge-" & BuilderVersion
+            Dim attempt As Integer = 1
+            Do
+                RunFolder = Path.Combine(output, If(attempt = 1, stem, stem & "-" & CStr(attempt)))
+                If Not Directory.Exists(RunFolder) AndAlso Not File.Exists(RunFolder) AndAlso Not File.Exists(RunFolder & ".zip") Then Exit Do
+                attempt += 1
+            Loop
             Directory.CreateDirectory(RunFolder)
+            RunFolder = Path.GetFullPath(RunFolder)
+            LogMessage("Output folder: " & RunFolder)
             For Each design As Object In CType(serializer.DeserializeObject(payload), Object())
                 Dim id As String = CStr(design("id"))
                 currentRecipe=id
-                Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
+                Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", RunFolder}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
                 Dim nativeSuffix As String = CStr(design("suffix"))
                 Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
                 Dim doc As Object = Nothing
@@ -1777,6 +1969,18 @@ Public Module SolidEdgeFixtureBuilder
                             File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
                             row("status") = "failed"
                             row("error") = If(CStr(row("error")) = "", errorText, CStr(row("error")) & "; " & errorText)
+                        End Try
+                    End If
+                    If CStr(row("status")) = "ok" Then
+                        Try
+                            Readback(app, id, nativeSuffix, row)
+                        Catch ex As Exception
+                            Dim location As Integer = Erl()
+                            If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
+                            Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex)
+                            File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
+                            row("status") = "failed"
+                            row("error") = errorText
                         End Try
                     End If
                     If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" Then
