@@ -55,7 +55,7 @@ METHODS = {
     'IMate2': {},  # AddMate5 returns IMate2, not IFeature.
     'ISketch': {},  # In particular, there is NO ISketch.GetFeature.
     'ISketchSegment': {'Select4': 'BO'}, 'ISketchPoint': {'Select4': 'BO'},
-    'ISelectionMgr': {'CreateSelectData': ''},
+    'ISelectionMgr': {'CreateSelectData': '', 'GetSelectedObjectCount2': 'I'},
     'IMathUtility': {'CreatePoint': 'A', 'CreateTransform': 'A'},
     'IMathPoint': {'MultiplyTransform': 'O'},
     'IDisplayDimension': {'GetDimension2': 'I'}, 'IDimension': {},

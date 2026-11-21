@@ -28,7 +28,7 @@ TOL = 1e-07
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
-BUILDER_VERSION = '2026.11.21.2'
+BUILDER_VERSION = '2026.11.21.3'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -153,6 +153,26 @@ def plane_parameters(plane):
         raise NotScripted('only axis-aligned reference planes are implemented')
     origin = plane.get('origin', [0, 0, 0])
     return ({'X': 'YZ', 'Y': 'XZ', 'Z': 'XY'}[normal], origin['XYZ'.index(normal)])
+PLANE_MAP = {'XY': ((0, 1), (1, 1)), 'XZ': ((0, 1), (2, -1)), 'YZ': ((2, -1), (1, 1))}
+
+def plane_map(plane, model):
+    return tuple((model[index] * sign + 0.0 for index, sign in PLANE_MAP[plane])) + (0.0,)
+
+def matrix_usable(m):
+    """IMathTransform.ArrayData: rotation 0-8, translation 9-11, scale 12."""
+    if m is None or len(m) < 13 or (not all((math.isfinite(v) for v in m[:13]))):
+        return False
+    rows = [m[0:3], m[3:6], m[6:9]]
+    for i in range(3):
+        for j in range(3):
+            dot = sum((a * b for a, b in zip(rows[i], rows[j])))
+            if abs(dot - (1 if i == j else 0)) > 1e-06:
+                return False
+    return abs(m[12]) > 1e-09
+
+def matrix_point(m, p):
+    """Row-vector convention: local = (p x R) * scale + translation."""
+    return tuple(((p[0] * m[j] + p[1] * m[3 + j] + p[2] * m[6 + j]) * m[12] + m[9 + j] for j in range(3)))
 
 def arc_middle(ent):
     if 'through' in ent:
@@ -258,11 +278,44 @@ def select(doc, entity, append=False, mark=0, topology=True):
         import pythoncom
         from win32com.client import VARIANT
         record_mitigation('select4->multiselect2', primary_failed=True)
+        set_step('GetSelectedObjectCount2')
+        before = doc.SelectionManager.GetSelectedObjectCount2(-1) if append else 0
         set_step('MultiSelect2')
         selected = doc.Extension.MultiSelect2(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (entity,)), append, data) == 1
+        if not selected and append:
+            selected = append_count_confirms(doc, before)
         if selected:
             mitigations['select4->multiselect2']['fallback_ok'] += 1
     check(selected, 'entity selection failed: append=%s mark=%s' % (append, mark))
+
+def append_count_confirms(doc, before):
+    """An appending MultiSelect2 may report the whole selection count, not 1.
+
+    Field evidence (revision 34.4.0): the first entity (append=False) returned 1,
+    every appended second entity failed the "== 1" test. Accept it when the
+    selection grew by exactly the one entity."""
+    global call_inputs
+    record_mitigation('multiselect2-append-count', primary_failed=True)
+    set_step('GetSelectedObjectCount2')
+    after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    call_inputs += ' selected-before=%d after=%d' % (before, after)
+    set_step('MultiSelect2')
+    if after != before + 1:
+        return False
+    if sw_major >= 34:
+        mitigations['multiselect2-append-count']['fallback_ok'] += 1
+    return True
+
+def selection_summary(doc):
+    """What the feature call saw, for a feature API that returns nothing."""
+    global step
+    saved = step
+    set_step('SelectionManager')
+    manager = doc.SelectionManager
+    set_step('GetSelectedObjectCount2')
+    summary = ' (selected=%d mark0=%d mark1=%d)' % tuple((manager.GetSelectedObjectCount2(m) for m in (-1, 0, 1)))
+    step = saved
+    return summary
 
 def operation(op):
     return op.get('operation', op.get('op_type', op.get('boolean', op.get('op', 'new'))))
@@ -399,10 +452,12 @@ def hole_arguments(op):
         values[:9] = [op['cs_dia'] * MM, math.radians(op['cs_angle']), 0, 0, tip, 0, 0, -1, 0]
     return (generic, 8, fastener, 'M5', 1 if op.get('through_all') else 0, op['dia'] * MM, op.get('depth', 0) * MM, -1, *values, '', False, False, True, False, False, False)
 
-def chamfer_arguments(op):
+def chamfer_arguments(op, major=26):
     mode = op.get('mode', 'distance')
     options = 4 | (1 if op.get('flip') else 0)
     if mode == 'two_distances':
+        if major >= 34:
+            return (options, 2, op['d1'] * MM, 0, op['d2'] * MM, op['d1'] * MM, op['d2'] * MM, 0)
         return (options, 2, 0, 0, 0, op['d1'] * MM, op['d2'] * MM, 0)
     return (options, 1, op['d1'] * MM, math.radians(op.get('angle', 45)), 0, 0, 0, 0)
 
@@ -439,6 +494,9 @@ class Builder:
         self.refs = {}
         self.last = None
         self.index = 0
+        self.three_d = False
+        self.sketch_plane = ''
+        self.matrix_logged = False
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -468,17 +526,66 @@ class Builder:
         values = transformed.ArrayData
         if sw_major >= 34:
             record_mitigation('arraydata-copy-always')
+            values = tuple((float(v) for v in values))[:3]
+            model = xyz(point)
+            if values == (0.0, 0.0, 0.0) and any(model):
+                return self.recover_point(model, transform)
         return tuple(values)
+
+    def recover_point(self, model, transform):
+        """Revision 34.4.0 returned (0,0,0) for every transformed sketch point.
+
+        A non-zero model point that maps to exactly zero is only genuine at the
+        sketch origin. Otherwise use the transform's own matrix, then the exact
+        default-plane mapping; never draw a face sketch at its origin."""
+        planar = self.sketch_plane in PLANE_MAP
+        mapped = plane_map(self.sketch_plane, model) if planar else None
+        if planar and math.hypot(mapped[0], mapped[1]) <= 1e-12:
+            return mapped
+        record_mitigation('localpoint-zero-detected')
+        matrix = None
+        try:
+            set_step('ArrayData')
+            matrix = tuple((float(v) for v in transform.ArrayData))
+        except Exception:
+            matrix = None
+        note = 'model(m)=%s plane=%s' % (','.join(('%.9g' % v for v in model)), self.sketch_plane)
+        if not self.matrix_logged:
+            note += ' matrix=' + (','.join(('%.9g' % v for v in matrix)) if matrix else 'unavailable')
+            self.matrix_logged = True
+        local = matrix_point(matrix, model) if matrix_usable(matrix) else None
+        if local is not None and planar and (math.dist(local[:2], mapped[:2]) > 1e-09):
+            record_mitigation('localpoint-matrix-mismatch')
+            note += ' matrix-result=%s planemap=%s' % (','.join(('%.9g' % v for v in local)), ','.join(('%.9g' % v for v in mapped)))
+            local = None
+        if local is not None:
+            record_mitigation('localpoint-matrix')
+            self.note('localpoint-matrix ' + note)
+            return local
+        if planar:
+            record_mitigation('localpoint-planemap')
+            self.note('localpoint-planemap ' + note)
+            return mapped
+        self.note('localpoint-refused ' + note)
+        raise RuntimeError('sketch on a model face: SolidWorks returned (0,0,0) sketch coordinates for model point ' + ','.join(('%.9g' % v for v in model)) + ' m and its ModelToSketchTransform matrix is unusable; refusing to draw at the sketch origin')
+
+    def note(self, text):
+        if sw_major >= 34 and self.folder is not None:
+            entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step='LocalPoint', Erl=0, **{'Err.Number': 0, 'Err.Description': text})
+            with (self.folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
+                stream.write(json.dumps(entry) + '\n')
 
     def sketch(self, op):
         doc = self.doc
         self.three_d = op.get('three_d', False)
         set_step('ClearSelection2')
         doc.ClearSelection2(True)
+        self.sketch_plane = ''
         if op.get('three_d'):
             set_step('Insert3DSketch')
             doc.SketchManager.Insert3DSketch(True)
         elif op.get('on_face'):
+            self.sketch_plane = 'face'
             select(doc, resolve(doc, op['on_face']))
         else:
             planes = []
@@ -491,6 +598,7 @@ class Builder:
                 set_step('GetNextFeature')
                 feature = feature.GetNextFeature()
             plane_name, offset = plane_parameters(op.get('plane', 'XY'))
+            self.sketch_plane = plane_name
             plane = planes[{'XY': 0, 'XZ': 1, 'YZ': 2}[plane_name]]
             set_step('Select2')
             check(plane.Select2(False, 0), 'plane selection failed')
@@ -822,8 +930,10 @@ class Builder:
                 feature = fm.FeatureFillet3(195, op['r'] * MM, 0, 0, 0, 0, 0, None, None, None, None, None, None, None)
             elif kind == 'chamfer':
                 select(doc, resolve(doc, op['edge']))
+                if op.get('mode') == 'two_distances' and sw_major >= 34:
+                    record_mitigation('chamfer-dd-both-slots')
                 set_step('InsertFeatureChamfer')
-                feature = fm.InsertFeatureChamfer(*chamfer_arguments(op))
+                feature = fm.InsertFeatureChamfer(*chamfer_arguments(op, sw_major))
             elif kind == 'shell':
                 for i, face in enumerate(op.get('remove_faces', [])):
                     select(doc, resolve(doc, face), i > 0, 1)
@@ -849,6 +959,8 @@ class Builder:
                 feature = fm.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
             else:
                 raise NotScripted(kind)
+            if feature is None and kind in ('fillet', 'fillet_variable', 'chamfer') and (sw_major >= 34):
+                raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc))
         check(feature, kind + ' API returned no feature')
         self.last = feature
         self.refs[op.get('name', op.get('id', str(self.index)))] = feature

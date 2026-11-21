@@ -1,5 +1,58 @@
 # SolidWorks dispatch audit (2018+)
 
+## SolidWorks 2026 round 3, builder 2026.11.21.3
+
+Round 2 (2026.11.21.2, revision 34.4.0): 23 ok, 14 failed, 62 not scripted.
+Every failing sketch-entity call logged `coordinates(m)=0,0,0,0,0,0`: the
+CreatePoint -> MultiplyTransform(ModelToSketchTransform) -> MathPoint.ArrayData
+path returned (0,0,0) for every point, even with the owned CDbl copy. Recipes
+whose points sit at the sketch origin built by coincidence.
+
+Revision 34+ now treats a non-zero model point that maps to exactly (0,0,0) as
+the defect, unless the exact default-plane mapping also puts it at the sketch
+origin (offset-plane centres such as P11/P13 are genuinely zero). Recovery, in
+order, each a named per-recipe mitigation:
+
+1. `localpoint-zero-detected`: the defect was seen.
+2. `localpoint-matrix`: the point is multiplied in VBA by the transform's own
+   [IMathTransform.ArrayData](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IMathTransform~ArrayData.html):
+   16 doubles, rotation rows 0-8, translation 9-11, scale 12, 13-15 unused,
+   applied to a row vector: local = (p x R) * scale + t. The matrix must have
+   orthonormal rotation rows and a non-zero scale.
+3. `localpoint-matrix-mismatch`: on a default plane the matrix result disagreed
+   with the exact plane mapping and was not used.
+4. `localpoint-planemap`: the exact default-plane mapping: XY (Front) x=X, y=Y;
+   XZ (Top) x=X, y=-Z; YZ (Right) x=-Z, y=Y; sketch z = 0. Offset planes keep
+   their base plane's axes.
+5. A sketch on a model face with no usable matrix fails with "refusing to draw
+   at the sketch origin" instead of drawing there.
+
+Each recovery writes a `step=LocalPoint` log line with the model point, the
+plane, the path and (once per recipe) the raw matrix, so the next run shows
+which layer is broken. Below revision 34 the original path is unchanged. The
+mock's Top/Right planes previously had inverted normals (sketch y = +Z on Top);
+it now builds real 16-value transforms with SolidWorks' plane axes.
+
+The remaining failures do not depend on the zero coordinates (their bodies come
+from origin-centred rectangles and circles that built in P04a/P05a/P03a/P16a):
+
+* P04c, A05a/b: the first entity (append=False) was selected by MultiSelect2,
+  every appended second entity failed the `= 1` return test. On an append the
+  builder now compares ISelectionMgr.GetSelectedObjectCount2(-1) before and
+  after and accepts a growth of exactly one (`multiselect2-append-count`,
+  primary-failed = return was not 1, fallback-ok = the selection grew by one).
+  The failure message carries `selected-before`/`after`.
+* P05c/d: distance-distance chamfers returned no feature while distance-angle
+  chamfers (P05a/b) built. The API Help names Width and OtherDist as the two
+  distances of swChamferDistanceDistance; the earlier note below kept them only
+  in VertexChamDist1/2 with Width = 0. Revision 34+ fills both slot pairs
+  (`chamfer-dd-both-slots`); earlier revisions keep the legacy arguments.
+* P04d/e: the variable-radius FeatureFillet3 returned no feature after a
+  successful selection. The cause is not established. On revision 34+ a fillet
+  or chamfer that returns nothing now reports the selection count by mark
+  (`selected=n mark0=n mark1=n`), which separates a lost mark from a rejected
+  feature definition.
+
 ## SolidWorks 2026 compatibility, builder 2026.11.21.1
 
 The November 21 field run has 15 successes, 22 failures and 62 skips (15 of
