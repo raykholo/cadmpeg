@@ -110,3 +110,158 @@ class Inventor2016Tests(unittest.TestCase):
                 rows = module.run(app, directory, designs)
             self.assertTrue(all(r['status'] == 'not_scripted' and '2022+' in r['error'] for r in rows))
             self.assertEqual(app.calls, [])
+
+    def real(self, did, major):
+        import json
+        module = generated(json.loads(REAL.read_text()))
+        design = next(d for d in module.DESIGNS if d['id'] == did)
+        app = mock.Application(design, major=major)
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            mock.prepare_design(app, design, directory)
+            row = module.run(app, directory, [design])[0]
+        self.assertEqual(row['status'], 'ok', row['error'])
+        return module, app
+
+    def test_patterns_use_legacy_add_before_2018(self):
+        for major in (20, 22, 30):
+            for did, family in (('P07a', 'Rectangular'), ('P08a', 'Circular'),
+                                ('X12b', 'Rectangular'), ('S13b', 'Rectangular')):
+                with self.subTest(major=major, design=did):
+                    _, app = self.real(did, major)
+                    calls = [c for c in app.calls if c[0].startswith(family + 'PatternFeatures.')]
+                    self.assertEqual(calls[-1][0], family + 'PatternFeatures.' + ('Add' if major < 22 else 'AddByDefinition'))
+                    if major < 22:
+                        self.assertFalse(any(c[0].endswith('CreateDefinition') for c in calls))
+                    if did == 'X12b' and major == 20:
+                        self.assertIs(calls[0][3], False)
+                        self.assertEqual(calls[0][6:8], (33537, None))  # Windows uses pythoncom.Missing.
+                        self.assertEqual(calls[0][8:], ('Y', True, 2, 1.0))
+        app = mock.Application(major=20)
+        for family in ('Rectangular', 'Circular'):
+            with self.assertRaisesRegex(RuntimeError, 'DISP_E_UNKNOWNNAME'):
+                mock.Methods(app, family + 'PatternFeatures').CreateDefinition()
+
+    def test_constraint_requires_occurrence_proxy_and_variant_scalar(self):
+        for major in (20, 22):
+            _, app = self.real('A02a', major)
+            call = next(c for c in app.calls if c[0] == 'AssemblyConstraints.AddMateConstraint')
+            self.assertTrue(call[1].is_geometry_proxy)
+            self.assertTrue(call[2].is_geometry_proxy)
+            self.assertIs(type(call[3]), float)
+            if major == 20:
+                method = mock.Methods(app, 'AssemblyConstraints').AddMateConstraint
+                with self.assertRaisesRegex(RuntimeError, 'DISP_E_TYPEMISMATCH'):
+                    method(call[1].native_entity, call[2], 0.0)
+                with self.assertRaisesRegex(RuntimeError, 'Double or expression'):
+                    method(call[1], call[2], 0)
+        for did in ('A03a', 'A04a', 'A05a'):
+            self.real(did, 20)
+
+    def test_profile_replacement_disconnects_only_2016_objects(self):
+        for major in (20, 22):
+            app = mock.Application(major=major)
+            sketch = mock.Sketch(app, 'XY')
+            sketch.SketchLines.AddAsTwoPointRectangle(mock.Point(), mock.Point(1, 1))
+            old = sketch.Profiles.AddForSolid(False)
+            path = old.Item(1)
+            current = sketch.Profiles.AddForSolid(False)
+            self.assertEqual(current.Count, 1)
+            if major == 20:
+                with self.assertRaisesRegex(RuntimeError, 'RPC_E_DISCONNECTED'):
+                    _ = old.Count
+                with self.assertRaisesRegex(RuntimeError, 'RPC_E_DISCONNECTED'):
+                    _ = path.Count
+            else:
+                self.assertEqual(old.Count, 1)
+                self.assertEqual(path.Count, 4)
+            for did in ('X02a', 'X02b', 'X02c'):
+                self.real(did, major)
+
+    def test_arc_midpoint_precedes_endpoint(self):
+        for major in (20, 22):
+            _, app = self.real('X06b', major)
+            call = next(c for c in app.calls if c[0] == 'SketchArcs.AddByThreePoints')
+            self.assertEqual([(p.X, p.Y) for p in call[1:]], [(-1, 0), (0, 1), (1, 0)])
+
+    def test_taper_is_variant_and_world_y_reverses_native_xz(self):
+        for major in (20, 22):
+            _, app = self.real('E01f', major)
+            self.assertIn(('Definition.TaperAngle', '-5 deg'), app.calls)
+            definition = mock.Definition(app, 'ExtrudeFeatures.CreateExtrudeDefinition', ())
+            self.assertIs(type(definition.TaperAngle), float)
+            with self.assertRaises(AttributeError):
+                definition.TaperAngle.Expression = '-5 deg'
+            _, app = self.real('D04a', major)
+            self.assertIn(('ExtrudeDefinition.SetDistanceExtent', 3.0, 20994), app.calls)
+
+    def test_unfold_refold_uses_retained_face_despite_ambiguous_selector(self):
+        for major in (20, 22):
+            for did in ('S11b', 'S12a'):
+                module, app = self.real(did, major)
+                unfold = next(c for c in app.calls if c[0] == 'UnfoldFeatures.Add')
+                refold = next(c for c in app.calls if c[0] == 'RefoldFeatures.Add')
+                self.assertIs(unfold[1], refold[1])
+                if major == 20:
+                    builder = module.Builder(app, app.last_document)
+                    with self.assertRaisesRegex(ValueError, 'matched 3'):
+                        builder.select({'face': {'contains': [50, 30, 2], 'normal': '+Z'}})
+
+    def test_path_membership_excludes_points_and_construction(self):
+        import types
+        module = generated(SAMPLE)
+        for major in (20, 22):
+            app = mock.Application(major=major)
+            doc = mock.Document(app)
+            builder = module.Builder(app, doc)
+            sketch = mock.Sketch(app, 'XY')
+            line = sketch.SketchLines.AddByTwoPoints(mock.Point(), mock.Point(1, 0))
+            construction = sketch.SketchLines.AddByTwoPoints(mock.Point(), mock.Point(0, 1))
+            construction.Construction = True
+            sketch.SketchPoints.Add(mock.Point(), True)
+            path = builder.sketch_curves(sketch)
+            self.assertEqual(path.values, [line])
+            with self.assertRaisesRegex(RuntimeError, 'sketch point'):
+                doc.ComponentDefinition.Features.CreateSpecifiedPath(mock.Collection([types.SimpleNamespace(Type=83896576)]))
+            for did in ('P10a', 'P10b', 'S08a'):
+                _, app = self.real(did, major)
+                self.assertTrue(any(c[0] == 'Features.CreateSpecifiedPath' for c in app.calls))
+
+    def test_solver_and_mirror_failures_are_exercised(self):
+        for major in (20, 22):
+            _, app = self.real('X09a', major)
+            ground = [c for c in app.calls if c[0] == 'GeometricConstraints.AddGround']
+            self.assertEqual(len(ground), 1)
+            self.assertEqual(ground[0][1].name, 'SketchSpline')
+            if major == 20:
+                with self.assertRaisesRegex(RuntimeError, 'E_FAIL'):
+                    mock.Methods(app, 'GeometricConstraints').AddGround(ground[0][1].FitPoint(1))
+            for did in ('P09a', 'X14a', 'X04a', 'X04b', 'S10a'):
+                _, app = self.real(did, major)
+                mirrors = [c for c in app.calls if c[0] == 'MirrorFeatures.Add']
+                for call in mirrors:
+                    self.assertEqual(call[3:], (False, 47361))
+
+    def test_vb_optional_lookup_and_byref_calls_preserve_outputs(self):
+        vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
+        for text in ('If binder.Name = "AddForSolid" Then',
+                     'CType(occurrence, ComProxy).InvokeNamed("CreateGeometryProxy", proxyArgs)',
+                     'proxy = proxyArgs(1)',
+                     'CType(entity.Evaluator, ComProxy).InvokeNamed("GetNormalAtPoint", normalArgs)',
+                     'normals = CType(normalArgs(1), Double())',
+                     'result.Item(i + 1).Delete()', 'result.Item(index + 1).AddsMaterial',
+                     'face = refs("stationary_face")', 'System.Reflection.Missing.Value'):
+            self.assertIn(text, vb)
+
+    def test_deferred_topology_is_updated_before_selection(self):
+        for major in (20, 22):
+            module, app = self.real('S10a', major)
+            builder = module.Builder(app, app.last_document)
+            app.geometry_dirty = True
+            point = builder.p([50, 60, 2])
+            if major == 20:
+                with self.assertRaisesRegex(RuntimeError, 'deferred topology'):
+                    app.MeasureTools.GetMinimumDistance(app.edges[0], point)
+            edge = builder.select({'edge': {'through': [50, 60, 2], 'dir': 'X'}})
+            self.assertEqual(edge.kind, 'edge')
+            if major == 20:
+                self.assertFalse(app.geometry_dirty)

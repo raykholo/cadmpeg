@@ -215,6 +215,11 @@ import sys
 import time
 import zipfile
 
+# Optional positional COM arguments must be VT_ERROR/DISP_E_PARAMNOTFOUND on Windows.
+COM_MISSING = None
+if sys.platform == "win32":
+    from pythoncom import Missing as COM_MISSING
+
 DESIGNS = json.loads(__DESIGNS__)
 PRIVACY = ("Author", "Company", "Manager", "Last Saved By", "Designer", "Engineer", "Checked By", "Creator")
 SUPPORTED = {"sketch", "extrude", "revolve", "hole", "fillet", "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell", "loft", "sweep", "thread", "assembly", "sheetmetal", "app_specific"}
@@ -305,12 +310,12 @@ class Builder:
         sketch = self.profile if name is None else self.ref(name)
         previous, self.sketch = self.sketch, sketch
         try:
+            local_picks = [self.local(pick["pick"]) for pick in picks]
             profile = sketch.Profiles.AddForSolid(False)
             paths = [profile.Item(i) for i in range(1, profile.Count + 1)]
             polygons = [self.outline(path) for path in paths]
             keep = {}
-            for pick in picks:
-                point = self.local(pick["pick"])
+            for point in local_picks:
                 if any(self.on_boundary(polygon, point) for polygon in polygons):
                     raise ValueError("Region pick lies on or within tolerance of a profile boundary")
                 around = [i for i, polygon in enumerate(polygons) if self.inside(polygon, point)]
@@ -323,11 +328,11 @@ class Builder:
                     if not any(k != j and self.area(polygons[j]) < self.area(polygons[k]) < self.area(polygons[target]) and self.inside(polygons[k], polygons[j][0]) for k in nested):
                         keep.setdefault(j, False)
             for index, adds in keep.items():
-                if bool(paths[index].AddsMaterial) != adds:
-                    paths[index].AddsMaterial = adds
+                if bool(profile.Item(index + 1).AddsMaterial) != adds:
+                    profile.Item(index + 1).AddsMaterial = adds
             for index in range(len(paths) - 1, -1, -1):
                 if index not in keep:
-                    paths[index].Delete()
+                    profile.Item(index + 1).Delete()
             return profile
         finally:
             self.sketch = previous
@@ -355,6 +360,12 @@ class Builder:
             result.Add(value)
         return result
 
+    def sketch_curves(self, source):
+        # SketchEntities includes points as well as curves.
+        entities = source.SketchEntities3D if source.Type == 83936256 else source.SketchEntities
+        return self.objects([e for e in items(entities)
+                             if e.Type not in (83896576, 83937792) and not e.Construction])
+
     def plane(self, plane):
         if isinstance(plane, str):
             return self.cd.WorkPlanes.Item({"YZ": 1, "XZ": 2, "XY": 3}[plane])
@@ -381,6 +392,8 @@ class Builder:
         return self.last if name in (None, "last") else self.refs[str(name)]
 
     def select(self, selector):
+        if int(self.app.SoftwareVersion.Major) < 22 and not self.doc.Update2(False):
+            raise RuntimeError("Inventor document update failed before selection")
         kind = next(key for key in ("edge", "face", "vertex") if key in selector)
         if "body" in selector:
             raise NotScripted("body-scoped B-rep selectors: native adapter not implemented")
@@ -467,7 +480,8 @@ class Builder:
                 self.refs["stationary_selector"] = params["stationary_face"]
             if "stationary_selector" not in self.refs:
                 raise NotScripted("sheetmetal refold needs a preceding unfold stationary face")
-            face = self.select(self.refs["stationary_selector"])
+            face = self.select(self.refs["stationary_selector"]) if action == "unfold" else self.refs["stationary_face"]
+            self.refs["stationary_face"] = face
             collection = features.UnfoldFeatures if action == "unfold" else features.RefoldFeatures
             return collection.Add(face, self.objects(list(items(self.cd.Bends))))
         if action == "cut":
@@ -480,7 +494,7 @@ class Builder:
             return features.CornerRoundFeatures.Add(definition)
         if action == "contour_flange":
             self.sm_style(params, relief)
-            path = features.CreatePath(self.sketch.SketchEntities.Item(1))
+            path = features.CreateSpecifiedPath(self.sketch_curves(self.sketch))
             definition = features.ContourFlangeFeatures.CreateContourFlangeDefinition(path)
             definition.SetDistanceExtent(params["width"]/10, 20993)
             return features.ContourFlangeFeatures.Add(definition)
@@ -613,8 +627,7 @@ class Builder:
                 spline = value.SketchSplines.Add(self.objects([self.p2(p) for p in params["points"]]))
                 spline.Closed = params.get("closed", False)
                 if params.get("dims", True):
-                    for i in range(1, spline.FitPointCount + 1):
-                        value.GeometricConstraints.AddGround(spline.FitPoint(i))
+                    value.GeometricConstraints.AddGround(spline)
                 self.profile = value
             elif op["op"] == "sketch3d":
                 value = self.cd.Sketches3D.Add()
@@ -630,7 +643,7 @@ class Builder:
                 size = params["size_type"]
                 second, third = {"pitch_revolution": ("pitch", "revolutions"), "revolution_height": ("revolutions", "height"),
                                  "pitch_height": ("pitch", "height"), "spiral": ("pitch", "revolutions")}[size]
-                number = lambda key: params[key]/10 if key in ("pitch", "height") else params[key]
+                number = lambda key: float(params[key])/10 if key in ("pitch", "height") else float(params[key])
                 method = {"pitch_revolution": "AddByPitchAndRevolution", "revolution_height": "AddByRevolutionAndHeight",
                           "pitch_height": "AddByPitchAndHeight", "spiral": "AddSpiral"}[size]
                 axis = params["axis"]
@@ -644,7 +657,7 @@ class Builder:
             elif op["op"] == "parameter":
                 value = self.cd.Parameters.UserParameters.AddByExpression(params["name"], str(params["value"])+" "+params.get("units", "mm"), params.get("units", "mm"))
             else:
-                value = self.cd.Features.MirrorFeatures.Add(self.objects([self.ref(ref) for ref in params["features"]]), self.plane(params["plane"]))
+                value = self.cd.Features.MirrorFeatures.Add(self.objects([self.ref(ref) for ref in params["features"]]), self.plane(params["plane"]), False, 47361)
             return self.remember(op, value)
         if kind == "sheetmetal":
             return self.remember(op, self.sheetmetal(op))
@@ -691,10 +704,11 @@ class Builder:
                     line.Construction = data.get("construction", False)
                     if op.get("dims", True):
                         sketch.DimensionConstraints.AddTwoPointDistance(line.StartSketchPoint, line.EndSketchPoint, 19203, self.p2(data["a"]))
-                        sketch.GeometricConstraints.AddGround(line.StartSketchPoint)
+                        if not op.get("project"):
+                            sketch.GeometricConstraints.AddGround(line.StartSketchPoint)
                 elif ek == "arc":
                     if "through" in data:
-                        arc = sketch.SketchArcs.AddByThreePoints(self.p2(data["a"]), self.p2(data["b"]), self.p2(data["through"]))
+                        arc = sketch.SketchArcs.AddByThreePoints(self.p2(data["a"]), self.p2(data["through"]), self.p2(data["b"]))
                     else:
                         center = data.get("c", data.get("centre"))
                         if "a" in data:
@@ -715,6 +729,10 @@ class Builder:
                 self.refs[op["name"] + ".profile"] = sketch
             return self.remember(op, sketch)
         if kind == "extrude":
+            if op.get("axis") and direction != 20995:
+                normal = self.sketch.PlanarEntityGeometry.Normal
+                if [normal.X, normal.Y, normal.Z]["XYZ".index(op["axis"])] < 0:
+                    direction = 20994 if direction == 20993 else 20993
             profile = self.get_profile(op.get("profile", "last"))
             definition = f.ExtrudeFeatures.CreateExtrudeDefinition(profile, operation)
             extent = op.get("extent", "distance")
@@ -731,7 +749,7 @@ class Builder:
             else:
                 definition.SetDistanceExtent(op.get("distance_expression",op["distance"]/10), direction)
             if "taper" in op:
-                definition.TaperAngle.Expression = str(op["taper"]) + " deg"
+                definition.TaperAngle = str(op["taper"]) + " deg"
             result = f.ExtrudeFeatures.Add(definition)
         elif kind == "revolve":
             profile = self.get_profile(op.get("profile", "last"))
@@ -795,16 +813,24 @@ class Builder:
         elif kind == "pattern_rect":
             d1, d2 = op["dir1"], op.get("dir2")
             args = [self.objects([self.ref(op.get("feature"))]), self.axis(d1["axis"]), not d1.get("flip", False), d1["count"], d1["spacing"]/10]
-            definition = f.RectangularPatternFeatures.CreateDefinition(*args)
-            if d2:
-                definition.YDirectionEntity = self.axis(d2["axis"])
-                definition.NaturalYDirection = not d2.get("flip", False)
-                definition.YCount = d2["count"]
-                definition.YSpacing = d2["spacing"]/10
-            result = f.RectangularPatternFeatures.AddByDefinition(definition)
+            if int(self.app.SoftwareVersion.Major) < 22:
+                if d2:
+                    args += [33537, COM_MISSING, self.axis(d2["axis"]), not d2.get("flip", False), d2["count"], d2["spacing"]/10]
+                result = f.RectangularPatternFeatures.Add(*args)
+            else:
+                definition = f.RectangularPatternFeatures.CreateDefinition(*args)
+                if d2:
+                    definition.YDirectionEntity = self.axis(d2["axis"])
+                    definition.NaturalYDirection = not d2.get("flip", False)
+                    definition.YCount = d2["count"]
+                    definition.YSpacing = d2["spacing"]/10
+                result = f.RectangularPatternFeatures.AddByDefinition(definition)
         elif kind == "pattern_circ":
-            definition = f.CircularPatternFeatures.CreateDefinition(self.objects([self.ref(op.get("feature"))]), self.axis(op["axis"]), True, op["count"], str(op.get("angle", 360)) + " deg", True)
-            result = f.CircularPatternFeatures.AddByDefinition(definition)
+            args = (self.objects([self.ref(op.get("feature"))]), self.axis(op["axis"]), True, op["count"], str(op.get("angle", 360)) + " deg", True)
+            if int(self.app.SoftwareVersion.Major) < 22:
+                result = f.CircularPatternFeatures.Add(*args)
+            else:
+                result = f.CircularPatternFeatures.AddByDefinition(f.CircularPatternFeatures.CreateDefinition(*args))
         elif kind == "shell":
             definition = f.ShellFeatures.CreateShellDefinition(self.objects([self.select(s) for s in op.get("remove_faces", [])], "Face"), op["thickness"]/10, {"inside": 41217, "outside": 41218, "both": 41219}[op.get("direction", "inside")])
             result = f.ShellFeatures.Add(definition)
@@ -812,7 +838,7 @@ class Builder:
             definition = f.LoftFeatures.CreateLoftDefinition(self.objects([self.get_profile(r) for r in op["profiles"]]), operation)
             result = f.LoftFeatures.Add(definition)
         elif kind == "sweep":
-            definition = f.SweepFeatures.CreateSweepDefinition(104449, self.get_profile(op["profile"]), f.CreatePath(self.refs.get(str(op["path"]) + ".path") or self.ref(op["path"]).SketchEntities.Item(1)), operation)
+            definition = f.SweepFeatures.CreateSweepDefinition(104449, self.get_profile(op["profile"]), f.CreateSpecifiedPath(self.sketch_curves(self.ref(op["path"]))), operation)
             result = f.SweepFeatures.Add(definition)
         elif kind == "thread":
             spec = op["spec"]
@@ -1395,6 +1421,10 @@ Function RegionProfile(value As Object) As Object
     Dim previous As Object = sk
     sk = source
     Try
+        Dim localPicks As New List(Of Double())()
+        For Each pick As Object In picks
+            localPicks.Add(Local2(pick("pick")))
+        Next
         Dim result As Object = source.Profiles.AddForSolid(False)
         Dim paths As New List(Of Object)()
         Dim polygons As New List(Of List(Of Double()))()
@@ -1403,8 +1433,7 @@ Function RegionProfile(value As Object) As Object
             polygons.Add(Outline(result.Item(i)))
         Next
         Dim keep As New Dictionary(Of Integer, Boolean)()
-        For Each pick As Object In picks
-            Dim point As Double() = Local2(pick("pick"))
+        For Each point As Double() In localPicks
             Dim target As Integer = -1
             For i As Integer = 0 To paths.Count-1
                 If OnBoundary(polygons(i), point) Then
@@ -1435,11 +1464,11 @@ Function RegionProfile(value As Object) As Object
             Next
         Next
         For Each index As Integer In keep.Keys
-            paths(index).AddsMaterial = keep(index)
+            result.Item(index + 1).AddsMaterial = keep(index)
         Next
         For i As Integer = paths.Count-1 To 0 Step -1
             If Not keep.ContainsKey(i) Then
-                paths(i).Delete()
+                result.Item(i + 1).Delete()
             End If
         Next
         Return result
@@ -1466,7 +1495,27 @@ Sub SketchFillet(corner As Object, lines As List(Of Object))
     sk.SketchArcs.AddByFillet(touching(0), touching(1), CDbl(corner("r"))/10, points(0), points(1))
 End Sub
 
+Function SketchCurves(source As Object) As Object
+    Dim curves As New List(Of Object)()
+    Dim entities As Object
+    If source.Type = 83936256 Then
+        entities = source.SketchEntities3D
+    Else
+        entities = source.SketchEntities
+    End If
+    For i As Integer = 1 To entities.Count
+        Dim entity As Object = entities.Item(i)
+        If entity.Type <> 83896576 AndAlso entity.Type <> 83937792 Then
+            If Not entity.Construction Then curves.Add(entity)
+        End If
+    Next
+    Return Collection(curves)
+End Function
+
 Function SelectGeometry(selector As Object) As Object
+    If CInt(app.SoftwareVersion.Major) < 22 Then
+        If Not cd.Document.Update2(False) Then Throw New Exception("Inventor document update failed before selection")
+    End If
     Dim kind As String = ""
     For Each key As String In selector.Keys
         If "|edge|face|vertex|".Contains("|" & key & "|") Then
@@ -1548,7 +1597,13 @@ Function SelectGeometry(selector As Object) As Object
             If kind = "face" AndAlso query.ContainsKey("normal") Then
                 Dim coordinates As Double() = {CDbl(location(0))/10, CDbl(location(1))/10, CDbl(location(2))/10}
                 Dim normals(2) As Double
-                entity.Evaluator.GetNormalAtPoint(coordinates, normals)
+                If TypeOf entity.Evaluator Is ComProxy Then
+                    Dim normalArgs As Object() = {coordinates, normals}
+                    CType(entity.Evaluator, ComProxy).InvokeNamed("GetNormalAtPoint", normalArgs)
+                    normals = CType(normalArgs(1), Double())
+                Else
+                    entity.Evaluator.GetNormalAtPoint(coordinates, normals)
+                End If
                 Dim desired As String = CStr(query("normal"))
                 Dim sign As Integer = If(desired.StartsWith("-"), -1, 1)
                 If Math.Abs(normals("XYZ".IndexOf(desired.Substring(desired.Length-1))) * sign - 1) > 0.000001 Then
@@ -1563,7 +1618,13 @@ Function SelectGeometry(selector As Object) As Object
     End If
     If occurrence IsNot Nothing Then
         Dim proxy As Object = Nothing
-        occurrence.CreateGeometryProxy(matches(0), proxy)
+        If TypeOf occurrence Is ComProxy Then
+            Dim proxyArgs As Object() = {matches(0), Nothing}
+            CType(occurrence, ComProxy).InvokeNamed("CreateGeometryProxy", proxyArgs)
+            proxy = proxyArgs(1)
+        Else
+            occurrence.CreateGeometryProxy(matches(0), proxy)
+        End If
         Return proxy
     End If
     Return matches(0)
@@ -1603,7 +1664,13 @@ Function BuildSheetMetal(o As Object) As Object
         If Not refs.ContainsKey("stationary_selector") Then
             Throw New NotSupportedException("sheetmetal refold needs a preceding unfold stationary face")
         End If
-        Dim face As Object = SelectGeometry(refs("stationary_selector"))
+        Dim face As Object
+        If action = "unfold" Then
+            face = SelectGeometry(refs("stationary_selector"))
+            refs("stationary_face") = face
+        Else
+            face = refs("stationary_face")
+        End If
         Dim bends As Object = Collection(New Object() {cd.Bends.Item(1)})
         If action = "unfold" Then
             Return cd.Features.UnfoldFeatures.Add(face, bends)
@@ -1637,7 +1704,7 @@ Function BuildSheetMetal(o As Object) As Object
         cd.UseSheetMetalStyleThickness = False
         cd.Thickness.Expression = CStr(parameters("thickness")) & " mm"
         If action = "contour_flange" Then
-            Dim contourPath As Object = cd.Features.CreatePath(sk.SketchEntities.Item(1))
+            Dim contourPath As Object = cd.Features.CreateSpecifiedPath(SketchCurves(sk))
             Dim contourDefinition As Object = cd.Features.ContourFlangeFeatures.CreateContourFlangeDefinition(contourPath)
             contourDefinition.SetDistanceExtent(CDbl(parameters("width"))/10, 20993)
             Return cd.Features.ContourFlangeFeatures.Add(contourDefinition)
@@ -1830,9 +1897,7 @@ Sub BuildOp(o As Object)
                     Dim spline As Object = result.SketchSplines.Add(Collection(fitPoints))
                     spline.Closed = CBool(G(app_specific_parameters, "closed", False))
                     If CBool(G(app_specific_parameters, "dims", True)) Then
-                        For fitIndex As Integer = 1 To spline.FitPointCount
-                            result.GeometricConstraints.AddGround(spline.FitPoint(fitIndex))
-                        Next
+                        result.GeometricConstraints.AddGround(spline)
                     End If
                     lastProfile = result
                 Case "sketch3d"
@@ -1862,13 +1927,13 @@ Sub BuildOp(o As Object)
                     Dim clockwise As Boolean = CStr(G(app_specific_parameters, "rotation", "default")) <> "default"
                     Select Case CStr(app_specific_parameters("size_type"))
                         Case "pitch_revolution"
-                            result = f.CoilFeatures.AddByPitchAndRevolution(coilProfile, coilAxis, CDbl(app_specific_parameters("pitch"))/10, app_specific_parameters("revolutions"), 20481, reversed, clockwise)
+                            result = f.CoilFeatures.AddByPitchAndRevolution(coilProfile, coilAxis, CDbl(app_specific_parameters("pitch"))/10, CDbl(app_specific_parameters("revolutions")), 20481, reversed, clockwise)
                         Case "revolution_height"
-                            result = f.CoilFeatures.AddByRevolutionAndHeight(coilProfile, coilAxis, app_specific_parameters("revolutions"), CDbl(app_specific_parameters("height"))/10, 20481, reversed, clockwise)
+                            result = f.CoilFeatures.AddByRevolutionAndHeight(coilProfile, coilAxis, CDbl(app_specific_parameters("revolutions")), CDbl(app_specific_parameters("height"))/10, 20481, reversed, clockwise)
                         Case "pitch_height"
                             result = f.CoilFeatures.AddByPitchAndHeight(coilProfile, coilAxis, CDbl(app_specific_parameters("pitch"))/10, CDbl(app_specific_parameters("height"))/10, 20481, reversed, clockwise)
                         Case "spiral"
-                            result = f.CoilFeatures.AddSpiral(coilProfile, coilAxis, CDbl(app_specific_parameters("pitch"))/10, app_specific_parameters("revolutions"), 20481, reversed, clockwise)
+                            result = f.CoilFeatures.AddSpiral(coilProfile, coilAxis, CDbl(app_specific_parameters("pitch"))/10, CDbl(app_specific_parameters("revolutions")), 20481, reversed, clockwise)
                     End Select
                 Case "parameter"
                     result = cd.Parameters.UserParameters.AddByExpression(app_specific_parameters("name"), CStr(app_specific_parameters("value")) & " " & CStr(G(app_specific_parameters, "units", "mm")), G(app_specific_parameters, "units", "mm"))
@@ -1877,7 +1942,7 @@ Sub BuildOp(o As Object)
                     For Each app_specific_value As Object In app_specific_parameters("features")
                         app_specific_features.Add(Reference(app_specific_value))
                     Next
-                    result = cd.Features.MirrorFeatures.Add(Collection(app_specific_features), Plane(app_specific_parameters("plane")))
+                    result = cd.Features.MirrorFeatures.Add(Collection(app_specific_features), Plane(app_specific_parameters("plane")), False, 47361)
             End Select
         Case "sheetmetal"
             result = BuildSheetMetal(o)
@@ -1936,12 +2001,14 @@ Sub BuildOp(o As Object)
                         sketch_line.Construction = CBool(G(sketch_entity, "construction", False))
                         If CBool(G(o, "dims", True)) Then
                             sk.DimensionConstraints.AddTwoPointDistance(sketch_line.StartSketchPoint, sketch_line.EndSketchPoint, 19203, P2(sketch_entity("a")))
-                            sk.GeometricConstraints.AddGround(sketch_line.StartSketchPoint)
+                            If Not o.ContainsKey("project") Then
+                                sk.GeometricConstraints.AddGround(sketch_line.StartSketchPoint)
+                            End If
                         End If
                     Case "arc"
                         Dim sketch_arc As Object
                         If sketch_entity.ContainsKey("through") Then
-                            sketch_arc = sk.SketchArcs.AddByThreePoints(P2(sketch_entity("a")), P2(sketch_entity("b")), P2(sketch_entity("through")))
+                            sketch_arc = sk.SketchArcs.AddByThreePoints(P2(sketch_entity("a")), P2(sketch_entity("through")), P2(sketch_entity("b")))
                         ElseIf sketch_entity.ContainsKey("a") Then
                             sketch_arc = sk.SketchArcs.AddByCenterStartEndPoint(P2(sketch_entity("c")), P2(sketch_entity("a")), P2(sketch_entity("b")), CBool(G(sketch_entity, "counterclockwise", True)))
                         Else
@@ -1968,6 +2035,13 @@ Sub BuildOp(o As Object)
                 refs(CStr(o("name")) & ".profile") = sk
             End If
         Case "extrude"
+            If o.ContainsKey("axis") AndAlso direction <> 20995 Then
+                Dim extrude_normal As Object = sk.PlanarEntityGeometry.Normal
+                Dim extrude_components As Double() = {extrude_normal.X, extrude_normal.Y, extrude_normal.Z}
+                If extrude_components("XYZ".IndexOf(CStr(o("axis")))) < 0 Then
+                    direction = If(direction = 20993, 20994, 20993)
+                End If
+            End If
             Dim extrude_definition As Object = f.ExtrudeFeatures.CreateExtrudeDefinition(Profile(G(o, "profile", "last")), operation)
             If CStr(G(o, "extent", "distance")) = "through_all" Then
                 extrude_definition.SetThroughAllExtent(direction)
@@ -1988,7 +2062,7 @@ Sub BuildOp(o As Object)
                 extrude_definition.SetDistanceExtent(G(o, "distance_expression", CDbl(o("distance"))/10), direction)
             End If
             If o.ContainsKey("taper") Then
-                extrude_definition.TaperAngle.Expression = CStr(o("taper")) & " deg"
+                extrude_definition.TaperAngle = CStr(o("taper")) & " deg"
             End If
             result = f.ExtrudeFeatures.Add(extrude_definition)
         Case "revolve"
@@ -2077,18 +2151,32 @@ Sub BuildOp(o As Object)
             End If
         Case "pattern_rect"
             Dim pattern_rect_d As Object = o("dir1")
-            Dim pattern_rect_definition As Object = f.RectangularPatternFeatures.CreateDefinition(Collection(New Object() {Reference(G(o, "feature", "last"))}), Axis(CStr(pattern_rect_d("axis"))), Not CBool(G(pattern_rect_d, "flip", False)), pattern_rect_d("count"), CDbl(pattern_rect_d("spacing"))/10)
-            If o.ContainsKey("dir2") Then
-                Dim pattern_rect_d2 As Object = o("dir2")
-                pattern_rect_definition.YDirectionEntity = Axis(CStr(pattern_rect_d2("axis")))
-                pattern_rect_definition.NaturalYDirection = Not CBool(G(pattern_rect_d2, "flip", False))
-                pattern_rect_definition.YCount = pattern_rect_d2("count")
-                pattern_rect_definition.YSpacing = CDbl(pattern_rect_d2("spacing"))/10
+            Dim pattern_rect_features As Object = Collection(New Object() {Reference(G(o, "feature", "last"))})
+            If CInt(app.SoftwareVersion.Major) < 22 Then
+                Dim pattern_rect_args As Object() = {pattern_rect_features, Axis(CStr(pattern_rect_d("axis"))), Not CBool(G(pattern_rect_d, "flip", False)), CDbl(pattern_rect_d("count")), CDbl(pattern_rect_d("spacing"))/10}
+                If o.ContainsKey("dir2") Then
+                    Dim pattern_old_d2 As Object = o("dir2")
+                    pattern_rect_args = New Object() {pattern_rect_features, Axis(CStr(pattern_rect_d("axis"))), Not CBool(G(pattern_rect_d, "flip", False)), CDbl(pattern_rect_d("count")), CDbl(pattern_rect_d("spacing"))/10, 33537, System.Reflection.Missing.Value, Axis(CStr(pattern_old_d2("axis"))), Not CBool(G(pattern_old_d2, "flip", False)), CDbl(pattern_old_d2("count")), CDbl(pattern_old_d2("spacing"))/10}
+                End If
+                result = CType(f.RectangularPatternFeatures, ComProxy).InvokeNamed("Add", pattern_rect_args)
+            Else
+                Dim pattern_rect_definition As Object = f.RectangularPatternFeatures.CreateDefinition(pattern_rect_features, Axis(CStr(pattern_rect_d("axis"))), Not CBool(G(pattern_rect_d, "flip", False)), pattern_rect_d("count"), CDbl(pattern_rect_d("spacing"))/10)
+                If o.ContainsKey("dir2") Then
+                    Dim pattern_rect_d2 As Object = o("dir2")
+                    pattern_rect_definition.YDirectionEntity = Axis(CStr(pattern_rect_d2("axis")))
+                    pattern_rect_definition.NaturalYDirection = Not CBool(G(pattern_rect_d2, "flip", False))
+                    pattern_rect_definition.YCount = pattern_rect_d2("count")
+                    pattern_rect_definition.YSpacing = CDbl(pattern_rect_d2("spacing"))/10
+                End If
+                result = f.RectangularPatternFeatures.AddByDefinition(pattern_rect_definition)
             End If
-            result = f.RectangularPatternFeatures.AddByDefinition(pattern_rect_definition)
         Case "pattern_circ"
-            Dim pattern_circ_definition As Object = f.CircularPatternFeatures.CreateDefinition(Collection(New Object() {Reference(G(o, "feature", "last"))}), Axis(CStr(o("axis"))), True, o("count"), CStr(G(o, "angle", 360)) & " deg", True)
-            result = f.CircularPatternFeatures.AddByDefinition(pattern_circ_definition)
+            If CInt(app.SoftwareVersion.Major) < 22 Then
+                result = f.CircularPatternFeatures.Add(Collection(New Object() {Reference(G(o, "feature", "last"))}), Axis(CStr(o("axis"))), True, CDbl(o("count")), CStr(G(o, "angle", 360)) & " deg", True)
+            Else
+                Dim pattern_circ_definition As Object = f.CircularPatternFeatures.CreateDefinition(Collection(New Object() {Reference(G(o, "feature", "last"))}), Axis(CStr(o("axis"))), True, o("count"), CStr(G(o, "angle", 360)) & " deg", True)
+                result = f.CircularPatternFeatures.AddByDefinition(pattern_circ_definition)
+            End If
         Case "shell"
             Dim shell_faces As New List(Of Object)()
             For Each shell_selector As Object In o("remove_faces")
@@ -2110,7 +2198,7 @@ Sub BuildOp(o As Object)
             Dim loft_definition As Object = f.LoftFeatures.CreateLoftDefinition(Collection(loft_profiles), operation)
             result = f.LoftFeatures.Add(loft_definition)
         Case "sweep"
-            Dim sweep_definition As Object = f.SweepFeatures.CreateSweepDefinition(104449, Profile(o("profile")), f.CreatePath(If(refs.ContainsKey(CStr(o("path")) & ".path"), G(refs, CStr(o("path")) & ".path", Nothing), Reference(o("path")).SketchEntities.Item(1))), operation)
+            Dim sweep_definition As Object = f.SweepFeatures.CreateSweepDefinition(104449, Profile(o("profile")), f.CreateSpecifiedPath(SketchCurves(Reference(o("path")))), operation)
             result = f.SweepFeatures.Add(sweep_definition)
         Case "thread"
             Dim thread_spec As Object = o("spec")
@@ -2259,6 +2347,10 @@ Public Class ComProxy
     Public Overrides Function TryGetMember(ByVal binder As System.Dynamic.GetMemberBinder, ByRef result As Object) As Boolean
         ' VB's binder reads obj.Method before invoking it with arguments; a member that needs arguments
         ' comes back as a bound method that the following call invokes.
+        If binder.Name = "AddForSolid" Then
+            result = New BoundMethod(Me, binder.Name)
+            Return True
+        End If
         Try
             result = CallEither(binder.Name, System.Reflection.BindingFlags.GetProperty, System.Reflection.BindingFlags.InvokeMethod, New Object() {})
         Catch ex As System.Reflection.TargetParameterCountException
