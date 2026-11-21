@@ -93,7 +93,8 @@ class FusionTests(unittest.TestCase):
             F15a F15b F15c F15d F15e F15f F16a F16b F16c F16d F16e F16f F16h
             F17a F17b F17c F17d F17e F17f F17g F18a F18b F18c F18d F18e
             F20a F20b F20c F22a F23a F24a F25a F25b F25c F25d F26a F27a F27b F27c
-            F28a F28b F35a F35b F35c F36a F36b""".split())
+            F28a F28b F29a F29b F29c F29d F32a F32b F33a F33b
+            F35a F35b F35c F36a F36b F37a F37b F37c""".split())
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)

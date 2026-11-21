@@ -110,6 +110,56 @@ def build(design, recipe, adsk, component=None):
         for item in items:
             col.add(item)
         return col
+    def selected_profiles(ref):
+        if ref == 'last':
+            profiles = list(sketches[-1].profiles)
+            if not profiles:
+                raise RuntimeError('Extrude sketch has no closed profile')
+            return collection(profiles)
+        picks = ref if isinstance(ref, list) else [ref]
+        sketch = named[picks[0]['sketch']] if picks[0].get('sketch') else sketches[-1]
+        # ProfileCurve.geometry is clipped at intersections, unlike sketchEntity.
+        # Test every stroked segment independently: no curve ordering assumption.
+        boundaries = []
+        for profile in sketch.profiles:
+            loops = []
+            for loop in profile.profileLoops:
+                segments = []
+                for curve in loop.profileCurves:
+                    evaluator = curve.geometry.evaluator
+                    ok, low, high = evaluator.getParameterExtents()
+                    if not ok:
+                        raise RuntimeError('Profile boundary parameter evaluation failed')
+                    ok, points = evaluator.getStrokes(low, high, 1e-7)
+                    if not ok or len(points) < 2:
+                        raise RuntimeError('Profile boundary stroke evaluation failed')
+                    segments.extend(zip(points, points[1:]))
+                loops.append(segments)
+            boundaries.append((profile, loops))
+        selected = []
+        for pick in picks:
+            point = sketch.modelToSketchSpace(P(pick['pick']))
+            if abs(point.z) > 1e-5:
+                raise RuntimeError('Profile pick lies off the sketch plane')
+            matches = []
+            for profile, loops in boundaries:
+                inside = False
+                for segments in loops:
+                    for a, b in segments:
+                        dx, dy = b.x-a.x, b.y-a.y
+                        length2 = dx*dx+dy*dy
+                        t = 0 if not length2 else max(0, min(1, ((point.x-a.x)*dx+(point.y-a.y)*dy)/length2))
+                        if math.hypot(point.x-a.x-t*dx, point.y-a.y-t*dy) <= 1.01e-5:
+                            raise RuntimeError('Profile pick lies on a region boundary')
+                        if (a.y > point.y) != (b.y > point.y) and point.x < a.x+(point.y-a.y)*dx/dy:
+                            inside = not inside
+                if inside:
+                    matches.append(profile)
+            if len(matches) != 1:
+                raise RuntimeError('Profile region selection was not unique')
+            if matches[0] not in selected:
+                selected.append(matches[0])
+        return collection(selected)
     def edge_at(selector):
         # Straight-edge geometric selector: project the supplied point onto each
         # segment, check its direction, then demand exactly one match.
@@ -140,7 +190,18 @@ def build(design, recipe, adsk, component=None):
         axis = 'XYZ'.index(wanted['normal'][-1])
         sign = -1 if wanted['normal'][0] == '-' else 1
         found = []
-        for body in root.bRepBodies:
+        owner = None
+        target = root
+        if selector.get('component'):
+            scope = selector['component']
+            matches = [o for o in design.rootComponent.occurrences
+                       if o.name == scope or o.component.name == scope
+                       or o.component.name + ':1' == scope]
+            if len(matches) != 1:
+                raise RuntimeError('Start component selection was not unique')
+            owner = matches[0]
+            target = owner.component
+        for body in target.bRepBodies:
             for face in body.faces:
                 evaluator = face.evaluator
                 ok, uv = evaluator.getParameterAtPoint(point)
@@ -153,7 +214,7 @@ def build(design, recipe, adsk, component=None):
                     found.append(face)
         if len(found) != 1:
             raise RuntimeError('Coordinate face selection was not unique')
-        return found[0]
+        return found[0].createForAssemblyContext(owner) if owner else found[0]
     def plane_at(plane):
         if isinstance(plane, str):
             return {'XY':root.xYConstructionPlane, 'XZ':root.xZConstructionPlane,
@@ -419,10 +480,14 @@ def build(design, recipe, adsk, component=None):
                 raise RuntimeError('Sketch is not fully constrained')
             sketches.append(obj)
         elif kind == 'Extrude':
-            profile = sketches[-1].profiles
-            if profile.count != 1:
-                raise NotScripted('Extrude last profile is ambiguous; explicit region selection is required')
-            inp = root.features.extrudeFeatures.createInput(profile.item(0), operation(spec))
+            inp = root.features.extrudeFeatures.createInput(selected_profiles(spec.get('profile', 'last')), operation(spec))
+            start = spec.get('start', 'profile')
+            if start == 'offset':
+                inp.startExtent = fusion.OffsetStartDefinition.create(V(spec.get('start_offset', 0)))
+            elif start == 'from_object':
+                inp.startExtent = fusion.FromEntityStartDefinition.create(face_at(spec['start_face']), V(spec.get('start_offset', 0)))
+            if start != 'profile' and not inp.startExtent:
+                raise RuntimeError('Extrude start input failed')
             direction = (fusion.ExtentDirections.NegativeExtentDirection if spec['direction'] == '-'
                          else fusion.ExtentDirections.PositiveExtentDirection)
             extent = (fusion.ThroughAllExtentDefinition.create() if spec['extent'] == 'through_all'
@@ -592,7 +657,7 @@ def build(design, recipe, adsk, component=None):
             obj = features.add(inp)
         else:
             raise RuntimeError('Unsupported recipe feature')
-        if kind not in ('Sketch','Component','ComponentState','ActivateRoot','Parameter') and obj.healthState != fusion.FeatureHealthStates.HealthyFeatureHealthState:
+        if hasattr(obj, 'healthState') and obj.healthState != fusion.FeatureHealthStates.HealthyFeatureHealthState:
             raise RuntimeError('Feature is not healthy')
         if spec.get('name'):
             named[spec['name']] = obj
@@ -622,7 +687,7 @@ def translate(ops):
     allowed = {
         'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression'},
         'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper',
-                    'to_plane', 'symmetric_measure', 'distance_expression'},
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},
@@ -640,6 +705,7 @@ def translate(ops):
         raise NotScripted(message)
     def face(selector):
         if (not isinstance(selector, dict) or set(selector) != {'face'}
+                or not isinstance(selector['face'], dict)
                 or set(selector['face']) != {'contains', 'normal'}
                 or selector['face']['normal'] not in ('+X', '-X', '+Y', '-Y', '+Z', '-Z')):
             reject('Face selection requires an unscoped point and axial local normal')
@@ -724,7 +790,26 @@ def translate(ops):
                 result['width_expression'] = op['width_expression']
         elif kind == 'extrude':
             if op.get('profile', 'last') != 'last':
-                reject('Extrude explicit profile-region picking is not implemented')
+                picks = op['profile'] if isinstance(op['profile'], list) else [op['profile']]
+                if (not picks or any(not isinstance(p, dict) or set(p)-{'pick','sketch','region'}
+                        or not isinstance(p.get('pick'), list) or len(p['pick']) != 3 for p in picks)):
+                    reject('Extrude profile regions require world XYZ pick points')
+                if len({p.get('sketch') for p in picks}) != 1:
+                    reject('Extrude profile regions must belong to one sketch')
+                if picks[0].get('sketch') and picks[0]['sketch'] not in names:
+                    reject('Extrude profile sketch reference is unknown')
+            start = op.get('start', 'profile')
+            if start not in ('profile', 'offset', 'from_object'):
+                reject('Extrude start is not implemented')
+            if start == 'from_object':
+                selector = op.get('start_face')
+                if not isinstance(selector, dict) or set(selector)-{'face','component'}:
+                    reject('Extrude from-object start requires a face selector')
+                if 'component' in selector and (not isinstance(selector['component'],str) or not selector['component']):
+                    reject('Extrude start component requires a name')
+                face({'face':selector.get('face')})
+            elif 'start_face' in op or (start == 'profile' and 'start_offset' in op):
+                reject('Extrude start settings require offset or from_object')
             if op.get('direction', '+') not in ('+', '-', 'sym', 'two_sides'):
                 reject('Extrude direction is not implemented')
             if op.get('op', 'new') not in ('new', 'join', 'cut', 'intersect'):

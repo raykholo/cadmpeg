@@ -124,18 +124,136 @@ class Parameter:
         self.log.append(('dimension', value))
 
 
+class SketchPoint(NS):
+    def __init__(self, geometry, **kwargs):
+        super().__init__(geometry=geometry, isFixed=False, **kwargs)
+        self.drivers = set()
+
+
+class Dimension:
+    def __init__(self, sketch, args, driving):
+        self.sketch, self.args = sketch, args
+        self.parameter = Parameter(sketch.log)
+        self._driving = False
+        self.isDriving = driving
+
+    @property
+    def isDriving(self):
+        return self._driving
+
+    @isDriving.setter
+    def isDriving(self, value):
+        if value and not self._driving and len(self.args) == 4:
+            a, b, orientation, _ = self.args
+            axis = {1:'x', 2:'y', 0:'aligned'}[orientation]
+            # A fixed/coincident coordinate or an existing driver removes this
+            # degree of freedom. Reference dimensions do not remove another.
+            if ((a.isFixed and b.isFixed) or axis in b.drivers):
+                raise RuntimeError('VCS_SKETCH_OVER_CONSTRAINTS - Sketch geometry is over constrained')
+            b.drivers.add(axis)
+        self._driving = value
+
+
+class BoundaryCurve:
+    def __init__(self, points=None, circle=None):
+        self.points, self.circle = points, circle
+        self.evaluator = self
+
+    def getParameterExtents(self):
+        return True, 0, 1
+
+    def getStrokes(self, low, high, tolerance):
+        if not self.circle:
+            return True, self.points
+        c, r, start, sweep = self.circle
+        step = 2*math.acos(max(-1, 1-tolerance/r))
+        count = max(2, math.ceil(abs(sweep)/step))
+        return True, [Point(c.x+r*math.cos(start+sweep*i/count),
+                            c.y+r*math.sin(start+sweep*i/count),0) for i in range(count+1)]
+
+
+class Profile:
+    def __init__(self, sketch, label, loops):
+        self.sketch, self.name = sketch, label
+        self.profileLoops = Items([NS(profileCurves=Items([NS(geometry=c) for c in loop])) for loop in loops])
+
+
+def polygon(points):
+    return [BoundaryCurve([points[i-1],points[i]]) for i in range(len(points))]
+
+
+def sketch_profiles(sketch):
+    """Small independent region model: circle intersections and split rectangles.
+
+    Intentionally not a general CAD solver. Exposes clipped boundary curves,
+    never a contains/pick shortcut that could hide emitter selection mistakes.
+    """
+    circles = [e[1:] for e in sketch.entities if e[0]=='circle']
+    rectangles = [e[1:] for e in sketch.entities if e[0]=='rectangle']
+    result = Items()
+    full_circle = lambda c,r: [BoundaryCurve(circle=(c,r,0,2*math.pi))]
+    if len(circles)==2 and not rectangles:
+        (a,ra),(b,rb) = circles
+        d = a.distanceTo(b)
+        if abs(ra-rb)<d<ra+rb:
+            regions = {(True,False):[],(True,True):[],(False,True):[]}
+            for i,(c,r) in enumerate(circles):
+                other,ro = circles[1-i]
+                heading = math.atan2(other.y-c.y,other.x-c.x)
+                half = math.acos((r*r+d*d-ro*ro)/(2*r*d))
+                for start,sweep,overlap in ((heading-half,2*half,True),
+                                            (heading+half,2*math.pi-2*half,False)):
+                    curve = BoundaryCurve(circle=(c,r,start,sweep))
+                    inside = (True,overlap) if i==0 else (overlap,True)
+                    outside = (False,overlap) if i==0 else (overlap,False)
+                    regions[inside].append(curve)
+                    if outside in regions:
+                        regions[outside].append(curve)
+            return Items([Profile(sketch,str(key),[curves]) for key,curves in regions.items()])
+    for a,b in rectangles:
+        xmin,xmax = sorted((a.x,b.x)); ymin,ymax = sorted((a.y,b.y))
+        xs = {xmin,xmax}
+        for line in sketch.sketchCurves.sketchLines:
+            if getattr(line,'isConstruction',False):
+                continue
+            p,q = line.startSketchPoint.geometry,line.endSketchPoint.geometry
+            if abs(p.x-q.x)<1e-9 and min(p.y,q.y)<=ymin and max(p.y,q.y)>=ymax and xmin<p.x<xmax:
+                xs.add(p.x)
+        xs = sorted(xs)
+        for x1,x2 in zip(xs,xs[1:]):
+            ys = {ymin,ymax}
+            for line in sketch.sketchCurves.sketchLines:
+                if getattr(line,'isConstruction',False):
+                    continue
+                p,q = line.startSketchPoint.geometry,line.endSketchPoint.geometry
+                if abs(p.y-q.y)<1e-9 and min(p.x,q.x)<=x1 and max(p.x,q.x)>=x2 and ymin<p.y<ymax:
+                    ys.add(p.y)
+            ys = sorted(ys)
+            for y1,y2 in zip(ys,ys[1:]):
+                loops = [polygon([Point(x1,y1,0),Point(x2,y1,0),Point(x2,y2,0),Point(x1,y2,0)])]
+                for c,r in circles:
+                    if x1<c.x-r and c.x+r<x2 and y1<c.y-r and c.y+r<y2:
+                        loops.append(full_circle(c,r))
+                result.append(Profile(sketch,'cell%d'%len(result),loops))
+    for c,r in circles:
+        result.append(Profile(sketch,'circle%d'%len(result),[full_circle(c,r)]))
+    if not result and sketch.sketchCurves.sketchLines:
+        result.append(Profile(sketch,'line_profile',[]))
+    return result
+
+
 class Sketch:
     def __init__(self, log, plane):
         self.log, self.plane = log, plane
         self.name = 'Sketch'
         self.isFullyConstrained = True
-        self.originPoint = NS(geometry=Point(0, 0, 0))
-        self.profiles = Items([NS(name='profile', sketch=self)])
+        self.originPoint = SketchPoint(Point(0, 0, 0))
+        self.originPoint.isFixed = True
         self.entities = []
         self.sketchPoints = Items()
         def point_add(p):
             log.append(('point', p.x, p.y, p.z))
-            point = NS(geometry=p, sketch=self)
+            point = SketchPoint(p, sketch=self)
             point.createForAssemblyContext = lambda occurrence: point
             self.sketchPoints.append(point)
             return point
@@ -154,6 +272,10 @@ class Sketch:
             ('addHorizontal', 'addVertical', 'addVerticalPoints', 'addHorizontalPoints', 'addCoincident', 'addFixed')})
         self.sketchDimensions = NS(addDistanceDimension=self.dimension, addDiameterDimension=self.dimension)
 
+    @property
+    def profiles(self):
+        return sketch_profiles(self)
+
     def modelToSketchSpace(self, p):
         if self.plane == 'XZ':
             return Point(p.x, p.z, -p.y)
@@ -171,14 +293,14 @@ class Sketch:
 
     def line(self, a, b):
         self.log.append(('line', (a.x,a.y,a.z), (b.x,b.y,b.z)))
-        line = NS(startSketchPoint=NS(geometry=a), endSketchPoint=NS(geometry=b))
+        line = NS(startSketchPoint=SketchPoint(a), endSketchPoint=SketchPoint(b))
         self.sketchCurves.sketchLines.append(line)
         return line
 
     def circle(self, center, radius):
         self.log.append(('circle', center.x,center.y, radius))
         self.entities.append(('circle',center,radius))
-        return NS(centerSketchPoint=NS(geometry=center))
+        return NS(centerSketchPoint=SketchPoint(center))
 
     def arc(self, a, through, b):
         self.log.append(('arc', a,through,b))
@@ -188,19 +310,31 @@ class Sketch:
         self.log.append(('rectangle', (a.x, a.y, a.z), (b.x, b.y, b.z)))
         self.entities.append(('rectangle',a,b))
         points = [a, Point(b.x, a.y, 0), b, Point(a.x, b.y, 0)]
-        return Items([NS(startSketchPoint=NS(geometry=points[i]),
-                         endSketchPoint=NS(geometry=points[(i+1) % 4])) for i in range(4)])
+        points = [SketchPoint(p) for p in points]
+        return Items([NS(startSketchPoint=points[i], endSketchPoint=points[(i+1) % 4]) for i in range(4)])
 
     def constraint(self, name):
         def call(*args):
             self.log.append((name,))
+            if name == 'addFixed':
+                args[0].isFixed = True
+                for endpoint in ('startSketchPoint','endSketchPoint','centerSketchPoint'):
+                    if hasattr(args[0],endpoint):
+                        getattr(args[0],endpoint).isFixed = True
+            elif name == 'addCoincident':
+                args[0].isFixed = args[1].isFixed
+                args[0].drivers.update(args[1].drivers)
+            elif name in ('addHorizontalPoints','addVerticalPoints'):
+                args[1].drivers.add('y' if name=='addHorizontalPoints' else 'x')
             return True
         return call
 
     def dimension(self, *args):
+        driving = args[4] if len(args)==5 else True
+        args = args[:4] if len(args)==5 else args
         if len(args) == 4:  # addDistanceDimension; diameter dimensions have no orientation
             validate_enum('DimensionOrientations', args[2])
-        return NS(parameter=Parameter(self.log))
+        return Dimension(self,args,driving)
 
 
 class Recorded(EnumProperties):
@@ -219,7 +353,7 @@ class Input:
     def __setattr__(self, name, value):
         if name in {'tipAngle','directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle',
                     'isSymmetric','insideThickness','isModeled','isFullLength','isRightHanded',
-                    'threadLength','threadOffset','offset','angle','offsetZ'}:
+                    'threadLength','threadOffset','offset','angle','offsetZ','startExtent'}:
             self.log.append(('input_property',name,value))
         object.__setattr__(self,name,value)
 
@@ -369,7 +503,9 @@ class FeatureCollection:
     def add(self, inp):
         self.log.append(('feature', self.kind))
         if self.kind == 'extrude':
-            profile = inp.args[0]
+            profiles = inp.args[0] if isinstance(inp.args[0],Items) else [inp.args[0]]
+            self.log.append(('extrude_profiles',tuple(p.name for p in profiles)))
+            profile = profiles[0]
             sketch = profile.sketch
             if sketch.entities and sketch.plane != 'XZ':
                 entity = sketch.entities[0]
@@ -377,11 +513,13 @@ class FeatureCollection:
                     a,b = [sketch.sketchToModelSpace(p) for p in entity[1:]]
                     height = number(inp.extent) if isinstance(inp.extent, str) and inp.extent[0].isdigit() else 1
                     height *= -1 if inp.direction == ENUMS['ExtentDirections']['NegativeExtentDirection'] else 1
-                    body = Body((min(a.x,b.x),min(a.y,b.y),a.z),
-                                (max(a.x,b.x),max(a.y,b.y),a.z+height))
+                    z = self.start_z(inp,a.z)
+                    body = Body((min(a.x,b.x),min(a.y,b.y),min(z,z+height)),
+                                (max(a.x,b.x),max(a.y,b.y),max(z,z+height)))
                 else:
                     _, c, r = entity
                     c = sketch.sketchToModelSpace(c)
+                    c.z = self.start_z(inp,c.z)
                     height = number(inp.extent) if isinstance(inp.extent,str) and inp.extent != 'all' else 1
                     body = Body((c.x-r,c.y-r,c.z),(c.x+r,c.y+r,c.z+height))
                     body.faces = Items([f for f in body.faces if f.axis == 2])
@@ -402,8 +540,20 @@ class FeatureCollection:
         if self.kind in ('rectangularPattern','circularPattern','shell'):
             fields = ('directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle','isSymmetric','insideThickness')
             self.log.append((self.kind+'_options',)+tuple((f,getattr(inp,f)) for f in fields if hasattr(inp,f)))
-        return NS(name=self.kind, healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'],jointMotion=Recorded(self.log,'motion',
-                  rotationLimits=Recorded(self.log,'rotation_limit'),slideLimits=Recorded(self.log,'slide_limit')))
+        obj = NS(name=self.kind,jointMotion=Recorded(self.log,'motion',
+                 rotationLimits=Recorded(self.log,'rotation_limit'),slideLimits=Recorded(self.log,'slide_limit')))
+        if self.kind != 'jointOrigin':
+            obj.healthState = ENUMS['FeatureHealthStates']['HealthyFeatureHealthState']
+        return obj
+
+    @staticmethod
+    def start_z(inp, default):
+        start = getattr(inp,'startExtent',None)
+        if start is None:
+            return default
+        if start.kind == 'offset':
+            return default+number(start.offset)
+        return start.entity.z + start.entity.sign*number(start.offset)
 
 
 def number(value):
@@ -411,6 +561,8 @@ def number(value):
 
 
 class PlanarFace:
+    def createForAssemblyContext(self, occurrence):
+        return self  # mock occurrences have identity transforms
     def __init__(self, low, high, axis, sign):
         self.low, self.high, self.axis, self.sign = low, high, axis, sign
         normal = [0,0,0]; normal[axis] = sign
@@ -584,6 +736,8 @@ def make_api():
     fusion = NS(Design=NS(cast=lambda d: d),
                 JointGeometry=NS(createByPoint=lambda p:p),
                 DistanceExtentDefinition=NS(create=lambda v: v),
+                OffsetStartDefinition=NS(create=lambda v:NS(kind='offset',offset=v)),
+                FromEntityStartDefinition=NS(create=lambda e,v:NS(kind='entity',entity=e,offset=v)),
                 ThroughAllExtentDefinition=NS(create=lambda:'all'),
                 ToEntityExtentDefinition=NS(create=lambda plane,match:('to',plane,match)))
     for group in ENUMS:
