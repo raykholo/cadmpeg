@@ -8,6 +8,8 @@ use crate::html::{ago, date, esc, esc_lines, page, page_with, strip_tags};
 use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
+mod builder;
+pub use builder::{refile_pairs, RefileArgs};
 mod bulk;
 mod remeasure;
 pub use remeasure::remeasure;
@@ -685,6 +687,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .merge(crate::intercom::routes())
         .merge(crate::pairs::routes())
         .merge(bulk::routes())
+        .merge(builder::routes())
         .merge(crate::progress::routes())
         .merge(crate::reports::routes())
         .layer(DefaultBodyLimit::max(MAX_CAD_BYTES + 1024 * 1024))
@@ -4789,6 +4792,7 @@ async fn save_step_file(
             extras: &extras,
             note,
             booklet: &content.booklet.version,
+            app_version: None,
         },
         notice,
     )
@@ -4825,8 +4829,24 @@ pub async fn import_folder(
     keep_note: Option<&str>,
     flow: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let content = st.content();
-    // Which of their flows the files belong to: the one named, else each app once.
+    let apps = import_apps(v, flow)?;
+    let files = folder_files(dir)?;
+    let plan = ImportPlan {
+        booklet,
+        keep_note,
+        apps,
+        ..ImportPlan::default()
+    };
+    Ok(import_files(st, v, &files, &plan)
+        .await?
+        .iter()
+        .map(Imported::line)
+        .collect())
+}
+
+/// Which of a volunteer's flows a folder of files belongs to: the one named, else each app once
+/// (refusing when two apps share an extension and the files could be either).
+pub(crate) fn import_apps(v: &Volunteer, flow: Option<&str>) -> Result<Vec<App>, String> {
     let mut apps = steps::parse_apps(&v.apps);
     if let Some(f) = flow {
         apps.retain(|a| a.key() == f);
@@ -4862,7 +4882,14 @@ pub async fn import_folder(
             "Solid Edge and Creo both use .asm; choose the files' app and year or release with --flow".into(),
         );
     }
-    let mut files: HashMap<String, std::path::PathBuf> = HashMap::new();
+    Ok(apps)
+}
+
+/// The regular files directly in a folder, by lower-case name.
+pub(crate) fn folder_files(
+    dir: &std::path::Path,
+) -> Result<HashMap<String, std::path::PathBuf>, String> {
+    let mut files = HashMap::new();
     for e in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let path = e.map_err(|e| e.to_string())?.path();
         if let Some(n) = path.file_name().and_then(|n| n.to_str()) {
@@ -4871,10 +4898,90 @@ pub async fn import_folder(
             }
         }
     }
+    Ok(files)
+}
+
+/// How a set of recipe files is recorded: by `import` (a folder sent outside the portal) and by
+/// Fixture Builder output (the bot API and `refile-as-fixtures`), through the same steps.
+#[derive(Default)]
+pub(crate) struct ImportPlan<'a> {
+    /// The booklet version the files were made with.
+    pub booklet: &'a str,
+    /// Keep files that don't match, with this note.
+    pub keep_note: Option<&'a str>,
+    /// The flows the files belong to.
+    pub apps: Vec<App>,
+    /// Record only these file ids (lower case, "p04a"); the others are left out with
+    /// `left_out_why`. None records every recipe file found.
+    pub only: Option<&'a HashSet<String>>,
+    pub left_out_why: &'a str,
+    /// Keep a STEP export with the same name beside each design (builder output saves one).
+    pub step_beside: bool,
+    /// A note on every upload recorded.
+    pub note: Option<&'a str>,
+    /// The app version the files were made with, instead of the one on their card.
+    pub app_version: Option<&'a str>,
+}
+
+/// What happened to one file of an import.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Imported {
+    Recorded {
+        key: String,
+        upload: i64,
+        verdict: String,
+        kept: bool,
+    },
+    /// The same bytes were already recorded for this step.
+    Already {
+        key: String,
+        upload: i64,
+    },
+    Skipped {
+        key: String,
+        why: String,
+    },
+    /// A file that is no recipe file of these flows, or an older copy of one.
+    LeftOut {
+        name: String,
+        older: bool,
+    },
+}
+
+impl Imported {
+    pub fn line(&self) -> String {
+        match self {
+            Imported::Recorded {
+                key, verdict, kept, ..
+            } => format!(
+                "{key}: {verdict}{}",
+                if *kept { " (kept with the note)" } else { "" }
+            ),
+            Imported::Already { key, .. } => format!("{key}: already in"),
+            Imported::Skipped { key, why } => format!("{key}: {why}"),
+            Imported::LeftOut { name, older: false } => {
+                format!("not a file in their apps' list, left out: {name}")
+            }
+            Imported::LeftOut { name, older: true } => {
+                format!("an older copy (a newer -vN is in the folder), left out: {name}")
+            }
+        }
+    }
+}
+
+/// Records recipe files (lower-case name to path) for a volunteer in booklet order, so a twin's
+/// base is in before the twin. Files already recorded byte for byte are left alone.
+pub(crate) async fn import_files(
+    st: &AppState,
+    v: &Volunteer,
+    files: &HashMap<String, std::path::PathBuf>,
+    plan: &ImportPlan<'_>,
+) -> Result<Vec<Imported>, String> {
+    let content = st.content();
     let by_step = import_names(files.keys());
     let mut out = Vec::new();
     let mut used = std::collections::HashSet::new();
-    for s in steps::steps_for(&content.booklet, &apps) {
+    for s in steps::steps_for(&content.booklet, &plan.apps) {
         let Some((name, path)) = s.extensions().iter().find_map(|e| {
             let n = format!("{}.{e}", s.file_id()).to_ascii_lowercase();
             let name = by_step.get(&n)?;
@@ -4886,6 +4993,20 @@ pub async fn import_folder(
             .rsplit_once('.')
             .map_or(name.as_str(), |x| x.0)
             .to_string();
+        if plan
+            .only
+            .is_some_and(|only| !only.contains(&s.file_id().to_ascii_lowercase()))
+        {
+            used.insert(name);
+            for e in ["step", "stp"] {
+                used.insert(format!("{stem}.{e}"));
+            }
+            out.push(Imported::Skipped {
+                key: s.key(),
+                why: plan.left_out_why.to_string(),
+            });
+            continue;
+        }
         let mut extras = Vec::new();
         let mut missing = false;
         for (field, exts, _) in s.companions() {
@@ -4903,26 +5024,44 @@ pub async fn import_folder(
             }
         }
         if missing {
-            out.push(format!(
-                "{}: its exports aren't all beside it, skipped",
-                s.key()
-            ));
+            out.push(Imported::Skipped {
+                key: s.key(),
+                why: "its exports aren't all beside it, skipped".into(),
+            });
             continue;
+        }
+        if plan.step_beside {
+            if let Some((e, pp)) = ["step", "stp"]
+                .iter()
+                .find_map(|e| files.get(&format!("{stem}.{e}")).map(|pp| (*e, pp)))
+            {
+                used.insert(format!("{stem}.{e}"));
+                extras.push((
+                    "step".to_string(),
+                    std::fs::read(pp).map_err(|e| format!("{}: {e}", pp.display()))?,
+                ));
+            }
         }
         used.insert(name);
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         if bytes.len() > MAX_CAD_BYTES {
-            out.push(format!("{}: too large, skipped", s.key()));
+            out.push(Imported::Skipped {
+                key: s.key(),
+                why: "too large, skipped".into(),
+            });
             continue;
         }
         let sha = hex(&Sha256::digest(&bytes));
         {
             let c = st.conn().map_err(|e| e.1)?;
-            if db::uploads_for(&c, v.id)?
+            if let Some(u) = db::uploads_for(&c, v.id)?
                 .iter()
-                .any(|u| u.step == s.key() && u.sha256 == sha)
+                .find(|u| u.step == s.key() && u.sha256 == sha)
             {
-                out.push(format!("{}: already in", s.key()));
+                out.push(Imported::Already {
+                    key: s.key(),
+                    upload: u.id,
+                });
                 continue;
             }
         }
@@ -4940,8 +5079,9 @@ pub async fn import_folder(
                 orig: &orig,
                 bytes: &bytes,
                 extras: &extras,
-                note: None,
-                booklet,
+                note: plan.note,
+                booklet: plan.booklet,
+                app_version: plan.app_version,
             },
         )
         .await
@@ -4955,26 +5095,28 @@ pub async fn import_folder(
         }
         let c = st.conn().map_err(|e| e.1)?;
         let verdict = db::upload(&c, id)?.map(|u| u.verdict).unwrap_or_default();
-        let kept = match keep_note {
+        let kept = match plan.keep_note {
             Some(n) if verdict == "mismatch" => {
                 db::keep_upload(&c, v.id, id, n)?;
-                " (kept with the note)"
+                true
             }
-            _ => "",
+            _ => false,
         };
-        out.push(format!("{}: {verdict}{kept}", s.key()));
+        out.push(Imported::Recorded {
+            key: s.key(),
+            upload: id,
+            verdict,
+            kept,
+        });
     }
     let mut unused: Vec<&String> = files.keys().filter(|n| !used.contains(*n)).collect();
     unused.sort();
     let newer: std::collections::HashSet<&String> = by_step.values().collect();
     for n in unused {
-        if newer.contains(n) {
-            out.push(format!("not a file in their apps' list, left out: {n}"));
-        } else {
-            out.push(format!(
-                "an older copy (a newer -vN is in the folder), left out: {n}"
-            ));
-        }
+        out.push(Imported::LeftOut {
+            name: n.clone(),
+            older: !newer.contains(n),
+        });
     }
     Ok(out)
 }
@@ -5013,6 +5155,9 @@ pub struct Incoming<'a> {
     pub note: Option<&'a str>,
     /// The booklet version it was made with.
     pub booklet: &'a str,
+    /// The app version it was made with, when known better than the volunteer's card (a
+    /// Fixture Builder run reports its own).
+    pub app_version: Option<&'a str>,
 }
 
 /// Stores a file, runs the automatic check, and records the upload. Returns its id.
@@ -5219,6 +5364,7 @@ fn record_upload(
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_else(|| "unchecked".into());
     let outcome_json = serde_json::to_string(outcome).map_err(|e| format!("outcome: {e}"))?;
+    let versions = card_versions(v);
     let id = db::insert_upload(
         &*st.conn()?,
         &db::NewUpload {
@@ -5232,7 +5378,9 @@ fn record_upload(
             outcome: &outcome_json,
             note: up.note,
             booklet: up.booklet,
-            app_version: card_versions(v).get(&s.app.key()).map(String::as_str),
+            app_version: up
+                .app_version
+                .or_else(|| versions.get(&s.app.key()).map(String::as_str)),
             rev,
         },
     )?;
@@ -13386,6 +13534,7 @@ mod tests {
             "discord_username",
             "discord_display_name",
             "is_test",
+            "refiled",
             "portal_login",
             "github_username",
             "created_at",
@@ -16471,6 +16620,528 @@ esac
         }
         assert!(!st.data_dir.join("work").exists());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    const BUILDER_LOG: &str = "2026-11-21 10:07:16 builder=2026.11.21.2 recipe=setup step=Fixture Builder 2026.11.21.2 Erl=0 Err.Number=0 Err.Description=SolidWorks revision 34.4.0\n2026-11-21 10:07:23 builder=2026.11.21.2 recipe=P02a step=P02a: CreateCornerRectangle Erl=196 Err.Number=5 Err.Description=Rectangle creation failed\n";
+
+    fn builder_results(rows: &[(&str, &str)]) -> String {
+        serde_json::Value::Array(
+            rows.iter()
+                .map(|(id, status)| {
+                    serde_json::json!({
+                        "id": id, "status": status,
+                        "error": if *status == "failed" { format!("{id}: Rectangle creation failed") } else { String::new() },
+                        "files": if *status == "ok" { vec![format!("{id}.sldprt"), format!("{id}.step")] } else { vec![] },
+                        "app": "SolidWorks", "version": "2026", "build": "4-0",
+                        "mitigations": {"addtodb-always": {"count": 1}}, "seconds": 1.5,
+                    })
+                })
+                .collect(),
+        )
+        .to_string()
+    }
+
+    async fn builder_post(
+        st: &Arc<AppState>,
+        token: Option<&str>,
+        files: &[(&str, &str, &str)],
+        fields: &[(&str, &str)],
+    ) -> Response {
+        pair_call(
+            st,
+            "POST",
+            "/api/bot/builder-output",
+            token,
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(pair_body(files, fields)),
+        )
+        .await
+    }
+
+    fn count(st: &AppState, sql: &str) -> i64 {
+        st.conn().unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
+    }
+
+    #[tokio::test]
+    async fn builder_output_needs_the_bot_token_and_records_built_recipes_as_fixture_uploads() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "f15-helper", Some("f15_helper"), "inventor-2025");
+        let results = builder_results(&[
+            ("P01a", "ok"),
+            ("P01b", "ok"),
+            ("P02a", "failed"),
+            ("P03a", "not_scripted"),
+        ]);
+        let files = [
+            ("results", "results.json", results.as_str()),
+            ("log", "FixtureBuilder.log", BUILDER_LOG),
+            ("file", "P01a.SLDPRT", "sw part a"),
+            ("file", "P01a.step", "ISO-10303-21; a"),
+            // A zip's folder is dropped: only the base name counts.
+            ("file", "SolidWorks-2026-4-0/P01b.SLDPRT", "sw part b"),
+            ("file", "P01b.step", "ISO-10303-21; b"),
+        ];
+        let fields = [
+            ("discord_user_id", "123456789012345678"),
+            ("discord_username", "f15_helper"),
+            ("source", "https://discord.com/channels/1/2/3"),
+        ];
+        for token in [None, Some("wrong")] {
+            let r = builder_post(&st, token, &files, &fields).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        }
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 0);
+        let r = builder_post(&st, Some("bot-secret"), &files, &fields).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["handle"], "f15-helper");
+        assert_eq!(j["flow"], "solidworks-2026");
+        assert_eq!(j["program"], "SolidWorks 2026");
+        assert_eq!(j["builder"], "2026.11.21.2");
+        assert_eq!(j["app_version"], "34.4.0");
+        assert_eq!(j["consent"], "private");
+        assert_eq!(j["built"], 2);
+        assert_eq!(j["failed"], 1);
+        assert_eq!(j["not_scripted"], 1);
+        let recorded: Vec<&str> = j["recorded"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["recipe"].as_str().unwrap())
+            .collect();
+        assert_eq!(recorded, ["P01a", "P01b"]);
+        // The flow joins their list; each built recipe is a private upload with its STEP beside
+        // it, the builder and app versions kept with it.
+        let c = st.conn().unwrap();
+        let v = db::volunteer_by_id(&c, v.id).unwrap().unwrap();
+        assert_eq!(v.apps, "inventor-2025,solidworks-2026");
+        assert_eq!(v.discord_user_id.as_deref(), Some("123456789012345678"));
+        let uploads = db::uploads_for(&c, v.id).unwrap();
+        assert_eq!(
+            uploads.iter().map(|u| u.step.as_str()).collect::<Vec<_>>(),
+            ["solidworks-2026:P01a", "solidworks-2026:P01b"]
+        );
+        for u in &uploads {
+            assert_eq!(u.consent, "private");
+            assert_eq!(u.app_version.as_deref(), Some("34.4.0"));
+            assert_eq!(
+                u.note.as_deref(),
+                Some("Fixture Builder 2026.11.21.2, SolidWorks 2026 version 34.4.0")
+            );
+            assert!(st
+                .data_dir
+                .join(&u.stored_path)
+                .with_extension("step")
+                .is_file());
+        }
+        // Every results row is kept, built or not, with the upload a built one became.
+        let rows: Vec<(String, String, String, Option<i64>)> = c
+            .prepare("SELECT recipe,status,error,upload_id FROM builder_results ORDER BY recipe")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].3, Some(uploads[0].id));
+        assert_eq!(rows[2].1, "failed");
+        assert!(rows[2].2.contains("Rectangle creation failed"));
+        assert_eq!(rows[3].3, None);
+        let (dir, via, origin): (String, String, String) = c
+            .query_row("SELECT dir,via,origin FROM builder_batches", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(
+            (via.as_str(), origin.as_str()),
+            ("bot", "https://discord.com/channels/1/2/3")
+        );
+        for f in [
+            "results.json",
+            "FixtureBuilder.log",
+            "P01a.SLDPRT",
+            "P01b.step",
+        ] {
+            assert!(st.data_dir.join(&dir).join(f).is_file(), "{f}");
+        }
+        drop(c);
+        // No pair: nothing for the owner queue, the checkers, or the submission counts.
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM pairs"), 0);
+        // The same run again records nothing new and points at its batch.
+        let r = builder_post(&st, Some("bot-secret"), &files, &fields).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let again = pair_json(r).await;
+        assert_eq!(again["batch"], j["batch"]);
+        assert_eq!(again["already"], serde_json::json!(["P01a", "P01b"]));
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 1);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 2);
+        assert!(std::fs::read_dir(st.data_dir.join("builder"))
+            .unwrap()
+            .all(|e| !e
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with("incoming-")));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn builder_output_shares_the_import_path_and_keeps_consent() {
+        let st = pair_state();
+        // A file `import` already recorded is the same upload to the builder intake.
+        let v = bot_volunteer(&st, "imported", Some("imported_helper"), "solidworks-2026");
+        let folder = st.data_dir.join("folder");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("P01a.SLDPRT"), "sw part a").unwrap();
+        let booklet = st.content().booklet.version.clone();
+        let lines = import_folder(&st, &v, &folder, &booklet, None, Some("solidworks-2026"))
+            .await
+            .unwrap();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].starts_with("solidworks-2026:P01a: "), "{lines:?}");
+        db::match_discord(&st.conn().unwrap(), "imported_helper", "223456789012345678").unwrap();
+        let results = builder_results(&[("P01a", "ok"), ("P01b", "ok")]);
+        let files = [
+            ("results", "results.json", results.as_str()),
+            ("file", "P01a.SLDPRT", "sw part a"),
+            ("file", "P01b.SLDPRT", "sw part b"),
+            ("file", "notes.txt", "not a recipe file"),
+        ];
+        let r = builder_post(
+            &st,
+            Some("bot-secret"),
+            &files,
+            &[
+                ("discord_user_id", "223456789012345678"),
+                ("consent", "cc0"),
+            ],
+        )
+        .await;
+        assert_eq!(
+            r.status(),
+            StatusCode::BAD_REQUEST,
+            "cc0 needs where and when"
+        );
+        let r = builder_post(
+            &st,
+            Some("bot-secret"),
+            &files,
+            &[
+                ("discord_user_id", "223456789012345678"),
+                ("consent", "cc0"),
+                ("consent_note", "Discord DM 2026-11-21: chose public CC0"),
+            ],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["handle"], "imported");
+        assert_eq!(j["already"], serde_json::json!(["P01a"]));
+        assert_eq!(j["recorded"][0]["recipe"], "P01b");
+        assert_eq!(j["skipped"][0]["name"], "notes.txt");
+        let uploads = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+        assert_eq!(uploads.len(), 2);
+        // The imported file keeps its own terms; the new one takes the run's.
+        assert_eq!(uploads[0].consent, "private");
+        assert_eq!(uploads[1].consent, "cc0");
+        assert_eq!(
+            uploads[1].consent_note.as_deref(),
+            Some("Discord DM 2026-11-21: chose public CC0")
+        );
+        // Someone the portal doesn't know yet gets a volunteer of their own.
+        let r = builder_post(
+            &st,
+            Some("bot-secret"),
+            &[
+                ("results", "results.json", results.as_str()),
+                ("file", "P01a.SLDPRT", "x"),
+            ],
+            &[
+                ("discord_user_id", "323456789012345678"),
+                ("discord_username", "New.Builder"),
+            ],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["handle"], "new-builder");
+        let c = st.conn().unwrap();
+        let nv = db::volunteer_by_handle(&c, "new-builder").unwrap().unwrap();
+        assert_eq!(nv.discord_user_id.as_deref(), Some("323456789012345678"));
+        assert_eq!(nv.apps, "solidworks-2026");
+        drop(c);
+        // Results that aren't a builder's, or a run of two apps, are refused before anything is kept.
+        for bad_results in [
+            r#"[{"id":"hello","status":"ok","app":"SolidWorks","version":"2026"}]"#.to_string(),
+            r#"[{"id":"P01a","status":"maybe","app":"SolidWorks","version":"2026"}]"#.to_string(),
+            r#"[{"id":"P01a","status":"ok","app":"SolidWorks","version":"2026"},{"id":"P01b","status":"ok","app":"Inventor","version":"2026"}]"#.to_string(),
+            "[]".to_string(),
+            "not json".to_string(),
+        ] {
+            let r = builder_post(
+                &st,
+                Some("bot-secret"),
+                &[("results", "results.json", bad_results.as_str()), ("file", "P05a.SLDPRT", "y")],
+                &[("discord_user_id", "223456789012345678")],
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{bad_results}");
+        }
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 3);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM pairs"), 0);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn builder_runs_name_their_flow_builder_and_app_version() {
+        use super::builder::read_run;
+        let sw = builder_results(&[("P01a", "ok"), ("P02a", "failed")]);
+        let run = read_run(sw.as_bytes(), Some(BUILDER_LOG), None, None, None).unwrap();
+        assert_eq!(run.app.key(), "solidworks-2026");
+        assert_eq!(
+            (run.builder.as_str(), run.app_version.as_str()),
+            ("2026.11.21.2", "34.4.0")
+        );
+        assert_eq!((run.count("ok"), run.count("failed")), (1, 1));
+        // A first-round log without those lines: the year and build stand in, and the operator's
+        // values win.
+        let run = read_run(
+            sw.as_bytes(),
+            Some("recipe=P02a failed\n"),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            (run.builder.as_str(), run.app_version.as_str()),
+            ("unknown", "2026 build 4-0")
+        );
+        let run = read_run(
+            sw.as_bytes(),
+            None,
+            Some("solidworks-2025"),
+            Some("2026.11.21.1"),
+            Some("34.4.0"),
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                run.app.key().as_str(),
+                run.builder.as_str(),
+                run.app_version.as_str()
+            ),
+            ("solidworks-2025", "2026.11.21.1", "34.4.0")
+        );
+        for (app, version, flow) in [
+            ("Solid Edge", "2026", "solidedge-2026"),
+            ("Inventor", "2027", "inventor-2027"),
+            ("Fusion", "", "fusion"),
+        ] {
+            let rows = format!(
+                r#"[{{"id":"P01a","status":"ok","app":"{app}","version":"{version}","builder":"9.9"}}]"#
+            );
+            let run = read_run(rows.as_bytes(), None, None, None, None).unwrap();
+            assert_eq!(run.app.key(), flow);
+            assert_eq!(run.builder, "9.9");
+        }
+        assert!(read_run(
+            br#"[{"id":"P01a","status":"ok","app":"SolidWorks","version":"1999"}]"#,
+            None,
+            None,
+            None,
+            None
+        )
+        .is_err());
+        assert!(read_run(sw.as_bytes(), None, None, Some("bad\nline"), None).is_err());
+        // Names from Windows zips use backslashes; only the base name is kept.
+        assert_eq!(
+            super::builder::base_name("SolidWorks-2026-4-0\\P04a.SLDPRT").as_deref(),
+            Some("P04a.SLDPRT")
+        );
+        assert_eq!(
+            super::builder::base_name("run/P04a.step").as_deref(),
+            Some("P04a.step")
+        );
+        assert_eq!(super::builder::base_name("run/.hidden"), None);
+    }
+
+    #[tokio::test]
+    async fn refile_moves_builder_pairs_into_fixtures_and_out_of_every_submission_count() {
+        let st = pair_state();
+        let discord = [
+            ("discord_user_id", "423456789012345678"),
+            ("discord_username", "f15sim_like"),
+        ];
+        let mut ids = Vec::new();
+        for (name, consent) in [
+            ("P01a.SLDPRT", "private"),
+            ("P01b.SLDPRT", "cc0"),
+            ("Bracket.SLDPRT", "private"),
+        ] {
+            let stem = name.split('.').next().unwrap();
+            let r = pair_upload(
+                &st,
+                &[
+                    (
+                        "native",
+                        name,
+                        &format!(r#"{{"format":"sldprt","version":"2026","n":"{stem}"}}"#),
+                    ),
+                    (
+                        "step",
+                        &format!("{stem}.step"),
+                        &format!(r#"{{"format":"step","n":"{stem}"}}"#),
+                    ),
+                ],
+                &[discord[0], discord[1], ("consent", consent)],
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            ids.push(pair_json(r).await["id"].as_i64().unwrap());
+        }
+        let c = st.conn().unwrap();
+        assert_eq!(db::leaderboard_designs(&c).unwrap().len(), 3);
+        assert_eq!(db::progress_pairs(&c).unwrap().len(), 3);
+        drop(c);
+        let checker = |st: Arc<AppState>| async move {
+            pair_json(bot_call(&st, "/api/check/pairs", Some("check-secret"), None).await).await
+                ["pairs"]
+                .as_array()
+                .unwrap()
+                .len()
+        };
+        assert_eq!(checker(st.clone()).await, 3);
+        let results_dir = st.data_dir.join("run");
+        std::fs::create_dir(&results_dir).unwrap();
+        let results = builder_results(&[("P01a", "ok"), ("P01b", "ok"), ("P02a", "failed")]);
+        std::fs::write(results_dir.join("results.json"), &results).unwrap();
+        std::fs::write(
+            results_dir.join("FixtureBuilder.log"),
+            "recipe=P02a failed\n",
+        )
+        .unwrap();
+        let results_path = results_dir.join("results.json");
+        let log_path = results_dir.join("FixtureBuilder.log");
+        let args = RefileArgs {
+            flow: Some("solidworks-2026"),
+            builder: Some("2026.11.21.1"),
+            app_version: Some("34.4.0"),
+            results: Some(&results_path),
+            log: Some(&log_path),
+            booklet: None,
+            dry_run: true,
+        };
+        let dry = refile_pairs(&st, &ids, &args).await.unwrap().join("\n");
+        assert!(
+            dry.contains(&format!(
+                "pair #{} (P01b.SLDPRT, cc0, with STEP): would be refiled",
+                ids[1]
+            )),
+            "{dry}"
+        );
+        assert!(dry.contains("would stay a submission"), "{dry}");
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 0);
+        assert_eq!(
+            count(&st, "SELECT COUNT(*) FROM pairs WHERE refiled IS NOT NULL"),
+            0
+        );
+        let args = RefileArgs {
+            dry_run: false,
+            ..args
+        };
+        let lines = refile_pairs(&st, &ids, &args).await.unwrap();
+        let text = lines.join("\n");
+        assert!(
+            text.contains(&format!(
+                "pair #{} (P01a.SLDPRT): refiled as solidworks-2026:P01a",
+                ids[0]
+            )),
+            "{text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "pair #{} (Bracket.SLDPRT): not a built recipe file",
+                ids[2]
+            )),
+            "{text}"
+        );
+        let c = st.conn().unwrap();
+        let refiled: Vec<Option<String>> = ids
+            .iter()
+            .map(|id| {
+                c.query_row("SELECT refiled FROM pairs WHERE id=?1", [id], |r| r.get(0))
+                    .unwrap()
+            })
+            .collect();
+        assert!(refiled[0]
+            .as_deref()
+            .unwrap()
+            .starts_with("fixture batch 1: solidworks-2026:P01a upload "));
+        assert!(refiled[1].is_some());
+        assert_eq!(refiled[2], None);
+        // Only the real submission still counts: leaderboard, progress, checkers, owner queue.
+        assert_eq!(db::leaderboard_designs(&c).unwrap().len(), 1);
+        assert_eq!(db::progress_pairs(&c).unwrap().len(), 1);
+        let v = builder::volunteer_for_discord(&c, "423456789012345678", None).unwrap();
+        assert_eq!(v.apps, "solidworks-2026");
+        let uploads = db::uploads_for(&c, v.id).unwrap();
+        assert_eq!(uploads.len(), 2);
+        // Each keeps the consent its pair was sent with, and its STEP.
+        assert_eq!(
+            (uploads[0].consent.as_str(), uploads[1].consent.as_str()),
+            ("private", "cc0")
+        );
+        assert!(uploads[1]
+            .consent_note
+            .as_deref()
+            .unwrap()
+            .contains(&format!("pair #{}", ids[1])));
+        assert_eq!(uploads[0].app_version.as_deref(), Some("34.4.0"));
+        assert!(st
+            .data_dir
+            .join(&uploads[0].stored_path)
+            .with_extension("step")
+            .is_file());
+        let (via, builder_version, origin): (String, String, String) = c
+            .query_row("SELECT via,builder,origin FROM builder_batches", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(
+            (via.as_str(), builder_version.as_str()),
+            ("refile", "2026.11.21.1")
+        );
+        assert_eq!(origin, format!("pairs {},{},{}", ids[0], ids[1], ids[2]));
+        let logged: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM events WHERE volunteer_id=?1 AND kind='refiled'",
+                [v.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(logged, 1);
+        drop(c);
+        assert_eq!(checker(st.clone()).await, 1);
+        let listed = pair_json(
+            bot_call(
+                &st,
+                &format!("/api/bot/pairs/{}", ids[0]),
+                Some("bot-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert!(listed["refiled"]
+            .as_str()
+            .unwrap()
+            .starts_with("fixture batch 1"));
+        // Refiling one again is refused, and changes nothing.
+        let err = refile_pairs(&st, &ids[..1], &args).await.unwrap_err();
+        assert!(err.contains("already refiled"), "{err}");
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 1);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
     #[test]

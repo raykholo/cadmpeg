@@ -363,6 +363,35 @@ under the same name
 (`D05a.pdf`; from Fusion also `D01a.dxf` or `D01a.zip`), or it is skipped. Records each with the booklet version it was made with, and
 with `--keep-note` keeps the ones that don't match, as
 the volunteer would. Files already recorded byte for byte are skipped, so it can run again.
+
+## Fixture Builder output
+
+A run of our builder scripts (`builders/`) is recipe fixtures, not a design submission: the files
+are named by recipe id (`P04a.SLDPRT` with `P04a.step`), beside `results.json` and
+`FixtureBuilder.log`. Dutchy sends one run to `POST /api/bot/builder-output` (bot token, multipart):
+`discord_user_id` (required), `discord_username`, `consent` (`private` by default, or `cc0` with
+`consent_note` saying where and when they chose it), `source` (the message), optionally `flow`,
+`app_version` and `builder`, the run's `results` (results.json) and `log`, and every other file as
+`file` (base names only). It goes through the same steps as `import`, under the run's flow
+(`solidworks-2026` from the rows' app and version; the flow is added to the volunteer's list), and
+records only the recipes the builder marked `ok`, each with its STEP beside it, the builder and app
+versions as the upload's note and app version (read from the log's `builder=` and `revision` lines
+when not given). Every results row (failed and not_scripted too, with its error and mitigations) is
+kept in `builder_results`, and results.json, the log and the files stay in `FH_DATA/builder/<batch>`.
+A Discord account the portal doesn't know gets a volunteer of its own. No pair, no submission card.
+The reply (201, or 200 when the run was already recorded) names the batch, handle, flow, counts,
+and what each recipe became.
+
+Runs that came in as pairs before this existed move over with
+
+```sh
+fixture-portal refile-as-fixtures 334-348 --flow solidworks-2026 --builder 2026.11.21.1 \
+  --app-version 34.4.0 --results results.json --log FixtureBuilder.log [--dry-run]
+```
+
+Each pair named by a built recipe is recorded the same way (keeping its own consent) and marked
+`refiled`, so it no longer counts as a submission: not in the owner queue, the checkers, the
+leaderboard, or progress. Pairs not named by a built recipe stay as they are; it's logged.
 `previews` makes previews for stored pairs that have none, from the thumbnail their file carries (run once after deploying previews; new pairs get theirs automatically). `mark-test-pair ID` marks one of our own test pairs (status fail, reason and note "Internal test upload, not a submission."), so its Discord card is refreshed as not a submission. `delete-upload ID` removes one upload and its file (the upload number is in the admin page's file
 link).
 
