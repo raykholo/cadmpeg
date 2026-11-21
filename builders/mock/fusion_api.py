@@ -140,6 +140,11 @@ class Sketch:
             self.sketchPoints.append(point)
             return point
         self.sketchPoints.add = point_add
+        if not isinstance(plane, str):
+            # Like Fusion, a sketch on a model face starts with the face's projected edges,
+            # so its sketch points include the face corners, not only the points added.
+            for corner in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                self.sketchPoints.append(NS(geometry=Point(corner[0], corner[1], 0), sketch=self, projected=True))
         lines = Items()
         lines.addTwoPointRectangle = self.rectangle
         lines.addByTwoPoints = self.line

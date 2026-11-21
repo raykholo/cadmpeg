@@ -213,6 +213,9 @@ def build(design, recipe, adsk, component=None):
     planes, named, occurrences = {}, {}, {}
     last_joint = None
     records, sketches = [], []
+    # Points the recipe placed, per sketch. A sketch on a face also holds the face's projected
+    # corners, so a hole must never be placed at every point of the sketch.
+    placed_points = {}
     for spec in recipe['features']:
         kind = spec['type']
         observations = {}
@@ -411,6 +414,7 @@ def build(design, recipe, adsk, component=None):
                     position = sketch_point(entity['model_point'])
                     point = obj.sketchPoints.add(position)
                     locate(point, position)
+                    placed_points.setdefault(id(obj), []).append(point)
             if not obj.isFullyConstrained:
                 raise RuntimeError('Sketch is not fully constrained')
             sketches.append(obj)
@@ -457,7 +461,10 @@ def build(design, recipe, adsk, component=None):
                    if spec['hole_type'] == 'countersink' else holes.createCounterboreInput(V(spec['diameter']), V(spec['counterbore_diameter']),
                                                 V(spec['counterbore_depth']))
                    if spec['hole_type'] == 'counterbore' else holes.createSimpleInput(V(spec['diameter'])))
-            if not inp.setPositionBySketchPoints(collection(list(sketches[-1].sketchPoints))):
+            points = placed_points.get(id(sketches[-1]), [])
+            if not points:
+                raise RuntimeError('Hole sketch has no placed point')
+            if not inp.setPositionBySketchPoints(collection(points)):
                 raise RuntimeError('Hole placement failed')
             # Hole positive extent points into a face-supported sketch, per Fusion Hole API.
             if spec['extent'] == 'through_all':
