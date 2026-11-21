@@ -66,6 +66,9 @@ const USAGE: &str = "usage: fixture-portal <command>
   pair-note-of ID TARGET  attach a submission as a note to another from the same person
   mark-test-pair ID       mark one of our own test pairs, so its card says it is not a submission
   requeue-large ID        give a pair the large-file worker stopped (time, memory, output, or tool limit) another run
+  requeue-public ID REASON...
+                          release a public (CC0) pair's GitHub-runner lease and reset its tries, so the public
+                          worker checks it again now; for runs that died of a cause since fixed. Logged with REASON
   consent UPLOAD cc0|private NOTE...
                           record one recipe upload release; cc0 requires where and when they agreed
   verdict UPLOAD match|mismatch NOTE...
@@ -1007,6 +1010,37 @@ async fn run() -> Result<(), String> {
                     "pair #{id} isn't a pair the large-file worker stopped"
                 ))
             }
+        }
+        "requeue-public" => {
+            let id: i64 = args
+                .get(1)
+                .and_then(|s| s.parse().ok())
+                .ok_or("give a pair number and a reason")?;
+            let reason = args.get(2..).map(|a| a.join(" ")).unwrap_or_default();
+            if reason.trim().is_empty() {
+                return Err("give a reason (it is logged), e.g. requeue-public 2 runner out of memory, fixed by fixtures#28".into());
+            }
+            // The tries a pair used are not its fault when the runner itself died (out of memory, a fixed workflow
+            // bug), so this resets them as well as the lease. Only public pairs, never a test pair.
+            let vid: Option<i64> = conn
+                .query_row(
+                    "SELECT COALESCE(volunteer_id,0) FROM pairs WHERE id=?1 AND status='public' AND is_test=0",
+                    [id],
+                    |r| r.get(0),
+                )
+                .ok();
+            let Some(vid) = vid else {
+                return Err(format!("pair #{id} isn't a public pair waiting for the GitHub runner"));
+            };
+            conn.execute(
+                "UPDATE pairs SET large_claimed_until=NULL,large_claims=NULL,updated=?2 WHERE id=?1 AND status='public' AND is_test=0",
+                rusqlite::params![id, db::now()],
+            )
+            .map_err(|e| e.to_string())?;
+            db::log_event(&conn, vid, "public requeue", &format!("pair {id}: {}", reason.trim()))
+                .map_err(|e| e.to_string())?;
+            println!("pair #{id} is queued for the public checker again");
+            Ok(())
         }
         "mark-test-pair" => {
             let id: i64 = args
