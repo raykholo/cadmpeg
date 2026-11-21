@@ -2188,7 +2188,12 @@ struct Update {
     #[serde(default)]
     stopped_why: Option<String>,
 }
-const STOPPED_STEPS: [&str; 3] = ["cadmpeg check", "cadmpeg convert", "solidcraft-cli eval"];
+const STOPPED_STEPS: [&str; 4] = [
+    "cadmpeg check",
+    "cadmpeg measure",
+    "cadmpeg convert",
+    "solidcraft-cli eval",
+];
 const STOPPED_WHYS: [&str; 4] = ["time_limit", "memory_limit", "tool_error", "output_limit"];
 fn validate(u: &Update) -> Result<(), Error> {
     if !matches!(
@@ -2453,6 +2458,7 @@ mod bundle_tests {
                 left_out: 2,
                 program: None,
                 progress_token: None,
+                reason: None,
             },
             Received {
                 name: "Housing.sldprt".into(),
@@ -2463,6 +2469,7 @@ mod bundle_tests {
                 left_out: 0,
                 program: None,
                 progress_token: None,
+                reason: None,
             },
             Received {
                 name: "<Bracket & base>.FCStd".into(),
@@ -2473,6 +2480,7 @@ mod bundle_tests {
                 left_out: 0,
                 program: None,
                 progress_token: None,
+                reason: None,
             },
         ];
         for (name, volunteer, received) in [

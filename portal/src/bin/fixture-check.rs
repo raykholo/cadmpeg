@@ -159,6 +159,7 @@ impl Config {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Step {
     Check,
+    Measure,
     Convert,
     Eval,
 }
@@ -167,13 +168,14 @@ impl Step {
     fn code(self) -> &'static str {
         match self {
             Self::Check => "cadmpeg check",
+            Self::Measure => "cadmpeg measure",
             Self::Convert => "cadmpeg convert",
             Self::Eval => "solidcraft-cli eval",
         }
     }
     fn who(self) -> &'static str {
         match self {
-            Self::Check | Self::Convert => "cadmpeg",
+            Self::Check | Self::Measure | Self::Convert => "cadmpeg",
             Self::Eval => "SolidCraft",
         }
     }
@@ -545,7 +547,7 @@ async fn child(
     let stdout = child.stdout.take().ok_or(Error::Retry("pipe"))?;
     let stderr = child.stderr.take().ok_or(Error::Retry("pipe"))?;
     let report_path = cwd.join("check-stdout.json");
-    let report_stdout = args.first() == Some(&"check");
+    let report_stdout = matches!(args.first(), Some(&"check" | &"measure"));
     let result = tokio::time::timeout(timeout, async {
         tokio::select! {
         result = async { tokio::try_join!(
@@ -793,6 +795,7 @@ struct Analysis {
     warnings: f64,
     seconds: f64,
     losses: BTreeSet<String>,
+    visible: Option<(check::Measured, usize)>,
 }
 fn parse(check: &Value, measure: &Value) -> Result<Analysis> {
     let findings = check
@@ -854,7 +857,74 @@ fn parse(check: &Value, measure: &Value) -> Result<Analysis> {
             }),
         seconds: 0.,
         losses: codes,
+        visible: None,
     })
+}
+
+/// The same worker sandbox, memory limit and deadline as check/convert. Only Fusion pairs
+/// request visibility; older readers without per-body visibility keep the existing verdict.
+async fn fusion_visibility(
+    config: &Config,
+    cwd: &Path,
+    file: &str,
+) -> Result<Option<(check::Measured, usize)>> {
+    set_running(config, Step::Measure, &cwd.join(file));
+    let measured = invoke(
+        config,
+        cwd,
+        &["measure", "--json", "--limits", "service", file],
+    )
+    .await;
+    let (ok, bytes) = match measured {
+        Ok(output) => output,
+        Err(Error::File(s)) if s != "too large to check here" && s != "output limit" => {
+            return Ok(None)
+        }
+        Err(e) => return Err(e),
+    };
+    if !ok {
+        return Ok(None);
+    }
+    let Ok(report) = json(&bytes) else {
+        return Ok(None);
+    };
+    if report["status"] == "refused" {
+        return Ok(None);
+    }
+    Ok(serde_json::from_value(report["measure"]["bodies"].clone()).ok())
+}
+
+async fn analyze_reference(config: &Config, cwd: &Path, native: &Analysis) -> Result<Analysis> {
+    let result = analyze(config, cwd, "reference.step").await;
+    // Some tool versions cannot convert or evaluate an empty exchange. Confirm that it
+    // decoded to zero bodies, rather than interpreting a generic tool failure as emptiness.
+    if matches!(&result, Err(Error::File(s)) if s == "convert failed" || s == "eval failed")
+        && native
+            .visible
+            .as_ref()
+            .is_some_and(|(m, hidden)| m.bodies == 0 && *hidden > 0)
+        && !mesh_only_step(&cwd.join("reference.step"))?
+    {
+        set_running(config, Step::Measure, &cwd.join("reference.step"));
+        let (ok, bytes) = invoke(
+            config,
+            cwd,
+            &["measure", "--json", "--limits", "service", "reference.step"],
+        )
+        .await?;
+        let m = json(&bytes)?;
+        if m["refusal"]["code"] == "empty_geometry" {
+            return Err(refusal(&m));
+        }
+        if ok
+            && m["status"] == "ok"
+            && m["measure"]["document"]["bodies"] == 0
+            && m["measure"]["document"]["faces"] == 0
+        {
+            return parse(&serde_json::json!({"check_report":{"findings":[]}}), &m);
+        }
+    }
+    result
 }
 fn refusal(v: &Value) -> Error {
     let r = &v["refusal"];
@@ -1125,6 +1195,30 @@ fn verdict(native: &Analysis, step: Option<&Analysis>) -> (&'static str, String)
         "pass",
         "reads the same as its STEP reference (bodies, faces, volume, box)".into(),
     )
+}
+
+fn visibility_verdict(native: &Analysis, step: &Analysis) -> Option<String> {
+    let (m, hidden) = native.visible.as_ref()?;
+    if *hidden == 0
+        || native.errors > 0.
+        || step.errors > 0.
+        || m.bodies as f64 + *hidden as f64 != native.bodies
+    {
+        return None;
+    }
+    let mut visible = native.clone();
+    visible.bodies = m.bodies as f64;
+    visible.faces = m.faces as f64;
+    visible.volume = Some(m.volume);
+    visible.bbox = Some([0, 1, 2].map(|i| m.bbox[1][i] - m.bbox[0][i]));
+    // Empty geometry has no box. Accept it only when the native really has hidden bodies
+    // and no visible ones; ordinary empty and tessellated STEP verdicts stay unchanged.
+    let same = if m.bodies == 0 {
+        step.bodies == 0. && step.faces == 0. && step.volume.is_none_or(|v| v == 0.)
+    } else {
+        verdict(&visible, Some(step)).0 == "pass"
+    };
+    same.then(|| format!("{hidden} hidden bodies in your design, so they aren't in its STEP (Fusion's STEP export skips hidden bodies)"))
 }
 #[derive(Debug, Serialize)]
 struct Report {
@@ -1455,7 +1549,7 @@ async fn analyze_pair(
             false,
         ))
     };
-    let native = match analyze(config, &scratch.0, &native_name).await {
+    let mut native = match analyze(config, &scratch.0, &native_name).await {
         Ok(a) if a.bodies > 0. || !geometry_optional(&pair.program) => a,
         Ok(_) => return not_checkable(scratch, native_name),
         Err(Error::File(s))
@@ -1480,8 +1574,11 @@ async fn analyze_pair(
         }
         Err(e) => return Err(e),
     };
+    if pair.program == "Fusion" && pair.has_step {
+        native.visible = fusion_visibility(config, &scratch.0, &native_name).await?;
+    }
     let step = if pair.has_step {
-        Some(analyze(config, &scratch.0, "reference.step").await)
+        Some(analyze_reference(config, &scratch.0, &native).await)
     } else {
         None
     };
@@ -1504,6 +1601,28 @@ fn pair_report(
 ) -> Result<Report> {
     let step = match step {
         Some(Ok(a)) => Some(a),
+        Some(Err(Error::File(s)))
+            if matches!(
+                s.as_str(),
+                "detect empty_geometry"
+                    | "decode empty_geometry"
+                    | "check empty_geometry"
+                    | "measure empty_geometry"
+            ) && native
+                .visible
+                .as_ref()
+                .is_some_and(|(m, hidden)| m.bodies == 0 && *hidden > 0)
+                && !mesh_only_step(step_path)? =>
+        {
+            let mut empty = native.clone();
+            empty.bodies = 0.;
+            empty.faces = 0.;
+            empty.volume = Some(0.);
+            empty.bbox = None;
+            empty.errors = 0.;
+            empty.visible = None;
+            Some(empty)
+        }
         Some(Err(Error::File(s))) if s != "too large to check here" && s != "output limit" => {
             let reason = if mesh_only_step(step_path)? {
                 TESSELLATED_REASON
@@ -1517,12 +1636,21 @@ fn pair_report(
         Some(Err(e)) => return Err(e),
         None => None,
     };
-    let (status, reason) =
+    let (mut status, mut reason) =
         if step.as_ref().is_some_and(|s| s.bodies > 0.) && mesh_only_step(step_path)? {
             ("partial", TESSELLATED_REASON.into())
         } else {
             verdict(native, step.as_ref())
         };
+    if status != "pass" && native.visible.is_some() && step.is_some() && !mesh_only_step(step_path)?
+    {
+        if let Some(note) = step.as_ref().and_then(|s| visibility_verdict(native, s)) {
+            status = "pass";
+            reason = format!(
+                "reads the same as its STEP reference (bodies, faces, volume, box). {note}"
+            );
+        }
+    }
     let mut report = Report::new(status, &reason, rev);
     report.add("native", native);
     if let Some(a) = step {
@@ -1740,8 +1868,11 @@ async fn run() -> Result<()> {
         let a = analyze(&config, &scratch.0, &native_name).await;
         let geometry = a.as_ref().is_ok_and(|a| a.bodies > 0.);
         let r = match a {
-            Ok(a) => {
-                let b = analyze(&config, &scratch.0, "reference.step").await;
+            Ok(mut a) => {
+                if formats::format(extension).is_some_and(|f| f.program == "Fusion") {
+                    a.visible = fusion_visibility(&config, &scratch.0, &native_name).await?;
+                }
+                let b = analyze_reference(&config, &scratch.0, &a).await;
                 pair_report(&a, Some(b), &scratch.0.join("reference.step"), rev)?
             }
             Err(Error::File(reason))

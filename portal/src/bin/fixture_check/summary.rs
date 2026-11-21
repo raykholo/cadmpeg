@@ -148,6 +148,12 @@ impl<'de> Visitor<'de> for Fields<'_> {
                     | "faces"
                     | "tessellations"
                     | "volume_mm3"
+                    | "measure"
+                    | "document"
+                    | "closed_volume"
+                    | "volume"
+                    | "value"
+                    | "visible"
                     | "bbox"
                     | "min"
                     | "max"
@@ -175,7 +181,9 @@ impl<'de> Visitor<'de> for Fields<'_> {
             ) || self.0 == "metrics";
             if keep && out.len() < 64 {
                 self.charge::<M::Error>(key.len() + 64)?;
-                let mode = if self.0 == "report" && key == "losses" {
+                let mode = if self.0 == "measure" && key == "bodies" {
+                    "native_bodies"
+                } else if self.0 == "report" && key == "losses" {
                     "report_losses"
                 } else {
                     &key
@@ -185,7 +193,7 @@ impl<'de> Visitor<'de> for Fields<'_> {
                     out.insert("error_count".into(), value["errors"].clone());
                     out.insert("warning_count".into(), value["warnings"].clone());
                     out.insert(key, serde_json::json!([]));
-                } else if key == "bodies" && value.is_object() {
+                } else if key == "bodies" && mode != "native_bodies" && value.is_object() {
                     out.insert("document_summary".into(), value);
                 } else {
                     out.insert(key, value);
@@ -197,6 +205,15 @@ impl<'de> Visitor<'de> for Fields<'_> {
         Ok(Value::Object(out))
     }
     fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> std::result::Result<Value, S::Error> {
+        if self.0 == "native_bodies" {
+            let mut visible = check::VisibleBodies::default();
+            let budget = self.1.get();
+            while let Some(body) = seq.next_element_seed(Fields("body", self.1))? {
+                visible.add(&body);
+                self.1.set(budget);
+            }
+            return Ok(serde_json::json!(visible.finish()));
+        }
         if self.0 == "findings" {
             let (mut errors, mut warnings) = (0_u64, 0_u64);
             let budget = self.1.get();

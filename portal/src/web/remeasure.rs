@@ -2,6 +2,45 @@
 
 use super::*;
 
+/// Pair comparisons need both source files and the worker's CAD sandbox. Recipe rechecks
+/// have only cached measurements, so send old Fusion pair failures back through that worker.
+pub(super) fn queue_fusion_pair_rechecks(
+    c: &Connection,
+    only: Option<i64>,
+    recipe: Option<&str>,
+    dry_run: bool,
+) -> Result<Vec<String>, AppError> {
+    let mut q = c
+        .prepare(
+            "SELECT id,status FROM pairs WHERE program='Fusion'
+        AND lower(native_ext) IN ('f3d','f3z') AND step_sha256 IS NOT NULL
+        AND status IN ('partial','fail','unknown')
+        AND (?1 IS NULL OR volunteer_id=?1 OR (volunteer_id IS NULL AND discord_user_id=
+            (SELECT NULLIF(discord_user_id,'') FROM volunteers WHERE id=?1)))
+        AND (?2 IS NULL OR native_name LIKE ?2 || '%') ORDER BY id",
+        )
+        .map_err(|e| e.to_string())?;
+    let pairs = q
+        .query_map(rusqlite::params![only, recipe], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    let mut lines = Vec::new();
+    for (id, old) in pairs {
+        if !dry_run {
+            c.execute("UPDATE pairs SET status='new',reason='Checking visibility against your STEP reference.',updated=?2 WHERE id=?1",
+                rusqlite::params![id, db::now()]).map_err(|e| e.to_string())?;
+        }
+        lines.push(format!(
+            "Fusion pair #{id}: {old} -> new; queued for visibility recheck{}",
+            if dry_run { " (dry-run)" } else { "" }
+        ));
+    }
+    Ok(lines)
+}
+
 pub async fn remeasure(
     st: &AppState,
     only: Option<i64>,
@@ -145,6 +184,12 @@ pub async fn remeasure(
             }
         }
     }
+    lines.extend(queue_fusion_pair_rechecks(
+        &*st.conn()?,
+        only,
+        recipe,
+        dry_run,
+    )?);
     lines.push(format!(
         "remeasure: {changed} changed, {measured} measured, {failed} failed{}",
         if dry_run { " (dry-run)" } else { "" }

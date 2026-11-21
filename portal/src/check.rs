@@ -224,6 +224,89 @@ fn measure(eval: &Value) -> Option<Measured> {
     Some(m)
 }
 
+/// Accumulates cadmpeg's per-body native measurements without retaining geometry or names.
+/// Missing visibility is deliberately not treated as hidden.
+pub(crate) struct VisibleBodies {
+    measured: Measured,
+    hidden: usize,
+    valid: bool,
+}
+
+impl Default for VisibleBodies {
+    fn default() -> Self {
+        Self {
+            measured: Measured {
+                bbox: [[f64::INFINITY; 3], [f64::NEG_INFINITY; 3]],
+                ..Default::default()
+            },
+            hidden: 0,
+            valid: true,
+        }
+    }
+}
+
+impl VisibleBodies {
+    pub(crate) fn add(&mut self, body: &Value) {
+        let Some(visible) = body["visible"].as_bool() else {
+            self.valid = false;
+            return;
+        };
+        if !visible {
+            self.hidden += 1;
+            return;
+        }
+        let Some(volume) = body["volume"]["value"].as_f64().filter(|v| v.is_finite()) else {
+            self.valid = false;
+            return;
+        };
+        let Some(faces) = body["faces"].as_u64() else {
+            self.valid = false;
+            return;
+        };
+        self.measured.bodies += 1;
+        let Some(faces) = usize::try_from(faces)
+            .ok()
+            .and_then(|n| self.measured.faces.checked_add(n))
+        else {
+            self.valid = false;
+            return;
+        };
+        self.measured.faces = faces;
+        self.measured.volume += volume;
+        for i in 0..3 {
+            let coordinate = |key: &str| {
+                let corner = &body["bbox"][key];
+                (if corner.is_array() {
+                    &corner[i]
+                } else {
+                    &corner[["x", "y", "z"][i]]
+                })
+                .as_f64()
+                .filter(|v| v.is_finite())
+            };
+            let (Some(lo), Some(hi)) = (coordinate("min"), coordinate("max")) else {
+                self.valid = false;
+                return;
+            };
+            if lo > hi {
+                self.valid = false;
+            }
+            self.measured.bbox[0][i] = self.measured.bbox[0][i].min(lo);
+            self.measured.bbox[1][i] = self.measured.bbox[1][i].max(hi);
+        }
+    }
+
+    pub(crate) fn finish(mut self) -> Option<(Measured, usize)> {
+        if !self.valid || !self.measured.volume.is_finite() {
+            return None;
+        }
+        if self.measured.bodies == 0 {
+            self.measured.bbox = [[0.; 3]; 2];
+        }
+        Some((self.measured, self.hidden))
+    }
+}
+
 /// Most an Onshape bundle's STEP export may unpack to.
 const BUNDLE_STEP_CAP: u64 = 512 * 1024 * 1024;
 
@@ -538,6 +621,34 @@ fn bbox_same(a: &Measured, b: &Measured) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fusion_visibility_requires_explicit_visibility_and_valid_visible_geometry() {
+        let body = serde_json::json!({"visible":true,"volume":{"value":10},"faces":6,"bbox":{"min":[0,0,0],"max":[1,2,5]}});
+        let mut hidden = body.clone();
+        hidden["visible"] = false.into();
+        let mut visible = VisibleBodies::default();
+        visible.add(&body);
+        visible.add(&hidden);
+        let (m, count) = visible.finish().unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(m.bodies, 1);
+        assert_eq!(m.volume, 10.);
+        assert_eq!(m.faces, 6);
+        assert_eq!(m.bbox, [[0., 0., 0.], [1., 2., 5.]]);
+        for key in ["visible", "volume", "faces", "bbox"] {
+            let mut incomplete = body.clone();
+            incomplete.as_object_mut().unwrap().remove(key);
+            let mut visible = VisibleBodies::default();
+            visible.add(&incomplete);
+            assert!(visible.finish().is_none(), "{key}");
+        }
+        let mut visible = VisibleBodies::default();
+        visible.add(&hidden);
+        let (m, count) = visible.finish().unwrap();
+        assert_eq!(m, Measured::default());
+        assert_eq!(count, 1);
+    }
 
     /// The upload check parses `cadmpeg inspect --json` from stdout: a report far past the log
     /// cap (a 264 KB one refused a real STEP) and a line on stderr must both leave it whole.
