@@ -312,14 +312,13 @@ pub(crate) fn step_schema(header: &[u8]) -> Option<String> {
 /// index.csv, index.html and manifest.json). Unknown extensions still pass, so CAD formats we can't read yet are
 /// still collected, and so is a lone PDF (CAD programs export 3D PDF); these belong with the submission as notes or
 /// companions, never as its design.
+const NOT_DESIGNS: &[&str] = &[
+    "csv", "tsv", "json", "jsonl", "html", "htm", "xml", "txt", "md", "log", "yaml", "yml", "ini",
+    "cfg", "png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "doc", "docx", "xls", "xlsx", "ppt",
+    "pptx", "rtf", "odt", "ods", "url", "lnk", "ds_store",
+];
 pub(crate) fn not_a_design(ext: &str) -> bool {
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "csv" | "tsv" | "json" | "jsonl" | "html" | "htm" | "xml" | "txt" | "md" | "log" | "yaml" | "yml"
-            | "ini" | "cfg" | "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "svg" | "doc"
-            | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "rtf" | "odt" | "ods" | "url" | "lnk"
-            | "ds_store"
-    )
+    NOT_DESIGNS.contains(&ext.to_ascii_lowercase().as_str())
 }
 
 fn native_ext(ext: &str) -> bool {

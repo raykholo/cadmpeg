@@ -13437,7 +13437,13 @@ mod tests {
         }
         // A shared folder's index files are not designs (11-21: index.csv, index.html and manifest.json from a
         // volunteer's bundle became pairs 331-333).
-        for name in ["index.csv", "index.html", "manifest.json", "notes.TXT", "preview.png"] {
+        for name in [
+            "index.csv",
+            "index.html",
+            "manifest.json",
+            "notes.TXT",
+            "preview.png",
+        ] {
             let r = pair_upload(&st, &[("native", name, "not cad")], &fields).await;
             assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{name}");
         }
