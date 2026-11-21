@@ -79,7 +79,7 @@ End Namespace
 """;
 var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
     .Select(p => MetadataReference.CreateFromFile(p));
-var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(solidEdge ? LanguageVersion.VisualBasic10 : LanguageVersion.Latest), path: path + (solidEdge ? " (VB10 Framework host stubs)" : " (iLogic stub wrapper)"));
+var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(LanguageVersion.VisualBasic10), path: path + (solidEdge ? " (VB10 Framework host stubs)" : " (iLogic stub wrapper)"));
 var compilation = VisualBasicCompilation.Create("FixtureRule", new[] { tree }, refs,
     new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.Off));
 using var output = new MemoryStream();

@@ -7,10 +7,15 @@ let tests exercise actual selector searches, including missing/ambiguous matches
 from pathlib import Path
 from types import SimpleNamespace as NS
 import math
+import tempfile
+import os
+import weakref
+import shutil
 
 # Independent public Inventor API values; see
 # https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-API/files/<enum>.htm
 ENUMS = {
+    'SystemOfMeasureEnum': {'kDefaultSystemOfMeasure': 8961, 'kEnglishSystemOfMeasure': 8963, 'kMetricSystemOfMeasure': 8962},
     'DocumentTypeEnum': {'kPartDocumentObject': 12290, 'kAssemblyDocumentObject': 12291, 'kDrawingDocumentObject': 12292},
     'PartFeatureOperationEnum': {'kJoinOperation': 20481, 'kCutOperation': 20482,
         'kIntersectOperation': 20483, 'kNewBodyOperation': 20485},
@@ -236,6 +241,10 @@ class Methods:
         if name not in METHODS[self.name]:
             raise AttributeError(self.name + "." + name)
         def call(*args):
+            member = self.name + "." + name
+            if self.app.reject_vb_late_binding and member in (
+                    "DimensionConstraints.AddTwoPointDistance", "GeometricConstraints.AddGround"):
+                raise RuntimeError("DISP_E_MEMBERNOTFOUND: " + member)
             expected = METHODS[self.name][name]
             if len(args) != expected:
                 raise TypeError("%s.%s expects %d arguments, got %d" % (self.name, name, expected, len(args)))
@@ -475,11 +484,17 @@ class Translator:
         Path(medium.FileName).write_text("recording fake STEP file", encoding="utf-8")
 
 class Application:
-    def __init__(self, design=None, major=22):
+    def __init__(self, design=None, major=22, reject_vb_late_binding=False, metric_templates=True):
         self.calls = []
+        # Opt-in VB binder simulation; pywin32 uses its own dispatch and needs no proxy.
+        self.reject_vb_late_binding = reject_vb_late_binding
+        self.metric_templates = metric_templates
+        self._templates = tempfile.mkdtemp(dir=os.environ['TMPDIR'])
+        weakref.finalize(self, shutil.rmtree, self._templates)
+        self.default_system = 8963  # Exercise an inch-default installation.
         self.design = design or {}
         self.fail_method = None
-        self.SoftwareVersion = NS(DisplayVersion="2018", BuildIdentifier="Build-171", Major=major)
+        self.SoftwareVersion = NS(DisplayVersion=str(major + 1996), BuildIdentifier="Build-171", Major=major)
         self.TransientGeometry = Geometry()
         self.TransientObjects = TransientObjects(self)
         self.MeasureTools = Measure(self)
@@ -519,15 +534,37 @@ class Application:
         self.Documents = NS(Add=self.add_document)
         self.FileManager = NS(GetTemplateFile=self.get_template_file)
         self.ApplicationAddIns = NS(ItemById=self.translator)
-    def get_template_file(self, kind):
+    def get_template_file(self, kind, system=8961):
         validate_enum("DocumentTypeEnum", kind)
-        self.calls.append(("FileManager.GetTemplateFile", kind))
-        return "fixture-template"
+        validate_enum("SystemOfMeasureEnum", system)
+        self.calls.append(("FileManager.GetTemplateFile", kind, system))
+        if system == 8962 and not self.metric_templates:
+            return ""
+        units = system if system != 8961 else self.default_system
+        template = Path(self._templates) / (str(kind) + ("-metric" if units == 8962 else "-inch"))
+        template.write_text("recording template")
+        return str(template)
 
     def add_document(self, kind, template, visible):
         validate_enum("DocumentTypeEnum", kind)
         self.calls.append(("Documents.Add", kind, template, visible))
-        return Document(self)
+        doc = Document(self)
+        doc.UnitsOfMeasure = NS(LengthUnits="mm" if template.endswith("-metric") else "in")
+        self.last_document = doc
+        return doc
+    def invoke_member(self, target, name, *args):
+        """Simulate Type.InvokeMember's route, independently of the VB late binder.
+
+        This is a dispatch contract fake, not execution of the emitted VB proxy.
+        """
+        reject = self.reject_vb_late_binding
+        self.reject_vb_late_binding = False
+        try:
+            self.calls.append(("Type.InvokeMember", name))
+            return getattr(target, name)(*args)
+        finally:
+            self.reject_vb_late_binding = reject
+
     def translator(self, guid):
         assert guid == "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
         self.calls.append(("ApplicationAddIns.ItemById", guid))
@@ -546,7 +583,7 @@ def prepare_design(app, design, directory):
         ]
     if design['id'] == 'X07b':
         app.region_loops = [[[-10,-15],[10,15],[-10,15]], [[-10,-15],[10,-15],[10,15]]]
-    dependency_root = Path(directory)/'Inventor-2018-Build-171'
+    dependency_root = Path(directory)/('Inventor-' + app.SoftwareVersion.DisplayVersion + '-' + app.SoftwareVersion.BuildIdentifier)
     dependency_root.mkdir()
     for op in design['ops']:
         if op['type'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:

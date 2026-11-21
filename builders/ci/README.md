@@ -32,7 +32,7 @@ CI itself needs no Docker daemon inside its job container.
   Rubberduck's editor grammar accepts some keywords as identifiers, so a parse
   tree listener additionally rejects reserved declaration names (MS-VBAL 3.3.5.2).
   Member names such as `stream.Type` remain legal. Roslyn then **compiles** the
-  entire Inventor rule, with its options/imports outside a stub class and the
+  entire Inventor rule using VB 10 syntax, with its options/imports outside a stub class and the
   iLogic body inside it. Only the three known `AddReference` directives are
   consumed; unknown references fail. `ThisApplication` is Object; the unavailable
   .NET Framework JSON serializer has a compile-only stub. Standard .NET/VB

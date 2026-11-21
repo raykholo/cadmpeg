@@ -85,7 +85,7 @@ def lint_vb(text):
         errors.append('tabs/trailing whitespace')
     # Strip VB quoted strings (doubled quotes are escaped), then comments.
     code = '\n'.join(re.sub(r'"(?:[^"]|"")*"', '""', line).split("'",1)[0] for line in text.splitlines())
-    for number, line in enumerate(code.splitlines(), 1):
+    for number, line in enumerate(code.replace(':', '\n').splitlines(), 1):
         line = line.strip()
         close = re.match(r'End (Sub|Function|If|Select|Try|Using|With)\b', line, re.I)
         if close or re.match(r'Next\b', line, re.I):
@@ -95,7 +95,7 @@ def lint_vb(text):
             else:
                 stack.pop()
             continue
-        opening = re.match(r'(?:Public |Private )?(Sub|Function)\b', line, re.I)
+        opening = re.match(r'(?:(?:Public|Private|Friend|Shared|Overrides) )*(Sub|Function)\b', line, re.I)
         if not opening:
             opening = re.match(r'(For|Select|Try|Using|With)\b', line, re.I)
         if opening:
@@ -110,20 +110,21 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
-    def execute(self, module, design):
-        app = mock.Application(design)
+    def execute(self, module, design, major=22):
+        app = mock.Application(design, major=major)
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             mock.prepare_design(app, design, directory)
             rows = module.run(app, directory, [design])
             row = rows[0]
-            root = Path(directory)/'Inventor-2018-Build-171'
+            folder = 'Inventor-%s-Build-171' % (major + 1996)
+            root = Path(directory)/folder
             self.assertEqual(json.loads((root/'results.json').read_text()), rows)
             self.assertEqual(row['id'], design['id'])
-            self.assertEqual((row['app'],row['version'],row['build']), ('Inventor','2018','Build-171'))
+            self.assertEqual((row['app'],row['version'],row['build']), ('Inventor',str(major + 1996),'Build-171'))
             self.assertIsInstance(row['seconds'], (int,float))
-            with zipfile.ZipFile(Path(directory)/'Inventor-2018-Build-171.zip') as archive:
-                expected = {'Inventor-2018-Build-171/results.json'}
-                expected.update('Inventor-2018-Build-171/'+f for f in row['files'])
+            with zipfile.ZipFile(Path(directory)/(folder + '.zip')) as archive:
+                expected = {folder + '/results.json'}
+                expected.update(folder+'/'+f for f in row['files'])
                 self.assertEqual(set(archive.namelist()), expected)
             if row['status'] == 'not_scripted':
                 self.assertTrue(row['error'])
@@ -185,10 +186,11 @@ class InventorContractTests(unittest.TestCase):
         module = generated(spec)
         self.assertEqual([d['id'] for d in module.DESIGNS], [r['id']+v for r in spec['recipes'] for v in r['variants']])
         statuses = {}
-        for design in module.DESIGNS:
-            with self.subTest(design=design['id']):
-                app, row = self.execute(module, design)
-                statuses[design['id']] = row['status']
+        for major in (20, 22):
+            for design in module.DESIGNS:
+                with self.subTest(major=major, design=design['id']):
+                    app, row = self.execute(module, design, major=major)
+                    statuses[design['id']] = row['status']
         self.assertTrue(statuses)
         print('Inventor real spec:',len(statuses),'designs;',sum(v=='ok' for v in statuses.values()),'scripted;',sum(v=='not_scripted' for v in statuses.values()),'not_scripted')
 
@@ -230,13 +232,13 @@ class InventorContractTests(unittest.TestCase):
 
     def test_minimum_version_and_runtime_build(self):
         module = generated(SAMPLE)
-        app = mock.Application(major=21)
+        app = mock.Application(major=19)
         app.SoftwareVersion.BuildIdentifier = 'Build-42'
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             rows = module.run(app,directory,[module.DESIGNS[0]])
-            self.assertTrue((Path(directory)/'Inventor-2018-Build-42.zip').exists())
+            self.assertTrue((Path(directory)/'Inventor-2015-Build-42.zip').exists())
         self.assertEqual(rows[0]['status'],'not_scripted')
-        self.assertIn('2018+',rows[0]['error'])
+        self.assertIn('2016+',rows[0]['error'])
         self.assertEqual(app.calls,[])
 
     def test_twin_edits_and_base_resolve(self):

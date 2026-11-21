@@ -2,11 +2,11 @@
 
 Please use a licensed copy.
 
-For volunteers with Inventor 2018 or newer on Windows. You do not need to write code. The builder makes the supported booklet recipes with real Inventor features, then saves native files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
+For volunteers with Inventor 2016 or newer on Windows. You do not need to write code. The builder makes the supported booklet recipes with real Inventor features, then saves native files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
 
 ## Download and run
 
-Save and close your own work first. Start Inventor with the default metric templates available. Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave Inventor alone while it runs.
+Save and close your own work first. Start Inventor with metric part and assembly templates available (the builder requests these explicitly and reports a failed recipe if they are missing). Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave Inventor alone while it runs.
 
 Choose one route:
 

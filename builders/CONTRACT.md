@@ -62,7 +62,7 @@ Privacy before every save: Inventor iProperties Author, Company, Manager, Last S
   Engineer, Checked By, Creator -> ""; SolidWorks Summary Author/Keywords/Comments + custom props Author/Company/
   DrawnBy/CheckedBy -> ""; never write the user's name, machine name or paths into any file or results.json
   (paths in results.json are file names only).
-Oldest target: Inventor 2018, SolidWorks 2018. Use only API members present then, or guard newer ones and report
+Oldest target: Inventor 2016, SolidWorks 2018. Use only API members present then, or guard newer ones and report
   "not_scripted: needs <App> <year>+" for that recipe.
 
 ## Tests we can run (no CAD apps here)
