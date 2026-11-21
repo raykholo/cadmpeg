@@ -1,0 +1,142 @@
+[
+  {
+    "id": "P01a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P01b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P02a",
+    "error": "Type mismatch"
+  },
+  {
+    "id": "P02b",
+    "error": "Type mismatch"
+  },
+  {
+    "id": "P03a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P03b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P04a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P04b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P04c",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P04d",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P04e",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P05a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P05b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P05c",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P05d",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P06a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P06b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P07a",
+    "error": "Type mismatch"
+  },
+  {
+    "id": "P07b",
+    "error": "Type mismatch"
+  },
+  {
+    "id": "P08a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P08b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P09a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P09b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P10a",
+    "error": "Object variable or With block variable not set"
+  },
+  {
+    "id": "P10b",
+    "error": "Object variable or With block variable not set"
+  },
+  {
+    "id": "P11a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P11b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P13a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P13b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P14a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P14b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P15a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P15b",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "P16a",
+    "error": "Object doesn't support this property or method"
+  },
+  {
+    "id": "D04a",
+    "error": "Object variable or With block variable not set"
+  }
+]

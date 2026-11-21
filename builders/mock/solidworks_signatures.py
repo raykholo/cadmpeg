@@ -1,0 +1,108 @@
+"""Independent dispatch contract for the emitter's SolidWorks 2018+ API subset.
+
+Source for each entry: official API Help, interface/member page:
+https://help.solidworks.com/2024/english/api/sldworksapi/
+SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.<interface>~<member>.html
+The audit and version decisions are in builders/solidworks-api-audit.md.
+Types: B=Boolean, I=Long/Integer/Short, D=Double, S=String, O=COM object/
+VARIANT (including Nothing/Empty), A=SAFEARRAY(double), L=ByRef Long.
+Property signatures include index arguments; puts append the assigned value.
+This table is intentionally independent of the emitter and mock implementations.
+"""
+METHODS = {
+    'ISldWorks': {
+        'GetUserPreferenceToggle': 'I', 'SetUserPreferenceToggle': 'IB',
+        'GetUserPreferenceStringValue': 'I', 'GetUserPreferenceIntegerValue': 'I',
+        'SetUserPreferenceIntegerValue': 'II', 'GetExecutablePath': '',
+        'GetCurrentLanguage': '', 'NewDocument': 'SIDD', 'RevisionNumber': '',
+        'GetMathUtility': '', 'OpenDoc6': 'SIISLL', 'ActivateDoc3': 'SBIL', 'CloseDoc': 'S',
+    },
+    'IModelDoc2': {
+        'FirstFeature': '', 'ClearSelection2': 'B', 'AddDimension2': 'DDD',
+        'InsertFeatureShell': 'DB', 'InsertAxis2': 'B', 'FeatureByPositionReverse': 'I',
+        'EditSketch': '', 'GraphicsRedraw2': '', 'GetConfigurationNames': '',
+        'GetTitle': '', 'EditRebuild3': '',
+    },
+    'IPartDoc': {'GetBodies2': 'IB'},
+    'IAssemblyDoc': {'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
+                     'FixComponent': '', 'UnfixComponent': ''},
+    'IDrawingDoc': {},  # No drawing calls emitted: drawing recipes fail preflight.
+    'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'SaveAs': 'SIIOLL'},
+    'ISketchManager': {'InsertSketch': 'B', 'Insert3DSketch': 'B',
+        'CreateCornerRectangle': 'DDDDDD', 'CreateCircleByRadius': 'DDDD',
+        'CreateLine': 'DDDDDD', 'CreateCenterLine': 'DDDDDD', 'CreatePoint': 'DDD',
+        'Create3PointArc': 'DDDDDDDDD'},
+    'IFeatureManager': {
+        'FeatureExtrusion3': 'BBBIIDDBBBBDDBBBBBBBIDB',
+        'FeatureCut4': 'BBBIIDDBBBBDDBBBBBBBBBBIDBB',
+        'FeatureRevolve2': 'BBBBBBIIDDBBDDIDDBBB',
+        'FeatureFillet3': 'IDDDIIIOOOOOOO',
+        'InsertFeatureChamfer': 'IIDDDDDD', 'InsertRefPlane': 'IDIDID',
+        'HoleWizard5': 'IIISIDDD' + 'D'*12 + 'S' + 'B'*6,
+        'FeatureLinearPattern3': 'IDIDBBSSBB', 'FeatureCircularPattern4': 'IDBSBBB',
+        'InsertMirrorFeature': 'BBBB',
+        'InsertProtrusionBlend2': 'BBB DIIDD BBB DDIBBBI'.replace(' ', ''),
+        'InsertProtrusionSwept3': 'BBIBBIIBDDIIBBBDB',
+    },
+    'IFeature': {'GetTypeName2': '', 'GetNextFeature': '', 'Select2': 'BI'},
+    'IMate2': {},  # AddMate5 returns IMate2, not IFeature.
+    'ISketch': {},  # In particular, there is NO ISketch.GetFeature.
+    'ISketchSegment': {'Select4': 'BO'}, 'ISketchPoint': {'Select4': 'BO'},
+    'ISelectionMgr': {'CreateSelectData': ''},
+    'IMathUtility': {'CreatePoint': 'A', 'CreateTransform': 'A'},
+    'IMathPoint': {'MultiplyTransform': 'O'},
+    'IDisplayDimension': {'GetDimension2': 'I'}, 'IDimension': {},
+    'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI'},
+    'IComponent2': {'Select4': 'BOB', 'GetModelDoc2': '', 'GetCorrespondingEntity': 'O',
+                    'SetSuppression2': 'I'},
+    'IEntity': {'Select4': 'BO'},
+    'IBody2': {'GetFaces': '', 'GetEdges': ''},
+    'IFace2': {'GetClosestPointOn': 'DDD'},
+    'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': ''},
+    'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI'},
+}
+PROPERTIES = {
+    'ISldWorks': {'Visible': ('', 'B')},
+    'IModelDoc2': {'ShowFeatureErrorDialog': ('', 'B'), 'SketchManager': ('', None),
+        'FeatureManager': ('', None), 'Extension': ('', None), 'SelectionManager': ('', None),
+        'SummaryInfo': ('I', 'IS')},
+    'IPartDoc': {'MaterialPropertyValues': ('', 'A')},
+    'ISketchManager': {'ActiveSketch': ('', None)},
+    'ISketch': {'ModelToSketchTransform': ('', None)},
+    'ISketchSegment': {'ConstructionGeometry': ('', 'B')},
+    'IModelDocExtension': {'CustomPropertyManager': ('S', None)},
+    'ISelectData': {'Mark': ('', 'I')},
+    'IMathPoint': {'ArrayData': ('', 'A')}, 'IMathTransform': {'ArrayData': ('', 'A')},
+    'IDimension': {'SystemValue': ('', 'D')},
+    'IFace2': {'Normal': ('', None), 'MaterialPropertyValues': ('', 'A')},
+    'IComponent2': {'Transform2': ('', 'O'), 'Visible': ('', 'I'), 'MaterialPropertyValues': ('', 'A')},
+}
+VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDoc'),
+    ('IModelDoc2', 'ClearSelection2'), ('IModelDoc2', 'InsertFeatureShell'),
+    ('IModelDoc2', 'EditSketch'), ('IModelDoc2', 'GraphicsRedraw2'),
+    ('ISketchManager', 'InsertSketch'), ('ISketchManager', 'Insert3DSketch'),
+    ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent')}
+
+
+def validate_call(interface, member, args, access='method'):
+    if access == 'method':
+        signature = METHODS.get(interface, {}).get(member)
+    else:
+        prop = PROPERTIES.get(interface, {}).get(member)
+        signature = prop[0 if access == 'get' else 1] if prop else None
+    if signature is None:
+        raise AssertionError('%s.%s is not a documented %s' % (interface, member, access))
+    if len(args) != len(signature):
+        raise AssertionError('%s.%s requires %d arguments, got %d' %
+                             (interface, member, len(signature), len(args)))
+    for index, (typ, value) in enumerate(zip(signature, args)):
+        valid = True
+        if typ == 'B': valid = type(value) is bool
+        elif typ == 'I': valid = type(value) is int
+        elif typ == 'D': valid = type(value) in (float, int)
+        elif typ == 'S': valid = isinstance(value, str)
+        elif typ == 'L': valid = hasattr(value, 'value') and type(value.value) is int
+        elif typ == 'A': valid = getattr(value, 'kind', None) == 8197
+        if not valid:
+            raise TypeError('%s.%s argument %d requires %s, got %r' %
+                            (interface, member, index + 1, typ, value))

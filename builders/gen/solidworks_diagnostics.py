@@ -1,0 +1,68 @@
+"""Attach step diagnostics to both generated front ends at API statement groups."""
+import ast
+import re
+
+
+def instrument_python(source):
+    tree = ast.parse(source)
+
+    class Steps(ast.NodeTransformer):
+        def visit(self, node):
+            node = super().visit(node)
+            if not isinstance(node, ast.stmt) or isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                return node
+            # Visit only this statement's expressions, not statements in its body.
+            attrs = []
+            def expressions(value):
+                if isinstance(value, ast.stmt):
+                    return
+                if isinstance(value, ast.Attribute) and value.attr[:1].isupper() and not value.attr.isupper():
+                    attrs.append(value.attr)
+                if isinstance(value, ast.AST):
+                    for child in ast.iter_child_nodes(value):
+                        expressions(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        expressions(child)
+            for _, value in ast.iter_fields(node):
+                expressions(value)
+            if not attrs:
+                return node
+            # Outermost member is the operation, e.g. SaveAs rather than Extension.
+            label = attrs[0]
+            if label in ('Path', 'ZipFile', 'VARIANT'):
+                return node
+            step = ast.Expr(ast.Call(ast.Name('set_step', ast.Load()), [ast.Constant(label)], []))
+            return [ast.copy_location(step, node), node]
+
+    return ast.unparse(ast.fix_missing_locations(Steps().visit(tree))) + '\n'
+
+
+def instrument_vba(source):
+    output = []
+    in_procedure = False
+    continuation = False
+    for raw in source.splitlines():
+        line = raw.strip()
+        if re.match(r'(Public|Private) (Sub|Function) ', line):
+            in_procedure = True
+        # Ignore strings, comments and continuation lines when finding API statements.
+        clean = re.sub(r'"(?:[^"]|"")*"', '""', line).split("'", 1)[0]
+        api_text = re.sub(r'\bErr\.\w+', '', clean)
+        chain = re.search(r'\b\w+(?:\([^()]*\))?(?:\.\w+(?:\(\))?)+', api_text)
+        attrs = re.findall(r'\.([A-Z]\w*)', chain[0]) if chain else []
+        executable = in_procedure and bool(clean.strip()) and not re.match(
+            r'(Public |Private |Dim |End |Else\b|ElseIf\b|Case\b|Next\b|Loop\b|\w+:$)', clean)
+        if executable and not continuation:
+            if attrs:
+                # Last member is outermost in VBA's left-to-right notation.
+                label = attrs[-1]
+                output.append('    step = currentIdentity & ": ' + label + '"')
+            # Number source statements (including helpers), never continuation lines.
+            output.append(str(len(output) + 1) + ' ' + raw)
+        else:
+            output.append(raw)
+        continuation = clean.rstrip().endswith('_')
+        if line in ('End Sub', 'End Function'):
+            in_procedure = False
+    return '\n'.join(output) + '\n'

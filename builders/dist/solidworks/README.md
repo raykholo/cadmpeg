@@ -30,3 +30,12 @@ Before saving, the builder blanks author information and related summary fields,
 Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “SolidWorks Fixture Builder” and give your SolidWorks version and build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
 
 Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharing link to **Dutchy in a DM**, with the same version and builder note. Keep your portal link private. Do not describe a scripted batch as made by hand or agree to a statement that does not describe your run.
+
+
+API dispatch audit: `builders/solidworks-api-audit.md` in the repository.
+The macro uses the standard **SOLIDWORKS type library** reference supplied by a
+normal SolidWorks VBA macro project for explicit PartDoc, AssemblyDoc and Entity
+interface conversions. Other automation remains late bound. If importing into a
+blank VBA project, enable that installed reference under Tools > References.
+Failures include the design/API step and a numbered VBA source location. The
+Python front end includes the same design/API step in its failure message.

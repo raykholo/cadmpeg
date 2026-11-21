@@ -6,6 +6,16 @@ not a geometric kernel and cannot certify a feature's validity in SolidWorks.
 import pathlib
 import sys
 import types
+try:
+    from builders.mock.solidworks_signatures import METHODS, PROPERTIES, VOID_METHODS, validate_call
+except ModuleNotFoundError:
+    # coverage.py loads mocks by file path when generate.py is run directly.
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location('solidworks_signatures', pathlib.Path(__file__).with_name('solidworks_signatures.py'))
+    _signatures = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_signatures)
+    METHODS, PROPERTIES = _signatures.METHODS, _signatures.PROPERTIES
+    VOID_METHODS, validate_call = _signatures.VOID_METHODS, _signatures.validate_call
 
 
 # Independent documented API values, deliberately NOT imported from the emitter.
@@ -14,7 +24,14 @@ import types
 ENUMS = {
     'swUserPreferenceStringValue_e': {'swFileLocationsDocumentTemplates': 6,
         'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9, 'swDefaultTemplateDrawing': 10},
-    'swUserPreferenceIntegerValue_e': {'swStepAP': 78},
+    # Independent swConst.bas listing, Planet-Source-Code/bubba-1947-solidworks-viewer-plotter
+    # (__1-28361): swInputDimValOnCreate = 10, user's source line 132.
+    # https://github.com/Planet-Source-Code/bubba-1947-solidworks-viewer-plotter__1-28361/blob/master/swConst.bas
+    # Additional values from independent SolidWorks.Interop.swconst 32.1.0 metadata:
+    # https://www.nuget.org/packages/SolidWorks.Interop.swconst/32.1.0
+    # swWarnSaveUpdateErrors=329; swRebuildErrorAction=306.
+    'swUserPreferenceToggle_e': {'swInputDimValOnCreate': 10, 'swShowErrorsEveryRebuild': 77, 'swWarnSaveUpdateErrors': 329},
+    'swUserPreferenceIntegerValue_e': {'swStepAP': 78, 'swRebuildErrorAction': 306},
     'swDocumentTypes_e': {'swDocPART': 1, 'swDocASSEMBLY': 2, 'swDocDRAWING': 3},
     'swBodyType_e': {'swSolidBody': 0},
     'swDwgPaperSizes_e': {'swDwgPaperAsize': 0},
@@ -74,6 +91,8 @@ def validate_enum(group, value):
 # Zero-based argument positions. Selection marks are caller-defined integers,
 # not swSelectType_e; counts, indices, distances and booleans are not enums.
 ENUM_ARGUMENTS = {
+    'GetUserPreferenceToggle': {0: 'swUserPreferenceToggle_e'},
+    'SetUserPreferenceToggle': {0: 'swUserPreferenceToggle_e'},
     'GetUserPreferenceStringValue': {0: 'swUserPreferenceStringValue_e'},
     'GetUserPreferenceIntegerValue': {0: 'swUserPreferenceIntegerValue_e'},
     'SetUserPreferenceIntegerValue': {0: 'swUserPreferenceIntegerValue_e'},
@@ -89,8 +108,8 @@ ENUM_ARGUMENTS = {
     'SelectByRay': {7: 'swSelectType_e', 10: 'swSelectOption_e'},
     'InsertRefPlane': {0: 'swRefPlaneReferenceConstraints_e',
         2: 'swRefPlaneReferenceConstraints_e', 4: 'swRefPlaneReferenceConstraints_e'},
-    'FeatureExtrusion2': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 20: 'swStartConditions_e'},
-    'FeatureCut3': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 23: 'swStartConditions_e'},
+    'FeatureExtrusion3': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 20: 'swStartConditions_e'},
+    'FeatureCut4': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 23: 'swStartConditions_e'},
     'FeatureRevolve2': {6: 'swEndConditions_e', 7: 'swEndConditions_e', 14: 'swThinWallType_e'},
     'FeatureFillet3': {0: 'swFeatureFilletOptions_e', 4: 'swFeatureFilletType_e',
         5: 'swFilletOverFlowType_e', 6: 'swFeatureFilletProfileType_e'},
@@ -107,23 +126,89 @@ ENUM_ARGUMENTS = {
 
 class Variant:
     def __init__(self, kind, value):
-        self.value = value
+        self.kind, self.value = kind, value
 
 
 def install_pywin32():
     """No pywin32 import is needed on the test host."""
     pythoncom = types.ModuleType('pythoncom')
     pythoncom.VT_BYREF, pythoncom.VT_I4 = 16384, 3
+    pythoncom.IID_IDispatch = 'IDispatch'
     pythoncom.VT_ARRAY, pythoncom.VT_R8 = 8192, 5
     client = types.ModuleType('win32com.client')
     client.VARIANT = Variant
+    client.Dispatch = lambda obj: obj
     parent = types.ModuleType('win32com')
     parent.client = client
-    modules = {'pythoncom': pythoncom, 'win32com': parent, 'win32com.client': client}
+    dynamic = types.ModuleType('win32com.client.dynamic')
+    dynamic.Dispatch = lambda obj: obj
+    client.dynamic = dynamic
+    modules = {'pythoncom': pythoncom, 'win32com': parent, 'win32com.client': client, 'win32com.client.dynamic': dynamic}
     return modules
 
 
+class TypeAttributes(tuple):
+    typekind = 4
+
+    def __new__(cls, iid):
+        return super().__new__(cls, (iid,))
+
+
+class TypeInfo:
+    def __init__(self, owner, name=None):
+        self.owner, self.name = owner, name
+
+    def GetContainingTypeLib(self):
+        return TypeLibrary(self.owner), 0
+
+    def GetTypeAttr(self):
+        return TypeAttributes(self.name)
+
+
+class TypeLibrary:
+    names = ('IModelDoc2', 'IPartDoc', 'IAssemblyDoc', 'IEntity')
+
+    def __init__(self, owner):
+        self.owner = owner
+
+    def GetTypeInfoCount(self):
+        return len(self.names)
+
+    def GetDocumentation(self, index):
+        return (self.names[index], '', 0, '')
+
+    def GetTypeInfo(self, index):
+        return TypeInfo(self.owner, self.names[index])
+
+
+class InterfaceDispatch:
+    def __init__(self, owner):
+        self.owner = owner
+
+    def GetTypeInfo(self):
+        return TypeInfo(self.owner)
+
+    def QueryInterface(self, iid, use_iid):
+        owner = self.owner
+        available = _interfaces(owner)
+        if isinstance(owner, (Face, Edge, Vertex)):
+            available = available + ('IEntity',)
+        if isinstance(owner, Document):
+            available = ('IModelDoc2', 'IPartDoc', 'IAssemblyDoc')
+        if iid not in available or use_iid != 'IDispatch':
+            raise AssertionError('interface not implemented: ' + iid)
+        view = object.__new__(type(owner))
+        view.__dict__.update(owner.__dict__)
+        view.__dict__['_interface_override'] = (iid,)
+        owner.app.interface_queries.append(iid)
+        return view
+
+
 class Feature:
+    @property
+    def _oleobj_(self):
+        return InterfaceDispatch(self)
+
     @property
     def MaterialPropertyValues(self):
         return self.material
@@ -146,7 +231,7 @@ class Feature:
     def Select2(self, append, mark):
         self.app.record('Select2', self.kind, append, mark)
         if hasattr(self, 'plane'):
-            self.app.currentdoc.SketchManager.ActiveSketch.ModelToSketchTransform = self.plane
+            self.app.currentdoc.SketchManager.ActiveSketch.__dict__['ModelToSketchTransform'] = self.plane
         return True
 
     def Select4(self, append, data):
@@ -154,8 +239,27 @@ class Feature:
         return True
 
 
+class MathTransform:
+    def __init__(self, app, values):
+        self.app, self.ArrayData = app, values
+
+
+class SelectData:
+    def __init__(self, app):
+        self.app, self.Mark = app, 0
+
+
+class SelectionManager:
+    def __init__(self, app):
+        self.app = app
+
+    def CreateSelectData(self):
+        return SelectData(self.app)
+
+
 class MathPoint:
-    def __init__(self, coordinates):
+    def __init__(self, app, coordinates):
+        self.app = app
         self.ArrayData = coordinates
 
     def MultiplyTransform(self, transform):
@@ -166,18 +270,21 @@ class MathPoint:
         coordinate = {'XY':2,'XZ':1,'YZ':0}[transform]
         p = tuple(v-offset if i == coordinate else v for i,v in enumerate(p))
         if transform == 'XZ':
-            return MathPoint((p[0], p[2], -p[1]))
+            return MathPoint(self.app, (p[0], p[2], -p[1]))
         if transform == 'YZ':
-            return MathPoint((p[2], p[1], -p[0]))
-        return self
+            return MathPoint(self.app, (p[2], p[1], -p[0]))
+        return MathPoint(self.app, p)
 
 
 class MathUtility:
+    def __init__(self, app):
+        self.app = app
+
     def CreateTransform(self, values):
-        return types.SimpleNamespace(ArrayData=values.value if isinstance(values, Variant) else values)
+        return MathTransform(self.app, values.value)
 
     def CreatePoint(self, point):
-        return MathPoint(point)
+        return MathPoint(self.app, point.value)
 
 
 class Sketch:
@@ -185,8 +292,6 @@ class Sketch:
         self.app = app
         self.ModelToSketchTransform = 'XY'
 
-    def GetFeature(self):
-        return Feature(self.app, 'Sketch')
 
 
 class SketchManager:
@@ -196,9 +301,11 @@ class SketchManager:
 
     def Insert3DSketch(self, update):
         self.app.record('Insert3DSketch', update)
+        self.app.currentdoc.latest = Feature(self.app, 'Sketch')
 
     def InsertSketch(self, update):
         self.app.record('InsertSketch', update)
+        self.app.currentdoc.latest = Feature(self.app, 'Sketch')
 
     def CreateCornerRectangle(self, x1, y1, z1, x2, y2, z2):
         self.app.record('CreateCornerRectangle', x1, y1, z1, x2, y2, z2)
@@ -244,11 +351,11 @@ class FeatureManager:
         # InsertRefPlane returns IRefPlane, not IFeature.
         return types.SimpleNamespace()
 
-    def FeatureExtrusion2(self, *args):
-        return self.feature('FeatureExtrusion2', args, 23)
+    def FeatureExtrusion3(self, *args):
+        return self.feature('FeatureExtrusion3', args, 23)
 
-    def FeatureCut3(self, *args):
-        return self.feature('FeatureCut3', args, 26)
+    def FeatureCut4(self, *args):
+        return self.feature('FeatureCut4', args, 27)
 
     def FeatureRevolve2(self, *args):
         return self.feature('FeatureRevolve2', args, 20)
@@ -279,11 +386,13 @@ class FeatureManager:
         return self.feature('InsertProtrusionSwept3', args, 17)
 
 
-class Summary:
-    def __init__(self, app):
-        self.app = app
+class Summary(InterfaceDispatch):
+    def __init__(self, app, owner):
+        self.app, self.owner = app, owner
 
     def __setitem__(self, key, value):
+        validate_call('IModelDoc2', 'SummaryInfo', (key, value), 'put')
+        self.app.dispatch_calls.append(('IModelDoc2', 'SummaryInfo', (key, value), 'put'))
         self.app.record('SummaryInfo', key, value)
 
     def GetIDsOfNames(self, name):
@@ -313,13 +422,23 @@ class Properties:
 class Extension:
     def __init__(self, app):
         self.app = app
+        self._oleobj_ = self
+
+    def GetIDsOfNames(self, name):
+        if name != 'CustomPropertyManager': raise AssertionError(name)
+        return 43
+
+    def Invoke(self, dispatch, lcid, flags, result, config):
+        if (dispatch, lcid, flags, result) != (43, 0, 2, True):
+            raise AssertionError('expected indexed DISPATCH_PROPERTYGET')
+        validate_call('IModelDocExtension', 'CustomPropertyManager', (config,), 'get')
+        self.app.dispatch_calls.append(('IModelDocExtension', 'CustomPropertyManager', (config,), 'get'))
+        return Properties(self.app, config)
 
     def SelectByRay(self, x, y, z, dx, dy, dz, radius, typ, append, mark, options):
         self.app.record('SelectByRay', x, y, z, dx, dy, dz, radius, typ, append, mark, options)
         return True
 
-    def CustomPropertyManager(self, config):
-        return Properties(self.app, config)
 
     def SaveAs(self, path, version, options, export, errors, warnings):
         self.app.record('SaveAs', pathlib.Path(path).name, version, options)
@@ -408,12 +527,13 @@ class Document:
 
     def __init__(self, app):
         self.app = app
+        self.ShowFeatureErrorDialog = True
         self.SketchManager = SketchManager(app)
         self.FeatureManager = FeatureManager(app)
         self.Extension = Extension(app)
-        self.SummaryInfo = Summary(app)
+        self.SummaryInfo = Summary(app, self)
         self._oleobj_ = self.SummaryInfo
-        self.SelectionManager = types.SimpleNamespace(CreateSelectData=lambda: types.SimpleNamespace(Mark=0))
+        self.SelectionManager = SelectionManager(app)
 
     def AddComponent5(self, path, option, new_config, use_reference, config, x, y, z):
         name = pathlib.Path(path).stem
@@ -443,9 +563,13 @@ class Document:
 
     def AddDimension2(self, x, y, z):
         self.app.record('AddDimension2', x, y, z)
+        if self.app.toggles[10]:
+            raise RuntimeError('Input dimension value would open Modify dialog')
         return DisplayDimension(self.app)
 
     def GetBodies2(self, typ, visible):
+        for body in self.app.bodies:
+            body.app = self.app
         self.app.record('GetBodies2', typ, visible)
         return self.app.bodies
 
@@ -508,7 +632,12 @@ class Edge(Feature):
         return tuple(self.point) + (0.0,)
 
     def GetCurve(self):
-        return self
+        return Curve(self.app, self.point, self.tangent)
+
+
+class Curve:
+    def __init__(self, app, point, tangent):
+        self.app, self.point, self.tangent = app, point, tangent
 
     def Evaluate2(self, parameter, derivatives):
         return tuple(self.point) + tuple(self.tangent)
@@ -537,13 +666,16 @@ class Body:
 class Application:
     def __init__(self, revision='26.5.0', bodies=()):
         self.calls = []
+        self.dispatch_calls = []
+        self.interface_queries = []
         self.revision, self.bodies = revision, bodies
         self.save_error = 0
         self.property_error = 0
         self.suppression_error = 0
         self.mate_error = 0
         self.opened = {}
-        self.preferences = {78: 203}
+        self.preferences = {78: 203, 306: 3}
+        self.toggles = {10: False, 77: True, 329: True}
         # A real existing file, so tests cannot bypass the filesystem check.
         self.string_preferences = {8: __file__, 9: __file__, 10: __file__, 6: ''}
         self.install_path = str(pathlib.Path(__file__).parent)
@@ -561,7 +693,16 @@ class Application:
         return self.revision
 
     def GetMathUtility(self):
-        return MathUtility()
+        return MathUtility(self)
+
+    def GetUserPreferenceToggle(self, key):
+        self.record('GetUserPreferenceToggle', key)
+        return self.toggles[key]
+
+    def SetUserPreferenceToggle(self, key, value):
+        self.record('SetUserPreferenceToggle', key, value)
+        self.toggles[key] = bool(value)
+        return None
 
     def GetUserPreferenceStringValue(self, key):
         self.record('GetUserPreferenceStringValue', key)
@@ -632,3 +773,113 @@ def prepare_topology(scope, app):
                     if not any(f.point == p and f.Normal == n for f in faces):
                         faces.append(Face(app, p, n))
     app.bodies = [Body(edges, faces)]
+
+
+# Validate at dispatch entry, before legacy log normalization drops ByRef outputs
+# or adds context such as a feature kind/configuration name.
+def _interfaces(obj):
+    override = obj.__dict__.get('_interface_override')
+    if override: return override
+    if isinstance(obj, Vertex): return ('IVertex', 'IEntity')
+    if isinstance(obj, Face): return ('IFace2',)
+    if isinstance(obj, Edge): return ('IEdge',)
+    if isinstance(obj, Feature):
+        if obj.kind == 'Mate': return ('IMate2',)
+        if obj.kind in ('Line', 'Circle', 'Arc', 'CenterLine'): return ('ISketchSegment',)
+        if obj.kind == 'Point': return ('ISketchPoint',)
+        return ('IFeature',)
+    return obj._interfaces
+
+
+def _install_dispatch(cls, interfaces):
+    cls._interfaces = interfaces
+    # Include inherited API methods so calling an IFeature method on an edge or
+    # sketch segment is rejected even though the original double shared a class.
+    for name in set().union(*(set(METHODS.get(i, {})) for i in METHODS)):
+        method = getattr(cls, name, None)
+        if not callable(method): continue
+        def dispatch(self, *args, _name=name, _method=method, **kwargs):
+            if kwargs: raise AssertionError('COM dispatch requires positional arguments')
+            owners = [i for i in _interfaces(self) if _name in METHODS.get(i, {})]
+            # Indexed COM properties use PROPERTYGET, never a METHOD invocation.
+            if not owners:
+                raise AssertionError('%s.%s is not a documented method' % (_interfaces(self), _name))
+            interface = owners[0]
+            validate_call(interface, _name, args)
+            app = self if isinstance(self, Application) else getattr(self, 'app', None)
+            if app is not None:
+                app.dispatch_calls.append((interface, _name, args, 'method'))
+            result = _method(self, *args)
+            if (interface, _name) in VOID_METHODS and result is not None:
+                raise AssertionError('%s.%s must return no value' % (interface, _name))
+            return result
+        # Avoid wrapping an already validated inherited method twice.
+        if name in cls.__dict__:
+            setattr(cls, name, dispatch)
+
+
+for _class, _owners in (
+    (Application, ('ISldWorks',)), (Document, ('IModelDoc2',)),
+    (Extension, ('IModelDocExtension',)), (SketchManager, ('ISketchManager',)),
+    (FeatureManager, ('IFeatureManager',)),
+    (Sketch, ('ISketch',)), (Feature, ('IFeature',)), (Face, ('IFace2', 'IEntity')),
+    (Edge, ('IEdge', 'IEntity')), (Body, ('IBody2',)), (Vertex, ('IVertex',)),
+    (MathUtility, ('IMathUtility',)), (MathPoint, ('IMathPoint',)),
+    (DisplayDimension, ('IDisplayDimension',)), (Properties, ('ICustomPropertyManager',)),
+    (Component, ('IComponent2',)), (SelectionManager, ('ISelectionMgr',)),
+    (Curve, ('ICurve',)),
+):
+    _install_dispatch(_class, _owners)
+
+
+_ALL_PROPERTIES = set().union(*(set(members) for members in PROPERTIES.values()))
+
+
+def _install_properties(cls, interfaces):
+    cls._interfaces = interfaces
+    original_init = cls.__init__
+    def initialize(self, *args, **kwargs):
+        depth = self.__dict__.get('_constructing', 0)
+        object.__setattr__(self, '_constructing', depth + 1)
+        try:
+            original_init(self, *args, **kwargs)
+        finally:
+            object.__setattr__(self, '_constructing', depth)
+    cls.__init__ = initialize
+
+    def get(self, name):
+        value = object.__getattribute__(self, name)
+        if name in _ALL_PROPERTIES and not self.__dict__.get('_constructing', 0):
+            owners = [i for i in _interfaces(self) if name in PROPERTIES.get(i, {})]
+            if not owners: raise AssertionError('wrong interface for property ' + name)
+            interface = owners[0]
+            # Indexed access is validated by Summary/Extension.Invoke.
+            if not PROPERTIES[interface][name][0]:
+                validate_call(interface, name, (), 'get')
+                app = self if isinstance(self, Application) else getattr(self, 'app', None)
+                if app is not None: app.dispatch_calls.append((interface, name, (), 'get'))
+        return value
+
+    def put(self, name, value):
+        if name in _ALL_PROPERTIES and not self.__dict__.get('_constructing', 0):
+            owners = [i for i in _interfaces(self) if name in PROPERTIES.get(i, {})]
+            if not owners: raise AssertionError('wrong interface for property ' + name)
+            interface = owners[0]
+            validate_call(interface, name, (value,), 'put')
+            app = self if isinstance(self, Application) else getattr(self, 'app', None)
+            if app is not None: app.dispatch_calls.append((interface, name, (value,), 'put'))
+        object.__setattr__(self, name, value)
+    cls.__getattribute__, cls.__setattr__ = get, put
+
+
+for _class, _owners in (
+    (Application, ('ISldWorks',)), (Document, ('IModelDoc2',)),
+    (Extension, ('IModelDocExtension',)), (SketchManager, ('ISketchManager',)),
+    (FeatureManager, ('IFeatureManager',)),
+    (Sketch, ('ISketch',)), (Feature, ('IFeature',)), (Face, ('IFace2', 'IEntity')),
+    (Edge, ('IEdge', 'IEntity')), (Vertex, ('IVertex', 'IEntity')),
+    (MathPoint, ('IMathPoint',)), (MathTransform, ('IMathTransform',)),
+    (DimensionValue, ('IDimension',)), (Component, ('IComponent2',)),
+    (SelectData, ('ISelectData',)),
+):
+    _install_properties(_class, _owners)
