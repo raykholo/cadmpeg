@@ -724,7 +724,7 @@ pub fn leaderboard_rows(c: &Connection) -> Res<(Vec<BoardVolunteer>, Vec<BoardUp
 pub type BoardDesign = (Option<i64>, Option<String>, Option<String>, String);
 
 pub fn leaderboard_designs(c: &Connection) -> Res<Vec<BoardDesign>> {
-    c.prepare("SELECT volunteer_id, discord_user_id, discord_username, native_sha256 FROM pairs WHERE is_test = 0 ORDER BY id")
+    c.prepare(&format!("SELECT volunteer_id, discord_user_id, discord_username, native_sha256 FROM pairs WHERE is_test = 0 AND COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0)=0 AND {} ORDER BY id", crate::pairs::design_sql("pairs")))
         .and_then(|mut s| {
             s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
                 .collect()
@@ -1835,7 +1835,7 @@ pub struct ProgressPair {
     pub discord_user_id: Option<String>,
 }
 pub fn progress_pairs(c: &Connection) -> Res<Vec<ProgressPair>> {
-    let mut s = c.prepare("SELECT p.id,p.native_sha256,COALESCE(p.native_name,'native.'||p.native_ext),p.native_ext,p.step_name,p.step_sha256,p.created,COALESCE(p.discord_user_id,v.discord_user_id),p.bundle_id FROM pairs p LEFT JOIN volunteers v ON v.id=p.volunteer_id WHERE p.is_test=0 AND (p.discord_user_id IS NOT NULL OR p.volunteer_id IS NOT NULL) ORDER BY p.id").map_err(e)?;
+    let mut s = c.prepare(&format!("SELECT p.id,p.native_sha256,COALESCE(p.native_name,'native.'||p.native_ext),p.native_ext,p.step_name,p.step_sha256,p.created,COALESCE(p.discord_user_id,v.discord_user_id),p.bundle_id FROM pairs p LEFT JOIN volunteers v ON v.id=p.volunteer_id WHERE p.is_test=0 AND COALESCE((SELECT is_test FROM bundles WHERE id=p.bundle_id),0)=0 AND {} AND (p.discord_user_id IS NOT NULL OR p.volunteer_id IS NOT NULL) ORDER BY p.id", crate::pairs::design_sql("p"))).map_err(e)?;
     let rows = s
         .query_map([], |r| {
             Ok(ProgressPair {

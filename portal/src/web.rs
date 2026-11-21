@@ -11454,6 +11454,252 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
+    async fn assert_supplementary_design_counts(st: &Arc<AppState>, expected: usize) {
+        let c = st.conn().unwrap();
+        assert_eq!(db::leaderboard_designs(&c).unwrap().len(), expected);
+        assert_eq!(db::progress_pairs(&c).unwrap().len(), expected);
+        // Recipe coverage reads uploads, so supplementary pairs must not add any rows.
+        assert!(db::coverage_rows(&c).unwrap().1.is_empty());
+        drop(c);
+        let check =
+            pair_json(bot_call(st, "/api/check/pairs", Some("check-secret"), None).await).await;
+        assert_eq!(check["pairs"].as_array().unwrap().len(), expected);
+        let progress =
+            pair_json(bot_call(st, "/api/bot/progress", Some("bot-secret"), None).await).await;
+        assert_eq!(progress["cards"].as_array().unwrap().len(), expected);
+        let board =
+            pair_json(bot_call(st, "/api/bot/leaderboard", Some("bot-secret"), None).await).await;
+        let designs: u64 = board["volunteers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["designs"].as_u64().unwrap())
+            .sum();
+        assert_eq!(designs, expected as u64);
+        if let Some(login) = st.owner_logins.first() {
+            let html = owner_text(owner_call(st, "/owner/pairs", Some(login)).await).await;
+            assert!(html.contains(&format!("{expected} submissions")));
+        }
+    }
+
+    #[tokio::test]
+    async fn pairs_supplementary_indexes_attach_and_never_count() {
+        let st = owner_state();
+        let fields = [("discord_user_id", "11111111111111111")];
+        let design = pair_json(
+            pair_upload(
+                &st,
+                &[("native", "design.prt", r#"{"format":"creo"}"#)],
+                &fields,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(design["id"], 1);
+        for (name, data) in [
+            ("index.csv", "name,size"),
+            ("index.html", "<html/>"),
+            ("manifest.json", "{}"),
+            ("notes.TXT", "supplement"),
+        ] {
+            let r = pair_upload(&st, &[("native", name, data)], &fields).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            assert_eq!(pair_json(r).await["note_of"], 1);
+            assert_supplementary_design_counts(&st, 1).await;
+        }
+        let duplicate = pair_upload(&st, &[("native", "manifest.json", "{}")], &fields).await;
+        assert_eq!(duplicate.status(), StatusCode::OK);
+        let c = st.conn().unwrap();
+        assert_eq!(
+            c.query_row("SELECT COUNT(*) FROM pair_notes WHERE pair_id=1", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            4
+        );
+        drop(c);
+        // Manual reclassification still supports a file of an unknown type.
+        pair_upload(&st, &[("native", "extra.cad", "extra")], &fields).await;
+        crate::pairs::pair_note_of(&mut st.conn().unwrap(), 6, 1).unwrap();
+        assert_supplementary_design_counts(&st, 1).await;
+        let html = owner_text(owner_call(&st, "/owner/pairs", Some("raykholo@github")).await).await;
+        assert!(html.contains("1 submissions"));
+        assert!(!html.contains("index.csv"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_supplementary_pending_attach_to_next_design() {
+        let st = owner_state();
+        let fields = [("discord_user_id", "11111111111111111")];
+        for (name, data) in [
+            ("index.csv", "name,size"),
+            ("index.html", "<html/>"),
+            ("manifest.json", "{}"),
+        ] {
+            let r = pair_upload(&st, &[("native", name, data)], &fields).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            assert!(pair_json(r).await["note_of"].is_null());
+            assert_supplementary_design_counts(&st, 0).await;
+        }
+        assert_eq!(
+            latest_note(
+                &st,
+                &[],
+                &[
+                    ("discord_user_id", "11111111111111111"),
+                    ("note", "no design")
+                ]
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        // Another sender's design must not consume these pending files.
+        pair_upload(
+            &st,
+            &[("native", "other.cad", "other")],
+            &[("discord_user_id", "22222222222222222")],
+        )
+        .await;
+        assert!(crate::pairs::pair_note_of(&mut st.conn().unwrap(), 4, 1).is_err());
+        // Expired pending files stay supplementary; recent ones join the next design.
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET created=?1 WHERE id=1",
+                [db::now() - 7 * 86400 - 1],
+            )
+            .unwrap();
+        let r = pair_upload(&st, &[("native", "solo.pdf", "%PDF-1")], &fields).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        assert_eq!(pair_json(r).await["id"], 5);
+        let c = st.conn().unwrap();
+        assert_eq!(
+            c.query_row("SELECT COUNT(*) FROM pairs WHERE note_of=5", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert!(c
+            .query_row("SELECT note_of FROM pairs WHERE id=1", [], |r| r
+                .get::<_, Option<i64>>(0))
+            .unwrap()
+            .is_none());
+        drop(c);
+        assert_supplementary_design_counts(&st, 2).await;
+        let r = pair_upload(
+            &st,
+            &[("native", "future.unknown", "future design")],
+            &fields,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        assert!(pair_json(r).await["note_of"].is_null());
+        assert_supplementary_design_counts(&st, 3).await;
+        // The latest design, rather than an older design or a note, receives new supplements.
+        let r = pair_upload(&st, &[("native", "preview.svg", "<svg/>")], &fields).await;
+        assert_eq!(pair_json(r).await["note_of"], 6);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_supplementary_respect_owner_and_design_window() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "supplement-owner", Some("maker"), "");
+        db::match_discord(&st.conn().unwrap(), "maker", "11111111111111111").unwrap();
+        let r = pair_call(
+            &st,
+            "POST",
+            &format!("/v/{}/files", v.token),
+            None,
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(pair_body(&[("native", "design.cad", "design")], &[])),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        let fields = [("discord_user_id", "11111111111111111")];
+        // The Discord sender and their linked portal volunteer are the same owner.
+        let r = pair_upload(&st, &[("native", "first.svg", "<svg/>")], &fields).await;
+        assert_eq!(pair_json(r).await["note_of"], 1);
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET created=?1 WHERE id=1",
+                [db::now() - 7 * 86400 - 1],
+            )
+            .unwrap();
+        // A recent note cannot stand in for an expired design.
+        let r = pair_upload(
+            &st,
+            &[("native", "second.svg", "<svg>second</svg>")],
+            &fields,
+        )
+        .await;
+        assert!(pair_json(r).await["note_of"].is_null());
+        let c = st.conn().unwrap();
+        c.execute(
+            "UPDATE pairs SET created=?1 WHERE id=1",
+            [db::now() - 7 * 86400 + 60],
+        )
+        .unwrap();
+        drop(c);
+        let r = pair_upload(&st, &[("native", "third.svg", "<svg>third</svg>")], &fields).await;
+        assert_eq!(pair_json(r).await["note_of"], 1);
+        assert_supplementary_design_counts(&st, 1).await;
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn pairs_supplementary_pending_attach_to_bundle_design() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "supplement-bundle", Some("bundle-maker"), "");
+        db::match_discord(&st.conn().unwrap(), "bundle-maker", "11111111111111111").unwrap();
+        let r = pair_upload(
+            &st,
+            &[("native", "notes.txt", "bundle notes")],
+            &[("discord_user_id", "11111111111111111")],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        assert_supplementary_design_counts(&st, 0).await;
+        let zip = bundle_zip(&[("design.prt", br#"{"format":"creo"}"#)]);
+        assert_eq!(
+            bundle_upload(&st, &format!("/v/{}/files/bundle", v.token), zip)
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(bundle_finished(&st, 1).await.0, "done");
+        let c = st.conn().unwrap();
+        assert_eq!(
+            c.query_row("SELECT note_of FROM pairs WHERE id=1", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        drop(c);
+        assert_supplementary_design_counts(&st, 1).await;
+        // Replacing a partial bundle must retain and reattach a supplement from outside it.
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE bundles SET status='unpacking',claimed_at=NULL WHERE id=1",
+                [],
+            )
+            .unwrap();
+        crate::pairs::test_process_bundle(&st, 1).unwrap();
+        assert_eq!(bundle_finished(&st, 1).await.0, "done");
+        let c = st.conn().unwrap();
+        assert_eq!(c.query_row("SELECT COUNT(*) FROM pair_notes WHERE source_pair_id=1 AND pair_id=(SELECT id FROM pairs WHERE bundle_id=1)", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        assert_eq!(
+            std::fs::read(st.data_dir.join("pairs/1/native.txt")).unwrap(),
+            b"bundle notes"
+        );
+        drop(c);
+        assert_supplementary_design_counts(&st, 1).await;
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn pairs_notes_attach_private_download_and_reclassify() {
         let mut st = pair_state();
@@ -11534,7 +11780,17 @@ mod tests {
             .status(),
             StatusCode::CREATED
         );
-        let id = crate::pairs::pair_note_of(&mut st.conn().unwrap(), 2, 1).unwrap();
+        // Supplementary intake now performs the same reclassification automatically.
+        let id = st
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT id FROM pair_notes WHERE source_pair_id=2 AND pair_id=1",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap();
+        assert!(crate::pairs::pair_note_of(&mut st.conn().unwrap(), 2, 1).is_err());
         assert!(crate::pairs::pair_note_of(&mut st.conn().unwrap(), 1, 2).is_err());
         let r = bot_call(
             &st,
@@ -11601,10 +11857,10 @@ mod tests {
                 .unwrap(),
             0
         );
-        pair_upload(&st, &[("native", "sample.txt", "first")], &fields).await;
+        pair_upload(&st, &[("native", "sample.cad", "first")], &fields).await;
         pair_upload(
             &st,
-            &[("native", "sample.txt", "second")],
+            &[("native", "sample.cad", "second")],
             &[("discord_user_id", "22222222222222222")],
         )
         .await;
@@ -11679,7 +11935,7 @@ mod tests {
         );
         pair_upload(
             &st,
-            &[("native", "sample.txt", "first")],
+            &[("native", "sample.cad", "first")],
             &[("discord_user_id", "11111111111111111")],
         )
         .await;
@@ -13434,18 +13690,6 @@ mod tests {
             let r = pair_upload(&st, &[("native", name, data)], &fields).await;
             assert_eq!(r.status(), StatusCode::CREATED);
             assert_eq!(pair_json(r).await["program"], program);
-        }
-        // A shared folder's index files are not designs (11-21: index.csv, index.html and manifest.json from a
-        // volunteer's bundle became pairs 331-333).
-        for name in [
-            "index.csv",
-            "index.html",
-            "manifest.json",
-            "notes.TXT",
-            "preview.png",
-        ] {
-            let r = pair_upload(&st, &[("native", name, "not cad")], &fields).await;
-            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{name}");
         }
         let r = pair_upload(
             &st,
@@ -18030,12 +18274,10 @@ esac
         assert_eq!(response.status(), StatusCode::OK);
         let body = pair_json(response).await;
         let cards = body["cards"].as_array().unwrap();
-        assert_eq!(cards.len(), 4);
+        assert_eq!(cards.len(), 2);
         for (card, (id, design, submission, ext, file)) in cards.iter().zip([
             (1, true, "bundle:5", "f3d", "x.f3d"),
             (2, true, "bundle:5", "sldprt", "x.SLDPRT"),
-            (3, false, "pair:3", "json", "K12g.convert.json"),
-            (4, false, "pair:4", "jpg", "x.jpg"),
         ]) {
             assert_eq!(card["pair"], id);
             assert_eq!(card["design"], design);

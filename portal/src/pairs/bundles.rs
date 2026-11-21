@@ -755,6 +755,27 @@ fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
     for pair in ids {
         remove_directory(&st.data_dir.join("pairs").join(pair.to_string()))?;
     }
+    // Recovery recreates bundle pairs. Remove their source-backed note links first;
+    // supplements outside this bundle retain their files and become pending again.
+    tx.execute(
+        "UPDATE pairs SET updated=MAX(updated+1,?2) WHERE id IN
+         (SELECT pair_id FROM pair_notes WHERE source_pair_id IN
+          (SELECT id FROM pairs WHERE bundle_id=?1))",
+        params![id, db::now()],
+    )
+    .map_err(sql)?;
+    tx.execute(
+        "DELETE FROM pair_notes WHERE source_pair_id IN (SELECT id FROM pairs WHERE bundle_id=?1)
+         OR (source_pair_id IS NOT NULL AND pair_id IN (SELECT id FROM pairs WHERE bundle_id=?1))",
+        [id],
+    )
+    .map_err(sql)?;
+    tx.execute(
+        "UPDATE pairs SET note_of=NULL,updated=MAX(updated+1,?2)
+         WHERE note_of IN (SELECT id FROM pairs WHERE bundle_id=?1)",
+        params![id, db::now()],
+    )
+    .map_err(sql)?;
     tx.execute(
         "DELETE FROM pair_files WHERE pair_id IN (SELECT id FROM pairs WHERE bundle_id=?1)",
         [id],
@@ -1149,6 +1170,7 @@ fn save_set(
         std::fs::hard_link(&f.path, dest.0.join("sheet.pdf"))?;
         add_file(&tx, id, "pdf", 0, &f.name, f)?;
     }
+    attach_supplementary(&tx, id)?;
     tx.commit().map_err(sql)?;
     dest.0.clear();
     drop(c);
