@@ -32,13 +32,15 @@ class FusionTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
         self.addCleanup(self.tmp.cleanup)
 
-    def execute(self, spec, queue=False, fail=None):
+    def execute(self, spec, queue=False, fail=None, extra=None, prepare=None):
         outputs = emitter.emit(spec)
         key = 'builders/dist/fusion/fixture_job.py' if queue else 'builders/dist/fusion/FixtureBuilder/FixtureBuilder.py'
         api, app, design, log = mock.make_api()
         design.exportManager.fail = fail
+        if prepare:
+            prepare(design)
         namespace = {'__name__': 'job' if queue else 'test', 'adsk': api, 'app': app,
-                     'FIXTURE_OUTPUT': self.tmp.name}
+                     'FIXTURE_OUTPUT': self.tmp.name, **(extra or {})}
         exec(compile(outputs[key], key, 'exec'), namespace)
         if not queue:
             namespace['main'](app, api)
@@ -147,6 +149,32 @@ class FusionTests(unittest.TestCase):
         _, rows, _, _, design = self.execute(spec, queue=True)
         self.assertEqual(rows[0]['status'], 'ok')
         self.assertEqual(design.rootComponent.description, '')
+
+    def test_recipe_filter_builds_only_named_ids(self):
+        spec = json.loads(SAMPLE.read_text())
+        source = emitter.emit(spec)['builders/dist/fusion/fixture_job.py']
+        ids = {}
+        exec(compile(source, 'job', 'exec'), ids)
+        wanted = ids['RECIPES'][1]['id']
+        _, rows, _, _, _ = self.execute(spec, queue=True, extra={'RECIPE_FILTER': [wanted]})
+        self.assertEqual([row['id'] for row in rows], [wanted])
+        with self.assertRaisesRegex(RuntimeError, 'RECIPE_FILTER matches no recipe'):
+            self.execute(spec, queue=True, extra={'RECIPE_FILTER': ['nope']})
+
+    def test_refused_root_rename_still_builds(self):
+        spec = json.loads(SAMPLE.read_text())
+        spec['recipes'] = spec['recipes'][:1]
+
+        class Root(type(mock.make_root([]))):
+            def __setattr__(self, key, value):
+                if key == 'name' and 'name' in vars(self):
+                    raise RuntimeError('root component name cannot be changed')
+                super().__setattr__(key, value)
+
+        def refuse(design):
+            design.rootComponent = Root(**vars(design.rootComponent))
+        _, rows, _, _, _ = self.execute(spec, queue=True, prepare=refuse)
+        self.assertEqual(rows[0]['status'], 'ok')
 
     def test_failed_export_closes_and_removes_partial_files(self):
         spec = json.loads(SAMPLE.read_text())
