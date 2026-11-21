@@ -6,46 +6,25 @@ try:
     from .core import iter_recipes
 except ImportError:
     from core import iter_recipes
+try:
+    from . import version_guard
+except ImportError:
+    import version_guard
 
 # Builder version YYYY.MM.DD.N (Ray, 2026-11-21): date = max(today UTC, last published date), never in the future,
-# same date -> counter + 1, later date -> 1, never backwards. It is part of every run folder name
-# (build_solidedge-SolidEdge-<version>[-n]). Nothing is published yet, so LAST_PUBLISHED is None; when a version
-# is published set it to that version. Local copy of the shared guard's semantics (builders/gen/version_guard.py
-# is not on this base); replace with the shared module when it lands.
+# same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
+# It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
+# LAST_PUBLISHED to it.
 BUILDER_VERSION = '2026.11.21.1'
-LAST_PUBLISHED = None
-
-
-def _parse_version(version):
-    parts = version.split('.')
-    if len(parts) != 4 or not all(p.isdigit() for p in parts):
-        raise ValueError('builder version must be YYYY.MM.DD.N: ' + version)
-    return datetime.date(int(parts[0]), int(parts[1]), int(parts[2])), int(parts[3])
+LAST_PUBLISHED = '2026.11.21.1'
 
 
 def next_version(last_published=None, today=None):
-    today = today or datetime.datetime.now(datetime.timezone.utc).date()
-    if not last_published:
-        return '%04d.%02d.%02d.1' % (today.year, today.month, today.day)
-    last_date, last_n = _parse_version(last_published)
-    date = max(today, last_date)
-    n = last_n + 1 if date == last_date else 1
-    return '%04d.%02d.%02d.%d' % (date.year, date.month, date.day, n)
+    return version_guard.next_version(last_published or LAST_PUBLISHED, today)
 
 
 def check_version_date(version=None, today=None, last_published=None):
-    """Refuse a version dated after max(today UTC, last published date), or one behind the last published."""
-    version = version or BUILDER_VERSION
-    last_published = last_published or LAST_PUBLISHED
-    built, n = _parse_version(version)
-    today = today or datetime.datetime.now(datetime.timezone.utc).date()
-    limit = max(today, _parse_version(last_published)[0]) if last_published else today
-    if built > limit:
-        raise ValueError('builder version %s is dated in the future (today is %s UTC, last published %s); next is %s'
-                         % (version, today.isoformat(), last_published, next_version(last_published, today)))
-    if last_published and (built, n) < _parse_version(last_published):
-        raise ValueError('builder version %s goes backwards from the last published %s' % (version, last_published))
-    return built
+    return version_guard.check_version_date(version or BUILDER_VERSION, last_published or LAST_PUBLISHED, today)
 
 
 SUPPORTED_OPS = frozenset(('sketch extrude revolve hole fillet fillet_variable chamfer pattern_rect pattern_circ shell sweep loft').split())
@@ -1901,7 +1880,7 @@ Public Module SolidEdgeFixtureBuilder
             For Each design As Object In CType(serializer.DeserializeObject(payload), Object())
                 Dim id As String = CStr(design("id"))
                 currentRecipe=id
-                Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", RunFolder}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
+                Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
                 Dim nativeSuffix As String = CStr(design("suffix"))
                 Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
                 Dim doc As Object = Nothing

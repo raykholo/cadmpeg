@@ -1350,7 +1350,7 @@ Public Module SolidEdgeFixtureBuilder
             For Each design As Object In CType(serializer.DeserializeObject(payload), Object())
 1345: Dim id As String = CStr(design("id"))
                 currentRecipe=id
-1347: Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", RunFolder}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
+1347: Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
 1348: Dim nativeSuffix As String = CStr(design("suffix"))
 1349: Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
 1350: Dim doc As Object = Nothing

@@ -741,7 +741,7 @@ def run(designs, app, output):
         app.set('DisplayAlerts', False)
         for d in designs:
             start = time.monotonic()
-            row = dict(id=d['id'], app='SolidEdge', version=app.version, build='.'.join(app.version.split('.')[2:]), output=str(folder.resolve()),
+            row = dict(id=d['id'], app='SolidEdge', version=app.version, build='.'.join(app.version.split('.')[2:]), output=folder.name,
                        status='not_scripted', error=d['why_not'], files=[], seconds=0)
             doc, trace = None, ['Documents.Add', 1]
             try:

@@ -681,15 +681,18 @@ class SolidEdgeTests(unittest.TestCase):
         folders=[]
         for expected in (stem,stem+'-2',stem+'-3'):
             rows=run(self.designs[:1],Application(),str(parent))
-            folder=Path(rows[0]['output']);folders.append(folder)
-            self.assertEqual(folder,(parent/expected).resolve());self.assertTrue((parent/expected).is_dir())
+            # results.json carries only the folder's own name (no path, so no user name leaves the machine);
+            # the full path is the log's first line.
+            self.assertEqual(rows[0]['output'],expected)
+            folder=(parent/expected).resolve();folders.append(folder);self.assertTrue(folder.is_dir())
             self.assertEqual((parent/expected/'FixtureBuilder.log').read_text().splitlines()[0],'Output folder: '+str(folder))
-            self.assertEqual(json.loads((parent/expected/'results.json').read_text())[0]['output'],str(folder))
+            saved=json.loads((parent/expected/'results.json').read_text())[0]['output']
+            self.assertEqual(saved,expected);self.assertNotIn('/',saved);self.assertNotIn('\\',saved)
             self.assertTrue((parent/(expected+'.zip')).exists())
         snapshot={p.name:p.read_bytes() for p in folders[0].iterdir()}
         # A stray zip or file with the next name is skipped too, and earlier runs are byte-identical afterwards.
         (parent/(stem+'-4.zip')).write_text('x');(parent/(stem+'-5')).write_text('y')
-        self.assertEqual(Path(run(self.designs[:1],Application(),str(parent))[0]['output']),(parent/(stem+'-6')).resolve())
+        self.assertEqual(run(self.designs[:1],Application(),str(parent))[0]['output'],stem+'-6')
         self.assertEqual({p.name:p.read_bytes() for p in folders[0].iterdir()},snapshot)
         self.assertEqual((parent/'keep.txt').read_text(),'volunteer file')
         self.assertEqual((parent/(stem+'-4.zip')).read_text(),'x');self.assertEqual((parent/(stem+'-5')).read_text(),'y')
@@ -704,7 +707,8 @@ class SolidEdgeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'future'):e.check_version_date('2026.12.01.1',today=d(2026,11,30),last_published='2026.11.30.1')
         e.check_version_date('2026.11.30.2',today=d(2026,11,21),last_published='2026.11.30.1')
         with self.assertRaisesRegex(ValueError,'backwards'):e.check_version_date('2026.11.21.1',today=d(2026,11,21),last_published='2026.11.21.2')
-        self.assertEqual(e.next_version(None,d(2026,11,21)),'2026.11.21.1')
+        # next_version(None) continues from LAST_PUBLISHED (the shared guard's rule).
+        self.assertEqual(e.next_version(None,d(2026,11,21)),'2026.11.21.2')
         self.assertEqual(e.next_version('2026.11.21.1',d(2026,11,21)),'2026.11.21.2')
         self.assertEqual(e.next_version('2026.11.21.2',d(2026,11,22)),'2026.11.22.1')
         self.assertEqual(e.next_version('2026.11.22.2',d(2026,11,21)),'2026.11.22.3')
@@ -714,7 +718,7 @@ class SolidEdgeTests(unittest.TestCase):
         source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
         from builders.gen.emit_solidedge import BUILDER_VERSION
         self.assertIn('Public Const BuilderVersion As String = "'+BUILDER_VERSION+'"',source)
-        for text in ('"build_solidedge-SolidEdge-" & BuilderVersion','stem & "-" & CStr(attempt)','LogMessage("Output folder: " & RunFolder)','{"output", RunFolder}'):self.assertIn(text,source)
+        for text in ('"build_solidedge-SolidEdge-" & BuilderVersion','stem & "-" & CStr(attempt)','LogMessage("Output folder: " & RunFolder)','{"output", System.IO.Path.GetFileName(RunFolder)}'):self.assertIn(text,source)
         self.assertLess(source.index('LogMessage("Output folder: "'),source.index('For Each design As Object In CType(serializer.DeserializeObject(payload)'))
         self.assertIn("Write-Output ('Output folder: ' + $run)",ps)
         self.assertNotIn('Choose a fresh',source)
