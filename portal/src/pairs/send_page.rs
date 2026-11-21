@@ -117,6 +117,15 @@ pub(super) fn status_pill(status: &str) -> String {
     format!("<span class=\"pill {tone}\">{check}{}</span>", esc(status))
 }
 
+/// The pill for a pair row: a pass whose reference STEP lacks bodies the design has says so.
+pub(super) fn pair_status_pill(pair: &serde_json::Value) -> String {
+    let status = pair["status"].as_str().unwrap_or("new");
+    if status == "pass" && pair["metrics"]["reference_incomplete"].as_f64() == Some(1.) {
+        return "<span class=\"pill success\">✓ Pass, reference incomplete</span>".into();
+    }
+    status_pill(status)
+}
+
 pub(super) fn mb(size: i64) -> String {
     // KB under a tenth of a megabyte, so small parts never read "0.0 MB".
     if size < 1024 * 1024 / 10 {

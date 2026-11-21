@@ -138,10 +138,7 @@ fn detail_html(
                 "Private".into()
             },
         ),
-        (
-            "Status",
-            send_page::status_pill(p["status"].as_str().unwrap_or("new")),
-        ),
+        ("Status", send_page::pair_status_pill(p)),
         (
             "Received",
             send_page::time_html(p["created_at"].as_str().unwrap_or(""), false),
@@ -351,7 +348,7 @@ fn dashboard_html(q: &Filters, all: &[Value], previews: &[i64]) -> String {
         let size = p["native_size"].as_i64().unwrap_or(0)
             + p["step_size"].as_i64().unwrap_or(0)
             + p["extra_size"].as_i64().unwrap_or(0);
-        body.push_str(&format!("<tr><td>{thumb}</td><td><a class=\"file-name\" href=\"/owner/pairs/{id}\">#{id} · {}</a><small>{}</small></td><td>{}</td><td>{}</td><td>{} {}<small>{}</small></td><td>{}</td><td>{}</td><td>{}</td></tr>", text(p, "native_name"), send_page::time_html(p["created_at"].as_str().unwrap_or(""), false), who(p), route_label(p), text(p, "program"), text(p, "version"), text(p, "source_program"), send_page::mb(size), if p["consent"] == "cc0" { "Public (CC0)" } else { "Private" }, send_page::status_pill(p["status"].as_str().unwrap_or("new"))));
+        body.push_str(&format!("<tr><td>{thumb}</td><td><a class=\"file-name\" href=\"/owner/pairs/{id}\">#{id} · {}</a><small>{}</small></td><td>{}</td><td>{}</td><td>{} {}<small>{}</small></td><td>{}</td><td>{}</td><td>{}</td></tr>", text(p, "native_name"), send_page::time_html(p["created_at"].as_str().unwrap_or(""), false), who(p), route_label(p), text(p, "program"), text(p, "version"), text(p, "source_program"), send_page::mb(size), if p["consent"] == "cc0" { "Public (CC0)" } else { "Private" }, send_page::pair_status_pill(p)));
     }
     body.push_str("</tbody></table></div><nav aria-label=\"Pages\">");
     if page_number > 1 {
