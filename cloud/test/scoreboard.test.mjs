@@ -10,7 +10,7 @@ test("scoreboard on both public hosts uses the portal proxy without redirect or 
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" },
     });
   });
-  for (const host of ["progress.dutchmancad.xyz", "portal.dutchmancad.xyz"]) {
+  for (const host of ["progress.dutchmancad.xyz", "fixtures.dutchmancad.xyz"]) {
     for (const path of ["/scoreboard", "/scoreboard/", "/scoreboard/assets/chart.png?version=2"]) {
       for (const method of ["GET", "HEAD"]) {
         // No DB or credentials: these routes must bypass the tracker entirely.
@@ -37,6 +37,6 @@ test("scoreboard preserves an unpublished origin's 404 and keeps adjacent routes
   for (const path of ["/scoreboard-other", "/booklet.pdf"]) {
     const response = await worker.fetch(new Request(`https://progress.dutchmancad.xyz${path}`), {});
     assert.equal(response.status, 301);
-    assert.equal(response.headers.get("Location"), `https://portal.dutchmancad.xyz${path}`);
+    assert.equal(response.headers.get("Location"), `https://fixtures.dutchmancad.xyz${path}`);
   }
 });

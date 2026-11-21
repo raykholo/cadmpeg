@@ -502,7 +502,7 @@ mod tests {
                 let links = regex::Regex::new(r#"href="([^"]+)""#).unwrap();
                 let urls = entry["reference_drawings"].as_array().unwrap();
                 for link in links.captures_iter(drawing) {
-                    let url = format!("https://portal.dutchmancad.xyz{}", &link[1]);
+                    let url = format!("https://fixtures.dutchmancad.xyz{}", &link[1]);
                     assert!(urls.contains(&serde_json::json!(url)));
                 }
                 assert_eq!(urls.len(), 2);

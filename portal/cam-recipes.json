@@ -276,8 +276,8 @@
       "instructions": "The CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 × 20 pocket centred on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG) How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top centre of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1.",
       "twin_instructions": "b: from a: Stock Top Offset 2 · c: from a: WCS Origin at the stock box point on the top face's front-left corner (x −32, y −22, z 16) · d: from a: WCS Origin at the top face's back-right corner (x 32, y 22, z 16) · e: from a: WCS Origin at the bottom face's front-left corner (x −32, y −22, z 0) · f: from a: WCS Origin at the top face's front-right corner (x 32, y −22, z 16)",
       "reference_drawings": [
-        "https://portal.dutchmancad.xyz/drawings/M01a.pdf",
-        "https://portal.dutchmancad.xyz/drawings/M01a.png"
+        "https://fixtures.dutchmancad.xyz/drawings/M01a.pdf",
+        "https://fixtures.dutchmancad.xyz/drawings/M01a.png"
       ],
       "app": "Fusion",
       "priority": "high"
@@ -1343,8 +1343,8 @@
       "instructions": "The CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG) How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top centre; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5.",
       "twin_instructions": "b: from a: Maximum Stepdown 3",
       "reference_drawings": [
-        "https://portal.dutchmancad.xyz/drawings/M07a.pdf",
-        "https://portal.dutchmancad.xyz/drawings/M07a.png"
+        "https://fixtures.dutchmancad.xyz/drawings/M07a.pdf",
+        "https://fixtures.dutchmancad.xyz/drawings/M07a.png"
       ],
       "app": "Fusion",
       "priority": "high"
