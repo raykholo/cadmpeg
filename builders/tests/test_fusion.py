@@ -57,7 +57,7 @@ class FusionTests(unittest.TestCase):
         self.assertEqual(features, ['extrude', 'extrude', 'revolve', 'revolve', 'extrude', 'hole',
                                    'extrude', 'hole', 'extrude', 'fillet', 'extrude', 'fillet',
                                    'extrude', 'chamfer', 'extrude', 'chamfer'])
-        self.assertIn(('extent', '12 mm', '+'), log)
+        self.assertIn(('extent', '12 mm', 0), log)
         self.assertIn(('angle', False, '270 deg'), log)
         self.assertIn(('counterbore', '5 mm', '9 mm', '3 mm'), log)
         self.assertIn(('variable_fillet', 1, '1 mm', '3 mm', True), log)

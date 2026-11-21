@@ -63,7 +63,7 @@ class FusionRoundTwoTests(unittest.TestCase):
                                ('input_property','isSymmetric',False),('feature','circularPattern'),
                                ('input_property','insideThickness','1.25 mm'),('feature','shell')])
         rect_input = next(c for c in log if c[:2]==('input','rectangularPattern'))
-        self.assertEqual(rect_input[2:],('X',3,'5 mm','spacing'))
+        self.assertEqual(rect_input[2:],('X',3,'5 mm',1))
 
     def test_horizontal_variable_fillet_reversed_endpoints_and_g2(self):
         variable = {'type':'fillet_variable','edge':EDGE,
@@ -123,7 +123,7 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertIn(('motion','slideValue',.5),calls)
         self.assertIn(('motion','rotationValue',3.141592653589793/2),calls)
         self.assertIn(('dimension','plate_w'),calls)
-        self.assertIn(('extent','plate_w/2','+'),calls)
+        self.assertIn(('extent','plate_w/2',0),calls)
         self.assertIn(('occurrence_property','isGrounded',False),calls)
         self.assertIn(('occurrence_property','isLightBulbOn',False),calls)
 

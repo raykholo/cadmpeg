@@ -13,6 +13,8 @@ Save and close your own work first. Start SolidWorks with the default metric tem
 3. In that editor, click **File > Import File…** (File > Import), and select the downloaded `.bas` file. Use the imported builder module, not the empty starter macro.
 4. Click inside the imported module's `main` procedure, then **Run > Run Sub/UserForm**. At **Existing output folder**, choose the fresh folder you made in step 2. If asked which macro to run, choose `FixtureBuilder.main`.
 
+If your templates live elsewhere, set `TEMPLATE_PART` to the full `.prtdot` path at the top of the imported macro (or Python script).
+
 Downloads come from **fixtures.dutchmancad.xyz/builders/**. Use the SolidWorks guide and builder files there. Keep the downloaded `.bas` separate from the `.swp` you create.
 
 ## What happens on your machine
@@ -23,7 +25,7 @@ Open `results.json` in a text editor when it finishes. `ok` means that recipe wa
 
 ## Privacy and sending the zip
 
-Before saving, the builder blanks author information and related summary fields, plus Author, Company, DrawnBy, and CheckedBy custom properties. It keeps names, computer names, and personal paths out of its results. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
+Before saving, the builder blanks author information and related summary fields, plus Author, Company, DrawnBy, and CheckedBy custom properties. Template lookup errors include every path tried so you can fix the template configuration. Other errors omit personal paths. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
 
 Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “SolidWorks Fixture Builder” and give your SolidWorks version and build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
 

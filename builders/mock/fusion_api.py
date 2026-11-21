@@ -8,6 +8,87 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 
 
+# Independent documented numeric API values, NOT values copied from the emitter.
+# https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/fusion_<enum>.htm
+# DocumentTypes, SurfaceTypes and Curve3DTypes use core_<enum>.htm.
+ENUMS = {'FeatureOperations': {'CutFeatureOperation': 1,
+                       'IntersectFeatureOperation': 2,
+                       'JoinFeatureOperation': 0,
+                       'NewBodyFeatureOperation': 3,
+                       'NewComponentFeatureOperation': 4},
+ 'ExtentDirections': {'NegativeExtentDirection': 1,
+                      'PositiveExtentDirection': 0,
+                      'SymmetricExtentDirection': 2},
+ 'DimensionOrientations': {'AlignedDimensionOrientation': 0,
+                           'HorizontalDimensionOrientation': 1,
+                           'VerticalDimensionOrientation': 2},
+ 'DocumentTypes': {'FusionDesignDocumentType': 0},
+ 'DesignTypes': {'DirectDesignType': 0, 'ParametricDesignType': 1},
+ 'DistanceUnits': {'CentimeterDistanceUnits': 1,
+                   'FootDistanceUnits': 4,
+                   'HectometerDistanceUnits': 7,
+                   'InchDistanceUnits': 3,
+                   'MeterDistanceUnits': 2,
+                   'MicronDistanceUnits': 6,
+                   'MilDistanceUnits': 9,
+                   'MileDistanceUnits': 8,
+                   'MillimeterDistanceUnits': 0,
+                   'NauticalMileDistanceUnits': 10,
+                   'YardDistanceUnits': 5},
+ 'JointDirections': {'CustomJointDirection': 3,
+                     'XAxisJointDirection': 0,
+                     'YAxisJointDirection': 1,
+                     'ZAxisJointDirection': 2},
+ 'SurfaceContinuityTypes': {'ConnectedSurfaceContinuityType': 0,
+                            'CurvatureSurfaceContinuityType': 2,
+                            'TangentSurfaceContinuityType': 1},
+ 'PatternDistanceType': {'ExtentPatternDistanceType': 0, 'SpacingPatternDistanceType': 1},
+ 'FeatureHealthStates': {'ErrorFeatureHealthState': 2,
+                         'HealthyFeatureHealthState': 0,
+                         'RolledBackFeatureHealthState': 4,
+                         'SuppressedFeatureHealthState': 3,
+                         'UnknownFeatureHealthState': 5,
+                         'WarningFeatureHealthState': 1},
+ 'CalculationAccuracy': {'HighCalculationAccuracy': 2,
+                         'LowCalculationAccuracy': 0,
+                         'MediumCalculationAccuracy': 1,
+                         'VeryHighCalculationAccuracy': 3},
+ 'SurfaceTypes': {'ConeSurfaceType': 2,
+                  'CylinderSurfaceType': 1,
+                  'EllipticalConeSurfaceType': 6,
+                  'EllipticalCylinderSurfaceType': 5,
+                  'NurbsSurfaceType': 7,
+                  'PlaneSurfaceType': 0,
+                  'SphereSurfaceType': 3,
+                  'TorusSurfaceType': 4},
+ 'Curve3DTypes': {'Arc3DCurveType': 1,
+                  'Circle3DCurveType': 2,
+                  'Ellipse3DCurveType': 3,
+                  'EllipticalArc3DCurveType': 4,
+                  'InfiniteLine3DCurveType': 5,
+                  'Line3DCurveType': 0,
+                  'NurbsCurve3DCurveType': 6,
+                  'Polyline3DCurveType': 7}}
+
+
+def validate_enum(group, value):
+    if type(value) is not int or value not in ENUMS[group].values():
+        raise ValueError('unknown %s value: %r' % (group, value))
+
+
+def enum_namespace(group):
+    return NS(**ENUMS[group])
+
+
+class EnumProperties(NS):
+    def __setattr__(self, name, value):
+        group = {'designType': 'DesignTypes', 'distanceDisplayUnits': 'DistanceUnits',
+                 'continuity': 'SurfaceContinuityTypes'}.get(name)
+        if group:
+            validate_enum(group, value)
+        super().__setattr__(name, value)
+
+
 class Items(list):
     @property
     def count(self):
@@ -112,10 +193,12 @@ class Sketch:
         return call
 
     def dimension(self, *args):
+        if len(args) == 4:  # addDistanceDimension; diameter dimensions have no orientation
+            validate_enum('DimensionOrientations', args[2])
         return NS(parameter=Parameter(self.log))
 
 
-class Recorded(NS):
+class Recorded(EnumProperties):
     def __init__(self, log, label, **values):
         object.__setattr__(self,'_log',log)
         object.__setattr__(self,'_label',label)
@@ -145,30 +228,39 @@ class Input:
         return True
 
     def setAsRevoluteJointMotion(self, direction):
+        validate_enum('JointDirections', direction)
         self.log.append(('joint_revolute',direction))
         return True
 
     def setAsSliderJointMotion(self, direction):
+        validate_enum('JointDirections', direction)
         self.log.append(('joint_slider',direction))
         return True
 
     def setAsCylindricalJointMotion(self, direction):
+        validate_enum('JointDirections', direction)
         self.log.append(('joint_cylindrical',direction))
         return True
 
     def setAsPinSlotJointMotion(self, rotation, slide):
+        validate_enum('JointDirections', rotation)
+        validate_enum('JointDirections', slide)
         self.log.append(('joint_pin_slot',rotation,slide))
         return True
 
     def setAsPlanarJointMotion(self, normal):
+        validate_enum('JointDirections', normal)
         self.log.append(('joint_planar',normal))
         return True
 
     def setAsBallJointMotion(self, pitch, yaw):
+        validate_enum('JointDirections', pitch)
+        validate_enum('JointDirections', yaw)
         self.log.append(('joint_ball',pitch,yaw))
         return True
 
     def setOneSideExtent(self, extent, direction, taper='0 deg'):
+        validate_enum('ExtentDirections', direction)
         self.extent, self.direction = extent, direction
         self.log.append(('extent', extent, direction))
         self.log.append(('taper', taper))
@@ -198,6 +290,7 @@ class Input:
         return True
 
     def setAllExtent(self, direction):
+        validate_enum('ExtentDirections', direction)
         self.log.append(('through_all', direction))
         return True
 
@@ -236,6 +329,10 @@ class FeatureCollection:
         self.root = None
 
     def createInput(self, *args):
+        if self.kind in ('extrude', 'revolve'):
+            validate_enum('FeatureOperations', args[-1])
+        elif self.kind == 'rectangularPattern':
+            validate_enum('PatternDistanceType', args[-1])
         self.log.append(('input', self.kind, *args[1:]))
         inp = Input(self.log)
         inp.args = args
@@ -274,7 +371,7 @@ class FeatureCollection:
                 if entity[0] == 'rectangle':
                     a,b = [sketch.sketchToModelSpace(p) for p in entity[1:]]
                     height = number(inp.extent) if isinstance(inp.extent, str) and inp.extent[0].isdigit() else 1
-                    height *= -1 if inp.direction == '-' else 1
+                    height *= -1 if inp.direction == ENUMS['ExtentDirections']['NegativeExtentDirection'] else 1
                     body = Body((min(a.x,b.x),min(a.y,b.y),a.z),
                                 (max(a.x,b.x),max(a.y,b.y),a.z+height))
                 else:
@@ -284,9 +381,9 @@ class FeatureCollection:
                     body = Body((c.x-r,c.y-r,c.z),(c.x+r,c.y+r,c.z+height))
                     body.faces = Items([f for f in body.faces if f.axis == 2])
                     body.faces.append(CylinderFace(c,r,c.z,c.z+height))
-                if inp.args[1] == 'new':
+                if inp.args[1] == ENUMS['FeatureOperations']['NewBodyFeatureOperation']:
                     self.root.bRepBodies.append(body)
-                elif inp.args[1] == 'cut' and entity[0] == 'circle':
+                elif inp.args[1] == ENUMS['FeatureOperations']['CutFeatureOperation'] and entity[0] == 'circle':
                     self.root.bRepBodies[0].faces.append(CylinderFace(c,r,0,c.z,internal=True))
         if self.kind == 'revolve':
             self.root.bRepBodies.append(Body())
@@ -300,7 +397,7 @@ class FeatureCollection:
         if self.kind in ('rectangularPattern','circularPattern','shell'):
             fields = ('directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle','isSymmetric','insideThickness')
             self.log.append((self.kind+'_options',)+tuple((f,getattr(inp,f)) for f in fields if hasattr(inp,f)))
-        return NS(name=self.kind, healthState='healthy',jointMotion=Recorded(self.log,'motion',
+        return NS(name=self.kind, healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'],jointMotion=Recorded(self.log,'motion',
                   rotationLimits=Recorded(self.log,'rotation_limit'),slideLimits=Recorded(self.log,'slide_limit')))
 
 
@@ -312,7 +409,7 @@ class PlanarFace:
     def __init__(self, low, high, axis, sign):
         self.low, self.high, self.axis, self.sign = low, high, axis, sign
         normal = [0,0,0]; normal[axis] = sign
-        self.geometry = NS(surfaceType='plane',normal=Point(*normal))
+        self.geometry = NS(surfaceType=ENUMS['SurfaceTypes']['PlaneSurfaceType'],normal=Point(*normal))
         center = [(a+b)/2 for a,b in zip(low,high)]
         center[axis] = high[axis] if sign == 1 else low[axis]
         self.centroid = Point(*center)
@@ -338,7 +435,7 @@ class CylinderFace:
     def __init__(self, center, radius, low, high, internal=False):
         self.center, self.radius, self.low, self.high, self.internal = center,radius,low,high,internal
         self.evaluator = self
-        self.geometry = NS(surfaceType='cylinder',origin=center,axis=Point(0,0,1))
+        self.geometry = NS(surfaceType=ENUMS['SurfaceTypes']['CylinderSurfaceType'],origin=center,axis=Point(0,0,1))
 
     def getParameterAtPoint(self,p):
         return True,p
@@ -378,9 +475,10 @@ class Body:
 
     def edge(self,a,b):
         self.edges.append(NS(startVertex=NS(geometry=Point(*a)),endVertex=NS(geometry=Point(*b)),
-                             geometry=NS(curveType='line')))
+                             geometry=NS(curveType=ENUMS['Curve3DTypes']['Line3DCurveType'])))
 
     def getPhysicalProperties(self,accuracy):
+        validate_enum('CalculationAccuracy', accuracy)
         return NS(volume=6)
 
 
@@ -423,7 +521,7 @@ def make_root(log):
         feature.root = root
     root.features.createPath = lambda edge: edge
     def plane_add(inp):
-        return NS(name='Plane',healthState='healthy',z=getattr(inp,'z',0))
+        return NS(name='Plane',healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'],z=getattr(inp,'z',0))
     root.constructionPlanes = NS(createInput=lambda:PlaneInput(log),add=plane_add)
     root.joints = FeatureCollection(log,'joint')
     root.jointOrigins = FeatureCollection(log,'jointOrigin')
@@ -463,35 +561,27 @@ def make_api():
     def parameter_add(name,value,units,comment):
         log.append(('parameter',name,value,units,comment))
         return NS(name=name)
-    design = NS(rootComponent=root, unitsManager=NS(), exportManager=Exports(log),
+    design = EnumProperties(rootComponent=root, unitsManager=EnumProperties(), exportManager=Exports(log),
                 userParameters=NS(add=parameter_add),activateRootComponent=lambda:log.append(('activate_root',)))
     def close(save):
         log.append(('close', save))
         return True
     doc = NS(products=NS(itemByProductType=lambda _: design), close=close)
     def add_doc(kind):
+        validate_enum('DocumentTypes', kind)
         design.rootComponent = make_root(log)
         log.append(('document', kind))
         return doc
     app = NS(version='2.0.12345', documents=NS(add=add_doc))
     core = NS(Point3D=NS(create=Point), ValueInput=NS(createByString=lambda s: s, createByReal=lambda n:n),
               Matrix3D=NS(create=lambda:NS()), Vector3D=NS(create=Point),
-              ObjectCollection=NS(create=Items), SurfaceTypes=NS(PlaneSurfaceType='plane',CylinderSurfaceType='cylinder'),
-              Curve3DTypes=NS(Line3DCurveType='line'),
-              DocumentTypes=NS(FusionDesignDocumentType='design'), Application=NS(get=lambda: app))
-    fusion = NS(Design=NS(cast=lambda d: d), DesignTypes=NS(ParametricDesignType='parametric'),
-                DistanceUnits=NS(MillimeterDistanceUnits='mm'),
-                DimensionOrientations=NS(HorizontalDimensionOrientation='H', VerticalDimensionOrientation='V'),
-                FeatureOperations=NS(NewBodyFeatureOperation='new',JoinFeatureOperation='join',
-                                     CutFeatureOperation='cut',IntersectFeatureOperation='intersect'),
+              ObjectCollection=NS(create=Items), Application=NS(get=lambda: app))
+    fusion = NS(Design=NS(cast=lambda d: d),
                 JointGeometry=NS(createByPoint=lambda p:p),
-                JointDirections=NS(ZAxisJointDirection='Z',XAxisJointDirection='X',YAxisJointDirection='Y'),
-                SurfaceContinuityTypes=NS(CurvatureSurfaceContinuityType=2),
-                PatternDistanceType=NS(SpacingPatternDistanceType='spacing'),
                 DistanceExtentDefinition=NS(create=lambda v: v),
-                ExtentDirections=NS(PositiveExtentDirection='+',NegativeExtentDirection='-'),
                 ThroughAllExtentDefinition=NS(create=lambda:'all'),
-                ToEntityExtentDefinition=NS(create=lambda plane,match:('to',plane,match)),
-                FeatureHealthStates=NS(HealthyFeatureHealthState='healthy'),
-                CalculationAccuracy=NS(VeryHighCalculationAccuracy='high'))
+                ToEntityExtentDefinition=NS(create=lambda plane,match:('to',plane,match)))
+    for group in ENUMS:
+        setattr(core if group in ('DocumentTypes', 'SurfaceTypes', 'Curve3DTypes') else fusion,
+                group, enum_namespace(group))
     return NS(core=core, fusion=fusion), app, design, log

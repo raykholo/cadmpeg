@@ -7,6 +7,13 @@ import copy
 import json
 import math
 
+# swUserPreferenceStringValue_e, documented in the public template-locations example.
+# https://help.solidworks.com/2011/english/api/sldworksapi/Get_Locations_and_Names_of_Document_Templates_Example_VB.htm
+SW_CONSTANTS = {
+    'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9,
+    'swDefaultTemplateDrawing': 10, 'swFileLocationsDocumentTemplates': 6,
+}
+
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly"})
 
 
@@ -95,6 +102,47 @@ SUPPORTED = set(SUPPORTED_NAMES)
 
 class NotScripted(Exception):
     pass
+
+
+class TemplateError(RuntimeError):
+    pass
+
+
+def resolve_template(app, kind):
+    override, preference, filename = {
+        'part': (TEMPLATE_PART, swDefaultTemplatePart, 'part.prtdot'),
+        'assembly': (TEMPLATE_ASSEMBLY, swDefaultTemplateAssembly, 'assem.asmdot'),
+        'drawing': (TEMPLATE_DRAWING, swDefaultTemplateDrawing, 'drawing.drwdot'),
+    }[kind]
+    tried = []
+
+    def existing(path):
+        tried.append(str(path))
+        return pathlib.Path(path).is_file()
+
+    if override:
+        if existing(override):
+            return override
+    default = app.GetUserPreferenceStringValue(preference)
+    if default and existing(default):
+        return default
+    folders = [p.strip() for p in app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates).split(';') if p.strip()]
+    install = pathlib.Path(app.GetExecutablePath())
+    if install.suffix.lower() == '.exe':
+        install = install.parent
+    language = install / 'lang' / app.GetCurrentLanguage()
+    folders += [language, language / 'Tutorial']
+    for folder in folders:
+        folder = pathlib.Path(folder)
+        canonical = folder / filename
+        if existing(canonical):
+            return str(canonical)
+        pattern = '*' + pathlib.Path(filename).suffix
+        tried.append(str(folder / pattern))
+        for path in sorted(folder.glob(pattern)):
+            if path != canonical and existing(path):
+                return str(path)
+    raise TemplateError(kind.capitalize() + ' template unavailable. Paths tried: ' + '; '.join(tried))
 
 
 def xyz(p):
@@ -684,12 +732,13 @@ class Builder:
                 for i, name in enumerate(op['profiles']):
                     check(self.reference(name).Select2(i > 0, 1), 'loft profile selection failed')
                 feature = fm.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1,
-                    True, True, False, 0, 0, 0, True, True, True)
+                    True, True, False, 0, 0, 0, True, True, True, 0)
             elif kind == 'sweep':
                 check(self.reference(op['profile']).Select2(False, 1), 'sweep profile selection failed')
                 check(self.reference(op['path']).Select2(True, 4), 'sweep path selection failed')
-                feature = fm.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0,
-                    False, 0.0, 0.0, 0, 0, True, True, 0, True, False, 0.0, False)
+                # Documented legacy signature, supported by SolidWorks 2018+.
+                feature = fm.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0,
+                    False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
             else:
                 raise NotScripted(kind)
         check(feature, kind + ' API returned no feature')
@@ -727,7 +776,10 @@ def save(doc, path):
 
 
 def safe_error(exc):
-    # COM errors can contain the caller's profile or template path; never serialize those.
+    # Template diagnostics intentionally include the paths the operator must fix.
+    if isinstance(exc, TemplateError):
+        return str(exc)
+    # Other COM errors can contain unrelated personal paths.
     text = str(exc)
     text = re.sub(r'(?:[A-Za-z]:[\\/]|/)[^\s\"\']+', '<path>', text)
     return text
@@ -761,8 +813,10 @@ def run(app, output):
                         dependency = op['insert']['recipe']
                         if not any(r['id'] == dependency and r['status'] == 'ok' for r in results):
                             raise NotScripted('assembly insert: component ' + dependency + ' was not built successfully')
-                template = app.GetUserPreferenceStringValue(2 if is_assembly else 1)  # swDefaultTemplatePart
-                doc = check(app.NewDocument(template, 0, 0.0, 0.0), 'part template unavailable')
+                template = resolve_template(app, 'assembly' if is_assembly else 'part')
+                doc = app.NewDocument(template, 0, 0.0, 0.0)
+                if doc is None:
+                    raise TemplateError('Template could not be opened. Paths tried: ' + template)
                 builder = Builder(app, doc, folder)
                 for op in design['ops']:
                     builder.apply(op)
@@ -818,7 +872,12 @@ if __name__ == '__main__':
 VB_RUNTIME = r'''Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Requires configured default part template and Windows PowerShell for zip.
+' Requires Windows PowerShell for zip.
+' Full template paths; empty means automatic discovery.
+Private Const TEMPLATE_PART As String = ""
+Private Const TEMPLATE_ASSEMBLY As String = ""
+Private Const TEMPLATE_DRAWING As String = ""
+SW_CONSTANT_DECLARATIONS
 Private app As Object
 Private doc As Object
 Private refs As Object
@@ -880,7 +939,7 @@ End Sub
 Private Function RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long) As String
     Dim identity As String, status As String, message As String, files As String
     Dim started As Double, elapsed As Double, native As String, stepFile As String
-    Dim fs As Object, title As Variant
+    Dim fs As Object, title As Variant, template As String
     On Error GoTo Failed
     started = Timer
     identity = DesignId(index)
@@ -898,8 +957,9 @@ Private Function RunDesign(ByVal index As Long, ByVal folder As String, ByVal ve
     Set components = CreateObject("Scripting.Dictionary")
     Set loadedDocs = New Collection
     Set lastFeature = Nothing
-    Set doc = app.NewDocument(app.GetUserPreferenceStringValue(IIf(IsAssembly(index), 2, 1)), 0, 0#, 0#)
-    Require doc, "Part template unavailable"
+    template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+    Set doc = app.NewDocument(template, 0, 0#, 0#)
+    If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
     BuildDesign index
     If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
     Set fs = CreateObject("Scripting.FileSystemObject")
@@ -936,6 +996,63 @@ Finished:
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
         ",""build"":" & Quote(build) & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & "}"
+End Function
+
+Private Function TryTemplate(ByVal path As String, ByRef tried As String) As String
+    Dim fs As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If Len(tried) > 0 Then tried = tried & "; "
+    tried = tried & path
+    If fs.FileExists(path) Then TryTemplate = path
+End Function
+
+Private Function ResolveTemplate(ByVal kind As String) As String
+    Dim override As String, preference As Long, filename As String, extension As String
+    Dim tried As String, candidate As String, defaultTemplate As String, folders As String
+    Dim fs As Object, install As String, language As String, folder As Variant, match As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Select Case kind
+        Case "part"
+            override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot"
+        Case "assembly"
+            override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot"
+        Case "drawing"
+            override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot"
+    End Select
+    If Len(override) > 0 Then
+        candidate = TryTemplate(override, tried)
+        If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+    End If
+    defaultTemplate = app.GetUserPreferenceStringValue(preference)
+    If Len(defaultTemplate) > 0 Then
+        candidate = TryTemplate(defaultTemplate, tried)
+        If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+    End If
+    folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
+    install = app.GetExecutablePath()
+    If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
+    language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
+    folders = folders & ";" & language & ";" & fs.BuildPath(language, "Tutorial")
+    extension = fs.GetExtensionName(filename)
+    For Each folder In Split(folders, ";")
+        folder = Trim$(CStr(folder))
+        If Len(folder) > 0 Then
+            candidate = TryTemplate(fs.BuildPath(folder, filename), tried)
+            If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+            match = fs.BuildPath(folder, "*." & extension)
+            If Len(tried) > 0 Then tried = tried & "; "
+            tried = tried & match
+            If fs.FolderExists(folder) Then
+                match = Dir$(match)
+                Do While Len(match) > 0
+                    candidate = TryTemplate(fs.BuildPath(folder, match), tried)
+                    If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+                    match = Dir$()
+                Loop
+            End If
+        End If
+    Next folder
+    Err.Raise 5, , kind & " template unavailable. Paths tried: " & tried
 End Function
 
 Private Sub Require(ByVal value As Object, ByVal message As String)
@@ -981,6 +1098,7 @@ End Function
 
 Private Function CleanError(ByVal text As String) As String
     Dim regex As Object
+    If InStr(text, "Paths tried: ") > 0 Then CleanError = text: Exit Function
     Set regex = CreateObject("VBScript.RegExp")
     regex.Global = True
     regex.Pattern = "([A-Za-z]:[\\/]|/)[^\s""']+"
@@ -1427,11 +1545,11 @@ def _vb_ops(ops, helpers):
         elif kind == 'loft':
             for i, name in enumerate(op['profiles']):
                 lines += ['    Set feature = Ref(' + _vb(name) + ')', '    If Not feature.Select2(' + _vb(i > 0) + ', 1) Then Err.Raise 5, , "Loft selection failed"']
-            lines.append('    Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True)')
+            lines.append('    Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)')
         elif kind == 'sweep':
             for key, mark in [('profile', 1), ('path', 4)]:
                 lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    If Not feature.Select2(' + _vb(mark == 4) + ', ' + str(mark) + ') Then Err.Raise 5, , "Sweep selection failed"']
-            lines.append('    Set feature = doc.FeatureManager.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, 0, True, False, 0#, False)')
+            lines.append('    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)')
         elif kind == 'revolve':
             a = [1 if x == op.get('axis','Z') else 0 for x in 'XYZ']
             lines += ['    Set feature = Ref(' + _vb(op.get('profile','last')) + ')',
@@ -1452,7 +1570,7 @@ def _vb_ops(ops, helpers):
 def emit(spec):
     """Return generated artifact text only; the shared CLI owns writing dist."""
     designs = _designs(spec)
-    scope = {'SUPPORTED_NAMES': sorted(SUPPORTED_OPS), 'DESIGNS': designs, '__name__': 'solidworks_preflight'}
+    scope = {'SUPPORTED_NAMES': sorted(SUPPORTED_OPS), 'DESIGNS': designs, '__name__': 'solidworks_preflight', **SW_CONSTANTS}
     exec(PY_RUNTIME, scope)
     reasons = []
     bodies = []
@@ -1472,6 +1590,7 @@ def emit(spec):
         bodies.append('        Case %d: Build%d' % (i, i))
     ids = '\n'.join('        Case %d: DesignId = %s' % (i,_vb(d['id'])) for i,d in enumerate(designs))
     vb = VB_RUNTIME.replace('DESIGN_COUNT', str(len(designs)))
+    vb = vb.replace('SW_CONSTANT_DECLARATIONS', '\n'.join('Private Const %s As Long = %d' % pair for pair in SW_CONSTANTS.items()))
     vb += '\nPrivate Function DesignId(ByVal index As Long) As String\n    Select Case index\n' + ids + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Function Unsupported(ByVal index As Long) As String\n    Select Case index\n' + '\n'.join(reasons) + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Sub BuildDesign(ByVal index As Long)\n    Select Case index\n' + '\n'.join(bodies) + '\n    End Select\nEnd Sub\n'
@@ -1498,6 +1617,8 @@ def emit(spec):
                 vb += '    Dim ' + name + ' As ' + typ + '\n'
         vb += body + '\nEnd Sub\n'
     py = '# Generated from the shared SolidWorks recipe spec. Python 3 + pywin32.\n'
+    py += '# Full template paths; empty means automatic discovery.\nTEMPLATE_PART = ""\nTEMPLATE_ASSEMBLY = ""\nTEMPLATE_DRAWING = ""\n\n'
+    py += ''.join('%s = %d\n' % pair for pair in SW_CONSTANTS.items())
     py += 'SUPPORTED_NAMES = ' + repr(sorted(SUPPORTED_OPS)) + '\n'
     py += 'DESIGNS = ' + repr(designs) + '\n' + PY_RUNTIME
     return {'builders/dist/solidworks/build_solidworks.py': py,

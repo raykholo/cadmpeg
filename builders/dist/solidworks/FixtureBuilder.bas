@@ -1,7 +1,15 @@
 Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Requires configured default part template and Windows PowerShell for zip.
+' Requires Windows PowerShell for zip.
+' Full template paths; empty means automatic discovery.
+Private Const TEMPLATE_PART As String = ""
+Private Const TEMPLATE_ASSEMBLY As String = ""
+Private Const TEMPLATE_DRAWING As String = ""
+Private Const swDefaultTemplatePart As Long = 8
+Private Const swDefaultTemplateAssembly As Long = 9
+Private Const swDefaultTemplateDrawing As Long = 10
+Private Const swFileLocationsDocumentTemplates As Long = 6
 Private app As Object
 Private doc As Object
 Private refs As Object
@@ -63,7 +71,7 @@ End Sub
 Private Function RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long) As String
     Dim identity As String, status As String, message As String, files As String
     Dim started As Double, elapsed As Double, native As String, stepFile As String
-    Dim fs As Object, title As Variant
+    Dim fs As Object, title As Variant, template As String
     On Error GoTo Failed
     started = Timer
     identity = DesignId(index)
@@ -81,8 +89,9 @@ Private Function RunDesign(ByVal index As Long, ByVal folder As String, ByVal ve
     Set components = CreateObject("Scripting.Dictionary")
     Set loadedDocs = New Collection
     Set lastFeature = Nothing
-    Set doc = app.NewDocument(app.GetUserPreferenceStringValue(IIf(IsAssembly(index), 2, 1)), 0, 0#, 0#)
-    Require doc, "Part template unavailable"
+    template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+    Set doc = app.NewDocument(template, 0, 0#, 0#)
+    If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
     BuildDesign index
     If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
     Set fs = CreateObject("Scripting.FileSystemObject")
@@ -119,6 +128,63 @@ Finished:
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
         ",""build"":" & Quote(build) & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & "}"
+End Function
+
+Private Function TryTemplate(ByVal path As String, ByRef tried As String) As String
+    Dim fs As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If Len(tried) > 0 Then tried = tried & "; "
+    tried = tried & path
+    If fs.FileExists(path) Then TryTemplate = path
+End Function
+
+Private Function ResolveTemplate(ByVal kind As String) As String
+    Dim override As String, preference As Long, filename As String, extension As String
+    Dim tried As String, candidate As String, defaultTemplate As String, folders As String
+    Dim fs As Object, install As String, language As String, folder As Variant, match As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Select Case kind
+        Case "part"
+            override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot"
+        Case "assembly"
+            override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot"
+        Case "drawing"
+            override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot"
+    End Select
+    If Len(override) > 0 Then
+        candidate = TryTemplate(override, tried)
+        If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+    End If
+    defaultTemplate = app.GetUserPreferenceStringValue(preference)
+    If Len(defaultTemplate) > 0 Then
+        candidate = TryTemplate(defaultTemplate, tried)
+        If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+    End If
+    folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
+    install = app.GetExecutablePath()
+    If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
+    language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
+    folders = folders & ";" & language & ";" & fs.BuildPath(language, "Tutorial")
+    extension = fs.GetExtensionName(filename)
+    For Each folder In Split(folders, ";")
+        folder = Trim$(CStr(folder))
+        If Len(folder) > 0 Then
+            candidate = TryTemplate(fs.BuildPath(folder, filename), tried)
+            If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+            match = fs.BuildPath(folder, "*." & extension)
+            If Len(tried) > 0 Then tried = tried & "; "
+            tried = tried & match
+            If fs.FolderExists(folder) Then
+                match = Dir$(match)
+                Do While Len(match) > 0
+                    candidate = TryTemplate(fs.BuildPath(folder, match), tried)
+                    If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+                    match = Dir$()
+                Loop
+            End If
+        End If
+    Next folder
+    Err.Raise 5, , kind & " template unavailable. Paths tried: " & tried
 End Function
 
 Private Sub Require(ByVal value As Object, ByVal message As String)
@@ -164,6 +230,7 @@ End Function
 
 Private Function CleanError(ByVal text As String) As String
     Dim regex As Object
+    If InStr(text, "Paths tried: ") > 0 Then CleanError = text: Exit Function
     Set regex = CreateObject("VBScript.RegExp")
     regex.Global = True
     regex.Pattern = "([A-Za-z]:[\\/]|/)[^\s""']+"
@@ -1888,7 +1955,7 @@ Private Sub Build25()
     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
     Set feature = Ref("path")
     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
-    Set feature = doc.FeatureManager.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, 0, True, False, 0#, False)
+    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
     Remember "2", feature
 End Sub
 
@@ -1936,7 +2003,7 @@ Private Sub Build26()
     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
     Set feature = Ref("path")
     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
-    Set feature = doc.FeatureManager.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, 0, True, False, 0#, False)
+    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
     Remember "2", feature
 End Sub
 
@@ -1978,7 +2045,7 @@ Private Sub Build27()
     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Loft selection failed"
     Set feature = Ref("top")
     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Loft selection failed"
-    Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True)
+    Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)
     Remember "2", feature
 End Sub
 
@@ -2020,7 +2087,7 @@ Private Sub Build28()
     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Loft selection failed"
     Set feature = Ref("top")
     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Loft selection failed"
-    Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True)
+    Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)
     Remember "2", feature
 End Sub
 
@@ -2114,7 +2181,7 @@ Private Sub Build33()
     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
     Set feature = Ref("path")
     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
-    Set feature = doc.FeatureManager.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, 0, True, False, 0#, False)
+    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
     Remember "2", feature
 End Sub
 
@@ -2156,7 +2223,7 @@ Private Sub Build34()
     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
     Set feature = Ref("path")
     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
-    Set feature = doc.FeatureManager.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, 0, True, False, 0#, False)
+    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
     Remember "2", feature
 End Sub
 

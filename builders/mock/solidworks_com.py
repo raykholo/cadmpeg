@@ -8,6 +8,103 @@ import sys
 import types
 
 
+# Independent documented API values, deliberately NOT imported from the emitter.
+# https://help.solidworks.com/2023/english/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.<enum>.html
+# The template-locations VBA example explicitly gives 6, 8, 9, 10.
+ENUMS = {
+    'swUserPreferenceStringValue_e': {'swFileLocationsDocumentTemplates': 6,
+        'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9, 'swDefaultTemplateDrawing': 10},
+    'swUserPreferenceIntegerValue_e': {'swStepAP': 78},
+    'swDocumentTypes_e': {'swDocPART': 1, 'swDocASSEMBLY': 2, 'swDocDRAWING': 3},
+    'swBodyType_e': {'swSolidBody': 0},
+    'swDwgPaperSizes_e': {'swDwgPaperAsize': 0},
+    'swSaveAsVersion_e': {'swSaveAsCurrentVersion': 0},
+    'swSaveAsOptions_e': {'swSaveAsOptions_Silent': 1},
+    'swOpenDocOptions_e': {'swOpenDocOptions_Silent': 1},
+    'swRebuildOnActivation_e': {'swUserDecision': 0, 'swDontRebuildActiveDoc': 1, 'swRebuildActiveDoc': 2},
+    'swAddComponentConfigOptions_e': {'swAddComponentConfigOptions_CurrentSelectedConfig': 0},
+    'swComponentSuppressionState_e': {'swComponentSuppressed': 0, 'swComponentResolved': 2},
+    'swComponentVisibilityState_e': {'swComponentHidden': 0, 'swComponentVisible': 1},
+    'swSelectType_e': {'swSelFACES': 2},
+    'swSelectOption_e': {'swSelectOptionDefault': 0, 'swSelectOptionExtensive': 1},
+    'swRefPlaneReferenceConstraints_e': {'swRefPlaneReferenceConstraint_Distance': 8},
+    'swEndConditions_e': {'swEndCondBlind': 0, 'swEndCondThroughAll': 1, 'swEndCondMidPlane': 6},
+    'swStartConditions_e': {'swStartSketchPlane': 0},
+    'swFeatureFilletOptions_e': {'swFeatureFilletPropagate': 1, 'swFeatureFilletUniformRadius': 2,
+        'swFeatureFilletVarRadiusType': 4, 'swFeatureFilletCornerType': 32,
+        'swFeatureFilletAttachEdges': 64, 'swFeatureFilletKeepFeatures': 128},
+    'swFeatureFilletType_e': {'swFeatureFilletType_Simple': 0, 'swFeatureFilletType_VariableRadius': 1},
+    'swFilletOverFlowType_e': {'swFilletOverFlowType_Default': 0},
+    'swFeatureFilletProfileType_e': {'swFeatureFilletCircular': 0},
+    'swChamferType_e': {'swChamferAngleDistance': 1, 'swChamferDistanceDistance': 2},
+    'swFeatureChamferOption_e': {'swFeatureChamferFlipDirection': 1, 'swFeatureChamferTangentPropagation': 4},
+    'swWzdGeneralHoleTypes_e': {'swWzdCounterBore': 0, 'swWzdCounterSink': 1, 'swWzdHole': 2},
+    'swWzdHoleStandards_e': {'swStandardISO': 8},
+    'swWzdHoleStandardFastenerTypes_e': {'swStandardISOSocketHeadCap': 139,
+        'swStandardISOSocketCTSKFlatHead': 140, 'swStandardISOScrewClearances': 144},
+    'swMateType_e': {'swMateCOINCIDENT': 0, 'swMateCONCENTRIC': 1, 'swMateDISTANCE': 5, 'swMateANGLE': 6},
+    'swMateAlign_e': {'swMateAlignALIGNED': 0, 'swMateAlignANTI_ALIGNED': 1, 'swMateAlignCLOSEST': 2},
+    'swMateWidthOptions_e': {'swMateWidth_Centered': 0},
+    'swSummInfoField_e': {'swSumInfoAuthor': 2, 'swSumInfoKeywords': 4, 'swSumInfoComment': 5},
+    'swCustomInfoType_e': {'swCustomInfoText': 30},
+    'swCustomPropertyAddOption_e': {'swCustomPropertyReplaceValue': 2},
+    'swTangencyType_e': {'swTangencyNone': 0},
+    'swTwistControlType_e': {'swTwistControlFollowPath': 0},
+    'swGuideCurveInfluence_e': {'swGuideCurveInfluenceNextGuide': 0},
+    # PathAlign values are documented inline on InsertProtrusionSwept3.
+    'SweepPathAlign': {'None': 0, 'DirectionVector': 2, 'AllFaces': 3},
+    'swThinWallType_e': {'swThinWallOneDirection': 0},
+}
+BITMASKS = {'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e'}
+
+
+def validate_enum(group, value):
+    values = ENUMS[group].values()
+    if group in BITMASKS:
+        mask = 0
+        for flag in values:
+            mask |= flag
+        valid = type(value) is int and value >= 0 and value & ~mask == 0
+    else:
+        valid = type(value) is int and value in values
+    if not valid:
+        raise ValueError('unknown %s value: %r' % (group, value))
+
+
+# Zero-based argument positions. Selection marks are caller-defined integers,
+# not swSelectType_e; counts, indices, distances and booleans are not enums.
+ENUM_ARGUMENTS = {
+    'GetUserPreferenceStringValue': {0: 'swUserPreferenceStringValue_e'},
+    'GetUserPreferenceIntegerValue': {0: 'swUserPreferenceIntegerValue_e'},
+    'SetUserPreferenceIntegerValue': {0: 'swUserPreferenceIntegerValue_e'},
+    'NewDocument': {1: 'swDwgPaperSizes_e'},
+    'OpenDoc6': {1: 'swDocumentTypes_e', 2: 'swOpenDocOptions_e'},
+    'ActivateDoc3': {2: 'swRebuildOnActivation_e'},
+    'SaveAs': {1: 'swSaveAsVersion_e', 2: 'swSaveAsOptions_e'},
+    'AddComponent5': {1: 'swAddComponentConfigOptions_e'},
+    'SetSuppression2': {1: 'swComponentSuppressionState_e'},
+    'Visible': {1: 'swComponentVisibilityState_e'},
+    'AddMate5': {0: 'swMateType_e', 1: 'swMateAlign_e', 13: 'swMateWidthOptions_e'},
+    'GetBodies2': {0: 'swBodyType_e'},
+    'SelectByRay': {7: 'swSelectType_e', 10: 'swSelectOption_e'},
+    'InsertRefPlane': {0: 'swRefPlaneReferenceConstraints_e',
+        2: 'swRefPlaneReferenceConstraints_e', 4: 'swRefPlaneReferenceConstraints_e'},
+    'FeatureExtrusion2': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 20: 'swStartConditions_e'},
+    'FeatureCut3': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 23: 'swStartConditions_e'},
+    'FeatureRevolve2': {6: 'swEndConditions_e', 7: 'swEndConditions_e', 14: 'swThinWallType_e'},
+    'FeatureFillet3': {0: 'swFeatureFilletOptions_e', 4: 'swFeatureFilletType_e',
+        5: 'swFilletOverFlowType_e', 6: 'swFeatureFilletProfileType_e'},
+    'HoleWizard5': {0: 'swWzdGeneralHoleTypes_e', 1: 'swWzdHoleStandards_e',
+        2: 'swWzdHoleStandardFastenerTypes_e', 4: 'swEndConditions_e'},
+    'InsertFeatureChamfer': {0: 'swFeatureChamferOption_e', 1: 'swChamferType_e'},
+    'InsertProtrusionBlend2': {4: 'swTangencyType_e', 5: 'swTangencyType_e', 13: 'swThinWallType_e', 17: 'swGuideCurveInfluence_e'},
+    'InsertProtrusionSwept3': {2: 'swTwistControlType_e', 5: 'swTangencyType_e',
+        6: 'swTangencyType_e', 10: 'swThinWallType_e', 11: 'SweepPathAlign'},
+    'SummaryInfo': {0: 'swSummInfoField_e'},
+    'Add3': {2: 'swCustomInfoType_e', 4: 'swCustomPropertyAddOption_e'},
+}
+
+
 class Variant:
     def __init__(self, kind, value):
         self.value = value
@@ -176,10 +273,10 @@ class FeatureManager:
         return self.feature('InsertFeatureChamfer', (options, typ, distance, angle, distance2, vertex1, vertex2, vertex3), 8)
 
     def InsertProtrusionBlend2(self, *args):
-        return self.feature('InsertProtrusionBlend2', args, 17)
+        return self.feature('InsertProtrusionBlend2', args, 18)
 
-    def InsertProtrusionSwept4(self, *args):
-        return self.feature('InsertProtrusionSwept4', args, 19)
+    def InsertProtrusionSwept3(self, *args):
+        return self.feature('InsertProtrusionSwept3', args, 17)
 
 
 class Summary:
@@ -447,8 +544,16 @@ class Application:
         self.mate_error = 0
         self.opened = {}
         self.preferences = {78: 203}
+        # A real existing file, so tests cannot bypass the filesystem check.
+        self.string_preferences = {8: __file__, 9: __file__, 10: __file__, 6: ''}
+        self.install_path = str(pathlib.Path(__file__).parent)
+        self.language = 'english'
 
     def record(self, name, *args):
+        for position, group in ENUM_ARGUMENTS.get(name, {}).items():
+            validate_enum(group, args[position])
+        if name == 'SetUserPreferenceIntegerValue' and args[0] == 78 and args[1] not in (203, 214, 242):
+            raise ValueError('unknown STEP application protocol')
         self.calls.append((name,) + args)
 
     def RevisionNumber(self):
@@ -460,7 +565,7 @@ class Application:
 
     def GetUserPreferenceStringValue(self, key):
         self.record('GetUserPreferenceStringValue', key)
-        return 'default-part-template'
+        return self.string_preferences.get(key, '')
 
     def GetUserPreferenceIntegerValue(self, key):
         self.record('GetUserPreferenceIntegerValue', key)
@@ -470,6 +575,12 @@ class Application:
         self.record('SetUserPreferenceIntegerValue', key, value)
         self.preferences[key] = value
         return True
+
+    def GetExecutablePath(self):
+        return self.install_path
+
+    def GetCurrentLanguage(self):
+        return self.language
 
     def NewDocument(self, template, size, width, height):
         self.record('NewDocument', template, size, width, height)
