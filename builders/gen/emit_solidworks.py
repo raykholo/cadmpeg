@@ -22,9 +22,19 @@ SW_CONSTANTS = {
     'swWarnSaveUpdateErrors': 329, 'swRebuildErrorAction': 306, 'swContinueResponse_Stop': 1,
     'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9,
     'swDefaultTemplateDrawing': 10, 'swFileLocationsDocumentTemplates': 6,
+    # Round 4 (sheet metal). Enum values read from the SolidWorks.Interop.swconst
+    # 25.5.0 (SolidWorks 2017) and 32.1.0 (2024) assemblies' metadata; identical in both.
+    # Names and meanings: https://help.solidworks.com/2024/english/api/swconst/ (enum pages).
+    'swSolidBody': 0, 'swFmEdgeFlange': 37, 'swBendAllowanceKFactor': 2,
+    'swSheetMetalReliefRectangular': 1, 'swSheetMetalReliefObround': 3, 'swReliefTearTypeRip': 1,
+    'swFlangePositionTypeMaterialInside': 1, 'swFlangePositionTypeMaterialOutside': 2,
+    'swFlangeDimTypeOuterVirtualSharp': 1, 'swFlangeDimTypeInnerVirtualSharp': 2,
+    'swFlangeOffsetBlind': 1, 'swHemTypeOpen': 0, 'swHemTypeClosed': 1,
+    'swHemPositionTypeInside': 1, 'swBreakCornerTypeFillet': 1,
+    'swSuppressionChangeOk': 2, 'swThisConfiguration': 1,
 }
 
-SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly"})
+SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal"})
 
 
 def _kind(op):
@@ -32,6 +42,15 @@ def _kind(op):
         if op.get(key) in SUPPORTED_OPS | {"hole", "fillet_variable", "pattern_rect", "pattern_circ", "thread", "sheetmetal", "assembly", "drawing", "app_specific"}:
             return op[key]
     return next((k for k in op if k in SUPPORTED_OPS), "unknown")
+
+
+# expect.json keys the builder checks itself; the rest ('manual', 'hints',
+# 'differs_from', 'flat', 'revisions') are for a person comparing files.
+CHECKED_EXPECT_KEYS = ('volume', 'bbox', 'size', 'solidworks_sheet')
+
+
+def _checked_expect(expect):
+    return {k: v for k, v in (expect or {}).items() if k in CHECKED_EXPECT_KEYS and v is not None}
 
 
 def _designs(spec):
@@ -44,6 +63,7 @@ def _designs(spec):
             iter_recipes = None
     if iter_recipes is not None:
         return [dict(id=d['id'], scripted=d['scripted'], why_not=d.get('why_not', ''),
+                     expect=_checked_expect(d.get('expect')),
                      ops=[dict(o, kind=_kind(o)) for o in d['ops']]) for d in iter_recipes(spec)]
     recipes = spec if isinstance(spec, list) else spec.get("recipes", [])
     if isinstance(recipes, dict):
@@ -92,6 +112,7 @@ def _designs(spec):
                 kind = _kind(op)
                 normalized.append(dict(op.get(kind, op), kind=kind))
             result.append({"id": recipe["id"] + name, "ops": normalized,
+                           "expect": _checked_expect(recipe.get("expect", {}).get(name)),
                            "scripted": recipe.get("scripted", True), "why_not": recipe.get("why_not", "")})
     return result
 
@@ -110,15 +131,17 @@ TOL = 1e-7  # contract's 1e-4 mm, in SolidWorks' metres
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
-BUILDER_VERSION = '2026.11.21.3'
+BUILDER_VERSION = '2026.11.22.1'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
 mitigations = {}
 
 
-def record_mitigation(name, primary_failed=False):
-    if sw_major < 34:
+def record_mitigation(name, primary_failed=False, always=False):
+    # SolidWorks 2026 compatibility mitigations log on revision 34+; sheet-metal
+    # retries (always=True) are not version specific and log on every revision.
+    if sw_major < 34 and not always:
         return
     counts = mitigations.setdefault(name, dict(count=0))
     counts['count'] += 1
@@ -149,7 +172,7 @@ def log_mitigations(folder):
 def set_step(label):
     global step
     step = current_identity + ': ' + label
-    geometric_call = label.startswith(('Create', 'Select', 'MultiSelect', 'InsertSketch', 'Insert3DSketch')) or label in ('ActiveSketch', 'MultiplyTransform')
+    geometric_call = label.startswith(('Create', 'Select', 'MultiSelect', 'InsertSketch', 'Insert3DSketch', 'InsertSheetMetal', 'AddEdges', 'SketchUseEdge')) or label in ('ActiveSketch', 'MultiplyTransform')
     if api_inputs and geometric_call:
         step += ' inputs(mm)=' + api_inputs
     if call_inputs and geometric_call:
@@ -353,39 +376,61 @@ def resolve(doc, selector):
 
 
 def select(doc, entity, append=False, mark=0, topology=True):
+    global call_inputs
     if topology:
         entity = api_interface(entity, 'Entity')
     data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
+    modern = topology and sw_major >= 34
+    # The count before Select4 is the baseline for every later check: round 3
+    # measured it after a Select4 that returned False but had selected anyway.
+    before = doc.SelectionManager.GetSelectedObjectCount2(-1) if modern else 0
     try:
         selected = entity.Select4(append, data)
     except Exception:
-        if not (topology and sw_major >= 34):
+        if not modern:
             raise
         selected = False
-    if not selected and topology and sw_major >= 34:
+    after_select4 = before
+    if not selected and modern:
+        after_select4 = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        call_inputs += ' select4=False selected-before=%d after-select4=%d' % (before, after_select4)
+        if select4_grew(append, before, after_select4):
+            # Round 3 (revision 34.4.0): Select4 returned False but the entity was
+            # selected; a MultiSelect2 fallback then selected it a second time.
+            record_mitigation('select4-false-but-selected', primary_failed=True)
+            mitigations['select4-false-but-selected']['fallback_ok'] += 1
+            selected = True
+    if not selected and modern:
         import pythoncom
         from win32com.client import VARIANT
         record_mitigation('select4->multiselect2', primary_failed=True)
-        before = doc.SelectionManager.GetSelectedObjectCount2(-1) if append else 0
         selected = doc.Extension.MultiSelect2(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (entity,)), append, data) == 1
         if not selected and append:
-            selected = append_count_confirms(doc, before)
+            selected = append_count_confirms(doc, before, after_select4)
         if selected:
             mitigations['select4->multiselect2']['fallback_ok'] += 1
     check(selected, 'entity selection failed: append=%s mark=%s' % (append, mark))
 
 
-def append_count_confirms(doc, before):
+def select4_grew(append, before, after):
+    """Did a Select4 that returned False select the entity anyway?
+
+    Appending: the selection grew by exactly one. Replacing: only from an empty
+    selection to exactly one; otherwise the count cannot tell, so fall back."""
+    return after == before + 1 if append else (before == 0 and after == 1)
+
+
+def append_count_confirms(doc, before, after_select4=None):
     """An appending MultiSelect2 may report the whole selection count, not 1.
 
     Field evidence (revision 34.4.0): the first entity (append=False) returned 1,
     every appended second entity failed the "== 1" test. Accept it when the
-    selection grew by exactly the one entity."""
+    selection grew by exactly the one entity since before Select4."""
     global call_inputs
     record_mitigation('multiselect2-append-count', primary_failed=True)
     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
-    call_inputs += ' selected-before=%d after=%d' % (before, after)
+    call_inputs += ' selected-before=%d after-select4=%s after=%d' % (before, '-' if after_select4 is None else after_select4, after)
     set_step('MultiSelect2')
     if after != before + 1:
         return False
@@ -404,6 +449,115 @@ def selection_summary(doc):
     return summary
 
 
+def newest_feature(doc):
+    """The newest feature. A sheet-metal part keeps Flat-Pattern last in the
+    tree and inserts new features above it, so skip it."""
+    feature = doc.FeatureByPositionReverse(0)
+    if feature is not None and feature.GetTypeName2() == 'FlatPattern':
+        feature = doc.FeatureByPositionReverse(1)
+    return feature
+
+
+def find_feature(doc, wanted):
+    feature = doc.FirstFeature()
+    while feature is not None:
+        if feature.GetTypeName2() == wanted:
+            return feature
+        feature = feature.GetNextFeature()
+    return None
+
+
+def solid_bodies(doc):
+    bodies = list(api_interface(doc, 'PartDoc').GetBodies2(swSolidBody, False) or ())
+    if not bodies:
+        raise RuntimeError('no solid body to check')
+    return bodies
+
+
+def measured_volume(doc):
+    """mm3. IBody2.GetMassProperties: index 3 is the volume (m3) of a solid body."""
+    return sum(float(body.GetMassProperties(1.0)[3]) for body in solid_bodies(doc)) * 1e9
+
+
+def measured_extreme(doc, axis_index, sign):
+    """mm. The bodies' exact extreme along +/- a world axis (IBody2.GetExtremePoint)."""
+    import pythoncom
+    from win32com.client import VARIANT
+    best = None
+    for body in solid_bodies(doc):
+        direction = [0.0, 0.0, 0.0]
+        direction[axis_index] = float(sign)
+        out = [VARIANT(pythoncom.VT_BYREF | pythoncom.VT_R8, 0.0) for _ in range(3)]
+        if not body.GetExtremePoint(*direction, *out):
+            raise RuntimeError('GetExtremePoint found no point along %s%s' % ('+' if sign > 0 else '-', 'XYZ'[axis_index]))
+        value = float(out[axis_index].value) * 1000
+        if best is None or value*sign > best*sign:
+            best = value
+    return best
+
+
+def sheet_metal_data(doc):
+    feature = check(find_feature(doc, 'SheetMetal'), 'no Sheet-Metal feature in the part')
+    return check(feature.GetDefinition(), 'Sheet-Metal feature data unavailable')
+
+
+def verify_expect(doc, expect):
+    """Fail the recipe unless the built part matches expect.json; return what was measured."""
+    failures, report = [], []
+    if 'volume' in expect:
+        measured, expected = measured_volume(doc), float(expect['volume'])
+        tolerance = max(0.05, 1e-4*abs(expected))
+        report.append('volume=%.4f' % measured)
+        if abs(measured - expected) > tolerance:
+            failures.append('volume %.4f mm3, expected %.2f (tolerance %.3g)' % (measured, expected, tolerance))
+    if 'bbox' in expect:
+        for side, sign in ((0, -1), (1, 1)):
+            for axis_index in range(3):
+                expected = expect['bbox'][side][axis_index]
+                if expected is None:
+                    continue
+                measured = measured_extreme(doc, axis_index, sign)
+                label = ('min ' if sign < 0 else 'max ') + 'XYZ'[axis_index]
+                report.append('%s=%.4f' % (label.replace(' ', ''), measured))
+                if abs(measured - expected) > 0.01:
+                    failures.append('bbox %s %.4f mm, expected %g' % (label, measured, expected))
+    if 'size' in expect:
+        for axis_index, expected in enumerate(expect['size']):
+            if expected is None:
+                continue
+            measured = measured_extreme(doc, axis_index, 1) - measured_extreme(doc, axis_index, -1)
+            report.append('size%s=%.4f' % ('XYZ'[axis_index], measured))
+            if abs(measured - expected) > 0.01:
+                failures.append('size %s %.4f mm, expected %g' % ('XYZ'[axis_index], measured, expected))
+    if 'solidworks_sheet' in expect:
+        data = sheet_metal_data(doc)
+        for key, expected in sorted(expect['solidworks_sheet'].items()):
+            if key == 'thickness':
+                measured = float(data.Thickness) * 1000
+            elif key == 'bend_radius':
+                measured = float(data.BendRadius) * 1000
+            elif key == 'k_factor':
+                allowance = check(data.GetCustomBendAllowance(), 'Sheet-Metal bend allowance unavailable')
+                if allowance.Type != swBendAllowanceKFactor:
+                    failures.append('bend allowance type %s, expected K-factor (%d)' % (allowance.Type, swBendAllowanceKFactor))
+                measured = float(allowance.KFactor)
+            else:
+                continue
+            report.append('%s=%.6g' % (key, measured))
+            if abs(measured - expected) > 1e-4:
+                failures.append('sheet %s %.6g, expected %g' % (key, measured, expected))
+    if failures:
+        raise RuntimeError('result differs from expect.json: ' + '; '.join(failures))
+    return ' '.join(report)
+
+
+def log_line(folder, label, text):
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity,
+                 step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': text})
+    with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
+        stream.write(json.dumps(entry) + '\n')
+
+
 def operation(op):
     return op.get('operation', op.get('op_type', op.get('boolean', op.get('op', 'new'))))
 
@@ -411,11 +565,12 @@ def operation(op):
 def preflight(design):
     if not design['scripted']:
         raise NotScripted(design['why_not'] or 'recipe marked not scripted')
-    for op in design['ops']:
+    for position, op in enumerate(design['ops']):
         kind = op['kind']
+        if kind == 'sheetmetal':
+            sheetmetal_preflight(op, design['ops'][:position])
         if kind not in SUPPORTED:
             reason = {'thread': 'thread: thread-profile library and cosmetic thread callout adapter are not implemented',
-                      'sheetmetal': 'sheetmetal ' + op.get('action', 'unknown') + ': bend, relief and corner-rule feature data are not implemented',
                       'assembly': 'assembly: component document loading, scoped topology and mate solver adapter are not implemented',
                       'drawing': 'drawing: sheet templates, projected views, model dimensions and DXF export adapter are not implemented'}
             raise NotScripted(reason.get(kind, kind + ': SolidWorks 2018 adapter is not implemented'))
@@ -511,6 +666,165 @@ def preflight(design):
                 raise NotScripted('explicit sketch-region references require a contour adapter')
 
 
+SHEET_FLANGE_KEYS = {'edges', 'height', 'angle', 'direction', 'height_datum', 'bend_position', 'bend_radius',
+                     'corner_relief', 'corner_relief_size', 'corner_gap', 'width_type', 'offset', 'width', 'from_corner',
+                     'offset1', 'offset2', 'bend_relief', 'bend_relief_width', 'bend_relief_depth'}
+SHEET_BASE_KEYS = {'thickness', 'bend_radius', 'k_factor', 'corner_relief', 'corner_relief_size', 'corner_gap',
+                   'bend_relief', 'direction', 'profile'}
+PLANE_NORMAL = {'XY': 2, 'XZ': 1, 'YZ': 0}
+
+
+def signed_axis(value):
+    """'+Z' -> (2, 1); '-Y' -> (1, -1)."""
+    if not isinstance(value, str) or value.lstrip('+-') not in ('X', 'Y', 'Z'):
+        raise NotScripted('sheetmetal: direction must be a world axis, got ' + repr(value))
+    return 'XYZ'.index(value[-1]), (-1 if value.startswith('-') else 1)
+
+
+def base_flange_plane(previous):
+    """Plane and offset (mm) of the sketch a base flange uses as its profile."""
+    sketches = [o for o in previous if o['kind'] == 'sketch']
+    if not sketches or sketches[-1].get('on_face') or sketches[-1].get('three_d'):
+        raise NotScripted('sheetmetal base_flange: the profile must be the last sketch, on a principal or offset plane')
+    return plane_parameters(sketches[-1].get('plane', 'XY'))
+
+
+def sheetmetal_preflight(op, previous):
+    action = op.get('action')
+    p = op.get('app', {})
+    if action == 'base_flange':
+        extra = set(p) - SHEET_BASE_KEYS
+        if extra:
+            raise NotScripted('sheetmetal base_flange option mapping is not implemented: ' + ', '.join(sorted(extra)))
+        if p.get('profile', 'last') != 'last' or p.get('bend_relief', 'default') != 'default':
+            raise NotScripted('sheetmetal base_flange: only the last sketch and the default bend relief are implemented')
+        plane, _ = base_flange_plane(previous)
+        axis_index, _ = signed_axis(p.get('direction', '+Z'))
+        if axis_index != PLANE_NORMAL[plane]:
+            raise NotScripted('sheetmetal base_flange: thickness direction must be normal to the sketch plane')
+        return
+    if not any(o['kind'] == 'sheetmetal' and o.get('action') == 'base_flange' for o in previous):
+        raise NotScripted('sheetmetal ' + str(action) + ': needs a preceding base flange')
+    if action == 'flange':
+        if 'bend_transition' in p:
+            raise NotScripted('sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member '
+                              '(the documented members cover relief type, ratio, width and depth only); not mapped')
+        extra = set(p) - SHEET_FLANGE_KEYS
+        if extra:
+            raise NotScripted('sheetmetal flange option mapping is not implemented: ' + ', '.join(sorted(extra)))
+        if len(p['edges']) != 1:
+            raise NotScripted('sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear '
+                              'shape and its size) need the Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) '
+                              'with face-triple corner selection; not implemented')
+        if p.get('height_datum', 'default') not in ('default', 'alternative_default_record_option'):
+            raise NotScripted('sheetmetal flange height datum ' + str(p.get('height_datum')))
+        if p.get('bend_position', 'default') not in ('default', 'alternative_default_record_option'):
+            raise NotScripted('sheetmetal flange bend position ' + str(p.get('bend_position')))
+        if p.get('bend_relief', 'default') not in ('default', 'round', 'straight'):
+            raise NotScripted('sheetmetal flange bend relief shape ' + str(p.get('bend_relief')))
+        for key in ('bend_relief_width', 'bend_relief_depth'):
+            if not (p.get(key, 'default') == 'default' or isinstance(p.get(key), (int, float))):
+                raise NotScripted('sheetmetal flange ' + key + ' ' + str(p.get(key)))
+        if p.get('width_type', 'full') not in ('full', 'width', 'offset'):
+            raise NotScripted('sheetmetal flange width type ' + str(p.get('width_type')))
+        if p.get('width_type') == 'width' and 'from_corner' not in p:
+            raise NotScripted('sheetmetal flange width: needs the corner the offset is measured from')
+        if not 0 < p['angle'] < 180:
+            raise NotScripted('sheetmetal flange angle must be between 0 and 180 degrees')
+        signed_axis(p.get('direction', '+Z'))
+        return
+    if action == 'hem':
+        if p.get('hem_type') != 'single':
+            raise NotScripted('sheetmetal hem ' + str(p.get('hem_type')) + ': "its other values as they come" are '
+                              'SolidWorks PropertyManager defaults that the API does not expose (InsertSheetMetalHem2 '
+                              'needs explicit length, gap, angle and radius); not guessed')
+        if not all(isinstance(p.get(k), (int, float)) for k in ('gap', 'length')):
+            raise NotScripted('sheetmetal hem: needs a numeric gap and length')
+        if not any(o['kind'] == 'sheetmetal' and o.get('action') == 'flange' for o in previous):
+            raise NotScripted('sheetmetal hem: needs a preceding flange')
+        signed_axis(p.get('direction'))
+        return
+    if action == 'corner_round':
+        if not p.get('corners') or not isinstance(p.get('r'), (int, float)):
+            raise NotScripted('sheetmetal corner_round: needs corner points and a radius')
+        return
+    if action == 'flat_pattern':
+        if p.get('save_state', 'folded') != 'folded':
+            raise NotScripted('sheetmetal flat pattern saved unfolded: not implemented')
+        return
+    raise NotScripted('sheetmetal ' + str(action) + ': SolidWorks adapter is not implemented')
+
+
+def flange_settings(p, sheet):
+    """Edge-flange options from the recipe, in SolidWorks terms (mm, degrees).
+
+    SolidWorks defaults: length to the outer virtual sharp, material inside,
+    the sheet's bend radius and its relief (Rectangular, ratio 0.5). The
+    'alternative' twins pick inner virtual sharp and material outside."""
+    t = sheet['thickness']
+    dim = 2 if p.get('height_datum', 'default') != 'default' else 1
+    position = 2 if p.get('bend_position', 'default') != 'default' else 1
+    radius = p['bend_radius'] if 'bend_radius' in p and p['bend_radius'] != sheet.get('bend_radius', 1) else 0
+    shape = p.get('bend_relief', 'default')
+    width, depth = p.get('bend_relief_width', 'default'), p.get('bend_relief_depth', 'default')
+    if shape == 'default' and width == 'default' and depth == 'default':
+        relief = (0, 1, 0.0, 0.0)  # the sheet's default relief
+    else:
+        # SolidWorks relief shapes: Rectangular (default, "straight") or Obround ("round").
+        relief_type = 3 if shape == 'round' else 1
+        if width == 'default' and depth == 'default':
+            relief = (1, relief_type, 0.0, 0.0)  # ratio 0.5, SolidWorks' default ratio
+        else:
+            # Volunteer SolidWorks 2023/2024 builds: with the ratio off, the width
+            # and depth that come up are 0.5 x thickness (1.00 for 2 mm).
+            relief = (2, relief_type, width if width != 'default' else 0.5*t, depth if depth != 'default' else 0.5*t)
+    return dict(dim=dim, position=position, radius=radius, relief=relief)
+
+
+def flange_span(p, a, b):
+    """Model end points (mm) of a part-width flange on edge a-b, or None (full edge)."""
+    kind = p.get('width_type', 'full')
+    if kind == 'full':
+        return None
+    length = math.dist(a, b)
+    if kind == 'width':
+        corner = p['from_corner']
+        if math.dist(corner, b) < 1e-6:
+            a, b = b, a
+        elif math.dist(corner, a) >= 1e-6:
+            raise RuntimeError('flange width: from_corner %s is not an end of the flange edge' % corner)
+        start, end = p['offset'], p['offset'] + p['width']
+    else:
+        # Offset 1 is measured from the end with the lower coordinate along the edge.
+        axis_index = max(range(3), key=lambda i: abs(b[i]-a[i]))
+        if b[axis_index] < a[axis_index]:
+            a, b = b, a
+        start, end = p['offset1'], length - p['offset2']
+    if not 0 <= start < end <= length + 1e-9:
+        raise RuntimeError('flange width: span %.6g..%.6g mm is outside the %.6g mm edge' % (start, end, length))
+    unit = [(b[i]-a[i])/length for i in range(3)]
+    return [a[i]+unit[i]*start for i in range(3)], [a[i]+unit[i]*end for i in range(3)]
+
+
+def profile_offset(m, pa, pb, height, axis_index, sign):
+    """In-sketch offset of the flange's far side from its base line pa-pb.
+
+    m is the profile sketch's model-to-sketch IMathTransform.ArrayData. A sketch
+    vector (u, v) is model vector u*column0 + v*column1 of the rotation; choose
+    the perpendicular of pa-pb that points along the requested model axis."""
+    du, dv = pb[0]-pa[0], pb[1]-pa[1]
+    length = math.hypot(du, dv)
+    if length < 1e-9:
+        raise RuntimeError('edge flange base line has zero length in the profile sketch')
+    nu, nv = -dv/length, du/length
+    component = nu*m[3*axis_index] + nv*m[3*axis_index+1]
+    if component*sign < 0:
+        nu, nv, component = -nu, -nv, -component
+    if component*sign < 1e-6:
+        raise RuntimeError('edge flange profile plane has no component along the requested direction')
+    return nu*height, nv*height
+
+
 def placement(value):
     # The booklet leaves free placement to the operator; use a reproducible offset.
     if value == 'off_to_side_default':
@@ -598,6 +912,9 @@ class Builder:
         self.three_d = False
         self.sketch_plane = ''
         self.matrix_logged = False
+        self.profile_plane = None
+        self.sheet = None
+        self.flange_axis = None
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -622,7 +939,28 @@ class Builder:
             model = xyz(point)
             if values == (0.0, 0.0, 0.0) and any(model):
                 return self.recover_point(model, transform)
+            return self.checked_point(model, values, transform)
         return tuple(values)
+
+    def checked_point(self, model, values, transform):
+        """Round 3 on revision 34.4.0: P09's sketch on the +Y end face built its boss
+        centred at z = 0 instead of z = 5 with no zero detected, so a partly wrong
+        transformed point gets past the all-zero test. The matrix path was right for
+        all 28 recovered points: cross-check every point and trust the matrix."""
+        try:
+            matrix = tuple(float(v) for v in transform.ArrayData)
+        except Exception:
+            return values
+        if not matrix_usable(matrix):
+            return values
+        local = matrix_point(matrix, model)
+        if math.dist(local[:2], values[:2]) <= 1e-9:
+            return values
+        record_mitigation('localpoint-arraydata-mismatch')
+        fmt = lambda vs: ','.join('%.9g' % v for v in vs)
+        self.note('localpoint-arraydata-mismatch model(m)=%s plane=%s arraydata=%s matrix-result=%s matrix=%s'
+                  % (fmt(model), self.sketch_plane, fmt(values), fmt(local), fmt(matrix)))
+        return local
 
     def recover_point(self, model, transform):
         """Revision 34.4.0 returned (0,0,0) for every transformed sketch point.
@@ -675,6 +1013,7 @@ class Builder:
         self.three_d = op.get('three_d', False)
         doc.ClearSelection2(True)
         self.sketch_plane = ''
+        self.profile_plane = None
         if op.get('three_d'):
             doc.SketchManager.Insert3DSketch(True)
         elif op.get('on_face'):
@@ -691,12 +1030,13 @@ class Builder:
                 feature = feature.GetNextFeature()
             plane_name, offset = plane_parameters(op.get('plane', 'XY'))
             self.sketch_plane = plane_name
+            self.profile_plane = (plane_name, offset)
             plane = planes[{'XY': 0, 'XZ': 1, 'YZ': 2}[plane_name]]
             check(plane.Select2(False, 0), 'plane selection failed')
             if offset:
                 check(doc.FeatureManager.InsertRefPlane(8, offset*MM, 0, 0, 0, 0), 'reference plane creation failed')
                 doc.ClearSelection2(True)
-                check(doc.FeatureByPositionReverse(0).Select2(False, 0), 'offset plane selection failed')
+                check(newest_feature(doc).Select2(False, 0), 'offset plane selection failed')
         sm = doc.SketchManager
         if not op.get('three_d'):
             sm.InsertSketch(True)
@@ -739,7 +1079,211 @@ class Builder:
             sm.Insert3DSketch(True)
         else:
             sm.InsertSketch(True)
-        return check(doc.FeatureByPositionReverse(0), 'closed sketch feature missing')
+        return check(newest_feature(doc), 'closed sketch feature missing')
+
+    def variable_fillet_documented(self, edge, radii, op):
+        """Round 3 (revision 34.4.0): the call above returned no feature with the
+        edge at mark 1 (P04d/e). Retry in the shape of the API Help's variable
+        radius FeatureFillet3 example: options Propagate|UniformRadius|
+        AttachEdges|KeepFeatures (195) and 0, not Empty, for unused arrays."""
+        global call_inputs
+        doc = self.doc
+        record_mitigation('fillet3-variable-doc-example', primary_failed=True, always=True)
+        call_inputs = 'first call: options=%d arrays=Empty%s' % (1 | 32 | (4 if op.get('transition') == 'straight' else 0), selection_summary(doc))
+        if doc.SelectionManager.GetSelectedObjectCount2(1) != 1:
+            doc.ClearSelection2(True)
+            select(doc, edge, False, 1)
+        options = 195 | (4 if op.get('transition') == 'straight' else 0)
+        feature = doc.FeatureManager.FeatureFillet3(options, 0, 0, 0, 1, 0, 0, radii, 0, 0, 0, 0, 0, 0)
+        if feature is not None:
+            mitigations['fillet3-variable-doc-example']['fallback_ok'] += 1
+        return feature
+
+    def base_flange(self, p):
+        global call_inputs
+        doc, fm = self.doc, self.doc.FeatureManager
+        plane, offset = check(self.profile_plane, 'base flange profile plane unknown')
+        axis_index, sign = signed_axis(p.get('direction', '+Z'))
+        t, r, k = p['thickness']*MM, p.get('bend_radius', 1)*MM, p.get('k_factor', 0.44)
+        profile = self.reference('last')
+        reverse = False
+        for attempt in range(2):
+            allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
+            allowance.Type = swBendAllowanceKFactor
+            allowance.KFactor = k
+            doc.ClearSelection2(True)
+            check(profile.Select2(False, 0), 'base flange profile selection failed')
+            call_inputs = 'Thickness(m)=%g ThickenDir=%s Radius(m)=%g KFactor=%g relief=Rectangular ratio 0.5' % (t, reverse, r, k)
+            feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.01, False, 0, 0, 0, allowance, False,
+                swSheetMetalReliefRectangular, t*0.5, t*0.5, 0.5, True, True, True, True)
+            check(feature, 'InsertSheetMetalBaseFlange2 returned no feature: ' + call_inputs)
+            near, far = measured_extreme(doc, axis_index, -sign), measured_extreme(doc, axis_index, sign)
+            if abs(near - offset) <= 1e-3 and abs(far - (offset + sign*p['thickness'])) <= 1e-3:
+                break
+            wrong = abs(far - offset) <= 1e-3 and abs(near - (offset - sign*p['thickness'])) <= 1e-3
+            if attempt or not wrong:
+                raise RuntimeError('base flange thickness is not on the %s side of its sketch: extent %.4f..%.4f mm, '
+                                   'sketch plane at %.4f mm, thickness %.4g mm (%s)' % (p.get('direction', '+Z'),
+                                   min(near, far), max(near, far), offset, p['thickness'], call_inputs))
+            record_mitigation('baseflange-thicken-reverse', primary_failed=True, always=True)
+            doc.EditUndo2(1)
+            if find_feature(doc, 'SheetMetal') is not None:
+                raise RuntimeError('EditUndo2 did not remove the base flange built on the wrong side (%s)' % call_inputs)
+            reverse = True
+        if reverse:
+            mitigations['baseflange-thicken-reverse']['fallback_ok'] += 1
+        self.sheet = dict(p, normal=axis_index)
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'base flange: corner_relief and corner_gap have no Sheet-Metal setting in '
+                     'SolidWorks; they belong to Corner Relief features and a flat base flange has no corners')
+        return feature
+
+    def edge_flange(self, p):
+        global call_inputs
+        import pythoncom
+        from win32com.client import VARIANT
+        doc, fm, sm = self.doc, self.doc.FeatureManager, self.doc.SketchManager
+        edge = resolve(doc, p['edges'][0])
+        a, b = (tuple(float(v)*1000 for v in vertex.GetPoint()[:3]) for vertex in (edge.GetStartVertex(), edge.GetEndVertex()))
+        span = flange_span(p, a, b)
+        settings = flange_settings(p, self.sheet)
+        axis_index, sign = signed_axis(p.get('direction', '+Z'))
+        angle, height = math.radians(p['angle']), p['height']*MM
+        call_inputs = 'DAngle(rad)=%g FlipDir=False edge(mm)=%s..%s' % (angle, a, b)
+        sketch_feature = check(doc.InsertSketchForEdgeFlange(edge, angle, False), 'InsertSketchForEdgeFlange returned no sketch: ' + call_inputs)
+        doc.ClearSelection2(True)
+        check(sketch_feature.Select2(False, 0), 'edge flange sketch selection failed')
+        doc.EditSketch()
+        profile = check(sm.ActiveSketch, 'edge flange profile sketch is not active')
+        matrix = tuple(float(v) for v in profile.ModelToSketchTransform.ArrayData)
+        if not matrix_usable(matrix):
+            raise RuntimeError('edge flange profile sketch: ModelToSketchTransform matrix unusable: ' + ','.join('%.9g' % v for v in matrix))
+        if span is None:
+            # The API Help's edge-flange example: convert the flange edge into the
+            # profile sketch, then draw the other three sides from its end points.
+            select(doc, edge)
+            check(sm.SketchUseEdge3(False, False), 'SketchUseEdge3 did not convert the flange edge')
+            segments = check(profile.GetSketchSegments(), 'converted flange edge missing from the profile sketch')
+            # GetSketchSegments returns ISketchSegment; the end points are ISketchLine members.
+            line = api_interface(segments[0], 'SketchLine')
+            points = [line.GetStartPoint2(), line.GetEndPoint2()]
+            pa, pb = ((float(q.X), float(q.Y)) for q in points)
+        else:
+            pa, pb = (matrix_point(matrix, xyz(q))[:2] for q in span)
+        du, dv = profile_offset(matrix, pa, pb, height, axis_index, sign)
+        loop = [pa, (pa[0]+du, pa[1]+dv), (pb[0]+du, pb[1]+dv), pb] + ([pa] if span else [])
+        for q0, q1 in zip(loop, loop[1:]):
+            check(create_entity(sm, 'CreateLine', q0[0], q0[1], 0.0, q1[0], q1[1], 0.0), 'edge flange profile line failed')
+        doc.ClearSelection2(True)
+        sm.InsertSketch(True)
+        data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
+        dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
+        errors = data.AddEdges(VARIANT(dispatch, (edge,)), VARIANT(dispatch, (profile,)))
+        if errors != 0:
+            raise RuntimeError('IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e %s' % errors)
+        data.BendAngle = angle
+        data.OffsetType = swFlangeOffsetBlind
+        data.OffsetDistance = height
+        data.OffsetDimType = settings['dim']
+        data.PositionType = settings['position']
+        data.UsePositionOffset = False
+        data.UseDefaultBendAllowance = True
+        data.UseDefaultBendRadius = not settings['radius']
+        if settings['radius']:
+            data.BendRadius = settings['radius']*MM
+        mode, relief_type, width, depth = settings['relief']
+        data.UseDefaultBendRelief = mode == 0
+        if mode:
+            data.AutoReliefType = relief_type
+            data.UseReliefRatio = mode == 1
+            if mode == 1:
+                data.ReliefRatio = 0.5
+            else:
+                data.ReliefWidth = width*MM
+                data.ReliefDepth = depth*MM
+        call_inputs = ('OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s relief=%s span=%s'
+                       % (height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'], span or 'full'))
+        feature = check(fm.CreateFeature(data), 'CreateFeature(edge flange) returned no feature: ' + call_inputs)
+        if feature.GetTypeName2() != 'EdgeFlange':
+            raise RuntimeError('CreateFeature(edge flange) returned a %s feature' % feature.GetTypeName2())
+        if self.folder is not None and (settings['dim'] != 1 or settings['position'] != 1):
+            log_line(self.folder, 'option', 'flange option chosen: length measured to the %s, position %s'
+                     % ('inner virtual sharp' if settings['dim'] == 2 else 'outer virtual sharp',
+                        'material outside' if settings['position'] == 2 else 'material inside'))
+        self.flange_axis = (axis_index, sign)
+        return feature
+
+    def hem(self, p):
+        global call_inputs
+        doc, fm = self.doc, self.doc.FeatureManager
+        query = p['edge']['edge']
+        point = list(query['through'])
+        if p['edge'].get('feature') == 'flange_free_edge':
+            # The flange's free edge is at its far end, whatever height datum
+            # the recipe's coordinates assumed: use the measured flange top.
+            axis_index, sign = check(self.flange_axis, 'hem: no flange to hem')
+            top = measured_extreme(doc, axis_index, sign)
+            if abs(point[axis_index] - top) > 1e-6:
+                record_mitigation('hem-edge-at-flange-top', always=True)
+                if self.folder is not None:
+                    log_line(self.folder, 'option', 'hem edge: recipe point %s, flange free edge at %s=%.4f mm' % (point, 'XYZ'[axis_index], top))
+                point[axis_index] = top
+        hem_axis, hem_sign = signed_axis(p['direction'])
+        before = measured_extreme(doc, hem_axis, 1)
+        hem_type = swHemTypeOpen if p['gap'] > 0 else swHemTypeClosed
+        reverse = False
+        for attempt in range(2):
+            edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
+            doc.ClearSelection2(True)
+            select(doc, edge, False, 0)
+            call_inputs = 'Type=%d Position=Inside Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s' % (hem_type, reverse, p['length']*MM, p['gap']*MM, point)
+            feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM,
+                0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
+            check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
+            grew = measured_extreme(doc, hem_axis, 1) > before + 1e-3
+            if grew == (hem_sign > 0):
+                break
+            if attempt:
+                raise RuntimeError('hem folded away from %s with both Reverse values (%s)' % (p['direction'], call_inputs))
+            record_mitigation('hem-reverse-retry', primary_failed=True, always=True)
+            doc.ClearSelection2(True)
+            check(feature.Select2(False, 0), 'wrong-side hem selection failed')
+            check(doc.Extension.DeleteSelection2(0), 'DeleteSelection2 could not remove the hem folded the wrong way')
+            reverse = True
+        if reverse:
+            mitigations['hem-reverse-retry']['fallback_ok'] += 1
+        if feature.GetTypeName2() != 'Hem':
+            raise RuntimeError('InsertSheetMetalHem2 returned a %s feature' % feature.GetTypeName2())
+        return feature
+
+    def sheetmetal(self, op):
+        global call_inputs
+        p, action = op.get('app', {}), op['action']
+        doc = self.doc
+        if action == 'base_flange':
+            return self.base_flange(p)
+        if action == 'flange':
+            return self.edge_flange(p)
+        if action == 'hem':
+            return self.hem(p)
+        if action == 'corner_round':
+            doc.ClearSelection2(True)
+            thickness_axis = 'XYZ'[self.sheet['normal']]
+            for i, corner in enumerate(p['corners']):
+                select(doc, resolve(doc, {'edge': {'through': corner, 'dir': thickness_axis}}), i > 0, 0)
+            call_inputs = 'Type=Fillet Distance(m)=%g corners(mm)=%s' % (p['r']*MM, p['corners'])
+            doc.InsertSheetMetalBreakCorner(swBreakCornerTypeFillet, p['r']*MM)
+            feature = newest_feature(doc)
+            if feature is None or feature.GetTypeName2() != 'BreakCorner':
+                raise RuntimeError('InsertSheetMetalBreakCorner created no BreakCorner feature (%s)' % call_inputs)
+            return feature
+        # flat_pattern, saved folded: SolidWorks keeps a Flat-Pattern feature in
+        # every sheet-metal part, suppressed while the part is folded.
+        feature = check(find_feature(doc, 'FlatPattern'), 'no Flat-Pattern feature in the sheet-metal part')
+        states = feature.IsSuppressed2(swThisConfiguration, None)
+        if not states or not all(states):
+            raise RuntimeError('the flat pattern is unfolded; the recipe saves the folded part')
+        return feature
 
     def world_axis(self, direction):
         doc = self.doc
@@ -752,7 +1296,7 @@ class Builder:
         doc.ClearSelection2(True)
         select(doc, segment, topology=False)
         check(doc.InsertAxis2(True), 'reference axis creation failed')
-        return check(doc.FeatureByPositionReverse(0), 'reference axis missing')
+        return check(newest_feature(doc), 'reference axis missing')
 
     def reference_plane(self, value):
         plane, offset = plane_parameters(value)
@@ -767,7 +1311,7 @@ class Builder:
         check(feature.Select2(False, 0), 'plane selection failed')
         if offset:
             check(self.doc.FeatureManager.InsertRefPlane(8, offset*MM, 0, 0, 0, 0), 'reference plane creation failed')
-            feature = check(self.doc.FeatureByPositionReverse(0), 'reference plane feature missing')
+            feature = check(newest_feature(self.doc), 'reference plane feature missing')
         return feature
 
     def component_entity(self, query):
@@ -851,9 +1395,13 @@ class Builder:
         if 'visible' in state:
             component.Visible = 1 if state['visible'] else 0
         if 'suppressed' in state:
-            # swComponentSuppressed=0, swComponentFullyResolved=2; return is an error code.
-            if component.SetSuppression2(0 if state['suppressed'] else 2) != 0:
-                raise RuntimeError('component suppression failed')
+            # swComponentSuppressed=0, swComponentFullyResolved=2. The return is a
+            # swSuppressionError_e whose success value is swSuppressionChangeOk=2
+            # (0 is swSuppressionBadComponent); round 3 treated 2 as a failure.
+            status = component.SetSuppression2(0 if state['suppressed'] else 2)
+            if status != swSuppressionChangeOk:
+                raise RuntimeError('component suppression failed: SetSuppression2(%d) returned %s (swSuppressionError_e: '
+                                   '0 bad component, 1 bad state, 3 change failed)' % (0 if state['suppressed'] else 2, status))
 
     def apply(self, op):
         global api_inputs, call_inputs
@@ -924,6 +1472,8 @@ class Builder:
                 select(doc, edge, False, 1)
                 options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
                 feature = fm.FeatureFillet3(options, 0, 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
+                if feature is None:
+                    feature = self.variable_fillet_documented(edge, radii, op)
             elif kind == 'app_specific':
                 params = op['params']
                 if op['op'] == 'sketch3d':
@@ -955,6 +1505,8 @@ class Builder:
                 for i, edge in enumerate(op['edges']):
                     select(doc, resolve(doc, edge), i > 0, 1)
                 feature = fm.FeatureFillet3(195, op['r']*MM, 0, 0, 0, 0, 0, None, None, None, None, None, None, None)
+            elif kind == 'sheetmetal':
+                feature = self.sheetmetal(op)
             elif kind == 'chamfer':
                 select(doc, resolve(doc, op['edge']))
                 if op.get('mode') == 'two_distances' and sw_major >= 34:
@@ -964,7 +1516,7 @@ class Builder:
                 for i, face in enumerate(op.get('remove_faces', [])):
                     select(doc, resolve(doc, face), i > 0, 1)
                 doc.InsertFeatureShell(op['thickness']*MM, op.get('direction') == 'outside')
-                feature = doc.FeatureByPositionReverse(0)
+                feature = newest_feature(doc)
                 if feature is None or feature.GetTypeName2() != 'Shell':
                     raise RuntimeError('shell API created no shell feature')
             elif kind == 'loft':
@@ -980,7 +1532,10 @@ class Builder:
                     False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
             else:
                 raise NotScripted(kind)
-            if feature is None and kind in ('fillet', 'fillet_variable', 'chamfer') and sw_major >= 34:
+            if feature is None and kind == 'fillet_variable':
+                # Both the original and the documented-shape call returned nothing.
+                raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc) + '; ' + call_inputs)
+            if feature is None and kind in ('fillet', 'chamfer') and sw_major >= 34:
                 raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc))
         check(feature, kind + ' API returned no feature')
         self.last = feature
@@ -1127,6 +1682,9 @@ def run_quiet(app, output):
                 for op in design['ops']:
                     builder.apply(op)
                 check(doc.EditRebuild3(), 'rebuild failed')
+                if not is_assembly and design.get('expect'):
+                    set_step('expect check')
+                    log_line(folder, 'expect check', verify_expect(doc, design['expect']))
                 native = design['id'] + ('.sldasm' if is_assembly else '.sldprt')
                 step_file = design['id'] + '.step'
                 privacy(doc)
@@ -1200,8 +1758,8 @@ if __name__ == '__main__':
 VB_RUNTIME = r'''Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.11.21.3 (SW 2026 compatibility).
-Private Const BUILDER_VERSION As String = "2026.11.21.3"
+' Fixture Builder version 2026.11.22.1 (sheet metal, expect.json checks).
+Private Const BUILDER_VERSION As String = "2026.11.22.1"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
@@ -1231,6 +1789,8 @@ Private primaryFailures As Object
 Private fallbackSuccesses As Object
 Private sketchPlane As String
 Private matrixLogged As Boolean
+Private checkFailures As String
+Private checkReport As String
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
@@ -1361,6 +1921,7 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     doc.ShowFeatureErrorDialog = False
     BuildDesign index
     If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
+    If Not IsAssembly(index) Then VerifyDesign index
     Set fs = CreateObject("Scripting.FileSystemObject")
     native = identity & IIf(IsAssembly(index), ".sldasm", ".sldprt")
     stepFile = identity & ".step"
@@ -1445,8 +2006,9 @@ Failed:
     TryTopologySelect = False
 End Function
 
-Private Sub RecordMitigation(ByVal name As String, Optional ByVal primaryFailed As Boolean = False)
-    If swMajor < 34 Then Exit Sub
+Private Sub RecordMitigation(ByVal name As String, Optional ByVal primaryFailed As Boolean = False, Optional ByVal always As Boolean = False)
+    ' 2026 compatibility mitigations log on revision 34+; sheet-metal retries always.
+    If swMajor < 34 And Not always Then Exit Sub
     If Not mitigations.Exists(name) Then mitigations.Add name, 0
     mitigations(name) = mitigations(name) + 1
     If primaryFailed Then
@@ -1647,7 +2209,7 @@ End Function
 
 Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
-    Dim selected As Boolean, before As Long
+    Dim selected As Boolean, before As Long, afterSelect As Long
     callInputs = callInputs & " append=" & CStr(append) & " mark=" & CStr(mark)
     Set data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
@@ -1657,32 +2219,54 @@ Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As 
     Else
         Set topology = entity
         If swMajor >= 34 Then
+            ' Baseline BEFORE Select4: round 3 measured it after a Select4 that
+            ' returned False yet selected, and the fallback then selected twice.
+            before = doc.SelectionManager.GetSelectedObjectCount2(-1)
             selected = TryTopologySelect(topology, append, data)
+            afterSelect = before
+            If Not selected Then
+                afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
+                callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
+                If Select4Grew(append, before, afterSelect) Then
+                    RecordMitigation "select4-false-but-selected", True
+                    fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
+                    selected = True
+                End If
+            End If
         Else
             selected = topology.Select4(append, data)
         End If
         If Not selected Then
             If swMajor < 34 Then Err.Raise 5, , "Entity selection failed"
             RecordMitigation "select4->multiselect2", True
-            before = 0
-            If append Then before = doc.SelectionManager.GetSelectedObjectCount2(-1)
             If doc.Extension.MultiSelect2(Array(entity), append, data) <> 1 Then
-                If Not AppendCountConfirms(append, before) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
+                If Not AppendCountConfirms(append, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
             End If
             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
         End If
     End If
 End Sub
 
-Private Function AppendCountConfirms(ByVal append As Boolean, ByVal before As Long) As Boolean
+Private Function Select4Grew(ByVal append As Boolean, ByVal before As Long, ByVal after As Long) As Boolean
+    ' Did a Select4 that returned False select anyway? Appending: grew by one.
+    ' Replacing: only from an empty selection to one; otherwise fall back.
+    If append Then
+        Select4Grew = (after = before + 1)
+    Else
+        Select4Grew = (before = 0 And after = 1)
+    End If
+End Function
+
+Private Function AppendCountConfirms(ByVal append As Boolean, ByVal before As Long, ByVal afterSelect As Long) As Boolean
     ' Revision 34.4.0: an appended MultiSelect2 never returned 1 while the
-    ' first, non-appended entity did. Accept it if the selection grew by one.
+    ' first, non-appended entity did. Accept it if the selection grew by one
+    ' since before Select4.
     Dim after As Long
     If Not append Then Exit Function
     RecordMitigation "multiselect2-append-count", True
     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
-    callInputs = callInputs & " selected-before=" & CStr(before) & " after=" & CStr(after)
-    step = step & " selected-before=" & CStr(before) & " after=" & CStr(after)
+    callInputs = callInputs & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
+    step = step & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
     If after <> before + 1 Then Exit Function
     fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
     AppendCountConfirms = True
@@ -1760,7 +2344,7 @@ Private Sub StartSketch(ByVal plane As String, ByVal face As Object, ByVal offse
             Set referencePlane = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
             Require referencePlane, "Reference plane creation failed"
             doc.ClearSelection2 True
-            Set feature = doc.FeatureByPositionReverse(0)
+            Set feature = NewestFeature()
             If Not feature.Select2(False, 0) Then Err.Raise 5, , "Offset plane selection failed"
         End If
     End If
@@ -1838,7 +2422,7 @@ Private Function ReferencePlane(ByVal plane As String, ByVal offset As Double) A
     If offset <> 0 Then
         Set feature = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
         Require feature, "Reference plane failed"
-        Set feature = doc.FeatureByPositionReverse(0)
+        Set feature = NewestFeature()
     End If
     Require feature, "Reference plane failed"
     Set ReferencePlane = feature
@@ -1855,7 +2439,7 @@ Private Function WorldAxis(ByVal x As Double, ByVal y As Double, ByVal z As Doub
     doc.ClearSelection2 True
     Pick segment, False, 0
     If Not doc.InsertAxis2(True) Then Err.Raise 5, , "Reference axis failed"
-    Set WorldAxis = doc.FeatureByPositionReverse(0)
+    Set WorldAxis = NewestFeature()
     Require WorldAxis, "Reference axis missing"
 End Function
 
@@ -1916,11 +2500,30 @@ Private Function LocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Dou
         If CDbl(values(0)) = 0# And CDbl(values(1)) = 0# And CDbl(values(2)) = 0# And (x <> 0# Or y <> 0# Or z <> 0#) Then
             LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)
         Else
-            LocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))
+            LocalPoint = CheckedLocalPoint(x, y, z, values, sketchTransform)
         End If
     Else
         LocalPoint = point.ArrayData
     End If
+End Function
+
+Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal values As Variant, ByVal sketchTransform As Object) As Variant
+    ' Round 3 on revision 34.4.0: P09's sketch on the +Y end face built its boss
+    ' centred at z = 0 instead of z = 5 (STEP bbox z from -2.5) with no zero
+    ' detected, so a partly wrong transformed point gets past the all-zero test.
+    ' The matrix path was right for all 28 recovered points, so cross-check
+    ' every point against it and trust the matrix when they disagree.
+    Dim matrix As Variant, localValues As Variant
+    CheckedLocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))
+    matrix = TransformValues(sketchTransform)
+    If Not MatrixUsable(matrix) Then Exit Function
+    localValues = MatrixPoint(matrix, x, y, z)
+    If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2) <= 0.000000001 Then Exit Function
+    RecordMitigation "localpoint-arraydata-mismatch"
+    AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _
+        " plane=" & sketchPlane & " arraydata=" & NumberList(Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))) & _
+        " matrix-result=" & NumberList(localValues) & " matrix=" & NumberList(matrix)
+    CheckedLocalPoint = localValues
 End Function
 
 Private Function RecoverLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal sketchTransform As Object) As Variant
@@ -2062,6 +2665,354 @@ Private Sub Dimension(ByVal segment As Object, ByVal size As Double, ByVal x As 
     Require value, "Dimension value unavailable"
     value.SystemValue = size
 End Sub
+
+Private Function NewestFeature() As Object
+    ' A sheet-metal part keeps Flat-Pattern last and inserts features above it.
+    Dim feature As Object
+    Set feature = doc.FeatureByPositionReverse(0)
+    If Not feature Is Nothing Then
+        If feature.GetTypeName2() = "FlatPattern" Then Set feature = doc.FeatureByPositionReverse(1)
+    End If
+    Set NewestFeature = feature
+End Function
+
+Private Function FindFeature(ByVal wanted As String) As Object
+    Dim feature As Object
+    Set feature = doc.FirstFeature()
+    Do While Not feature Is Nothing
+        If feature.GetTypeName2() = wanted Then
+            Set FindFeature = feature
+            Exit Function
+        End If
+        Set feature = feature.GetNextFeature()
+    Loop
+End Function
+
+Private Function SolidBodies() As Variant
+    SolidBodies = PartDocument(doc).GetBodies2(swSolidBody, False)
+    If IsEmpty(SolidBodies) Then Err.Raise 5, , "No solid body to check"
+End Function
+
+Private Function MeasuredVolume() As Double
+    ' mm3. IBody2.GetMassProperties: index 3 is a solid body's volume (m3).
+    Dim bodies As Variant, body As Variant, properties As Variant, total As Double
+    bodies = SolidBodies()
+    For Each body In bodies
+        properties = body.GetMassProperties(1#)
+        total = total + CDbl(properties(LBound(properties) + 3))
+    Next body
+    MeasuredVolume = total * 1000000000#
+End Function
+
+Private Function MeasuredExtreme(ByVal axisIndex As Long, ByVal side As Long) As Double
+    ' mm. Exact extreme of all solid bodies along +/- a world axis.
+    Dim bodies As Variant, body As Variant, direction(2) As Double
+    Dim ox As Double, oy As Double, oz As Double, value As Double, first As Boolean
+    direction(axisIndex) = side
+    bodies = SolidBodies()
+    first = True
+    For Each body In bodies
+        If Not body.GetExtremePoint(direction(0), direction(1), direction(2), ox, oy, oz) Then Err.Raise 5, , "GetExtremePoint found no point along axis " & CStr(axisIndex) & " side " & CStr(side)
+        Select Case axisIndex
+            Case 0: value = ox * 1000#
+            Case 1: value = oy * 1000#
+            Case Else: value = oz * 1000#
+        End Select
+        If first Or value * side > MeasuredExtreme * side Then MeasuredExtreme = value
+        first = False
+    Next body
+End Function
+
+Private Sub ExpectVolume(ByVal expected As Double)
+    Dim measured As Double, tolerance As Double
+    measured = MeasuredVolume()
+    tolerance = 0.0001 * Abs(expected)
+    If tolerance < 0.05 Then tolerance = 0.05
+    checkReport = checkReport & " volume=" & NumberList(Array(measured))
+    If Abs(measured - expected) > tolerance Then checkFailures = checkFailures & "; volume " & NumberList(Array(measured)) & " mm3, expected " & NumberList(Array(expected)) & " (tolerance " & NumberList(Array(tolerance)) & ")"
+End Sub
+
+Private Sub ExpectBound(ByVal axisIndex As Long, ByVal side As Long, ByVal expected As Double)
+    Dim measured As Double, label As String
+    measured = MeasuredExtreme(axisIndex, side)
+    label = IIf(side < 0, "min ", "max ") & Mid$("XYZ", axisIndex + 1, 1)
+    checkReport = checkReport & " " & Replace(label, " ", "") & "=" & NumberList(Array(measured))
+    If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; bbox " & label & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
+End Sub
+
+Private Sub ExpectSize(ByVal axisIndex As Long, ByVal expected As Double)
+    Dim measured As Double
+    measured = MeasuredExtreme(axisIndex, 1) - MeasuredExtreme(axisIndex, -1)
+    checkReport = checkReport & " size" & Mid$("XYZ", axisIndex + 1, 1) & "=" & NumberList(Array(measured))
+    If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; size " & Mid$("XYZ", axisIndex + 1, 1) & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
+End Sub
+
+Private Sub ExpectSheet(ByVal key As String, ByVal expected As Double)
+    Dim feature As Object, sheetData As Object, allowance As Object, measured As Double
+    Set feature = FindFeature("SheetMetal")
+    Require feature, "No Sheet-Metal feature in the part"
+    Set sheetData = feature.GetDefinition()
+    Require sheetData, "Sheet-Metal feature data unavailable"
+    Select Case key
+        Case "thickness": measured = sheetData.Thickness * 1000#
+        Case "bend_radius": measured = sheetData.BendRadius * 1000#
+        Case Else
+            Set allowance = sheetData.GetCustomBendAllowance()
+            Require allowance, "Sheet-Metal bend allowance unavailable"
+            If allowance.Type <> swBendAllowanceKFactor Then checkFailures = checkFailures & "; bend allowance type " & CStr(allowance.Type) & ", expected K-factor (" & CStr(swBendAllowanceKFactor) & ")"
+            measured = allowance.KFactor
+    End Select
+    checkReport = checkReport & " " & key & "=" & NumberList(Array(measured))
+    If Abs(measured - expected) > 0.0001 Then checkFailures = checkFailures & "; sheet " & key & " " & NumberList(Array(measured)) & ", expected " & NumberList(Array(expected))
+End Sub
+
+Private Sub FinishChecks()
+    If Len(checkFailures) > 0 Then Err.Raise 5, , "Result differs from expect.json:" & Mid$(checkFailures, 2)
+    If Len(checkReport) > 0 Then AppendLog currentFolder, currentIdentity, "expect check", 0, 0, Trim$(checkReport)
+End Sub
+
+Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal planeOffset As Double) As Object
+    ' thickness, radius and planeOffset in metres. Thickness must lie on the
+    ' requested side of the sketch plane; ThickenDir's sense is not documented,
+    ' so a wrong side is undone once and rebuilt with ThickenDir reversed.
+    Dim profileFeature As Object, allowance As Object, feature As Object, attempt As Long
+    Dim reverseSide As Boolean, near As Double, far As Double, origin As Double, depth As Double, wrong As Boolean
+    Set profileFeature = lastFeature
+    Require profileFeature, "Base flange profileFeature sketch missing"
+    origin = planeOffset * 1000#
+    depth = thickness * 1000#
+    For attempt = 0 To 1
+        Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
+        Require allowance, "CreateCustomBendAllowance returned nothing"
+        allowance.Type = swBendAllowanceKFactor
+        allowance.KFactor = kFactor
+        doc.ClearSelection2 True
+        If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profileFeature selection failed"
+        callInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
+        Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0.01, False, 0, 0, 0, allowance, False, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, True, True)
+        If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalBaseFlange2 returned no feature: " & callInputs
+        near = MeasuredExtreme(axisIndex, -side)
+        far = MeasuredExtreme(axisIndex, side)
+        If Abs(near - origin) <= 0.001 And Abs(far - (origin + side * depth)) <= 0.001 Then Exit For
+        wrong = Abs(far - origin) <= 0.001 And Abs(near - (origin - side * depth)) <= 0.001
+        If attempt = 1 Or Not wrong Then Err.Raise 5, , "Base flange thickness is not on the requested side of its sketch: extent " & NumberList(Array(near, far)) & " mm, sketch plane at " & NumberList(Array(origin)) & " mm (" & callInputs & ")"
+        RecordMitigation "baseflange-thicken-reverse", True, True
+        doc.EditUndo2 1
+        If Not FindFeature("SheetMetal") Is Nothing Then Err.Raise 5, , "EditUndo2 did not remove the base flange built on the wrong side (" & callInputs & ")"
+        reverseSide = True
+    Next attempt
+    If reverseSide Then fallbackSuccesses("baseflange-thicken-reverse") = fallbackSuccesses("baseflange-thicken-reverse") + 1
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "base flange: corner_relief and corner_gap have no Sheet-Metal setting in SolidWorks; they belong to Corner Relief features and a flat base flange has no corners"
+    Set BaseFlange = feature
+End Function
+
+Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double) As Object
+    ' Lengths in metres, angle in radians. spanStart/spanEnd are model points of
+    ' a part-width flange, or Empty for the whole edge.
+    Dim sketchFeature As Object, profileSketch As Object, matrix As Variant, segments As Variant, profileLine As SldWorks.SketchLine
+    Dim startPoint As Object, endPoint As Object, pa As Variant, pb As Variant, offsets As Variant
+    Dim corners(4, 1) As Double, count As Long, i As Long, segment As Object
+    Dim flangeData As Object, edges(0) As Object, sketches(0) As Object, edgeList As Variant, sketchList As Variant
+    Dim result As Long, feature As Object
+    callInputs = "DAngle(rad)=" & NumberList(Array(angle)) & " FlipDir=False"
+    Set sketchFeature = doc.InsertSketchForEdgeFlange(edge, angle, False)
+    Require sketchFeature, "InsertSketchForEdgeFlange returned no sketch: " & callInputs
+    doc.ClearSelection2 True
+    If Not sketchFeature.Select2(False, 0) Then Err.Raise 5, , "Edge flange sketch selection failed"
+    doc.EditSketch
+    Set profileSketch = doc.SketchManager.ActiveSketch
+    Require profileSketch, "Edge flange profileSketch sketch is not active"
+    matrix = TransformValues(profileSketch.ModelToSketchTransform)
+    If Not MatrixUsable(matrix) Then Err.Raise 5, , "Edge flange profileSketch sketch: ModelToSketchTransform matrix unusable"
+    If IsArray(spanStart) Then
+        pa = MatrixPoint(matrix, spanStart(0), spanStart(1), spanStart(2))
+        pb = MatrixPoint(matrix, spanEnd(0), spanEnd(1), spanEnd(2))
+        count = 5
+    Else
+        ' The API Help's edge-flange example: convert the edge, then draw the other sides.
+        doc.ClearSelection2 True
+        Pick edge, False, 0
+        If Not doc.SketchManager.SketchUseEdge3(False, False) Then Err.Raise 5, , "SketchUseEdge3 did not convert the flange edge"
+        segments = profileSketch.GetSketchSegments()
+        If Not IsArray(segments) Then Err.Raise 5, , "Converted flange edge missing from the profileSketch sketch"
+        Set profileLine = segments(LBound(segments))
+        Set startPoint = profileLine.GetStartPoint2()
+        Set endPoint = profileLine.GetEndPoint2()
+        Require startPoint, "Converted flange edge has no start point"
+        Require endPoint, "Converted flange edge has no end point"
+        pa = Array(startPoint.X, startPoint.Y, 0#)
+        pb = Array(endPoint.X, endPoint.Y, 0#)
+        count = 4
+    End If
+    offsets = ProfileOffset(matrix, pa, pb, height, axisIndex, side)
+    corners(0, 0) = pa(0): corners(0, 1) = pa(1)
+    corners(1, 0) = pa(0) + offsets(0): corners(1, 1) = pa(1) + offsets(1)
+    corners(2, 0) = pb(0) + offsets(0): corners(2, 1) = pb(1) + offsets(1)
+    corners(3, 0) = pb(0): corners(3, 1) = pb(1)
+    corners(4, 0) = pa(0): corners(4, 1) = pa(1)
+    For i = 0 To count - 2
+        callInputs = "coordinates(m)=" & NumberList(Array(corners(i, 0), corners(i, 1), corners(i + 1, 0), corners(i + 1, 1)))
+        BeginEntity
+        Set segment = doc.SketchManager.CreateLine(corners(i, 0), corners(i, 1), 0#, corners(i + 1, 0), corners(i + 1, 1), 0#)
+        EndEntity
+        Require segment, "Edge flange profileSketch line failed"
+    Next i
+    doc.ClearSelection2 True
+    doc.SketchManager.InsertSketch True
+    Set flangeData = doc.FeatureManager.CreateDefinition(swFmEdgeFlange)
+    Require flangeData, "CreateDefinition(swFmEdgeFlange) returned nothing"
+    Set edges(0) = edge
+    Set sketches(0) = profileSketch
+    edgeList = edges
+    sketchList = sketches
+    result = flangeData.AddEdges(edgeList, sketchList)
+    If result <> 0 Then Err.Raise 5, , "IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e " & CStr(result)
+    flangeData.BendAngle = angle
+    flangeData.OffsetType = swFlangeOffsetBlind
+    flangeData.OffsetDistance = height
+    flangeData.OffsetDimType = dimType
+    flangeData.PositionType = positionType
+    flangeData.UsePositionOffset = False
+    flangeData.UseDefaultBendAllowance = True
+    flangeData.UseDefaultBendRadius = (radius <= 0#)
+    If radius > 0# Then flangeData.BendRadius = radius
+    flangeData.UseDefaultBendRelief = (reliefMode = 0)
+    If reliefMode <> 0 Then
+        flangeData.AutoReliefType = reliefType
+        flangeData.UseReliefRatio = (reliefMode = 1)
+        If reliefMode = 1 Then
+            flangeData.ReliefRatio = 0.5
+        Else
+            flangeData.ReliefWidth = reliefWidth
+            flangeData.ReliefDepth = reliefDepth
+        End If
+    End If
+    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth))
+    Set feature = doc.FeatureManager.CreateFeature(flangeData)
+    If feature Is Nothing Then Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & callInputs
+    If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
+    If dimType <> swFlangeDimTypeOuterVirtualSharp Or positionType <> swFlangePositionTypeMaterialInside Then
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "flange option chosen: length to the " & IIf(dimType = swFlangeDimTypeInnerVirtualSharp, "inner", "outer") & " virtual sharp, position material " & IIf(positionType = swFlangePositionTypeMaterialOutside, "outside", "inside")
+    End If
+    Set EdgeFlange = feature
+End Function
+
+Private Function FlangeSpan(ByVal edge As Object, ByVal kind As String, ByVal corner As Variant, ByVal firstValue As Double, ByVal secondValue As Double) As Variant
+    ' Model end points (m) of a part-width flange. "width": firstValue from the
+    ' given corner, secondValue wide. "offset": firstValue from the end with the
+    ' lower coordinate along the edge, secondValue from the other end.
+    Dim a As Variant, b As Variant, swap As Variant, length As Double, unit(2) As Double
+    Dim startAt As Double, endAt As Double, i As Long, k As Long, startPoint(2) As Double, endPoint(2) As Double
+    a = edge.GetStartVertex().GetPoint()
+    b = edge.GetEndVertex().GetPoint()
+    length = PointDistance(a, b)
+    If kind = "width" Then
+        If PointDistance(corner, b) < 0.000000001 Then
+            swap = a: a = b: b = swap
+        ElseIf PointDistance(corner, a) >= 0.000000001 Then
+            Err.Raise 5, , "Flange width: from_corner is not an end of the flange edge"
+        End If
+        startAt = firstValue: endAt = firstValue + secondValue
+    Else
+        k = 0
+        For i = 1 To 2
+            If Abs(b(i) - a(i)) > Abs(b(k) - a(k)) Then k = i
+        Next i
+        If b(k) < a(k) Then
+            swap = a: a = b: b = swap
+        End If
+        startAt = firstValue: endAt = length - secondValue
+    End If
+    If startAt < 0 Or endAt <= startAt Or endAt > length + 0.000000001 Then Err.Raise 5, , "Flange width: span " & NumberList(Array(startAt, endAt)) & " m is outside the " & NumberList(Array(length)) & " m edge"
+    For i = 0 To 2
+        unit(i) = (b(i) - a(i)) / length
+        startPoint(i) = a(i) + unit(i) * startAt
+        endPoint(i) = a(i) + unit(i) * endAt
+    Next i
+    FlangeSpan = Array(Array(startPoint(0), startPoint(1), startPoint(2)), Array(endPoint(0), endPoint(1), endPoint(2)))
+End Function
+
+Private Function ProfileOffset(ByVal matrix As Variant, ByVal pa As Variant, ByVal pb As Variant, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long) As Variant
+    ' A sketch vector (u, v) is the model vector u * column 0 + v * column 1 of
+    ' the transform's rotation; take the perpendicular of pa-pb along the axis.
+    Dim first As Long, du As Double, dv As Double, length As Double, nu As Double, nv As Double, component As Double
+    first = LBound(matrix)
+    du = pb(0) - pa(0): dv = pb(1) - pa(1)
+    length = Sqr(du * du + dv * dv)
+    If length < 0.000000001 Then Err.Raise 5, , "Edge flange base line has zero length in the profile sketch"
+    nu = -dv / length: nv = du / length
+    component = nu * CDbl(matrix(first + 3 * axisIndex)) + nv * CDbl(matrix(first + 3 * axisIndex + 1))
+    If component * side < 0 Then
+        nu = -nu: nv = -nv: component = -component
+    End If
+    If component * side < 0.000001 Then Err.Raise 5, , "Edge flange profile plane has no component along the requested direction"
+    ProfileOffset = Array(nu * height, nv * height)
+End Function
+
+Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long) As Object
+    ' Point and lengths in metres. A hem folded away from the requested side is
+    ' deleted once and rebuilt with Reverse; the side is measured, not assumed.
+    Dim feature As Object, attempt As Long, reverseSide As Boolean, before As Double, grew As Boolean
+    before = MeasuredExtreme(hemAxis, 1)
+    For attempt = 0 To 1
+        doc.ClearSelection2 True
+        Pick Geom("edge", x, y, z, dx, dy, dz), False, 0
+        callInputs = "Type=" & CStr(hemType) & " Position=Inside Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap))
+        Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
+        If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
+        grew = MeasuredExtreme(hemAxis, 1) > before + 0.001
+        If grew = (hemSide > 0) Then Exit For
+        If attempt = 1 Then Err.Raise 5, , "Hem folded away from the requested side with both Reverse values (" & callInputs & ")"
+        RecordMitigation "hem-reverse-retry", True, True
+        doc.ClearSelection2 True
+        If Not feature.Select2(False, 0) Then Err.Raise 5, , "Wrong-side hem selection failed"
+        If Not doc.Extension.DeleteSelection2(0) Then Err.Raise 5, , "DeleteSelection2 could not remove the hem folded the wrong way"
+        reverseSide = True
+    Next attempt
+    If reverseSide Then fallbackSuccesses("hem-reverse-retry") = fallbackSuccesses("hem-reverse-retry") + 1
+    If feature.GetTypeName2() <> "Hem" Then Err.Raise 5, , "InsertSheetMetalHem2 returned a " & feature.GetTypeName2() & " feature"
+    Set HemFeature = feature
+End Function
+
+Private Function FlangeTop(ByVal recipeValue As Double, ByVal axisIndex As Long, ByVal side As Long) As Double
+    ' metres. The flange's free edge is at its measured far end.
+    FlangeTop = MeasuredExtreme(axisIndex, side) / 1000#
+    If Abs(FlangeTop - recipeValue) > 0.000000001 Then
+        RecordMitigation "hem-edge-at-flange-top", False, True
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem edge: recipe coordinate " & NumberList(Array(recipeValue)) & " m, flange free edge at " & NumberList(Array(FlangeTop)) & " m"
+    End If
+End Function
+
+Private Function BreakCornerFeature(ByVal radius As Double) As Object
+    doc.InsertSheetMetalBreakCorner swBreakCornerTypeFillet, radius
+    Set BreakCornerFeature = NewestFeature()
+    Require BreakCornerFeature, "InsertSheetMetalBreakCorner created no feature"
+    If BreakCornerFeature.GetTypeName2() <> "BreakCorner" Then Err.Raise 5, , "InsertSheetMetalBreakCorner created no BreakCorner feature (newest: " & BreakCornerFeature.GetTypeName2() & ", radius(m)=" & NumberList(Array(radius)) & ")"
+End Function
+
+Private Function FoldedFlatPattern() As Object
+    ' Every SolidWorks sheet-metal part has a Flat-Pattern feature, suppressed while folded.
+    Dim states As Variant
+    Set FoldedFlatPattern = FindFeature("FlatPattern")
+    Require FoldedFlatPattern, "No Flat-Pattern feature in the sheet-metal part"
+    states = FoldedFlatPattern.IsSuppressed2(swThisConfiguration, Empty)
+    If Not IsArray(states) Then Err.Raise 5, , "Flat-Pattern suppression state unavailable"
+    If Not CBool(states(LBound(states))) Then Err.Raise 5, , "The flat pattern is unfolded; the recipe saves the folded part"
+End Function
+
+Private Function VariableFilletDocumented(ByVal edge As Object, ByVal radii As Variant, ByVal options As Long) As Object
+    ' Round 3 (revision 34.4.0): FeatureFillet3 returned no feature with the edge
+    ' at mark 1 (P04d/e). Retry in the API Help example's shape: options
+    ' Propagate|UniformRadius|AttachEdges|KeepFeatures (195), 0 for unused arrays.
+    RecordMitigation "fillet3-variable-doc-example", True, True
+    callInputs = "first call: options=" & CStr(options) & " arrays=Empty" & SelectionSummary()
+    If doc.SelectionManager.GetSelectedObjectCount2(1) <> 1 Then
+        doc.ClearSelection2 True
+        Pick edge, False, 1
+    End If
+    Set VariableFilletDocumented = doc.FeatureManager.FeatureFillet3(195 Or (options And 4), 0#, 0#, 0#, 1, 0, 0, radii, 0, 0, 0, 0, 0, 0)
+    If Not VariableFilletDocumented Is Nothing Then fallbackSuccesses("fillet3-variable-doc-example") = fallbackSuccesses("fillet3-variable-doc-example") + 1
+End Function
 '''
 
 
@@ -2088,6 +3039,55 @@ def _vb_geom(selector):
     if 'component' in selector:
         return 'ComponentGeom(' + ', '.join(map(_vb, [selector['component']] + args)) + ')'
     return 'Geom(' + ', '.join(map(_vb, args)) + ')'
+
+
+def _vb_sheetmetal(op, previous, helpers):
+    p, action = op.get('app', {}), op['action']
+    mm = .001
+    if action == 'base_flange':
+        plane, offset = helpers['base_flange_plane'](previous)
+        axis_index, sign = helpers['signed_axis'](p.get('direction', '+Z'))
+        args = [p['thickness']*mm, p.get('bend_radius', 1)*mm, float(p.get('k_factor', 0.44)), axis_index, sign, offset*mm]
+        return ['    Set feature = BaseFlange(' + ', '.join(map(_vb, args)) + ')']
+    base = next(o for o in reversed(previous) if o['kind'] == 'sheetmetal' and o.get('action') == 'base_flange')
+    thickness = base['app']['thickness']
+    if action == 'flange':
+        settings = helpers['flange_settings'](p, base['app'])
+        axis_index, sign = helpers['signed_axis'](p.get('direction', '+Z'))
+        lines = ['    Set segment = ' + _vb_geom(p['edges'][0])]
+        kind = p.get('width_type', 'full')
+        if kind == 'width':
+            lines.append('    span = FlangeSpan(segment, "width", Array(' + ', '.join(_vb(v*mm) for v in p['from_corner']) + '), '
+                         + _vb(p['offset']*mm) + ', ' + _vb(p['width']*mm) + ')')
+        elif kind == 'offset':
+            lines.append('    span = FlangeSpan(segment, "offset", Empty, ' + _vb(p['offset1']*mm) + ', ' + _vb(p['offset2']*mm) + ')')
+        mode, relief_type, width, depth = settings['relief']
+        args = ([math.radians(p['angle']), p['height']*mm, axis_index, sign], [settings['dim'], settings['position'],
+                settings['radius']*mm, mode, relief_type, width*mm, depth*mm])
+        spans = 'span(0), span(1)' if kind != 'full' else 'Empty, Empty'
+        lines.append('    Set feature = EdgeFlange(segment, ' + ', '.join(map(_vb, args[0])) + ', ' + spans + ', '
+                     + ', '.join(map(_vb, args[1])) + ')')
+        return lines
+    if action == 'hem':
+        flange = next(o for o in reversed(previous) if o['kind'] == 'sheetmetal' and o.get('action') == 'flange')
+        flange_axis, flange_sign = helpers['signed_axis'](flange['app'].get('direction', '+Z'))
+        hem_axis, hem_sign = helpers['signed_axis'](p['direction'])
+        query = p['edge']['edge']
+        direction = helpers['axis'](query['dir'])
+        lines = ['    p = Array(' + ', '.join(_vb(v*mm) for v in query['through']) + ')']
+        if p['edge'].get('feature') == 'flange_free_edge':
+            lines.append('    p(%d) = FlangeTop(p(%d), %d, %d)' % (flange_axis, flange_axis, flange_axis, flange_sign))
+        args = list(direction) + [0 if p['gap'] > 0 else 1, p['length']*mm, p['gap']*mm, hem_axis, hem_sign]
+        lines.append('    Set feature = HemFeature(p(0), p(1), p(2), ' + ', '.join(map(_vb, args)) + ')')
+        return lines
+    if action == 'corner_round':
+        axis_index, _ = helpers['signed_axis'](base['app'].get('direction', '+Z'))
+        lines = ['    doc.ClearSelection2 True']
+        for i, corner in enumerate(p['corners']):
+            lines.append('    Pick ' + _vb_geom({'edge': {'through': corner, 'dir': 'XYZ'[axis_index]}}) + ', ' + _vb(i > 0) + ', 0')
+        lines.append('    Set feature = BreakCornerFeature(' + _vb(p['r']*mm) + ')')
+        return lines
+    return ['    Set feature = FoldedFlatPattern()']
 
 
 def _vb_ops(ops, helpers):
@@ -2145,7 +3145,7 @@ def _vb_ops(ops, helpers):
                     lines.append('    Set segment = doc.SketchManager.Create3PointArc(p(0), p(1), p(2), q(0), q(1), q(2), middle(0), middle(1), middle(2))')
                     if op.get('dims',True) and 'r' in ent:
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.001) + ', middle(0), middle(1), middle(2)')
-            lines += ['    doc.ClearSelection2 True', '    doc.SketchManager.' + ('Insert3DSketch' if op.get('three_d') else 'InsertSketch') + ' True', '    Set feature = doc.FeatureByPositionReverse(0)']
+            lines += ['    doc.ClearSelection2 True', '    doc.SketchManager.' + ('Insert3DSketch' if op.get('three_d') else 'InsertSketch') + ' True', '    Set feature = NewestFeature()']
         elif kind == 'extrude':
             lines.append('    Set feature = Ref(' + _vb(op.get('profile', 'last')) + ')')
             lines.append('    If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"')
@@ -2191,7 +3191,8 @@ def _vb_ops(ops, helpers):
                 if 'visible' in op:
                     lines.append('    feature.Visible = ' + str(1 if op['visible'] else 0))
                 if 'suppressed' in op:
-                    lines.append('    If feature.SetSuppression2(' + str(0 if op['suppressed'] else 2) + ') <> 0 Then Err.Raise 5, , "Component suppression failed"')
+                    # swSuppressionError_e: success is swSuppressionChangeOk = 2, not 0.
+                    lines.append('    If feature.SetSuppression2(' + str(0 if op['suppressed'] else 2) + ') <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: SetSuppression2 did not return swSuppressionChangeOk (2)"')
         elif kind == 'hole':
             lines.append('    Set support = ' + _vb_geom(op['on_face']))
             points = op['at'] if isinstance(op['at'][0], (list, tuple)) else [op['at']]
@@ -2223,6 +3224,7 @@ def _vb_ops(ops, helpers):
             lines.append('    Pick segment, False, 1')
             options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
             lines.append('    Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')
+            lines.append('    If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, ' + str(options) + ')')
         elif kind == 'app_specific' and op['op'] == 'appearance':
             params = op['params']; target = params.get('target','part')
             expression = 'PartDocument(doc)' if target == 'part' else ('components(' + _vb(target['component']) + ')' if 'component' in target else _vb_geom(target))
@@ -2240,6 +3242,8 @@ def _vb_ops(ops, helpers):
                 for name in params['features']:
                     lines += ['    Set feature = Ref(' + _vb(name) + ')', '    If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"']
                 lines.append('    Set feature = doc.FeatureManager.InsertMirrorFeature(False, False, False, False)')
+        elif kind == 'sheetmetal':
+            lines += _vb_sheetmetal(op, ops[:index], helpers)
         elif kind == 'fillet':
             for i, edge in enumerate(op['edges']):
                 lines.append('    Pick ' + _vb_geom(edge) + ', ' + _vb(i > 0) + ', 1')
@@ -2259,7 +3263,7 @@ def _vb_ops(ops, helpers):
             for i, face in enumerate(op.get('remove_faces', [])):
                 lines.append('    Pick ' + _vb_geom(face) + ', ' + _vb(i > 0) + ', 1')
             lines += ['    doc.InsertFeatureShell ' + _vb(op['thickness']*.001) + ', ' + _vb(op.get('direction') == 'outside'),
-                      '    Set feature = doc.FeatureByPositionReverse(0)',
+                      '    Set feature = NewestFeature()',
                       '    Require feature, "Shell API created no feature"',
                       '    If feature.GetTypeName2() <> "Shell" Then Err.Raise 5, , "Shell API created no shell feature"']
         elif kind == 'loft':
@@ -2279,7 +3283,9 @@ def _vb_ops(ops, helpers):
                       '    If Not axis1.Select2(True, 16) Then Err.Raise 5, , "Revolve axis selection failed"']
             boolean = op.get('operation',op.get('op_type',op.get('op','new')))
             lines.append('    Set feature = doc.FeatureManager.FeatureRevolve2(True, True, False, ' + _vb(boolean == 'cut') + ', False, False, 0, 0, ' + _vb(op.get('angle',360)*3.141592653589793/180) + ', 0#, False, False, 0#, 0#, 0, 0#, 0#, ' + _vb(boolean != 'new') + ', True, True)')
-        if kind in ('fillet', 'fillet_variable', 'chamfer'):
+        if kind == 'fillet_variable':
+            lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs')
+        elif kind in ('fillet', 'chamfer'):
             lines.append('    If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()')
         lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
     guarded = []
@@ -2380,6 +3386,27 @@ def vba_reserved_identifiers(vb):
             found.add(variable)
     return sorted(found)
 
+def _vb_checks(expect):
+    """VBA expect.json checks; mirrors verify_expect in the Python front end."""
+    checks = []
+    if 'volume' in expect:
+        checks.append('ExpectVolume ' + _vb(float(expect['volume'])))
+    if 'bbox' in expect:
+        for side, sign in ((0, -1), (1, 1)):
+            for axis_index in range(3):
+                value = expect['bbox'][side][axis_index]
+                if value is not None:
+                    checks.append('ExpectBound %d, %d, %s' % (axis_index, sign, _vb(float(value))))
+    if 'size' in expect:
+        for axis_index, value in enumerate(expect['size']):
+            if value is not None:
+                checks.append('ExpectSize %d, %s' % (axis_index, _vb(float(value))))
+    for key, value in sorted(expect.get('solidworks_sheet', {}).items()):
+        if key in ('thickness', 'bend_radius', 'k_factor'):
+            checks.append('ExpectSheet %s, %s' % (_vb(key), _vb(float(value))))
+    return checks
+
+
 def emit(spec):
     """Return generated artifact text only; the shared CLI owns writing dist."""
     designs = _designs(spec)
@@ -2412,6 +3439,12 @@ def emit(spec):
     vb += '\nPrivate Function DesignId(ByVal index As Long) As String\n    Select Case index\n' + ids + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Function Unsupported(ByVal index As Long) As String\n    Select Case index\n' + '\n'.join(reasons) + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Sub BuildDesign(ByVal index As Long)\n    Select Case index\n' + '\n'.join(bodies) + '\n    End Select\nEnd Sub\n'
+    vb += '\nPrivate Sub VerifyDesign(ByVal index As Long)\n    checkFailures = ""\n    checkReport = ""\n    Select Case index\n'
+    for i, design in enumerate(designs):
+        checks = _vb_checks(design.get('expect') or {})
+        if checks and design['scripted'] and not any(o['kind'] == 'assembly' for o in design['ops']):
+            vb += '        Case %d\n' % i + ''.join('            ' + c + '\n' for c in checks)
+    vb += '    End Select\n    FinishChecks\nEnd Sub\n'
     vb += '\nPrivate Function IsAssembly(ByVal index As Long) As Boolean\n    Select Case index\n'
     for i, design in enumerate(designs):
         vb += '        Case %d: IsAssembly = %s\n' % (i, _vb(any(o['kind'] == 'assembly' for o in design['ops'])))
@@ -2428,7 +3461,7 @@ def emit(spec):
         body = '' if reasons[i] != '        Case %d: Unsupported = ""' % i else _vb_ops(design['ops'], scope)
         vb += '\nPrivate Sub Build%d()\n' % i
         # Emit only used declarations, keeping the structural lint meaningful.
-        declarations = {'data':'Object', 'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant'}
+        declarations = {'data':'Object', 'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant', 'span':'Variant'}
         import re
         for name, typ in declarations.items():
             if re.search(r'\b' + name + r'\b', body, re.I):

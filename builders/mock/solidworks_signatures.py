@@ -5,7 +5,11 @@ https://help.solidworks.com/2024/english/api/sldworksapi/
 SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.<interface>~<member>.html
 The audit and version decisions are in builders/solidworks-api-audit.md.
 Types: B=Boolean, I=Long/Integer/Short, D=Double, S=String, O=COM object/
-VARIANT (including Nothing/Empty), A=SAFEARRAY(double), L=ByRef Long.
+VARIANT (including Nothing/Empty), A=SAFEARRAY(double), L=ByRef Long,
+R=ByRef Double.
+Round 4 (sheet metal) entries were also checked against the member lists of the
+SolidWorks.Interop.sldworks 25.5.0 (SolidWorks 2017) and 32.1.0 (2024)
+assemblies; every round-4 member exists in both.
 Property signatures include index arguments; puts append the assigned value.
 This table is intentionally independent of the emitter and mock implementations.
 """
@@ -29,16 +33,20 @@ METHODS = {
         'InsertFeatureShell': 'DB', 'InsertAxis2': 'B', 'FeatureByPositionReverse': 'I',
         'EditSketch': '', 'GraphicsRedraw2': '', 'GetConfigurationNames': '',
         'GetTitle': '', 'EditRebuild3': '',
+        # Round 4: IModelDoc2.InsertSketchForEdgeFlange (FlangeEdge, DAngle, FlipDir)
+        # returns the sketch feature; EditUndo2 and InsertSheetMetalBreakCorner are Subs.
+        'InsertSketchForEdgeFlange': 'ODB', 'EditUndo2': 'I', 'InsertSheetMetalBreakCorner': 'ID',
     },
     'IPartDoc': {'GetBodies2': 'IB'},
     'IAssemblyDoc': {'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
                      'FixComponent': '', 'UnfixComponent': ''},
     'IDrawingDoc': {},  # No drawing calls emitted: drawing recipes fail preflight.
-    'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL'},
+    'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
+                           'DeleteSelection2': 'I'},
     'ISketchManager': {'InsertSketch': 'B', 'Insert3DSketch': 'B',
         'CreateCornerRectangle': 'DDDDDD', 'CreateCircleByRadius': 'DDDD',
         'CreateLine': 'DDDDDD', 'CreateCenterLine': 'DDDDDD', 'CreatePoint': 'DDD',
-        'Create3PointArc': 'DDDDDDDDD'},
+        'Create3PointArc': 'DDDDDDDDD', 'SketchUseEdge3': 'BB'},
     'IFeatureManager': {
         'FeatureExtrusion3': 'BBBIIDDBBBBDDBBBBBBBIDB',
         'FeatureCut4': 'BBBIIDDBBBBDDBBBBBBBBBBIDBB',
@@ -50,10 +58,23 @@ METHODS = {
         'InsertMirrorFeature': 'BBBB',
         'InsertProtrusionBlend2': 'BBB DIIDD BBB DDIBBBI'.replace(' ', ''),
         'InsertProtrusionSwept3': 'BBIBBIIBDDIIBBBDB',
+        # Round 4 (sheet metal).
+        # InsertSheetMetalBaseFlange2: Thickness, ThickenDir, Radius, ExtrudeDist1,
+        # ExtrudeDist2, FlipExtruDir, EndCondition1, EndCondition2, DirToUse, PCBA,
+        # UseDefaultRelief, ReliefType, ReliefWidth, ReliefDepth, ReliefRatio,
+        # UseReliefRatio, Merge, UseFeatScope, UseAutoSelect (19).
+        'InsertSheetMetalBaseFlange2': 'DBDDDBIIIOBIDDDBBBB',
+        'CreateCustomBendAllowance': '', 'CreateDefinition': 'I', 'CreateFeature': 'O',
+        # InsertSheetMetalHem2: Type, Position, Reverse, DLength, DGap, DAngle, DRad,
+        # DMiterGap, PCBA, UseDefaultRelief, ReliefType, ReliefTearTypes,
+        # UseReliefRatio, ReliefRatio, ReliefWidth, ReliefDepth (16).
+        'InsertSheetMetalHem2': 'IIBDDDDDOBIIBDDD',
     },
-    'IFeature': {'GetTypeName2': '', 'GetNextFeature': '', 'Select2': 'BI'},
+    'IFeature': {'GetTypeName2': '', 'GetNextFeature': '', 'Select2': 'BI',
+                 'GetDefinition': '', 'IsSuppressed2': 'IO'},
     'IMate2': {},  # AddMate5 returns IMate2, not IFeature.
-    'ISketch': {},  # In particular, there is NO ISketch.GetFeature.
+    'ISketch': {'GetSketchSegments': ''},  # In particular, there is NO ISketch.GetFeature.
+    'ISketchLine': {'GetStartPoint2': '', 'GetEndPoint2': ''},
     'ISketchSegment': {'Select4': 'BO'}, 'ISketchPoint': {'Select4': 'BO'},
     'ISelectionMgr': {'CreateSelectData': '', 'GetSelectedObjectCount2': 'I'},
     'IMathUtility': {'CreatePoint': 'A', 'CreateTransform': 'A'},
@@ -63,7 +84,10 @@ METHODS = {
     'IComponent2': {'Select4': 'BOB', 'GetModelDoc2': '', 'GetCorrespondingEntity': 'O',
                     'SetSuppression2': 'I'},
     'IEntity': {'Select4': 'BO'},
-    'IBody2': {'GetFaces': '', 'GetEdges': ''},
+    'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR'},
+    'IEdgeFlangeFeatureData': {'AddEdges': 'OO'},
+    'ISheetMetalFeatureData': {'GetCustomBendAllowance': ''},
+    'ICustomBendAllowance': {},
     'IFace2': {'GetClosestPointOn': 'DDD'},
     'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': ''},
     'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI'},
@@ -83,12 +107,22 @@ PROPERTIES = {
     'IDimension': {'SystemValue': ('', 'D')},
     'IFace2': {'Normal': ('', None), 'MaterialPropertyValues': ('', 'A')},
     'IComponent2': {'Transform2': ('', 'O'), 'Visible': ('', 'I'), 'MaterialPropertyValues': ('', 'A')},
+    'ISketchPoint': {'X': ('', 'D'), 'Y': ('', 'D')},
+    'ICustomBendAllowance': {'Type': ('', 'I'), 'KFactor': ('', 'D')},
+    'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D')},
+    'IEdgeFlangeFeatureData': {name: ('', typ) for name, typ in (
+        ('BendAngle', 'D'), ('OffsetType', 'I'), ('OffsetDistance', 'D'), ('OffsetDimType', 'I'),
+        ('PositionType', 'I'), ('UsePositionOffset', 'B'), ('UseDefaultBendAllowance', 'B'),
+        ('UseDefaultBendRadius', 'B'), ('BendRadius', 'D'), ('UseDefaultBendRelief', 'B'),
+        ('AutoReliefType', 'I'), ('UseReliefRatio', 'B'), ('ReliefRatio', 'D'), ('ReliefWidth', 'D'),
+        ('ReliefDepth', 'D'))},
 }
 VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDoc'),
     ('IModelDoc2', 'ClearSelection2'), ('IModelDoc2', 'InsertFeatureShell'),
     ('IModelDoc2', 'EditSketch'), ('IModelDoc2', 'GraphicsRedraw2'),
     ('ISketchManager', 'InsertSketch'), ('ISketchManager', 'Insert3DSketch'),
-    ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent')}
+    ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent'),
+    ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner')}
 
 
 def validate_call(interface, member, args, access='method'):
@@ -109,6 +143,7 @@ def validate_call(interface, member, args, access='method'):
         elif typ == 'D': valid = type(value) in (float, int)
         elif typ == 'S': valid = isinstance(value, str)
         elif typ == 'L': valid = hasattr(value, 'value') and type(value.value) is int
+        elif typ == 'R': valid = hasattr(value, 'value') and type(value.value) is float
         elif typ == 'A': valid = getattr(value, 'kind', None) == 8197
         if not valid:
             raise TypeError('%s.%s argument %d requires %s, got %r' %

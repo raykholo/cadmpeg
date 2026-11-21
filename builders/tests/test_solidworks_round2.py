@@ -40,7 +40,7 @@ class NativeRound2Tests(unittest.TestCase):
     def test_scripted_count_and_explicit_vba_python_gaps(self):
         designs = self.scope['DESIGNS']
         self.assertEqual(len(designs), 99)
-        self.assertEqual(sum(d['scripted'] for d in designs), 52)
+        self.assertEqual(sum(d['scripted'] for d in designs), 77)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(designs):
             reason = design['why_not'] if not design['scripted'] else ''
@@ -190,7 +190,7 @@ class NativeRound2Tests(unittest.TestCase):
         self.assertIn(('UnfixComponent',),self.app.calls)
         self.assertIn(('Visible','P01a',0),self.app.calls)
         self.assertIn(('SetSuppression2','P01a',0),self.app.calls)
-        self.app.suppression_error = 1
+        self.app.suppression_status = 3
         with self.assertRaisesRegex(RuntimeError,'suppression failed'):
             self.apply(kind='assembly',component='block',suppressed=True)
 

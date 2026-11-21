@@ -128,12 +128,26 @@ class SolidWorksTests(unittest.TestCase):
                     'hole':'HoleWizard5', 'fillet_variable':'FeatureFillet3',
                     'pattern_rect':'FeatureLinearPattern3', 'pattern_circ':'FeatureCircularPattern4',
                     'app_specific':'InsertMirrorFeature', 'assembly':'AddComponent5'}
+                sheet_names = {'base_flange':'InsertSheetMetalBaseFlange2', 'flange':'CreateFeature',
+                    'hem':'InsertSheetMetalHem2', 'corner_round':'InsertSheetMetalBreakCorner'}
+                feature_names_set_extra = set(sheet_names.values())
                 expected = []
-                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues'}
+                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues'} | feature_names_set_extra
                 feature_ops = []
                 for op in design['ops']:
                     kind = op['kind']
-                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] == 'sketch3d'):
+                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] in ('sketch3d', 'work_plane')):
+                        continue
+                    if kind == 'sheetmetal':
+                        if op['action'] == 'flat_pattern':
+                            continue
+                        name = sheet_names[op['action']]
+                        if op['action'] == 'hem' and op['app']['direction'].startswith('+'):
+                            # The mock folds Reverse=False toward -Y: one deleted wrong-side hem first.
+                            expected.append(name)
+                            feature_ops.append(op)
+                        expected.append(name)
+                        feature_ops.append(op)
                         continue
                     name = feature_names[kind]
                     if kind == 'app_specific' and op['op'] == 'appearance':
