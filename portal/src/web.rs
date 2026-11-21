@@ -1928,6 +1928,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             label = app.label(),
             folder = esc(&folder_name(&v, app))
         ));
+        body.push_str(&fresh_release_note(app));
         if app.kind == Kind::Fusion {
             body.push_str(r#"<p>CAM: <a href="/agents.txt">Agent guide (plain text)</a> · <a href="/cam-recipes.json">Recipes (JSON)</a>. Send one ZIP to your private link's <span class="mono">/bulk</span> address.</p>"#);
         }
@@ -2121,10 +2122,9 @@ fn plan_panel(p: &Progress, v: &Volunteer) -> Option<String> {
             ));
         }
         h.push_str(&format!(
-            r#"<li><b>Then, in each of {}:</b> only these {} files. Make each one fresh in that {w}: start from a new part or assembly there, not a file saved in another {w}. Leave the rest of those lists.{rows}</li>"#,
+            r#"<li><b>Then, in each of {}:</b> only these {} files. {FRESH_RELEASE_RULE} Leave the rest of those lists.{rows}</li>"#,
             oxford(&names),
-            pl.core.len(),
-            w = main.kind.year_word()
+            pl.core.len()
         ));
     }
     h.push_str("</ol></div>");
@@ -2841,7 +2841,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             ));
         }
         boxes.push_str(&format!(
-            r#"<div class="appcard yearcard"><b class="apphead">{l}</b><p class="muted" style="margin:4px 0 8px">Tick every {w} you'll make files in.{hint} Each {w} is its own set of files, with its own list and progress, so make each set in that {w} only.</p>
+            r#"<div class="appcard yearcard"><b class="apphead">{l}</b><p class="muted" style="margin:4px 0 8px">Tick every {w} you'll make files in.{hint} Each {w} is its own set of files, with its own list and progress, so make each set in that {w} only. {FRESH_RELEASE_RULE}</p>
 <div class="years">{years}</div><div class="appfields">{details}{tpl_field}</div></div>"#,
             l = kind.label(),
             w = kind.year_word(),
@@ -3111,6 +3111,16 @@ async fn vol_version_check(
     Ok(Redirect::to(&vurl(&v, &back)).into_response())
 }
 
+const FRESH_RELEASE_RULE: &str = "Make each file fresh in this release: start a new part there, don't open and re-save a file from another release. Derive twins from this release's own base, as usual.";
+
+fn fresh_release_note(app: App) -> String {
+    if app.year.is_some() {
+        format!("<p>{FRESH_RELEASE_RULE}</p>")
+    } else {
+        String::new()
+    }
+}
+
 /// The backup folder we suggest for a flow, e.g. "Fixtures-Inventor-2025".
 fn folder_name(_v: &Volunteer, app: App) -> String {
     format!("Fixtures-{}", app.label().replace(' ', "-"))
@@ -3140,11 +3150,13 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
     if !card_versions(&v).contains_key(&app.key()) {
         let body = format!(
             r#"<h1>{l} flow</h1><form method="post" action="{act}" class="panel">
+{fresh}
 <p>One question first: which version of {l} are you using? Files from different versions look different inside, so this matters to us.</p>
 <label for="ver">{l} version <span class="muted">(Help → About shows it)</span></label><input type="text" id="ver" name="version" required maxlength="300" placeholder="e.g. {ph}">
 <label for="tpl">Starting template <span class="muted">(optional)</span></label><select id="tpl" name="template"><option value="">the default metric (mm) one</option><option value="another template">some other one (customised, or from work or school)</option><option>not sure</option></select>
 <div class="row"><button>Start</button></div></form>"#,
             l = app.label(),
+            fresh = fresh_release_note(app),
             act = vurl(&v, &format!("/flow/{}", app.key())),
             ph = match app.kind {
                 Kind::Inventor => "Inventor Professional 2025.5 (build 498)",
@@ -3385,7 +3397,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         let copy = if s.app.kind == Kind::Creo {
             format!("<i>Save a Copy</i> as {name}, then open that copy")
         } else {
-            format!("<i>Save As</i> {name} straight away")
+            format!("<i>Save As</i> {name} straight away, then open that copy")
         };
         if let Some(base) = &base {
             items.push(format!(
@@ -3481,7 +3493,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
             .unwrap_or(twin);
         let base_id = format!("{}{base}", r.id);
         goal = format!(
-            r#"The same {} as <b class="mono">{}</b>, with one change (step 2)."#,
+            r#"The same {} as <b class="mono">{}</b>, with one change (step 4)."#,
             if s.is_drawing() { "drawing" } else { "part" },
             esc(&base_id)
         );
@@ -3494,7 +3506,6 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
                 ""
             }
         ));
-        items.push(format!("Change only this: <b>{twin}</b>."));
         items.push(if s.app.kind == Kind::Creo {
             format!("<i>Save a Copy</i> as {name} in the same folder.")
         } else if s.app.kind == Kind::Catia {
@@ -3502,6 +3513,9 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         } else {
             format!("<i>Save As</i> {name} in the same folder.")
         });
+        items.push(format!("Open the copy {name}."));
+        items.push(format!("Change only this: <b>{twin}</b>."));
+        items.push("Save.".to_string());
     }
     if s.is_drawing() {
         // In place of the plain save: the drawing, its exports, and (for a drawing saved as its
@@ -4106,12 +4120,13 @@ async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R
     });
     let body = format!(
         r#"<div class="stephead"><h1>Contents</h1><span class="where">{ver} · {done} of {total} files done</span><span class="spacer"></span>{next}</div>
-<p class="muted" style="max-width:none">Files are grouped: the baseline everyone does, the files we still need, then files already covered, which come last. The tags show which files a set starts from or uses. Click any file to open it.</p>{TOC_LEGEND}{toc}"#,
+<p class="muted" style="max-width:none">Files are grouped: the baseline everyone does, the files we still need, then files already covered, which come last. The tags show which files a set starts from or uses. Click any file to open it.</p>{fresh}{TOC_LEGEND}{toc}"#,
         ver = esc(&ver),
         done = p.app_done(app),
         total = p.app_wanted(app).len(),
         next = next.unwrap_or_default(),
         toc = toc_html(&p, &v, app, None),
+        fresh = fresh_release_note(app),
     );
     Ok(Html(page_with("Contents", &top_right(&v), &body, true)).into_response())
 }
@@ -4225,12 +4240,13 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         .unwrap_or_default();
     let drawing = drawing_link(b, &s);
     let steps_col = format!(
-        r#"<div class="col"><div class="card2">{redo_line}<p class="goal">{goal}</p><ol class="bigsteps">{list}</ol>{how_note}{check_line}{drawing}</div>{}</div>"#,
+        r#"<div class="col"><div class="card2">{redo_line}{fresh}<p class="goal">{goal}</p><ol class="bigsteps">{list}</ol>{how_note}{check_line}{drawing}</div>{}</div>"#,
         if figs_for.is_empty() {
             coords.as_str()
         } else {
             ""
-        }
+        },
+        fresh = fresh_release_note(s.app)
     );
 
     // Column 2: the figures this file needs, if any.
@@ -14380,7 +14396,7 @@ mod tests {
         assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
         for upload in &uploads {
             assert!(st.data_dir.join(&upload.stored_path).is_file());
-            assert_eq!(upload.booklet.as_deref(), Some("1.69"));
+            assert_eq!(upload.booklet.as_deref(), Some("1.70"));
             assert!(upload.rev.unwrap() >= 1);
             let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
             assert_eq!(outcome.verdict, Verdict::Unchecked);
@@ -16408,6 +16424,118 @@ esac
         assert_eq!(s02.twins[0].html, "height 25");
         assert_eq!(s02.twins[1].html, "angle 60°");
         assert!(drawing_link(&b, &Step::parse("inventor:S02c").unwrap()).contains("base S02a"));
+    }
+
+    #[test]
+    fn guided_twins_copy_before_changing_in_every_app() {
+        let st = bot_state(None);
+        for kind in Kind::ALL {
+            let app = App {
+                kind,
+                year: kind.years().first().copied(),
+            };
+            let v = bot_volunteer(&st, kind.key(), None, &app.key());
+            let content = st.content();
+            let p = progress(&st.conn().unwrap(), &content, &v).unwrap();
+            let mut twins = 0;
+            let mut derived = 0;
+            for step in p.app_steps(app) {
+                let r = p.booklet.recipe(&step.recipe).unwrap();
+                let (_, items) = step_items(&p, step, "fixtures");
+                if step.variant != 'a' && !steps::twin_is_fresh(r, step.variant) {
+                    twins += 1;
+                    assert!(items[0].starts_with("Open "), "{}", step.key());
+                    assert!(items[1].contains(&p.name(step)), "{}", step.key());
+                    assert!(items[1].contains("Save"), "{}", step.key());
+                    assert!(items[2].starts_with("Open the copy "), "{}", step.key());
+                    assert!(items[3].starts_with("Change only this:"), "{}", step.key());
+                    if !step.is_drawing() {
+                        assert_eq!(items[4], "Save.", "{}", step.key());
+                    }
+                } else if step.variant == 'a'
+                    && items.first().is_some_and(|it| {
+                        it.starts_with("Open ") && it.contains("then open that copy")
+                    })
+                {
+                    derived += 1;
+                    assert!(items[0].contains(&p.name(step)), "{}", step.key());
+                }
+            }
+            assert!(twins > 0, "{}", app.key());
+            if kind != Kind::Onshape {
+                assert!(derived > 0, "{}", app.key());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn guided_additional_releases_always_require_fresh_files() {
+        let st = bot_state(None);
+        for kind in Kind::ALL {
+            let years = kind.years();
+            if years.len() < 2 {
+                continue;
+            }
+            let main = App {
+                kind,
+                year: Some(years[0]),
+            };
+            let extra = App {
+                kind,
+                year: Some(years[1]),
+            };
+            let v = bot_volunteer(
+                &st,
+                kind.key(),
+                None,
+                &format!("{},{}", main.key(), extra.key()),
+            );
+            for planned in [false, true] {
+                if planned {
+                    let plan = Plan {
+                        main: main.key(),
+                        core: vec!["P01a".into(), "P01b".into(), "P03a".into()],
+                    };
+                    db::set_setting(
+                        &st.conn().unwrap(),
+                        &format!("plan_{}", v.id),
+                        &plan.store(),
+                    )
+                    .unwrap();
+                }
+                let flow = vol_flow(State(st.clone()), Path((v.token.clone(), extra.key())))
+                    .await
+                    .unwrap();
+                let home = vol_home(State(st.clone()), Path(v.token.clone()))
+                    .await
+                    .unwrap();
+                let toc = vol_toc(State(st.clone()), Path((v.token.clone(), extra.key())))
+                    .await
+                    .unwrap();
+                let mut screens = vec![flow, home, toc];
+                for file in ["P01a", "P01b", "P03a"] {
+                    screens.push(
+                        vol_step(
+                            State(st.clone()),
+                            Path((v.token.clone(), format!("{}:{file}", extra.key()))),
+                        )
+                        .await
+                        .unwrap(),
+                    );
+                }
+                for screen in screens {
+                    let bytes = axum::body::to_bytes(screen.into_body(), 2_000_000)
+                        .await
+                        .unwrap();
+                    let html = std::str::from_utf8(&bytes).unwrap();
+                    assert!(
+                        html.contains(FRESH_RELEASE_RULE),
+                        "{} planned={planned}",
+                        extra.key()
+                    );
+                }
+            }
+        }
     }
 
     #[test]

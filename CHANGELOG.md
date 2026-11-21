@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.70 — 2026-11-20
+- Guided twins now copy and open the copy before editing, then save, in every app.
+- The booklet and every additional-release guided screen require fresh files and twins from that release’s own base.
+- P05 uses app-neutral unequal-distance chamfer wording; Creo maps D x D and D1 x D2. P05 is r5.
+- Creo hole placement names RIGHT and TOP references with zero offsets instead of a sketch point.
+- Creo instructions say to check and flip the extrude/thickness arrow toward +Z.
+- The booklet and all builder guides ask volunteers to use a licensed copy, including trial, education and hobby/maker licences.
+- SolidWorks wording: a twin that changes a sheet-metal default (S01b thickness 2.5) changes it on the Sheet-Metal feature, not as an override in Base Flange; and where S02h's bend relief depth is (Edge Flange, Custom Relief Type, Use relief ratio off).
+
 ## v1.69 — 2026-11-20
 - Added Fixture Builders as a scripted option for Inventor, SolidWorks, and Fusion, with one-page run guides and instructions for volunteers’ AI agents.
 - Fusion wording: F17e's thread on the hole uses Class 6H, an internal class (6g is external, and Fusion doesn't offer it on a hole). F17 is r2.
