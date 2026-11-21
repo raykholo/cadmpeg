@@ -64,8 +64,8 @@ SIGNATURES['Occurrences']={'AddByFilename':(1,'Occurrence',())}
 SIGNATURES['Occurrence']={'PutTransform':(6,None,())}
 SIGNATURES['Relations3d']={'AddGround':(1,'Ground',()),'AddPlanar':(5,'PlanarRelation',(3,4)),'AddAngular':(10,'AngularRelation',())}
 SIGNATURES['Ground']={'Delete':(0,None,())}
-SIGNATURES['Flanges']={'Add':(14,'Flange',())}
-SIGNATURES['helpers'].update({'BodyVolume':(1,'Double',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
+SIGNATURES['Flanges']={'Add':(16,'Flange',())}
+SIGNATURES['helpers'].update({'ValidateLoftSections':(2,None,(0,1)),'BodyVolume':(1,'Double',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset'}})
@@ -135,6 +135,7 @@ def constant(group,name):
 
 # Array type/count contracts are separate from generator descriptors.
 ARRAY_TYPES={
+ ('helpers','ValidateLoftSections'):{0:'Profile',1:'Object'},
  ('Models','AddFiniteExtrudedProtrusion'):{1:'Profile'}, ('Models','AddFiniteRevolvedProtrusion'):{1:'Profile'},
  ('Models','AddSweptProtrusion'):{1:'Profile',2:'Int32',4:'Profile',5:'Int32',6:'Object'},
  ('Models','AddLoftedProtrusion'):{1:'Profile',2:'Int32',3:'Object'},
@@ -175,7 +176,14 @@ def validate_call(kind,name,args):
         if name in ('AddFiniteExtrudedProtrusion','AddFiniteRevolvedProtrusion') and args[0]!=len(args[1]):raise TypeError('profile count mismatch')
         if name=='AddFiniteExtrudedProtrusion' and (args[2] not in (1,2,3) or args[3]<=0):raise TypeError('invalid finite extrusion parameters')
         if name=='AddSweptProtrusion' and (args[0]!=len(args[1]) or args[3]!=len(args[4]) or len(args[5])!=args[3]):raise TypeError('sweep count mismatch')
-        if name=='AddLoftedProtrusion' and (args[0]!=len(args[1]) or len(args[2])!=args[0]):raise TypeError('loft count mismatch')
+        if name=='AddLoftedProtrusion':
+            if args[0]!=len(args[1]) or len(args[2])!=args[0]:raise TypeError('loft count mismatch')
+            validate_loft_sections(args[1])
+            if args[3] is not None:
+                for profile,origin in zip(args[1],args[3]):
+                    lines=profile.values.get('lines',[])
+                    if lines and not any(point_on_segment(origin,line[:2],line[2:]) for line in lines):
+                        raise RuntimeError('Loft traversal origin must lie on section boundary')
     references={
       ('Profiles','Add'):{0:('Plane',)},
       ('Profile','SetAxisOfRevolution'):{0:('Line',)},
@@ -207,6 +215,23 @@ def validate_call(kind,name,args):
         count,index=(1,2) if kind=='MirrorCopies' else (0,1)
         if args[count]!=len(args[index]):raise TypeError('feature count mismatch')
 
+
+
+def point_on_segment(point,a,b):
+    ab=[y-x for x,y in zip(a,b)];ap=[y-x for x,y in zip(a,point)]
+    length=sum(v*v for v in ab)
+    t=sum(x*y for x,y in zip(ap,ab))/length if length else 0
+    return -1e-7<=t<=1+1e-7 and all(abs(x-t*y)<1e-7 for x,y in zip(ap,ab))
+
+def validate_loft_sections(profiles):
+    for i,p in enumerate(profiles):
+        if p.values.get('ended')!=1:raise RuntimeError('Loft section must use Profile.End(1)')
+        for q in profiles[:i]:
+            if p.values.get('profile_set') is q.values.get('profile_set'):
+                raise RuntimeError('Loft sections share a ProfileSet')
+            a,b=p.values['refplane'].values,q.values['refplane'].values
+            if a['plane']==b['plane'] and abs(a.get('offset',0)-b.get('offset',0))<1e-7:
+                raise RuntimeError('Coincident loft section planes')
 
 
 def unique(matches,label):
@@ -297,6 +322,8 @@ class Node:
                 raise TypeError(name+': argument must be an array')
         validate_call(self.kind, name, args)
         self.app.record(self.kind+'.'+name, *args)
+        if self.kind == 'helpers' and name == 'ValidateLoftSections':
+            validate_loft_sections(args[0]);return None
         if self.kind == 'helpers' and name == 'BodyVolume':
             return body_volume(args[0])
         if self.kind == 'helpers' and name == 'CheckFeature':
@@ -318,7 +345,7 @@ class Node:
         if self.kind == 'helpers' and name == 'FlangeDiagnostic':
             model,direction,edge,side,height,radius,neutral,angle=args
             self.app.flange_before=(model.values['low'][:],model.values['high'][:],direction)
-            self.app.flange_diagnostic='Flanges.Add endpoints(m)='+str(edge.values['low'])+' -> '+str(edge.values['high'])+'; args='+str((side,height,None,radius,None,None,None,None,None,neutral,None,angle,'FeaturePropertyConstants.igFlangeFullEdge'))
+            self.app.flange_diagnostic='Flanges.Add endpoints(m)='+str(edge.values['low'])+' -> '+str(edge.values['high'])+'; args='+str((side,height,None,radius,None,None,None,None,None,neutral,None,angle,'FeaturePropertyConstants.igFlangeFullEdge','FeaturePropertyConstants.igNone',0.0))
             if height<=0:raise RuntimeError('FlangeLength must be positive metres')
             return None
         if self.kind == 'Documents':
@@ -376,6 +403,7 @@ class Node:
         if self.kind=='Flanges' and name=='Add':
             model=self.parent;edge=args[0]
             if edge not in model.values.get('edges',[]):raise RuntimeError('Flange edge is not on the base body')
+            if args[14]!='FeaturePropertyConstants.igNone' or args[15]!=0.0:raise TypeError('flange requires igNone offset and zero value')
             if args[13]!='FeaturePropertyConstants.igFlangeFullEdge':raise TypeError('full-edge flange required')
             if args[1] not in (1,2) or args[2]<=0:raise TypeError('invalid flange side/length')
             length=max(hi-lo for lo,hi in zip(edge.values['low'],edge.values['high']))
@@ -397,12 +425,15 @@ class Node:
                 delta=-1e-7 if self.kind in ('ExtrudedCutouts','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls') else 1e-7
                 return self.created_feature(name,self.parent,result,delta)
         if self.kind=='Circles2d':self.parent.values['circle']=True
+        if self.kind=='Lines2d':self.parent.values.setdefault('lines',[]).append(args)
         if self.kind == 'RefPlanes' and name == 'AddParallelByDistance':
-            node=Node(self.app,'Plane');node.values.update(args[0].values);return node
+            node=Node(self.app,'Plane');node.values.update(args[0].values)
+            node.values['offset']=args[0].values.get('offset',0)+args[1]*(1 if args[2]==2 else -1)
+            return node
         if self.kind == 'helpers' and name == 'BasePlane':
             node=Node(self.app,'Plane');node.values['plane']=args[1];return node
         if self.kind == 'Profiles' and name == 'Add':
-            node=Node(self.app,'Profile');node.values['plane']=args[0].values.get('plane','XY');return node
+            node=Node(self.app,'Profile');node.values.update(plane=args[0].values.get('plane','XY'),refplane=args[0],profile_set=self.parent);return node
         if name == 'SaveAs':
             if self.app.alerts:
                 raise RuntimeError('modal alerts enabled')
@@ -412,6 +443,7 @@ class Node:
         if name == 'Close':
             self.app.closed.append(self)
         if name == 'End':
+            self.values['ended']=args[0]
             return self.app.validation
         return Node(self.app, result, str(args[0]) if args else None) if result else None
 
@@ -485,6 +517,10 @@ def execute(commands, doc, trace):
             resolved=[value(a) for a in args]
             if member in ('AddSweptProtrusion','AddLoftedProtrusion'):
                 result=try_section_shapes(member,resolved,lambda *candidate:target.call(member,*candidate),lambda status,shape:doc.app.record('shape '+status,member,shape))
+            elif receiver=='model.Flanges' and member=='Add':
+                # Recording oracle for the imported MethodInfo binding used by emitted VB.
+                doc.app.record('reflection Flanges.Add', 'FeaturePropertyConstants', 'Double', *resolved)
+                result=target.call(member,*resolved)
             else:result = target.call(member, *resolved)
             if dest:
                 slots[dest] = result

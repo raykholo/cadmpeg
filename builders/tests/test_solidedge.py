@@ -149,6 +149,51 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertTrue(any(c[0]=='Arcs2d.AddByCenterStartEnd' for c in calls))
             else:self.assertEqual(c[1],2);self.assertEqual(c[2].element,'Profile')
 
+    def test_loft_planes_sets_validation_order_and_boundary_origin(self):
+        for rid,height in [('P11a',.03),('P11b',.04)]:
+            app=self.execute_design(self.by_id[rid])
+            args=next(c[1:] for c in app.calls if c[0]=='Models.AddLoftedProtrusion')
+            bottom,top=args[1]
+            self.assertIsNot(bottom.values['profile_set'],top.values['profile_set'])
+            self.assertEqual(bottom.values['refplane'].values.get('offset',0),0)
+            self.assertEqual(top.values['refplane'].values['offset'],height)
+            self.assertEqual([p.values['ended'] for p in args[1]],[1,1])
+            self.assertEqual(tuple(args[3][0]),(-.01,-.01))
+            self.assertEqual(tuple(args[3][1]),(0,0))
+            invalid=list(args);invalid[3]=TypedArray('Object',[TypedArray('Double',[0,0])]*2)
+            with self.assertRaisesRegex(RuntimeError,'boundary'):
+                Node(app,'Models').call('AddLoftedProtrusion',*invalid)
+            top.values['refplane'].values['offset']=0
+            with self.assertRaisesRegex(RuntimeError,'Coincident'):
+                Node(app,'Models').call('AddLoftedProtrusion',*args)
+            top.values['refplane'].values['offset']=height
+            top.values['profile_set']=bottom.values['profile_set']
+            with self.assertRaisesRegex(RuntimeError,'ProfileSet'):
+                Node(app,'Models').call('AddLoftedProtrusion',*args)
+
+    def test_standalone_flange_diagnostic_matrix_and_readings(self):
+        output=emit(self.spec)
+        diagnostic=output['builders/dist/solidedge/diagnose_flange.ps1']
+        self.assertIn('[SolidEdgeFixtureBuilder]::DiagnoseFlange($OutputFolder)',diagnostic)
+        self.assertNotIn('[SolidEdgeFixtureBuilder]::Run(',diagnostic)
+        source=module_source(self.spec)
+        body=source[source.index('    Public Sub DiagnoseFlange'):source.index('    Private Sub ValidateLoftSections')]
+        for code in ('"Flanges", "Models", "EdgebarFeatures"',
+                     'New Double() {0.002, 0.0}', 'For edgeIndex As Integer = 0 To 3',
+                     'New String() {"igLeft", "igRight"}',
+                     'New String() {"igLeft", "igRight", "missing"}',
+                     'New Boolean() {False, True}', 'model = DiagnosticBaseTab(app, doc)',
+                     'method.GetParameters()', 'doc.Recompute()',
+                     'edge.StartVertex.GetPointData(a)', 'edge.EndVertex.GetPointData(b)',
+                     'flange = method.Invoke(owner, args)', 'doc.Close(False, System.Reflection.Missing.Value, False)',
+                     'app.DisplayAlerts = alerts'):
+            self.assertIn(code,body)
+        for code in ('doc.Models.Item(1).Body.Volume', 'model.Body.Volume', 'flange.Body.Volume',
+                     'flange.Range(x1, y1, z1, x2, y2, z2)', '"AddByMatchFace"',
+                     '"prefface", "referenceface", "matchface"', 'UNBOUND required'):
+            self.assertIn(code,source)
+        self.assertEqual(diagnostic,(ROOT/'builders/dist/solidedge/diagnose_flange.ps1').read_text())
+
     def test_chamfer_adjacency_uses_face_edges_and_stable_ids(self):
         app=Application();faces,edges=box_topology(app,[-1,-1,0],[1,1,1])
         model=Node(app,'Model');model.values['faces']=faces
@@ -260,6 +305,37 @@ class SolidEdgeTests(unittest.TestCase):
             if rid.startswith('S02'):
                 c=next(c for c in calls if c[0]=='Flanges.Add');self.assertAlmostEqual(c[13],math.radians(60 if rid=='S02c' else 90));self.assertEqual(c[3],.025 if rid=='S02b' else .02)
             if rid=='S13b':self.assertTrue(any(c[0]=='Patterns.AddByRectangular' for c in calls))
+
+    def test_flange_reflection_binding_full_arguments_and_recipe_values(self):
+        source=module_source(self.spec)
+        self.assertNotRegex(source,r'= model\.Flanges\.Add\(')
+        self.assertEqual(len(re.findall(r'= InvokeFlange\(model\.Flanges, New Object\(\)',source)),3)
+        self.assertIn('Return method.Invoke(flanges, BindFlangeArguments(method, values))',source)
+        self.assertIn('Return BindFlangeArguments(method, args)',source)
+        self.assertEqual(source.count('Private Function BindFlangeArguments('),1)
+        for text in ('Dim target As Type = p.ParameterType',
+                     'If target.IsByRef Then target = target.GetElementType()',
+                     'v IsNot Nothing AndAlso v IsNot System.Reflection.Missing.Value AndAlso target.IsEnum',
+                     'v = [Enum].ToObject(target, Convert.ToInt32(v))',
+                     '"FlangeType", "OffsetType", "OffsetValue"',
+                     'OffsetType=igNone, OffsetValue=0',
+                     'profile.Relations2d.AddKeypoint(profile.Lines2d.Item(i), 1, profile.Lines2d.Item((i Mod 4) + 1), 0)'):
+            self.assertIn(text,source)
+        for rid in ('S02a','S02b','S02c'):
+            with self.subTest(rid=rid):
+                app=self.execute_design(self.by_id[rid])
+                args=next(c[1:] for c in app.calls if c[0]=='Flanges.Add')
+                self.assertEqual(len(args),16)
+                self.assertEqual(args[1:],(1,.025 if rid=='S02b' else .02,None,.001,
+                    None,None,None,None,None,.44,None,math.radians(60 if rid=='S02c' else 90),
+                    'FeaturePropertyConstants.igFlangeFullEdge','FeaturePropertyConstants.igNone',0.0))
+                bound=next(c for c in app.calls if c[0]=='reflection Flanges.Add')
+                self.assertEqual(bound[1:3],('FeaturePropertyConstants','Double'))
+                self.assertEqual(bound[3:],args)
+                model=next(c[1] for c in app.calls if c[0]=='helpers.FlangeDiagnostic')
+                for tail in ((),('FeaturePropertyConstants.igNone',1.0),('FeaturePropertyConstants.igLeft',0.0)):
+                    with self.assertRaises(TypeError):
+                        model.child('Flanges').call('Add',*args[:14],*tail)
 
     def test_every_solid_creation_has_immediate_health_and_volume_guard(self):
         count=0

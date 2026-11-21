@@ -27,6 +27,18 @@ Every solid feature is checked immediately after creation. A failed, warned, mis
 
 A flange failure logs its chosen edge endpoints in metres and its call arguments to FixtureBuilder.log. The running installation's Flanges.Add parameter names and side/length types are checked before the call. Include this log with real-run observations if the flange is rejected or grows in the wrong direction.
 
+## Flange diagnostic matrix
+
+With Solid Edge running, run the generated `diagnose_flange.ps1` using Windows PowerShell 5.1:
+
+```powershell
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\diagnose_flange.ps1 -OutputFolder D:\FixtureRuns\flange-diagnostic
+```
+
+Return `FixtureBuilder.log` from that folder. The script lists installed flange signatures, then runs each discovered creation method against fresh 100×60×2 mm tabs: four top and four bottom perimeter edges, igLeft/igRight projection, igLeft/igRight/Missing thickness side, and recompute on/off. Each case logs endpoints, arguments, separate volume readings and the returned feature range. It closes unsaved documents and restores alerts. There are 192 cases per discovered creation method; let it reach the END marker. Unknown required inputs are marked UNBOUND, so those exploratory failures can be distinguished from supported edge/face calls.
+
+The z87 two-circle loft diagnostic passed; P11 now uses a boundary corner as the square's traversal origin instead of its centre. P11 still needs a real rerun. S02's unchanged-volume failures remain failures while the flange diagnostic gathers evidence.
+
 ## Output and privacy
 
 The default destination is `Documents\FixtureBuilder`. Inside it, a folder such as `SolidEdge-226.00.01.04-Build-01.04` holds each saved .par, .psm or .asm and matching .step, plus results.json. The zip beside that folder has the same name. Existing run folders are refused. Only documents created by the builder are closed. DisplayAlerts is disabled during the batch and restored even on error; no completion dialog appears.
