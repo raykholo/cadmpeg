@@ -68,7 +68,8 @@ const USAGE: &str = "usage: fixture-portal <command>
   requeue-large ID        give a pair the large-file worker stopped (time, memory, output, or tool limit) another run
   requeue-public ID REASON...
                           release a public (CC0) pair's GitHub-runner lease and reset its tries, so the public
-                          worker checks it again now; for runs that died of a cause since fixed. Logged with REASON
+                          worker checks it again now; for runs that died of a cause since fixed. Also re-queues a
+                          CC0 pair the GitHub runner already judged (a checker bug since fixed). Logged with REASON
   consent UPLOAD cc0|private NOTE...
                           record one recipe upload release; cc0 requires where and when they agreed
   verdict UPLOAD match|mismatch NOTE...
@@ -1033,14 +1034,14 @@ async fn run() -> Result<(), String> {
             let tx = conn.transaction().map_err(|e| e.to_string())?;
             let vid: Option<Option<i64>> = tx
                 .query_row(
-                    "SELECT volunteer_id FROM pairs WHERE id=?1 AND status='public' AND is_test=0",
+                    "SELECT volunteer_id FROM pairs WHERE id=?1 AND is_test=0 AND (status='public' OR (checked_on='public' AND consent='cc0' AND status IN ('fail','partial','unknown')))",
                     [id],
                     |r| r.get(0),
                 )
                 .ok();
             let Some(vid) = vid else {
                 return Err(format!(
-                    "pair #{id} isn't a public pair waiting for the GitHub runner"
+                    "pair #{id} isn't a public pair waiting for, or already checked by, the GitHub runner"
                 ));
             };
             {
@@ -1054,7 +1055,7 @@ async fn run() -> Result<(), String> {
                     .map_err(|e| format!("requeue.log: {e}"))?;
             }
             tx.execute(
-                "UPDATE pairs SET large_claimed_until=NULL,large_claims=NULL,updated=?2 WHERE id=?1 AND status='public' AND is_test=0",
+                "UPDATE pairs SET status='public',reason=NULL,checked_on=NULL,large_claimed_until=NULL,large_claims=NULL,updated=?2 WHERE id=?1 AND is_test=0 AND (status='public' OR (checked_on='public' AND consent='cc0' AND status IN ('fail','partial','unknown')))",
                 rusqlite::params![id, db::now()],
             )
             .map_err(|e| e.to_string())?;
