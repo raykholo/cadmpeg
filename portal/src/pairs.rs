@@ -307,6 +307,71 @@ pub(crate) fn step_schema(header: &[u8]) -> Option<String> {
     None
 }
 
+/// Supplementary files: accepted and retained as notes, never counted as designs.
+/// Unknown extensions and lone PDFs remain designs (CAD programs can export 3D PDF).
+const NOT_DESIGNS: &[&str] = &[
+    "csv", "tsv", "json", "jsonl", "html", "htm", "xml", "txt", "md", "log", "yaml", "yml", "ini",
+    "cfg", "png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "doc", "docx", "xls", "xlsx", "ppt",
+    "pptx", "rtf", "odt", "ods", "url", "lnk", "ds_store",
+];
+pub(crate) fn not_a_design(ext: &str) -> bool {
+    NOT_DESIGNS.contains(&ext.to_ascii_lowercase().as_str())
+}
+
+/// Shared SQL filter for design counts and progress. `alias` is an internal table alias.
+pub(crate) fn design_sql(alias: &str) -> String {
+    let extensions = NOT_DESIGNS
+        .iter()
+        .map(|ext| format!("'{ext}'"))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("{alias}.note_of IS NULL AND lower({alias}.native_ext) NOT IN ({extensions})")
+}
+
+fn is_design_pair(p: &Value) -> bool {
+    p["note_of"].is_null() && !not_a_design(p["native_ext"].as_str().unwrap_or(""))
+}
+
+const NOTE_WINDOW: i64 = 7 * 86400;
+
+fn same_owner(source: &Value, dest: &Value) -> bool {
+    if !source["volunteer_id"].is_null() && !dest["volunteer_id"].is_null() {
+        source["volunteer_id"] == dest["volunteer_id"]
+    } else {
+        !source["discord_user_id"].is_null() && source["discord_user_id"] == dest["discord_user_id"]
+    }
+}
+
+/// Called inside the intake transaction so pending files and notes never enter a checker queue.
+fn attach_supplementary(c: &Connection, id: i64) -> Result<(), Error> {
+    let source = row(c, id)?;
+    let now = source["created"].as_i64().ok_or_else(missing)?;
+    let all = rows(c)?;
+    let recent = |p: &&Value| {
+        same_owner(&source, p)
+            && p["created"]
+                .as_i64()
+                .is_some_and(|t| t >= now - NOTE_WINDOW && t <= now)
+    };
+    if not_a_design(source["native_ext"].as_str().unwrap_or("")) {
+        if let Some(target) = all
+            .iter()
+            .filter(recent)
+            .filter(|p| is_design_pair(p))
+            .max_by_key(|p| (p["created"].as_i64(), p["id"].as_i64()))
+        {
+            attach_pair_note(c, id, target["id"].as_i64().ok_or_else(missing)?)?;
+        }
+    } else if is_design_pair(&source) {
+        for pending in all.iter().filter(recent).filter(|p| {
+            p["note_of"].is_null() && not_a_design(p["native_ext"].as_str().unwrap_or(""))
+        }) {
+            attach_pair_note(c, pending["id"].as_i64().ok_or_else(missing)?, id)?;
+        }
+    }
+    Ok(())
+}
+
 fn native_ext(ext: &str) -> bool {
     crate::formats::format(ext).is_some()
 }
@@ -1391,6 +1456,7 @@ async fn save_checked_input(
         add_file(&tx, id, "pdf", 0, &f.name, f)?;
     }
     let mut kept = companions::store(st, &tx, &row(&tx, id)?, &input.companions)?;
+    attach_supplementary(&tx, id)?;
     let result = row(&tx, id)?;
     if let Some(fetch_id) = fetch_id {
         tx.execute("UPDATE fetches SET owns_pair=1 WHERE id=?1", [fetch_id])
@@ -1442,9 +1508,9 @@ const MAX_NOTE_BYTES: usize = 10 * 1024 * 1024;
 fn latest_note_pair(c: &Connection, user: &str, now: i64) -> Result<Option<i64>, String> {
     use rusqlite::OptionalExtension;
     c.query_row(
-        "SELECT id FROM pairs WHERE note_of IS NULL AND created>=?2 AND created<=?3 AND
+        &format!("SELECT id FROM pairs WHERE {} AND created>=?2 AND created<=?3 AND
          (discord_user_id=?1 OR volunteer_id IN (SELECT id FROM volunteers WHERE discord_user_id=?1))
-         ORDER BY created DESC,id DESC LIMIT 1", params![user, now - 7 * 86400, now], |r| r.get(0))
+         ORDER BY created DESC,id DESC LIMIT 1", design_sql("pairs")), params![user, now - NOTE_WINDOW, now], |r| r.get(0))
         .optional().map_err(sql)
 }
 
@@ -1594,34 +1660,38 @@ pub fn pair_note_of(c: &mut Connection, id: i64, target: i64) -> Result<i64, Str
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
-    let source = row(&tx, id).map_err(|e| e.1)?;
-    let dest = row(&tx, target).map_err(|e| e.1)?;
-    let same_owner = if !source["volunteer_id"].is_null() && !dest["volunteer_id"].is_null() {
-        source["volunteer_id"] == dest["volunteer_id"]
-    } else {
-        !source["discord_user_id"].is_null() && source["discord_user_id"] == dest["discord_user_id"]
-    };
-    if id == target || !same_owner || !dest["note_of"].is_null() || !source["note_of"].is_null() {
+    let note = attach_pair_note(&tx, id, target)?;
+    tx.commit().map_err(sql)?;
+    Ok(note)
+}
+
+fn attach_pair_note(c: &Connection, id: i64, target: i64) -> Result<i64, String> {
+    let source = row(c, id).map_err(|e| e.1)?;
+    let dest = row(c, target).map_err(|e| e.1)?;
+    if id == target
+        || !same_owner(&source, &dest)
+        || !is_design_pair(&dest)
+        || !source["note_of"].is_null()
+    {
         return Err(
-            "Choose two submissions from the same person; neither may already be a note.".into(),
+            "Choose two submissions from the same person; the target must be a design and neither may already be a note.".into(),
         );
     }
     let now = db::now();
-    tx.execute("INSERT INTO pair_notes(pair_id,note,file_name,ext,sha256,size,created,source_pair_id)
+    c.execute("INSERT INTO pair_notes(pair_id,note,file_name,ext,sha256,size,created,source_pair_id)
         SELECT ?2,note,COALESCE(native_name,'attachment'),native_ext,native_sha256,native_size,?3,id FROM pairs WHERE id=?1",
         params![id,target,now]).map_err(sql)?;
-    let note = tx.last_insert_rowid();
-    tx.execute(
+    let note = c.last_insert_rowid();
+    c.execute(
         "UPDATE pairs SET note_of=?2,updated=MAX(updated+1,?3) WHERE id=?1",
         params![id, target, now],
     )
     .map_err(sql)?;
-    tx.execute(
+    c.execute(
         "UPDATE pairs SET updated=MAX(updated+1,?2) WHERE id=?1",
         params![target, now],
     )
     .map_err(sql)?;
-    tx.commit().map_err(sql)?;
     Ok(note)
 }
 
@@ -2063,7 +2133,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
     let pairs: Vec<_> = rows(&*st.conn()?)?
         .iter()
         // Drawings are checked by hand; the checker compares parts with their STEP.
-        .filter(|p| p["status"] == status && p["drawing"] != true && p["note_of"].is_null())
+        .filter(|p| p["status"] == status && p["drawing"] != true && is_design_pair(p))
         .map(|p| {
             let mut v = select(
                 p,
@@ -2400,7 +2470,7 @@ mod bundle_tests {
         let c = db::open(std::path::Path::new(":memory:")).unwrap();
         let now = 2_000_000;
         c.execute("INSERT INTO pairs(discord_user_id,source,program,native_ext,native_sha256,native_size,created,updated)
-            VALUES('11111111111111111','discord','sample','txt','sample',1,?1,?1)", [now-7*86400]).unwrap();
+            VALUES('11111111111111111','discord','sample','cad','sample',1,?1,?1)", [now-7*86400]).unwrap();
         assert_eq!(
             latest_note_pair(&c, "11111111111111111", now).unwrap(),
             Some(1)

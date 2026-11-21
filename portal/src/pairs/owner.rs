@@ -242,6 +242,7 @@ struct Filters {
 impl Filters {
     fn matches(&self, p: &Value) -> bool {
         (self.tests == Some(1) || p["is_test"] != true)
+            && is_design_pair(p)
             && [
                 ("status", &self.status),
                 ("program", &self.program),
