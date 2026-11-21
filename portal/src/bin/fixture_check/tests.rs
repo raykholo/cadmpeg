@@ -10,6 +10,177 @@ fn sample() -> Analysis {
     let (c, m) = reports();
     parse(&c, &m).unwrap()
 }
+
+#[tokio::test]
+async fn fusion_hidden_bodies_match_only_the_visible_step_and_recheck() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = Scratch::new(&env::temp_dir()).unwrap();
+    let reader = root.0.join("reader");
+    fs::write(
+        &reader,
+        r#"#!/bin/sh
+case "$1" in
+check)
+    if [ "$3" = reference.step ] && [ -f empty-refusal ]; then
+        echo '{"status":"refused","refusal":{"code":"empty_geometry"}}'
+        exit 1
+    fi
+    cat check.json ;;
+measure)
+    [ "$2 $3 $4" = '--json --limits service' ] || exit 1
+    if [ "$5" = reference.step ] && [ -f empty-convert ]; then
+        echo '{"status":"ok","measure":{"document":{"bodies":0,"faces":0}}}'
+        exit
+    fi
+    echo yes > measure-called
+    cat visibility.json ;;
+convert)
+    if [ "$2" = reference.step ] && [ -f empty-convert ]; then exit 1; fi
+    cp "$2" "$4" ;;
+esac
+"#,
+    )
+    .unwrap();
+    let renderer = root.0.join("renderer");
+    fs::write(&renderer, "#!/bin/sh\ncp measure.step \"$4\"\n").unwrap();
+    for path in [&reader, &renderer] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let config = Config {
+        cadmpeg: reader,
+        renderer,
+        scratch: root.0.clone(),
+        state: root.0.clone(),
+        timeout: Duration::from_secs(5),
+        memory: 1200 * 1024 * 1024,
+        cap: 20,
+        recheck: true,
+        large: false,
+        public: false,
+        handoff: false,
+        sandbox: false,
+        running: Default::default(),
+    };
+    let body = json!({"volume_mm3":1000,"faces":6,"bbox":{"min":[0,0,0],"max":[10,10,10]}});
+    for (program, hidden, empty, failure, expected) in [
+        ("Fusion", true, false, "", "pass"),
+        ("Fusion", true, true, "", "pass"),
+        ("Fusion", true, true, "refusal", "pass"),
+        ("Fusion", true, true, "convert", "pass"),
+        ("Fusion", false, false, "", "partial"),
+        ("Inventor", true, false, "", "partial"),
+        ("Inventor", true, true, "", "partial"),
+    ] {
+        let scratch = Scratch::new(&root.0).unwrap();
+        fs::write(scratch.0.join("check.json"), reports().0.to_string()).unwrap();
+        let visible = json!({"visible":!empty,"volume":{"value":1000},"faces":6,"bbox":{"min":{"x":0,"y":0,"z":0},"max":{"x":10,"y":10,"z":10}}});
+        let mut second = visible.clone();
+        second["visible"] = json!(!hidden);
+        fs::write(
+            scratch.0.join("visibility.json"),
+            json!({"status":"ok","measure":{"bodies":[visible,second]}}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            scratch.0.join("native.f3d"),
+            json!({"bodies":[body.clone(),body.clone()]}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            scratch.0.join("reference.step"),
+            json!({"bodies":if empty { vec![] } else { vec![body.clone()] }}).to_string(),
+        )
+        .unwrap();
+        if !failure.is_empty() {
+            fs::write(scratch.0.join(format!("empty-{failure}")), "").unwrap();
+        }
+        let pair: Pair = serde_json::from_value(json!({"id":1,"native_ext":"f3d","native_sha256":"abc","native_size":3,"has_step":true,"program":program})).unwrap();
+        let (report, scratch, name, _) =
+            analyze_pair(&config, &pair, scratch, "native.f3d".into(), "test")
+                .await
+                .unwrap();
+        assert_eq!(
+            report.status, expected,
+            "{program} hidden={hidden} empty={empty}: {}",
+            report.reason
+        );
+        assert_eq!(report.metrics["native_bodies"], 2.);
+        assert_eq!(
+            scratch.0.join("measure-called").exists(),
+            program == "Fusion"
+        );
+        if expected == "pass" {
+            let count = if empty { 2 } else { 1 };
+            let note = format!("{count} hidden bodies in your design, so they aren't in its STEP (Fusion's STEP export skips hidden bodies)");
+            assert!(report.reason.ends_with(&note), "{}", report.reason);
+            assert_eq!(report.metrics["step_bodies"], if empty { 0. } else { 1. });
+            let (again, _, _, _) = analyze_pair(&config, &pair, scratch, name, "test")
+                .await
+                .unwrap();
+            assert_eq!(again.reason, report.reason);
+        } else {
+            assert!(!report.reason.contains("hidden bodies"));
+        }
+    }
+}
+
+#[test]
+fn fusion_visibility_requires_all_visible_geometry_to_match() {
+    let mut native = sample();
+    native.bodies = 2.;
+    native.faces = 12.;
+    native.volume = Some(2000.);
+    native.visible = Some((
+        check::Measured {
+            bodies: 1,
+            faces: 6,
+            volume: 1000.,
+            bbox: [[0.; 3], [10.; 3]],
+        },
+        1,
+    ));
+    let step = sample();
+    assert!(visibility_verdict(&native, &step).is_some());
+    for change in ["faces", "volume", "bbox", "errors", "bodies"] {
+        let mut wrong = step.clone();
+        match change {
+            "faces" => wrong.faces += 1.,
+            "volume" => wrong.volume = Some(1100.),
+            "bbox" => wrong.bbox = Some([11.; 3]),
+            "errors" => wrong.errors = 1.,
+            _ => wrong.bodies += 1.,
+        }
+        assert!(visibility_verdict(&native, &wrong).is_none(), "{change}");
+    }
+    native.errors = 1.;
+    assert!(visibility_verdict(&native, &step).is_none());
+}
+
+#[test]
+fn fusion_visibility_report_parser_keeps_large_body_reports_bounded() {
+    use std::io::Write;
+    let scratch = Scratch::new(&env::temp_dir()).unwrap();
+    let path = scratch.0.join("measure.json");
+    let mut file = std::io::BufWriter::new(fs::File::create(&path).unwrap());
+    write!(file, "{{\"measure\":{{\"bodies\":[{{\"visible\":true,\"volume\":{{\"value\":1000}},\"faces\":6,\"bbox\":{{\"min\":[0,0,0],\"max\":[10,10,10]}}}}").unwrap();
+    for _ in 0..10_000 {
+        write!(
+            file,
+            ",{{\"visible\":false,\"name\":\"private name to discard\"}}"
+        )
+        .unwrap();
+    }
+    write!(file, "]}}}}").unwrap();
+    file.flush().unwrap();
+    let report = summary::read(&path, REPORT_DISK_CAP).unwrap();
+    assert!(serde_json::to_vec(&report).unwrap().len() < 300);
+    let (m, hidden): (check::Measured, usize) =
+        serde_json::from_value(report["measure"]["bodies"].clone()).unwrap();
+    assert_eq!(hidden, 10_000);
+    assert_eq!(m.bodies, 1);
+    assert_eq!(m.volume, 1000.);
+    assert_eq!(m.faces, 6);
+}
 #[test]
 fn cli_shapes_and_privacy() {
     let (mut c, mut m) = reports();

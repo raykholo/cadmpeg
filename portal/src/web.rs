@@ -6593,14 +6593,14 @@ fn hand_checked(outcome: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Judge every stored file again from its measurements (no decoding), by the recipe revision it
-/// was made from. Returns a line per file whose result changed. Hand verdicts are left alone.
+/// Judge recipe files from cached measurements and queue old Fusion pair failures for the
+/// worker's visibility comparison. Hand verdicts are left alone.
 pub fn recheck(
     c: &Connection,
     content: &Content,
     only: Option<i64>,
 ) -> Result<Vec<String>, AppError> {
-    let mut changed = Vec::new();
+    let mut changed = remeasure::queue_fusion_pair_rechecks(c, only, None, false)?;
     for v in db::volunteers(c)? {
         if only.is_some_and(|id| id != v.id) {
             continue;
@@ -10489,6 +10489,164 @@ mod tests {
                 .to_vec(),
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn fusion_hidden_body_note_is_stored_and_shown_on_pages_and_card() {
+        use tower::ServiceExt;
+        let st = owner_state();
+        let v = bot_volunteer(&st, "fusion-hidden-helper", None, "fusion");
+        let response = upload_link_files(
+            &st,
+            &format!("/v/{}", v.token),
+            &[("native", "part.f3d", r#"{"format":"f3d"}"#)],
+            &[],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let note = "1 hidden bodies in your design, so they aren't in its STEP (Fusion's STEP export skips hidden bodies)";
+        let reason =
+            format!("reads the same as its STEP reference (bodies, faces, volume, box). {note}");
+        let report = serde_json::json!({"status":"pass","reason":reason,"cadmpeg_rev":"test","metrics":{"native_bodies":2,"step_bodies":1},"losses":[]}).to_string();
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/pairs/1/status",
+                Some("check-secret"),
+                Some(&report)
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        let card =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(card["reason"], reason);
+        assert_eq!(card["status"], "pass");
+        assert!(crate::pairs::admin_html(&st, &*st.conn().unwrap())
+            .unwrap()
+            .contains(&esc(note)));
+        assert!(
+            owner_text(owner_call(&st, "/owner/pairs/1", Some("raykholo@github")).await)
+                .await
+                .contains(&esc(note))
+        );
+        let signin = router(st.clone())
+            .oneshot(
+                axum::http::Request::get(format!("/v/{}/files", v.token))
+                    .header(header::ACCEPT, "text/html")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let cookie = signin.headers()[header::SET_COOKIE]
+            .to_str()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap();
+        let page = router(st.clone())
+            .oneshot(
+                axum::http::Request::get("/me/files")
+                    .header(header::COOKIE, cookie)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(page.status(), StatusCode::OK);
+        assert!(owner_text(page).await.contains(&esc(note)));
+        // Bearer upload receipts use a different query from the volunteer's file list.
+        let link = upload_link_path(&st).await;
+        // Bearer uploads render their receipt directly; volunteer uploads redirect.
+        let receipt = upload_link_files(
+            &st,
+            &link,
+            &[(
+                "native",
+                "linked.f3d",
+                r#"{"format":"f3d","version":"linked"}"#,
+            )],
+            &[],
+        )
+        .await;
+        assert_eq!(receipt.status(), StatusCode::OK);
+        assert!(upload_link_html(receipt).await.contains("linked.f3d"));
+        assert_eq!(
+            bot_call(
+                &st,
+                "/api/check/pairs/2/status",
+                Some("check-secret"),
+                Some(&report)
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        let page = bot_call(&st, &link, None, None).await;
+        assert_eq!(page.status(), StatusCode::OK);
+        assert!(owner_text(page).await.contains(&esc(note)));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fusion_pair_failures_are_requeued_by_remeasure_and_recheck() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "fusion-recheck-helper", None, "fusion");
+        for (id, program, status) in [
+            (1, "Fusion", "partial"),
+            (2, "Inventor", "partial"),
+            (3, "Fusion", "checked"),
+            (4, "Fusion", "fail"),
+        ] {
+            owner_seed(&st, id, status, program, "private");
+            st.conn().unwrap().execute("UPDATE pairs SET native_ext='f3d',native_name='F10e.f3d',source='portal',discord_user_id=NULL,volunteer_id=?2,step_sha256=CASE WHEN id=4 THEN NULL ELSE 'step' END,step_size=CASE WHEN id=4 THEN NULL ELSE 4 END WHERE id=?1",
+                rusqlite::params![id, v.id]).unwrap();
+        }
+        let status = || {
+            st.conn()
+                .unwrap()
+                .query_row("SELECT status FROM pairs WHERE id=1", [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap()
+        };
+        assert!(remeasure(&st, Some(v.id), Some("F01"), false)
+            .await
+            .unwrap()
+            .iter()
+            .all(|s| !s.contains("Fusion pair")));
+        let dry = remeasure(&st, Some(v.id), Some("F10"), true).await.unwrap();
+        assert!(dry
+            .iter()
+            .any(|s| s.contains("Fusion pair #1") && s.contains("dry-run")));
+        assert_eq!(status(), "partial");
+        let live = remeasure(&st, Some(v.id), Some("F10"), false)
+            .await
+            .unwrap();
+        assert!(live.iter().any(|s| s.contains("Fusion pair #1")));
+        assert_eq!(status(), "new");
+        st.conn()
+            .unwrap()
+            .execute("UPDATE pairs SET status='partial' WHERE id=1", [])
+            .unwrap();
+        assert!(recheck(&*st.conn().unwrap(), &st.content(), Some(v.id))
+            .unwrap()
+            .iter()
+            .any(|s| s.contains("Fusion pair #1")));
+        assert_eq!(status(), "new");
+        for (id, expected) in [(2, "partial"), (3, "checked"), (4, "fail")] {
+            assert_eq!(
+                st.conn()
+                    .unwrap()
+                    .query_row("SELECT status FROM pairs WHERE id=?1", [id], |r| r
+                        .get::<_, String>(0))
+                    .unwrap(),
+                expected
+            );
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
     fn owner_state() -> Arc<AppState> {
