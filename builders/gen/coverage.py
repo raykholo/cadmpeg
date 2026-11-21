@@ -1,10 +1,13 @@
 """Coverage from generated Python execution against the recording app mocks."""
 from __future__ import annotations
+import contextlib
 import importlib.util
+import io
 import os
 from pathlib import Path
 import sys
 import tempfile
+import types
 from unittest.mock import patch
 
 try:
@@ -59,8 +62,12 @@ def mock_results(app, spec):
                 application = mock.Application(design)
                 directory = Path(folder)/design['id']
                 directory.mkdir()
-                mock.prepare_design(application, design, directory)
-                rows.extend(scope['run'](application, directory, [design]))
+                # The builder always writes to a fresh folder; seed assembly dependencies into it.
+                hook = types.SimpleNamespace(new_output_folder=scope['new_output_folder'])
+                mock.prepare_design(application, design, directory, hook)
+                scope['new_output_folder'] = hook.new_output_folder
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rows.extend(scope['run'](application, directory, [design]))
     expected = [d['id'] for d in core.iter_recipes(spec)]
     if [row['id'] for row in rows] != expected:
         raise ValueError(f'{app}: mock coverage omitted or reordered designs')

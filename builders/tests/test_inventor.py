@@ -113,16 +113,18 @@ class InventorContractTests(unittest.TestCase):
     def execute(self, module, design, major=22):
         app = mock.Application(design, major=major)
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
-            mock.prepare_design(app, design, directory)
+            mock.prepare_design(app, design, directory, module)
             rows = module.run(app, directory, [design])
             row = rows[0]
             folder = 'Inventor-%s-Build-171' % (major + 1996)
-            root = Path(directory)/folder
+            root = Path(directory)/('build_inventor-Inventor-' + module.BUILDER_VERSION)
+            self.assertEqual((root/'run.log').read_text().splitlines()[0], str(root))
+            self.assertEqual(row['output_folder'], root.name)
             self.assertEqual(json.loads((root/'results.json').read_text()), rows)
             self.assertEqual(row['id'], design['id'])
             self.assertEqual((row['app'],row['version'],row['build']), ('Inventor',str(major + 1996),'Build-171'))
             self.assertIsInstance(row['seconds'], (int,float))
-            with zipfile.ZipFile(Path(directory)/(folder + '.zip')) as archive:
+            with zipfile.ZipFile(root/(folder + '.zip')) as archive:
                 expected = {folder + '/results.json'}
                 expected.update(folder+'/'+f for f in row['files'])
                 self.assertEqual(set(archive.namelist()), expected)
@@ -235,13 +237,42 @@ class InventorContractTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'matched 2'):
             builder.select(selector)
 
+    def test_each_run_gets_a_new_folder_and_never_touches_old_ones(self):
+        module = generated(SAMPLE)
+        design = module.DESIGNS[0]
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            base = 'build_inventor-Inventor-' + module.BUILDER_VERSION
+            folders = []
+            for number in (1, 2, 3):
+                app = mock.Application(design, major=22)
+                rows = module.run(app, directory, [design])
+                folder = Path(directory)/(base if number == 1 else '%s-%d' % (base, number))
+                self.assertTrue(folder.is_dir(), folder)
+                self.assertEqual((folder/'run.log').read_text().splitlines()[0], str(folder))
+                self.assertEqual(rows[0]['output_folder'], folder.name)
+                self.assertNotIn(str(directory), (folder/'results.json').read_text())
+                self.assertNotIn('\\', rows[0]['output_folder'])
+                (folder/'keep.txt').write_text('mine %d' % number)
+                folders.append(folder)
+            for number, folder in enumerate(folders, 1):
+                self.assertEqual((folder/'keep.txt').read_text(), 'mine %d' % number)
+            self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), [base, base + '-2', base + '-3'])
+
+    def test_ilogic_rule_uses_new_folders_and_deletes_nothing(self):
+        vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
+        self.assertIn('NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)', vb)
+        self.assertNotIn('File.Delete', vb)
+        self.assertNotIn('Directory.Delete', vb)
+        self.assertIn('Const ScriptName As String = "build_inventor"', vb)
+        self.assertIn('File.WriteAllText(logPath, root & vbCrLf', vb)
+
     def test_minimum_version_and_runtime_build(self):
         module = generated(SAMPLE)
         app = mock.Application(major=19)
         app.SoftwareVersion.BuildIdentifier = 'Build-42'
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             rows = module.run(app,directory,[module.DESIGNS[0]])
-            self.assertTrue((Path(directory)/'Inventor-2015-Build-42.zip').exists())
+            self.assertTrue((Path(directory)/('build_inventor-Inventor-' + module.BUILDER_VERSION)/'Inventor-2015-Build-42.zip').exists())
         self.assertEqual(rows[0]['status'],'not_scripted')
         self.assertIn('2016+',rows[0]['error'])
         self.assertEqual(app.calls,[])

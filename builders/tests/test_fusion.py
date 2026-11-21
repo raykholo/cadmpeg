@@ -44,7 +44,7 @@ class FusionTests(unittest.TestCase):
         exec(compile(outputs[key], key, 'exec'), namespace)
         if not queue:
             namespace['main'](app, api)
-        folder = Path(self.tmp.name) / 'Fusion-2.0.12345-12345'
+        folder = Path(self.tmp.name) / (namespace['SCRIPT_NAME'] + '-Fusion-' + namespace['BUILDER_VERSION'])
         rows = json.loads((folder / 'results.json').read_text())
         return namespace, rows, log, folder, design
 
@@ -68,7 +68,7 @@ class FusionTests(unittest.TestCase):
         for row in rows:
             self.assertEqual(row['files'], [row['id']+'.f3d', row['id']+'.step'])
             self.assertNotIn('PRIVATE', (folder / row['files'][1]).read_text())
-        with zipfile.ZipFile(folder.parent / (folder.name + '.zip')) as archive:
+        with zipfile.ZipFile(folder / 'Fusion-2.0.12345-12345.zip') as archive:
             self.assertEqual(len(archive.namelist()), 2*len(rows)+1)
         # Exports must occur in document lifetime and in native then STEP order.
         groups = []
@@ -78,6 +78,40 @@ class FusionTests(unittest.TestCase):
             if call[0] in ('export', 'close'):
                 groups[-1].append(call[:2])
         self.assertTrue(all(g == [('export', 'f3d'), ('export', 'step'), ('close', False)] for g in groups))
+
+    def test_new_folder_every_run_never_touches_existing(self):
+        spec = {'recipes': json.loads(SAMPLE.read_text())['recipes'][:1]}
+        for queue, script in ((False, 'FixtureBuilder'), (True, 'fixture_job')):
+            tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+            self.addCleanup(tmp.cleanup)
+            parent = Path(tmp.name)
+            key = 'builders/dist/fusion/fixture_job.py' if queue else 'builders/dist/fusion/FixtureBuilder/FixtureBuilder.py'
+            source = emitter.emit(spec)[key]
+            seen = []
+            for number in (1, 2, 3):
+                api, app, _, _ = mock.make_api()
+                ns = {'__name__': 'job' if queue else 'test', 'adsk': api, 'app': app, 'FIXTURE_OUTPUT': str(parent)}
+                exec(compile(source, key, 'exec'), ns)
+                if not queue:
+                    ns['main'](app, api)
+                base = script + '-Fusion-' + ns['BUILDER_VERSION']
+                folder = parent / (base if number == 1 else base + '-' + str(number))
+                self.assertTrue(folder.is_dir(), folder)
+                first = (folder / 'run.log').read_text().splitlines()[0]
+                self.assertEqual(first, str(folder))
+                rows = json.loads((folder / 'results.json').read_text())
+                self.assertTrue(all(r['output_folder'] == folder.name for r in rows))
+                text = (folder / 'results.json').read_text()
+                self.assertNotIn('/', json.dumps([r['output_folder'] for r in rows]))
+                self.assertNotIn(str(parent), text)
+                self.assertEqual(sorted(p.name for p in parent.iterdir()),
+                                 sorted(p.name for p in parent.iterdir() if p.is_dir()))
+                seen.append(folder)
+                (folder / 'keep.txt').write_text('mine %d' % number)
+                before = {f: sorted(p.name for p in f.iterdir()) for f in seen}
+            for number, folder in enumerate(seen, 1):
+                self.assertEqual((folder / 'keep.txt').read_text(), 'mine %d' % number)
+            self.assertEqual(len(seen), 3)
 
     def test_actual_spec_every_recipe(self):
         if not SPEC.exists():

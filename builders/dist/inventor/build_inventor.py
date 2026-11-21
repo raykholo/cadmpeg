@@ -9,6 +9,11 @@ import sys
 import time
 import zipfile
 
+# Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
+# output folder. An existing folder is never reused, cleared or overwritten.
+SCRIPT_NAME = "build_inventor"
+BUILDER_VERSION = "2026.11.22.1"
+
 # Optional positional COM arguments must be VT_ERROR/DISP_E_PARAMNOTFOUND on Windows.
 COM_MISSING = None
 if sys.platform == "win32":
@@ -800,17 +805,32 @@ def metric_template(app, doc_type):
         raise RuntimeError("Metric template unavailable for document type %s; install metric part/assembly templates" % doc_type) from exc
 
 
+def new_output_folder(parent, base):
+    # mkdir is atomic: the first name that does not exist yet is ours; nothing existing is touched.
+    parent = Path(parent)
+    parent.mkdir(parents=True, exist_ok=True)
+    for number in range(1, 100000):
+        folder = parent / (base if number == 1 else base + "-" + str(number))
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            continue
+        return folder
+    raise RuntimeError("No free output folder name under the output folder")
+
+
 def run(app, output, designs=None):
     version = str(app.SoftwareVersion.DisplayVersion)
     build = str(app.SoftwareVersion.BuildIdentifier)
     major = int(app.SoftwareVersion.Major)
     folder_name = "Inventor-" + safe_token(version) + "-" + safe_token(build)
-    root = Path(output) / folder_name
-    root.mkdir(parents=True, exist_ok=True)
+    root = new_output_folder(output, SCRIPT_NAME + "-Inventor-" + BUILDER_VERSION)
+    log_path = root / "run.log"
+    log_path.write_text(str(root) + "\n", encoding="utf-8")  # first line: the full output folder
     results = []
     for design in DESIGNS if designs is None else designs:
         started = time.monotonic()
-        row = dict(id=design["id"], status="failed", error="", files=[], app="Inventor", version=version, build=build)
+        row = dict(id=design["id"], status="failed", error="", files=[], app="Inventor", version=version, build=build, output_folder=root.name)
         doc = None
         try:
             if not re.fullmatch(r"[A-Za-z0-9_-]+", design["id"]):
@@ -846,11 +866,16 @@ def run(app, output, designs=None):
                         row.update(status="failed", error=error_text(exc, root))
         row["seconds"] = round(time.monotonic()-started, 4)
         results.append(row)
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(row["id"] + " " + row["status"] + (": " + row["error"] if row["error"] else "") + "\n")
     (root / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
-    with zipfile.ZipFile(Path(output) / (folder_name + ".zip"), "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(root / (folder_name + ".zip"), "x", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(root.iterdir()):
             if path.is_file() and (path.name == "results.json" or any(path.name in row["files"] for row in results)):
                 archive.write(path, folder_name + "/" + path.name)
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write("Fixture Builder output folder: " + str(root) + "\n")
+    print("Fixture Builder output folder: " + str(root))
     return results
 
 

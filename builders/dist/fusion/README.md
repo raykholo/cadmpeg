@@ -11,7 +11,7 @@ Save and close your own work first. Allow roughly 10–30 minutes for a batch; o
 1. Download [FixtureBuilder.zip](https://fixtures.dutchmancad.xyz/builders/fusion/FixtureBuilder.zip) and unzip it. Keep the extracted `FixtureBuilder` folder together: it contains `FixtureBuilder.py` and `FixtureBuilder.manifest`.
 2. In Fusion, open the **Design** workspace, then **Utilities > Scripts and Add-Ins**. On the **Scripts** tab, click **+** to add an existing script and select your `FixtureBuilder` folder.
 3. Select **FixtureBuilder** in the list and click **Run**. Use this script once for the whole batch, not once per recipe.
-4. When it finishes, look in `FixtureBuilder/out` inside your home folder for the new version-named folder and zip. On Windows, your home folder is normally `C:\Users\<you>`; on macOS it is `/Users/<you>`.
+4. When it finishes, look in `FixtureBuilder/out` inside your home folder for the new `FixtureBuilder-Fusion-<builder version>` folder (the add-in also shows its full path when it finishes, and `run.log` inside the folder starts with it). The zip to send is inside that folder. On Windows, your home folder is normally `C:\Users\<you>`; on macOS it is `/Users/<you>`.
 
 Already using our local queue add-in? Start it from **Utilities > Scripts and Add-Ins > Add-Ins**, select it and click **Run**, then download [fixture_job.py](https://fixtures.dutchmancad.xyz/builders/fusion/fixture_job.py) into `CAMFixtures/queue` in your home folder. Queue the job once. This route needs that add-in already installed; the Scripts route above does not.
 
@@ -19,7 +19,7 @@ Downloads come from **fixtures.dutchmancad.xyz/builders/**.
 
 ## What happens on your machine
 
-The builder makes a new output folder named for the Fusion version and build, opens documents to make the fixtures, exports them locally, and closes the documents it created. It never changes or overwrites your existing files. If a previous run's folder is already there, move that batch elsewhere before running again. It writes `.f3d` files, `.step` copies, `results.json`, and one zip named for the app version and build.
+The builder picks its own output folder: every run makes a brand-new folder named `FixtureBuilder-Fusion-<builder version>` (for the queue job, `fixture_job-Fusion-<builder version>`); if that name is already taken it uses `-2`, `-3` and so on, so an earlier batch is never reused, emptied or overwritten. You do not create or choose that folder; only the parent location can be chosen. The builder opens documents to make the fixtures, exports them locally, and closes the documents it created. It writes `.f3d` files, `.step` copies, `results.json`, a `run.log` whose first line is the full output folder path, and one zip named for the app version and build, all inside that new folder.
 
 Open `results.json` in a text editor when it finishes. `ok` means that recipe was exported; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or another API feature. Partial batches help too. A saved file still needs the portal's checks.
 
