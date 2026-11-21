@@ -112,7 +112,7 @@ def plan(design):
         return []
     if design['ops'] and design['ops'][0]['type']=='assembly':return assembly_plan(design)
     commands, names, features = [], {}, {}
-    profile_planes, profile_axes = {}, {}
+    profile_planes, profile_axes, profile_origins = {}, {}, {}
     serial = [0]
     def call(dest, receiver, member, *args, action='call'):
         creates = member.startswith('Add') and (receiver == 'doc.Models' or receiver.startswith('model.'))
@@ -210,6 +210,17 @@ def plan(design):
         spec=o.get('plane','XY')
         normal=o['on_face']['face']['normal'][-1] if o.get('on_face') else {'XY':'Z','XZ':'Y','YZ':'X'}[spec] if isinstance(spec,str) else spec.get('normal',{'XY':'Z','XZ':'Y','YZ':'X'}[spec.get('base','XY')])
         profile_axes[p]='XYZ'.index(normal)
+        # Periodic sections permit (0,0); polygon sections need a traverse point
+        # on the boundary, expressed in that profile's own coordinates.
+        first=o['entities'][0]
+        origin=None
+        if first['type']=='rect_center':
+            origin=first['c'].copy()
+            axes=[i for i in range(3) if i!=profile_axes[p]]
+            for i,v in zip(axes,(first['w'],first['h'])):origin[i]-=v/2
+        elif first['type']=='rect_2pt':origin=first['p1']
+        elif first['type'] in ('line','arc'):origin=first['a']
+        profile_origins[p]=array('Double',[coord(p,origin,i) for i in (0,1)] if origin is not None else [0,0])
         names[o.get('name','last')]=p;names['last']=p
         return p,rp
     for index,o in enumerate(design['ops']):
@@ -234,7 +245,7 @@ def plan(design):
                     raise ValueError('Unsupported flange direction '+a['direction'])
                 flange_side=enum('igLeft' if a['direction']=='+Z' else 'igRight')
                 helper('diagnostic','FlangeDiagnostic','@model',a['direction'],edge,flange_side,a['height']/1000,sheet_settings['bend_radius']/1000,sheet_settings['k_factor'],math.radians(a['angle']))
-                feature=call(fresh('flange'),'model.Flanges','Add',edge,flange_side,a['height']/1000,missing,sheet_settings['bend_radius']/1000,missing,missing,missing,missing,missing,sheet_settings['k_factor'],missing,math.radians(a['angle']),enum('igFlangeFullEdge'))
+                feature=call(fresh('flange'),'model.Flanges','Add',edge,flange_side,a['height']/1000,missing,sheet_settings['bend_radius']/1000,missing,missing,missing,missing,missing,sheet_settings['k_factor'],missing,math.radians(a['angle']),enum('igFlangeFullEdge'),enum('igNone'),0.0)
         elif t=='extrude':
             p=names[o.get('profile','last')]; side=3 if o.get('direction') in ('sym','symmetric','both') or o.get('symmetric') else 1 if o.get('direction')=='-' else 2
             rp=profile_planes[p]
@@ -291,7 +302,9 @@ def plan(design):
                 feature=call(fresh('pattern'),'model.Patterns','AddByCircular',1,a,base,o['count'],spacing,array('Double',[0,0,0]),enum('sePatternFixedOffset','PatternOffsetTypeConstants'),enum('sePatternCurveLeftSide','PatternCurveAnchorSideConstants'),not full)
         elif t in ('sweep','loft'):
             ps=[names[n] for n in (o['profiles'] if t=='loft' else [o['profile']])];n=len(ps)
-            tail=[n,array('Profile',ps),array('Int32',[enum('igProfileBasedCrossSection')]*n),array('Object',[array('Double',[0,0]) for _ in range(n)]),None,enum('igLeft'),enum('igNone'),0,None,enum('igNone'),0,None]  # Origins: one (u, v) Double pair per section (Solid Edge 2026 interop: Object); SegmentMaps: none
+            if t=='loft':
+                call('', 'helpers', 'ValidateLoftSections', array('Profile',ps), array('Object',[profile_planes[p] for p in ps]))
+            tail=[n,array('Profile',ps),array('Int32',[enum('igProfileBasedCrossSection')]*n),array('Object',[profile_origins[p] if t=='loft' else array('Double',[0,0]) for p in ps]),None,enum('igLeft'),enum('igNone'),0,None,enum('igNone'),0,None]  # Origins: one (u, v) Double pair per section (Solid Edge 2026 interop: Object); SegmentMaps: none
             if t=='sweep':args=[1,array('Profile',[names[o['path']]]),array('Int32',[enum('igProfileBasedCrossSection')])]+tail
             else:args=tail+[enum('igNone'),0,enum('igNone'),0]
             call('model','doc.Models','AddSweptProtrusion' if t=='sweep' else 'AddLoftedProtrusion',*args)
@@ -350,6 +363,8 @@ def module_source(spec):
             if action=='set':statement=target+member+' = '+vb_literal(args[0])
             elif member in ('AddSweptProtrusion','AddLoftedProtrusion'):
                 statement=dest+' = TrySectionShapes('+receiver+', '+vb_literal(member)+', New Object() {'+', '.join(rendered)+'})'
+            elif receiver=='model.Flanges' and member=='Add':
+                statement=dest+' = InvokeFlange('+receiver+', New Object() {'+', '.join(rendered)+'})'
             else:statement=(dest+' = ' if dest else '')+target+('['+member+']' if member=='End' else member)+'('+', '.join(rendered)+')'
             lines.append('                '+statement)
             if action=='validate':lines.append('                If CInt('+dest+') <> 0 Then Throw New Exception("Profile.End returned " & CStr('+dest+'))')
@@ -372,9 +387,11 @@ def emit(spec):
     payload=json.dumps([{k:d[k] for k in ('id','scripted','why_not','progid','suffix')} for d in ds],separators=(',',':'))
     source=module_source(spec)
     diagnostic=_PS[:_PS.index('$designs =')].replace('__VB__',source)
+    flange=diagnostic+'[SolidEdgeFixtureBuilder]::DiagnoseFlange($OutputFolder)\n'
     diagnostic+='[SolidEdgeFixtureBuilder]::DiagnoseLoft($OutputFolder)\n'
     return {'builders/dist/solidedge/build_solidedge.ps1':_PS.replace('__VB__',source).replace('__DESIGNS__',payload),
-            'builders/dist/solidedge/diagnose_loft.ps1':diagnostic}
+            'builders/dist/solidedge/diagnose_loft.ps1':diagnostic,
+            'builders/dist/solidedge/diagnose_flange.ps1':flange}
 
 
 _PS = r'''# Requires Windows PowerShell 5.1 (64 bit), .NET Framework 4.x, running Solid Edge.
@@ -621,6 +638,240 @@ Public Module SolidEdgeFixtureBuilder
         End Try
     End Sub
 
+    Private Function DiagnosticBaseTab(ByVal app As Object, ByRef doc As Object) As Object
+        doc = app.Documents.Add("SolidEdge.SheetMetalDocument")
+        doc.ModelingMode = 2
+        doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+        doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+        doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+        Dim plane As Object = BasePlane(doc, "XY")
+        Dim profile As Object = doc.ProfileSets.Add().Profiles.Add(plane)
+        Dim points As Double(,) = {{0, 0}, {0.1, 0}, {0.1, 0.06}, {0, 0.06}}
+        For i As Integer = 0 To 3
+            Dim j As Integer = (i + 1) Mod 4
+            profile.Lines2d.AddBy2Points(Coordinate(profile, points(i, 0), points(i, 1), 0, 0), Coordinate(profile, points(i, 0), points(i, 1), 0, 1), Coordinate(profile, points(j, 0), points(j, 1), 0, 0), Coordinate(profile, points(j, 0), points(j, 1), 0, 1))
+        Next
+        ' Join the corners like the builder's own profiles (line end = 1 to the next line's start = 0).
+        For i As Integer = 1 To 4
+            profile.Relations2d.AddKeypoint(profile.Lines2d.Item(i), 1, profile.Lines2d.Item((i Mod 4) + 1), 0)
+        Next
+        If CInt(profile.End(1)) <> 0 Then Throw New Exception("Diagnostic tab profile invalid")
+        Dim model As Object = doc.Models.AddBaseTab(profile, PlaneSide(plane, 2, 2))
+        CheckFeature(doc, model, 0, "add", "diagnostic base tab", True)
+        Return model
+    End Function
+    Private Sub DiagnosticReadings(ByVal doc As Object, ByVal model As Object, ByVal flange As Object, ByVal phase As String)
+        Try
+            LogMessage(phase & " Models.Item(1).Body.Volume=" & CStr(doc.Models.Item(1).Body.Volume))
+        Catch ex As Exception
+            LogMessage(phase & " Models.Item(1).Body.Volume unavailable: " & SafeError(ex))
+        End Try
+        Try
+            LogMessage(phase & " model.Body.Volume=" & CStr(model.Body.Volume))
+        Catch ex As Exception
+            LogMessage(phase & " model.Body.Volume unavailable: " & SafeError(ex))
+        End Try
+        Try
+            LogMessage(phase & " returned.Body.Volume=" & CStr(flange.Body.Volume))
+        Catch ex As Exception
+            LogMessage(phase & " returned.Body.Volume unavailable: " & SafeError(ex))
+        End Try
+        Try
+            Dim x1, y1, z1, x2, y2, z2 As Double
+            flange.Range(x1, y1, z1, x2, y2, z2)
+            LogMessage(phase & " returned.Range(m)=" & String.Join(",", New String() {CStr(x1), CStr(y1), CStr(z1), CStr(x2), CStr(y2), CStr(z2)}))
+        Catch ex As Exception
+            LogMessage(phase & " returned.Range unavailable: " & SafeError(ex))
+        End Try
+    End Sub
+    Private Function DiagnosticArguments(ByVal method As System.Reflection.MethodInfo, ByVal edge As Object, ByVal face As Object, ByVal matchPlane As Object, ByVal side As String, ByVal thickness As String) As Object()
+        Dim parameters As System.Reflection.ParameterInfo() = method.GetParameters()
+        Dim args(parameters.Length - 1) As Object
+        For i As Integer = 0 To parameters.Length - 1
+            Dim p As System.Reflection.ParameterInfo = parameters(i)
+            Dim key As String = p.Name.ToLowerInvariant()
+            Dim v As Object = System.Reflection.Missing.Value
+            Select Case key
+                Case "plocatededge", "locatededge", "edge", "pedges", "edgearray" : v = edge
+                Case "prefface", "referenceface", "matchface" : v = If(key = "matchface", matchPlane, face)
+                Case "flangeside" : v = ApiConstant("FeaturePropertyConstants", side)
+                Case "flangelength" : v = 0.02
+                Case "thicknessside"
+                    If thickness <> "missing" Then v = ApiConstant("FeaturePropertyConstants", thickness)
+                Case "insideradius" : v = 0.001
+                Case "neutralfactor" : v = 0.44
+                Case "bendangle" : v = Math.PI / 2
+                Case "flangetype" : v = ApiConstant("FeaturePropertyConstants", If(method.Name = "AddByMatchFace", "igFlangeMatchFace", "igFlangeFullEdge"))
+                Case "offsettype", "matchfaceoffsettype" : v = ApiConstant("FeaturePropertyConstants", "igNone")
+                Case "offsetvalue", "matchfaceoffsetvalue" : v = 0.0
+                Case Else
+                    If Not p.IsOptional Then
+                        ' Deliberately log unmatched required inputs rather than inventing geometry.
+                        LogMessage("UNBOUND required " & p.Name & ":" & p.ParameterType.ToString() & " supplied Nothing")
+                        v = Nothing
+                    End If
+            End Select
+            args(i) = v
+            Dim rendered As String = If(v Is System.Reflection.Missing.Value, "Missing", If(v Is Nothing, "Nothing", If(System.Runtime.InteropServices.Marshal.IsComObject(v), "COM geometry", Convert.ToString(v, Globalization.CultureInfo.InvariantCulture))))
+            LogMessage("  " & p.Name & "=" & rendered)
+        Next
+        Return BindFlangeArguments(method, args)
+    End Function
+    Private Function BindFlangeArguments(ByVal method As System.Reflection.MethodInfo, ByVal values As Object()) As Object()
+        Dim parameters As System.Reflection.ParameterInfo() = method.GetParameters()
+        If values.Length <> parameters.Length Then Throw New Exception("Flange argument count differs from installed signature")
+        Dim args(parameters.Length - 1) As Object
+        For i As Integer = 0 To parameters.Length - 1
+            Dim p As System.Reflection.ParameterInfo = parameters(i)
+            Dim v As Object = values(i)
+            Dim target As Type = p.ParameterType
+            If target.IsByRef Then target = target.GetElementType()
+            If v IsNot Nothing AndAlso v IsNot System.Reflection.Missing.Value AndAlso target.IsEnum Then v = [Enum].ToObject(target, Convert.ToInt32(v))
+            args(i) = v
+        Next
+        Return args
+    End Function
+    Private Function InvokeFlange(ByVal flanges As Object, ByVal values As Object()) As Object
+        Dim method As System.Reflection.MethodInfo = ApiType("Flanges").GetMethod("Add")
+        Return method.Invoke(flanges, BindFlangeArguments(method, values))
+    End Function
+    Public Sub DiagnoseFlange(ByVal output As String)
+        Directory.CreateDirectory(output)
+        RunFolder = output
+        Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
+        InitializeInterop(app)
+        Dim alerts As Boolean = CBool(app.DisplayAlerts)
+        Dim methods As New List(Of System.Reflection.MethodInfo)()
+        Try
+            app.DisplayAlerts = False
+            LogMessage("BEGIN flange diagnostic; volumes m^3; endpoints and ranges m; fresh document per attempt")
+            ' Inventory first, including all creation members on Flanges and any flange member on Models.
+            For Each owner As String In New String() {"Flanges", "Models", "EdgebarFeatures"}
+                Try
+                    Dim found As Integer = 0
+                    For Each method As System.Reflection.MethodInfo In ApiType(owner).GetMethods()
+                        If method.Name.IndexOf("Flange", StringComparison.OrdinalIgnoreCase) < 0 AndAlso Not (owner = "Flanges" AndAlso method.Name.StartsWith("Add")) Then Continue For
+                        found += 1
+                        Dim parameters As New List(Of String)()
+                        For Each p As System.Reflection.ParameterInfo In method.GetParameters()
+                            parameters.Add(p.Name & ":" & p.ParameterType.ToString() & If(p.IsOptional, " optional", " required"))
+                        Next
+                        LogMessage("INSTALLED " & owner & "." & method.Name & "(" & String.Join(", ", parameters.ToArray()) & ") -> " & method.ReturnType.ToString())
+                        If method.Name.StartsWith("Add") Then methods.Add(method)
+                    Next
+                    LogMessage(owner & " matching methods=" & CStr(found))
+                Catch ex As Exception
+                    LogMessage(owner & " inventory unavailable: " & SafeError(ex))
+                End Try
+            Next
+            ' Eight straight perimeter edges: four at z=.002 and four at z=0.
+            Dim corners As Double(,) = {{0, 0}, {0.1, 0}, {0.1, 0.06}, {0, 0.06}}
+            Dim attempt As Integer = 0
+            For Each method As System.Reflection.MethodInfo In methods
+            For Each z As Double In New Double() {0.002, 0.0}
+            For edgeIndex As Integer = 0 To 3
+            For Each side As String In New String() {"igLeft", "igRight"}
+            For Each thickness As String In New String() {"igLeft", "igRight", "missing"}
+            For Each recompute As Boolean In New Boolean() {False, True}
+                attempt += 1
+                Dim doc As Object = Nothing, model As Object = Nothing, flange As Object = Nothing
+                Dim label As String = "case=" & CStr(attempt) & " " & method.DeclaringType.Name & "." & method.Name & " edge=" & CStr(edgeIndex) & " z=" & CStr(z) & " side=" & side & " thickness=" & thickness & " recompute=" & CStr(recompute)
+                LogMessage(label)
+                Try
+                    model = DiagnosticBaseTab(app, doc)
+                    DiagnosticReadings(doc, model, Nothing, "before")
+                    Dim j As Integer = (edgeIndex + 1) Mod 4
+                    Dim x As Double = (corners(edgeIndex, 0) + corners(j, 0)) / 2
+                    Dim y As Double = (corners(edgeIndex, 1) + corners(j, 1)) / 2
+                    Dim edge As Object = EdgeAt(model, x, y, z, If(edgeIndex Mod 2 = 0, 0, 1))
+                    Dim a(2), b(2) As Double
+                    edge.StartVertex.GetPointData(a)
+                    edge.EndVertex.GetPointData(b)
+                    LogMessage("selected endpoints(m)=" & String.Join(",", Array.ConvertAll(a, Function(v) CStr(v))) & " -> " & String.Join(",", Array.ConvertAll(b, Function(v) CStr(v))))
+                    Dim face As Object = FaceAt(model, x, y, z, 0, 0, If(z > 0, 1, -1))
+                    Dim matchPlane As Object = Nothing
+                    If method.Name = "AddByMatchFace" Then
+                        Dim axis As Integer = If(edgeIndex Mod 2 = 0, 1, 0)
+                        Dim base As Object = BasePlane(doc, If(axis = 1, "XZ", "YZ"))
+                        Dim location As Double = If(axis = 1, y, x)
+                        Dim sign As Integer = If(edgeIndex = 0 OrElse edgeIndex = 3, -1, 1)
+                        Dim offset As Double = location + sign * 0.02
+                        matchPlane = doc.RefPlanes.AddParallelByDistance(base, Math.Abs(offset), PlaneSide(base, axis, If(offset >= 0, 2, 1)))
+                        LogMessage("MatchFace reference plane offset(m)=" & CStr(offset))
+                    End If
+                    Dim owner As Object = Nothing
+                    Select Case method.DeclaringType.Name
+                        Case "Flanges" : owner = model.Flanges
+                        Case "Models" : owner = doc.Models
+                        Case "EdgebarFeatures"
+                            Try
+                                owner = model.EdgebarFeatures
+                            Catch ex As Exception
+                                owner = doc.EdgebarFeatures
+                            End Try
+                        Case Else : Throw New Exception("Unsupported declaring interface " & method.DeclaringType.Name)
+                    End Select
+                    Dim args As Object() = DiagnosticArguments(method, edge, face, matchPlane, side, thickness)
+                    Try
+                        flange = method.Invoke(owner, args)
+                        LogMessage("creation returned " & If(flange Is Nothing, "Nothing", "object"))
+                    Catch ex As Exception
+                        LogMessage("creation failed: " & SafeError(ex))
+                    End Try
+                    If recompute Then
+                        Try
+                            doc.Recompute()
+                            LogMessage("Recompute completed")
+                        Catch ex As Exception
+                            LogMessage("Recompute unavailable: " & SafeError(ex))
+                        End Try
+                    End If
+                    DiagnosticReadings(doc, model, flange, "after")
+                Catch ex As Exception
+                    LogMessage(label & " failed: " & SafeError(ex))
+                Finally
+                    If doc IsNot Nothing Then
+                        Try
+                            doc.Close(False, System.Reflection.Missing.Value, False)
+                        Catch ex As Exception
+                            LogMessage("close failed: " & SafeError(ex))
+                        End Try
+                    End If
+                End Try
+            Next
+            Next
+            Next
+            Next
+            Next
+            Next
+            LogMessage("END flange diagnostic; attempts=" & CStr(attempt))
+        Finally
+            app.DisplayAlerts = alerts
+        End Try
+    End Sub
+
+    Private Sub ValidateLoftSections(ByVal profiles As Array, ByVal planes As Array)
+        For i As Integer = 0 To planes.Length - 1
+            Dim normal(2), root(2) As Double
+            Dim plane As Object = planes.GetValue(i)
+            plane.GetNormal(normal)
+            plane.GetRootPoint(root)
+            LogMessage("Loft section " & CStr(i) & " root(m)=" & String.Join(",", Array.ConvertAll(root, Function(v) CStr(v))) & " normal=" & String.Join(",", Array.ConvertAll(normal, Function(v) CStr(v))))
+            For j As Integer = 0 To i - 1
+                Dim otherNormal(2), otherRoot(2) As Double
+                Dim other As Object = planes.GetValue(j)
+                other.GetNormal(otherNormal)
+                other.GetRootPoint(otherRoot)
+                Dim dot As Double = 0, distance As Double = 0
+                For k As Integer = 0 To 2
+                    dot += normal(k) * otherNormal(k)
+                    distance += normal(k) * (root(k) - otherRoot(k))
+                Next
+                If Math.Abs(dot) > 0.999999 AndAlso Math.Abs(distance) < 0.0000001 Then Throw New Exception("Coincident loft section planes")
+            Next
+        Next
+    End Sub
+
     Private Function BodyVolume(ByVal doc As Object) As Double
         Dim total As Double = 0
         For i As Integer = 1 To doc.Models.Count
@@ -652,11 +903,11 @@ Public Module SolidEdgeFixtureBuilder
         model.Body.GetRange(flangeBeforeLow, flangeBeforeHigh)
         edge.StartVertex.GetPointData(start)
         edge.EndVertex.GetPointData(finish)
-        flangeDiagnosticText = "Flanges.Add endpoints(m)=(" & String.Join(",", Array.ConvertAll(Of Double, String)(start, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & ") -> (" & String.Join(",", Array.ConvertAll(Of Double, String)(finish, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & "); args=[pLocatedEdge=chosen edge, FlangeSide=" & CStr(side) & ", FlangeLength(m)=" & CStr(height) & ", ThicknessSide=Missing, InsideRadius(m)=" & CStr(radius) & ", DimSide=Missing, BRType=Missing, BRWidth=Missing, BRLength=Missing, CRType=Missing, NeutralFactor=" & CStr(neutral) & ", BnParamType=Missing, BendAngle(rad)=" & CStr(angle) & ", FlangeType=igFlangeFullEdge]"
+        flangeDiagnosticText = "Flanges.Add endpoints(m)=(" & String.Join(",", Array.ConvertAll(Of Double, String)(start, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & ") -> (" & String.Join(",", Array.ConvertAll(Of Double, String)(finish, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & "); args=[pLocatedEdge=chosen edge, FlangeSide=" & CStr(side) & ", FlangeLength(m)=" & CStr(height) & ", ThicknessSide=Missing, InsideRadius(m)=" & CStr(radius) & ", DimSide=Missing, BRType=Missing, BRWidth=Missing, BRLength=Missing, CRType=Missing, NeutralFactor=" & CStr(neutral) & ", BnParamType=Missing, BendAngle(rad)=" & CStr(angle) & ", FlangeType=igFlangeFullEdge, OffsetType=igNone, OffsetValue=0]"
         Dim method As System.Reflection.MethodInfo = ApiType("Flanges").GetMethod("Add")
         If method Is Nothing Then Throw New Exception("Installed Flanges.Add signature missing")
         Dim parameters As System.Reflection.ParameterInfo() = method.GetParameters()
-        Dim expected As String() = {"pLocatedEdge", "FlangeSide", "FlangeLength", "ThicknessSide", "InsideRadius", "DimSide", "BRType", "BRWidth", "BRLength", "CRType", "NeutralFactor", "BnParamType", "BendAngle", "FlangeType"}
+        Dim expected As String() = {"pLocatedEdge", "FlangeSide", "FlangeLength", "ThicknessSide", "InsideRadius", "DimSide", "BRType", "BRWidth", "BRLength", "CRType", "NeutralFactor", "BnParamType", "BendAngle", "FlangeType", "OffsetType", "OffsetValue"}
         If parameters.Length < expected.Length Then Throw New Exception("Installed Flanges.Add signature too short")
         For i As Integer = 0 To expected.Length - 1
             If parameters(i).Name <> expected(i) Then Throw New Exception("Installed Flanges.Add parameter " & CStr(i + 1) & " is " & parameters(i).Name & "; expected " & expected(i))
