@@ -6,6 +6,17 @@ All dimensions in the spec are mm; Inventor database length units are cm.
 from __future__ import annotations
 import copy
 import json
+try:
+    from . import version_guard
+except ImportError:
+    import version_guard
+
+# The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py. The date is
+# the real build date, or the last published date when that is later, never in the future. On the last
+# published date the counter continues from it; on a later date it restarts at 1.
+# When a version is published, set LAST_PUBLISHED to it.
+BUILDER_VERSION = '2026.11.21.1'
+LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
     "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -78,6 +89,7 @@ def _designs(spec):
 
 
 def emit(spec):
+    version_guard.check_version_date(BUILDER_VERSION, LAST_PUBLISHED)
     designs = _designs(spec)
     class Gap(Exception):
         pass
@@ -89,10 +101,10 @@ def emit(spec):
         except Gap as exc:
             design.update(scripted=False, why_not=str(exc))
     payload = json.dumps(designs, ensure_ascii=True, separators=(",", ":"))
-    python = _PY.replace("__PREFLIGHT__", _PREFLIGHT).replace("__DESIGNS__", repr(payload))
+    python = _PY.replace("__PREFLIGHT__", _PREFLIGHT).replace("__DESIGNS__", repr(payload)).replace("@@BUILDER_VERSION@@", BUILDER_VERSION)
     chunks = [payload[i:i+900] for i in range(0, len(payload), 900)]
     expression = "String.Concat(New String() {" + ",\n".join('"' + chunk.replace('"', '""') + '"' for chunk in chunks) + "})"
-    vb = _VB.replace("__DESIGNS__", expression) + _COM_PROXY
+    vb = _VB.replace("__DESIGNS__", expression).replace("@@BUILDER_VERSION@@", BUILDER_VERSION) + _COM_PROXY
     return {"builders/dist/inventor/build_inventor.py": python,
             "builders/dist/inventor/build_inventor.vb": vb}
 
@@ -218,7 +230,7 @@ import zipfile
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.22.1"
+BUILDER_VERSION = "@@BUILDER_VERSION@@"
 
 # Optional positional COM arguments must be VT_ERROR/DISP_E_PARAMNOTFOUND on Windows.
 COM_MISSING = None
@@ -1017,7 +1029,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.11.22.1"
+Private Const BuilderVersion As String = "@@BUILDER_VERSION@@"
 Private planes As Dictionary(Of String, Object)
 
 Sub Main()

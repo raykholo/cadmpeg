@@ -12,7 +12,7 @@ import zipfile
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.22.1"
+BUILDER_VERSION = "2026.11.21.1"
 
 # Optional positional COM arguments must be VT_ERROR/DISP_E_PARAMNOTFOUND on Windows.
 COM_MISSING = None

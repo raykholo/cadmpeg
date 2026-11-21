@@ -6,6 +6,17 @@ identity, or workstation dependencies. No Autodesk samples are incorporated.
 import copy
 import json
 import re
+try:
+    from . import version_guard
+except ImportError:
+    import version_guard
+
+# The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py. The date is
+# the real build date, or the last published date when that is later, never in the future. On the last
+# published date the counter continues from it; on a later date it restarts at 1.
+# When a version is published, set LAST_PUBLISHED to it.
+BUILDER_VERSION = '2026.11.21.1'
+LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -61,6 +72,7 @@ def _recipes(spec):
 
 
 def emit(spec):
+    version_guard.check_version_date(BUILDER_VERSION, LAST_PUBLISHED)
     rows = _recipes(spec)
     if len({row["id"] for row in rows}) != len(rows):
         raise ValueError("Duplicate Fusion recipe ID")
@@ -68,7 +80,7 @@ def emit(spec):
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", row["id"]):
             raise ValueError("Unsafe Fusion recipe ID")
     data = "RECIPES = json.loads(" + repr(json.dumps(rows, sort_keys=True)) + ")\n"
-    common = RUNTIME_HEADER + data + GEOMETRY + RUNTIME_FOOTER
+    common = (RUNTIME_HEADER + data + GEOMETRY + RUNTIME_FOOTER).replace('@@BUILDER_VERSION@@', BUILDER_VERSION)
     manifest = json.dumps({"autodeskProduct": "Fusion", "type": "script",
                            "id": "a71935ba-8ac8-42db-9d58-9510a9a53436", "author": "",
                            "description": {"": "Build local fixture archives and STEP files"},
@@ -100,7 +112,7 @@ import time
 import zipfile
 from pathlib import Path
 
-BUILDER_VERSION = '2026.11.22.1'
+BUILDER_VERSION = '@@BUILDER_VERSION@@'
 
 '''
 
