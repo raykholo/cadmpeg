@@ -8,6 +8,57 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 import math
 
+# Independent public Inventor API values; see
+# https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-API/files/<enum>.htm
+ENUMS = {
+    'DocumentTypeEnum': {'kPartDocumentObject': 12290, 'kAssemblyDocumentObject': 12291, 'kDrawingDocumentObject': 12292},
+    'PartFeatureOperationEnum': {'kJoinOperation': 20481, 'kCutOperation': 20482,
+        'kIntersectOperation': 20483, 'kNewBodyOperation': 20485},
+    'PartFeatureExtentDirectionEnum': {'kPositiveExtentDirection': 20993,
+        'kNegativeExtentDirection': 20994, 'kSymmetricExtentDirection': 20995},
+    'DimensionOrientationEnum': {'kHorizontalDim': 19201, 'kVerticalDim': 19202, 'kAlignedDim': 19203},
+    'ShellDirectionEnum': {'kInsideShellDirection': 41217, 'kOutsideShellDirection': 41218, 'kBothSidesShellDirection': 41219},
+    'SweepTypeEnum': {'kPathSweepType': 104449},
+    'CornerReliefShapeEnum': {'kRoundCornerReliefShape': 28417, 'kSquareCornerReliefShape': 28418, 'kTearCornerReliefShape': 28419},
+    # Read-only ProfileEntity.CurveType values compared by the VBA front end.
+    'Curve2dTypeEnum': {'kLineSegmentCurve2d': 5251, 'kCircleCurve2d': 5252, 'kCircularArcCurve2d': 5253},
+    'IOMechanismEnum': {'kFileBrowseIOMechanism': 13059},
+    # STEP translator option values, not a COM enum (SaveCopyAs sample).
+    'ApplicationProtocolType': {'AP203': 2, 'AP214': 3},
+}
+
+
+def validate_enum(group, value):
+    if type(value) is not int or value not in ENUMS[group].values():
+        raise ValueError('unknown %s value: %r' % (group, value))
+
+
+ENUM_ARGUMENTS = {
+    'ExtrudeFeatures.CreateExtrudeDefinition': {1: 'PartFeatureOperationEnum'},
+    'RevolveFeatures.AddByAngle': {3: 'PartFeatureExtentDirectionEnum', 4: 'PartFeatureOperationEnum'},
+    'ShellFeatures.CreateShellDefinition': {2: 'ShellDirectionEnum'},
+    'LoftFeatures.CreateLoftDefinition': {1: 'PartFeatureOperationEnum'},
+    'SweepFeatures.CreateSweepDefinition': {0: 'SweepTypeEnum', 3: 'PartFeatureOperationEnum'},
+    'DimensionConstraints.AddTwoPointDistance': {2: 'DimensionOrientationEnum'},
+}
+for _method in ('AddByPitchAndRevolution', 'AddByRevolutionAndHeight', 'AddByPitchAndHeight', 'AddSpiral'):
+    ENUM_ARGUMENTS['CoilFeatures.' + _method] = {4: 'PartFeatureOperationEnum'}
+for _subtype in ('Drilled', 'CBore', 'CSink'):
+    ENUM_ARGUMENTS['HoleFeatures.Add' + _subtype + 'ByDistanceExtent'] = {3: 'PartFeatureExtentDirectionEnum'}
+    ENUM_ARGUMENTS['HoleFeatures.Add' + _subtype + 'ByThroughAllExtent'] = {2: 'PartFeatureExtentDirectionEnum'}
+
+
+class TranslationContext:
+    @property
+    def Type(self):
+        return self._type
+
+    @Type.setter
+    def Type(self, value):
+        validate_enum('IOMechanismEnum', value)
+        self._type = value
+
+
 PRIVACY = ("Author", "Company", "Manager", "Last Saved By", "Designer", "Engineer", "Checked By", "Creator")
 
 class Collection:
@@ -62,6 +113,8 @@ class NameValueMap:
         del self.values[name]
     def Add(self, name, value):
         self.app.calls.append(("NameValueMap.Add", name, value))
+        if name == "ApplicationProtocolType":
+            validate_enum("ApplicationProtocolType", value)
         self.values[name] = value
 
 class TransientObjects:
@@ -72,7 +125,7 @@ class TransientObjects:
     CreateEdgeCollection = CreateObjectCollection
     CreateFaceCollection = CreateObjectCollection
     def CreateTranslationContext(self):
-        return NS(Type=None)
+        return TranslationContext()
     def CreateNameValueMap(self):
         return NameValueMap(self.app)
     def CreateDataMedium(self):
@@ -122,10 +175,13 @@ class Definition:
         if "Extrude" in name:
             self.TaperAngle = Settings(app, "TaperAngle")
     def __setattr__(self,name,value):
+        if name == "Direction":
+            validate_enum("PartFeatureExtentDirectionEnum", value)
         if name in ("Direction","BendRadius","MiterGap","NaturalYDirection","YCount","YSpacing") and hasattr(self,"app"):
             self.app.calls.append(("Definition."+name,value))
         object.__setattr__(self,name,value)
     def SetDistanceExtent(self, distance, direction):
+        validate_enum("PartFeatureExtentDirectionEnum", direction)
         self.app.calls.append((("ContourFlangeDefinition" if "ContourFlange" in self.name else "ExtrudeDefinition")+".SetDistanceExtent", distance, direction))
     def SetDistanceExtentTwo(self, distance):
         self.app.calls.append(("ExtrudeDefinition.SetDistanceExtentTwo", distance))
@@ -134,6 +190,7 @@ class Definition:
     def SetFromToExtent(self, start, extend_start, end, extend_end):
         self.app.calls.append(("ExtrudeDefinition.SetFromToExtent", start, extend_start, end, extend_end))
     def SetThroughAllExtent(self, direction):
+        validate_enum("PartFeatureExtentDirectionEnum", direction)
         self.app.calls.append((("CutDefinition" if "CutFeatures" in self.name else "ExtrudeDefinition")+".SetThroughAllExtent", direction))
     def AddVariableRadiusEdgeSet(self, edges, start, end):
         self.app.calls.append(("FilletDefinition.AddVariableRadiusEdgeSet", edges, start, end))
@@ -182,6 +239,8 @@ class Methods:
             expected = METHODS[self.name][name]
             if len(args) != expected:
                 raise TypeError("%s.%s expects %d arguments, got %d" % (self.name, name, expected, len(args)))
+            for position, group in ENUM_ARGUMENTS.get(self.name + "." + name, {}).items():
+                validate_enum(group, args[position])
             self.app.calls.append((self.name + "." + name, *args))
             if self.app.fail_method == self.name + "." + name:
                 raise RuntimeError("fixture application error")
@@ -307,6 +366,8 @@ class Settings:
         object.__setattr__(self,"app",app)
         object.__setattr__(self,"name",name)
     def __setattr__(self,name,value):
+        if name == "CornerReliefShape":
+            validate_enum("CornerReliefShapeEnum", value)
         self.app.calls.append((self.name+"."+name,value))
         object.__setattr__(self,name,value)
     def Copy(self,name):
@@ -456,9 +517,15 @@ class Application:
             face = self.faces[0] if self.faces else Entity("face", {"contains":edge.location,"normal":"+Z"})
             edge.Faces = Collection([face, Entity("face", {"contains":edge.location,"normal":"+Y"})])
         self.Documents = NS(Add=self.add_document)
-        self.FileManager = NS(GetTemplateFile=lambda kind: "fixture-template")
+        self.FileManager = NS(GetTemplateFile=self.get_template_file)
         self.ApplicationAddIns = NS(ItemById=self.translator)
+    def get_template_file(self, kind):
+        validate_enum("DocumentTypeEnum", kind)
+        self.calls.append(("FileManager.GetTemplateFile", kind))
+        return "fixture-template"
+
     def add_document(self, kind, template, visible):
+        validate_enum("DocumentTypeEnum", kind)
         self.calls.append(("Documents.Add", kind, template, visible))
         return Document(self)
     def translator(self, guid):

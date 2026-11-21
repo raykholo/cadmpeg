@@ -1,0 +1,217 @@
+"""Regression tests for real API enum boundaries and filesystem template discovery."""
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from builders.gen import emit_solidworks
+from builders.mock import solidworks_com as sw, inventor_com as iv, fusion_api as fu
+from test_solidworks import runtime, lint_vba
+
+
+class TemplateTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.scope, self.artifacts = runtime({'recipes': [{'id': 'T', 'scripted': True, 'variants': {'a': {'ops': []}}}]})
+        self.scope['DESIGNS'] = [{'id': 'T', 'ops': [], 'scripted': True}]
+        self.app = sw.Application(revision='31.5.0')
+        self.app.string_preferences = {6: '', 8: '', 9: '', 10: ''}
+        self.app.install_path = str(self.root / 'SolidWorks' / 'sldworks.exe')
+        self.language = self.root / 'SolidWorks' / 'lang' / 'english'
+        self.lookup = self.scope['resolve_template']
+
+    def file(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('template')
+        return str(path)
+
+    def test_shared_documented_ids_and_vba_structure(self):
+        expected = {'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9,
+                    'swDefaultTemplateDrawing': 10, 'swFileLocationsDocumentTemplates': 6}
+        self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)
+        vb = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        lint_vba(vb)
+        for name, value in expected.items():
+            self.assertEqual(self.scope[name], value)
+            self.assertIn('Private Const %s As Long = %d' % (name, value), vb)
+        for kind in ('PART', 'ASSEMBLY', 'DRAWING'):
+            self.assertIn('Private Const TEMPLATE_%s As String = ""' % kind, vb)
+            self.assertEqual(self.scope['TEMPLATE_' + kind], '')
+        for fragment in ('app.GetExecutablePath()', 'app.GetCurrentLanguage()',
+                         'swFileLocationsDocumentTemplates', '"Tutorial"', '"Paths tried: "'):
+            self.assertIn(fragment, vb)
+        self.assertNotIn('IIf(IsAssembly(index), 2, 1)', vb)
+
+    def test_each_default_and_override(self):
+        for kind, key in (('part', 8), ('assembly', 9), ('drawing', 10)):
+            with self.subTest(kind=kind):
+                default = self.file(self.root / (kind + '.default'))
+                self.app.string_preferences[key] = default
+                self.assertEqual(self.lookup(self.app, kind), default)
+                self.assertEqual(self.app.calls[-1], ('GetUserPreferenceStringValue', key))
+                override = self.file(self.root / (kind + '.override'))
+                self.scope['TEMPLATE_' + kind.upper()] = override
+                self.assertEqual(self.lookup(self.app, kind), override)
+                self.scope['TEMPLATE_' + kind.upper()] = str(self.root / 'missing override')
+                self.assertEqual(self.lookup(self.app, kind), default)
+
+    def test_folder_order_canonical_then_wildcard_then_language_and_tutorial(self):
+        for kind, key, name in (('part', 8, 'part.prtdot'), ('assembly', 9, 'assem.asmdot'),
+                                ('drawing', 10, 'drawing.drwdot')):
+            with self.subTest(kind=kind):
+                folders = [self.root / kind / 'first folder', self.root / kind / 'second']
+                self.app.string_preferences[key] = str(self.root / 'stale default')
+                self.app.string_preferences[6] = ' ; %s ; ; %s ;' % tuple(folders)
+                second = Path(self.file(folders[1] / name))
+                wildcard = Path(self.file(folders[0] / ('custom' + Path(name).suffix)))
+                canonical = Path(self.file(folders[0] / name))
+                tutorial = Path(self.file(self.language / 'Tutorial' / name))
+                language = Path(self.file(self.language / name))
+                for expected in (canonical, wildcard, second, language, tutorial):
+                    self.assertEqual(self.lookup(self.app, kind), str(expected))
+                    expected.unlink()
+                # A wildcard in Tutorial also works with no configured folders.
+                self.app.string_preferences[6] = ''
+                custom = self.file(self.language / 'Tutorial' / ('localized' + Path(name).suffix))
+                self.assertEqual(self.lookup(self.app, kind), custom)
+                Path(custom).unlink()
+
+    def test_directory_does_not_count_as_template(self):
+        directory = self.root / 'part.prtdot'
+        directory.mkdir()
+        self.app.string_preferences[8] = str(directory)
+        fallback = self.file(self.language / 'part.prtdot')
+        self.assertEqual(self.lookup(self.app, 'part'), fallback)
+
+    def test_missing_templates_record_every_path_and_no_document(self):
+        override = str(self.root / 'custom templates' / 'override.prtdot')
+        stale = str(self.root / 'missing default.prtdot')
+        folders = [self.root / 'folder one', self.root / 'folder two']
+        self.scope['TEMPLATE_PART'] = override
+        self.app.string_preferences.update({8: stale, 6: ';'.join(map(str, folders))})
+        with patch.dict(sys.modules, sw.install_pywin32()):
+            rows = self.scope['run'](self.app, self.root / 'output')
+        row = rows[0]
+        self.assertEqual(row['status'], 'failed')
+        self.assertEqual(row['files'], [])
+        expected = [override, stale]
+        for folder in folders + [self.language, self.language / 'Tutorial']:
+            expected.extend([str(folder / 'part.prtdot'), str(folder / '*.prtdot')])
+        message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
+        self.assertEqual(row['error'], message)
+        saved = json.loads((self.root / 'output' / 'SolidWorks-2023-5-0' / 'results.json').read_text())
+        self.assertEqual(saved, rows)
+        self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
+
+    def test_regression_wrong_part_id_fails_before_new_document(self):
+        self.scope['swDefaultTemplatePart'] = 1
+        with patch.dict(sys.modules, sw.install_pywin32()):
+            row = self.scope['run'](self.app, self.root / 'output')[0]
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('unknown swUserPreferenceStringValue_e value: 1', row['error'])
+        self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
+
+
+class EnumBoundaryTests(unittest.TestCase):
+    def test_all_tables_reject_unknown_values_and_wrong_types(self):
+        for mock in (sw, iv, fu):
+            for group, members in mock.ENUMS.items():
+                with self.subTest(app=mock.__name__, enum=group):
+                    for value in members.values():
+                        mock.validate_enum(group, value)
+                    for bad in (-98765, 987654321, '1', True, None):
+                        with self.assertRaises(ValueError):
+                            mock.validate_enum(group, bad)
+
+    def test_every_solidworks_enum_argument_is_validated(self):
+        app = sw.Application()
+        for method, parameters in sw.ENUM_ARGUMENTS.items():
+            args = [None] * (max(parameters) + 1)
+            for index, group in parameters.items():
+                args[index] = next(iter(sw.ENUMS[group].values()))
+            if method == 'SetUserPreferenceIntegerValue':
+                args.append(214)
+            app.record(method, *args)
+            for index in parameters:
+                with self.subTest(method=method, position=index):
+                    corrupted = args.copy()
+                    corrupted[index] = 987654321
+                    with self.assertRaises(ValueError):
+                        app.record(method, *corrupted)
+        for bad in (0, 1, 2):
+            with self.assertRaises(ValueError):
+                app.GetUserPreferenceStringValue(bad)
+        with self.assertRaises(ValueError):
+            app.OpenDoc6('unused', 12290, 1, '', None, None)
+        with self.assertRaises(ValueError):
+            sw.Document(app).Extension.SelectByRay(0, 0, 0, 0, 0, 1, .1, 999, False, 0, 0)
+
+    def test_every_inventor_feature_enum_argument_is_validated(self):
+        app = iv.Application()
+        for method, parameters in iv.ENUM_ARGUMENTS.items():
+            collection, member = method.split('.')
+            args = [None] * iv.METHODS[collection][member]
+            for index, group in parameters.items():
+                args[index] = next(iter(iv.ENUMS[group].values()))
+            call = getattr(iv.Methods(app, collection), member)
+            call(*args)
+            for index in parameters:
+                with self.subTest(method=method, position=index):
+                    corrupted = args.copy()
+                    corrupted[index] = 987654321
+                    with self.assertRaises(ValueError):
+                        call(*corrupted)
+        for kind in (12290, 12291, 12292):
+            template = app.FileManager.GetTemplateFile(kind)
+            app.Documents.Add(kind, template, True)
+            self.assertIn(('FileManager.GetTemplateFile', kind), app.calls)
+        for bad in (1, 8, 999):
+            with self.assertRaises(ValueError):
+                app.FileManager.GetTemplateFile(bad)
+            with self.assertRaises(ValueError):
+                app.Documents.Add(bad, 'template', True)
+        for call in (lambda: iv.Definition(app, 'Extrude', ()).SetDistanceExtent(1, 1),
+                     lambda: iv.Definition(app, 'CutFeatures', ()).SetThroughAllExtent(1),
+                     lambda: setattr(iv.Definition(app, 'Face', ()), 'Direction', 1),
+                     lambda: setattr(iv.Settings(app, 'Style'), 'CornerReliefShape', 1),
+                     lambda: setattr(app.TransientObjects.CreateTranslationContext(), 'Type', 1)):
+            with self.assertRaises(ValueError):
+                call()
+
+    def test_fusion_rejects_unknown_enums_at_api_boundaries(self):
+        api, app, design, log = fu.make_api()
+        self.assertEqual(api.fusion.FeatureOperations.NewBodyFeatureOperation, 3)
+        self.assertEqual(api.fusion.FeatureOperations.JoinFeatureOperation, 0)
+        self.assertEqual(api.core.DocumentTypes.FusionDesignDocumentType, 0)
+        calls = [lambda: app.documents.add(999),
+                 lambda: setattr(design, 'designType', 999),
+                 lambda: setattr(design.unitsManager, 'distanceDisplayUnits', 999),
+                 lambda: fu.Sketch(log, 'XY').dimension(None, None, 999, None),
+                 lambda: fu.FeatureCollection(log, 'extrude').createInput(None, 999),
+                 lambda: fu.FeatureCollection(log, 'revolve').createInput(None, None, 999),
+                 lambda: fu.FeatureCollection(log, 'rectangularPattern').createInput(None, None, 2, 1, 999),
+                 lambda: fu.Input(log).setOneSideExtent('10 mm', 999),
+                 lambda: fu.Input(log).setAllExtent(999),
+                 lambda: setattr(fu.Recorded(log, 'fillet'), 'continuity', 999),
+                 lambda: fu.Body().getPhysicalProperties(999)]
+        for method, arity in (('setAsRevoluteJointMotion', 1), ('setAsSliderJointMotion', 1),
+                              ('setAsCylindricalJointMotion', 1), ('setAsPlanarJointMotion', 1),
+                              ('setAsPinSlotJointMotion', 2), ('setAsBallJointMotion', 2)):
+            for position in range(arity):
+                args = [0] * arity
+                args[position] = 999
+                calls.append(lambda method=method, args=args: getattr(fu.Input(log), method)(*args))
+        for call in calls:
+            with self.assertRaises(ValueError):
+                call()
+
+
+if __name__ == '__main__':
+    unittest.main()

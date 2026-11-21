@@ -124,7 +124,7 @@ class SolidWorksTests(unittest.TestCase):
                 is_assembly = any(o['kind'] == 'assembly' for o in design['ops'])
                 feature_names = {'extrude':'FeatureExtrusion2', 'revolve':'FeatureRevolve2',
                     'fillet':'FeatureFillet3', 'chamfer':'InsertFeatureChamfer', 'shell':'InsertFeatureShell',
-                    'loft':'InsertProtrusionBlend2', 'sweep':'InsertProtrusionSwept4',
+                    'loft':'InsertProtrusionBlend2', 'sweep':'InsertProtrusionSwept3',
                     'hole':'HoleWizard5', 'fillet_variable':'FeatureFillet3',
                     'pattern_rect':'FeatureLinearPattern3', 'pattern_circ':'FeatureCircularPattern4',
                     'app_specific':'InsertMirrorFeature', 'assembly':'AddComponent5'}
