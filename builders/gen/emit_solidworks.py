@@ -684,21 +684,12 @@ class Builder:
                         False, False, False, False, 0.0, 0.0, False, False, False, False,
                         operation(op) != 'new', True, True, 0, 0.0, False)
             elif kind == 'revolve':
-                # Select the template's origin reference axis by geometric direction.
-                # Temporary sketch centreline is an explicit, stable revolution axis.
-                check(profile.Select2(False, 0), 'revolve profile selection failed')
-                doc.EditSketch()
-                a = axis(op.get('axis', 'Z'))
-                # Model world axis must lie in the profile sketch plane.
-                origin = self.point([0, 0, 0])
-                endpoint = self.point([v*10 for v in a])
-                if abs(endpoint[2]) > TOL or math.dist(origin[:2], endpoint[:2]) < TOL:
-                    raise NotScripted('revolve axis must lie in the sketch plane')
-                line = check(doc.SketchManager.CreateCenterLine(*origin, *endpoint), 'revolve axis creation failed')
-                doc.SketchManager.InsertSketch(True)
+                # A separate reference axis avoids reopening the profile sketch and
+                # relying on a sketch-segment dispatch surviving sketch closure.
+                revolution_axis = self.world_axis(op.get('axis', 'Z'))
                 doc.ClearSelection2(True)
                 check(profile.Select2(False, 0), 'revolve profile selection failed')
-                select(doc, line, True, 4, topology=False)
+                check(revolution_axis.Select2(True, 16), 'revolve axis selection failed')
                 feature = fm.FeatureRevolve2(True, True, False, operation(op) == 'cut', False,
                     False, 0, 0, math.radians(op.get('angle', 360)), 0.0, False, False,
                     0.0, 0.0, 0, 0.0, 0.0, operation(op) != 'new', True, True)
@@ -840,6 +831,27 @@ def safe_error(exc):
     return text
 
 
+def write_results(folder, results):
+    # Replace only after the complete new JSON has been written.
+    pending = folder / 'results.json.tmp'
+    pending.write_text(json.dumps(results, indent=2), encoding='utf-8')
+    pending.replace(folder / 'results.json')
+
+
+def log_error(folder, exc):
+    number = getattr(exc, 'hresult', getattr(exc, 'errno', 0)) or 0
+    frames = []
+    trace = exc.__traceback__
+    while trace is not None:
+        frames.append(trace.tb_lineno)
+        trace = trace.tb_next
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), recipe=current_identity,
+                 step=step, Erl=frames[-1] if frames else 0,
+                 **{'Err.Number': number, 'Err.Description': safe_error(exc)})
+    with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
+        stream.write(json.dumps(entry) + '\n')
+
+
 def run(app, output):
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
@@ -874,6 +886,7 @@ def run_quiet(app, output):
     folder = pathlib.Path(output) / ('SolidWorks-%s-%s' % (version, build))
     folder.mkdir(parents=True, exist_ok=False)
     results = []
+    write_results(folder, results)
     old_step = app.GetUserPreferenceIntegerValue(78)  # swStepAP
     try:
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
@@ -917,8 +930,12 @@ def run_quiet(app, output):
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
+                log_error(folder, exc)
                 row.update(status='failed', error=diagnostic_error(exc))
             finally:
+                row['seconds'] = round(time.perf_counter() - start, 4)
+                results.append(row)
+                write_results(folder, results)
                 if doc is not None:
                     try:
                         try:
@@ -927,25 +944,38 @@ def run_quiet(app, output):
                         finally:
                             app.CloseDoc(doc.GetTitle())
                     except Exception as exc:
+                        log_error(folder, exc)
                         row.update(status='failed', error=diagnostic_error(exc), files=[])
+                        write_results(folder, results)
                 if builder is not None:
                     for title in builder.loaded:
                         try:
                             app.CloseDoc(title)
                         except Exception as exc:
+                            log_error(folder, exc)
                             row.update(status='failed', error=diagnostic_error(exc), files=[])
+                            write_results(folder, results)
                 if row['status'] != 'ok':
                     for extension in ('.sldprt', '.sldasm', '.step'):
-                        (folder / (design['id'] + extension)).unlink(missing_ok=True)
+                        try:
+                            (folder / (design['id'] + extension)).unlink(missing_ok=True)
+                        except Exception as exc:
+                            log_error(folder, exc)
+                            row.update(status='failed', error=diagnostic_error(exc), files=[])
+                            write_results(folder, results)
                 row['seconds'] = round(time.perf_counter() - start, 4)
-                results.append(row)
-        (folder / 'results.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
+                write_results(folder, results)
         archive = folder.with_suffix('.zip')
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             # Only this run's successful files; stale or failed partial files never enter the zip.
             names = ['results.json'] + [n for r in results for n in r['files']]
+            if (folder / 'FixtureBuilder.log').exists():
+                names.append('FixtureBuilder.log')
             for name in names:
                 bundle.write(folder / name, folder.name + '/' + name)
+    except Exception as exc:
+        log_error(folder, exc)
+        raise
     finally:
         app.SetUserPreferenceIntegerValue(78, old_step)
     return results
@@ -967,6 +997,8 @@ Option Explicit
 Private Const TEMPLATE_PART As String = ""
 Private Const TEMPLATE_ASSEMBLY As String = ""
 Private Const TEMPLATE_DRAWING As String = ""
+' Output parent folder; empty uses Documents\\FixtureBuilder (created if missing). No prompts during a run.
+Private Const OUTPUT_FOLDER As String = ""
 SW_CONSTANT_DECLARATIONS
 Private app As Object
 Private doc As Object
@@ -978,14 +1010,16 @@ Private components As Object
 Private loadedDocs As Collection
 Private step As String
 Private currentIdentity As String
+Private resultRows As String
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
-    Dim target As String, folder As String, rows As String, i As Long
+    Dim target As String, folder As String, i As Long
     Dim oldStep As Long, fs As Object, shell As Object, command As String, preferenceSet As Boolean
     Dim oldInput As Boolean, inputSaved As Boolean, oldRebuild As Boolean, rebuildSaved As Boolean
     Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
-    Dim finalMessage As String
+    Dim finalMessage As String, fatalDescription As String, fatalStep As String
+    Dim fatalNumber As Long, fatalLine As Long
     On Error GoTo Fatal
     currentIdentity = "setup"
     Set app = Application.SldWorks
@@ -1011,9 +1045,13 @@ Public Sub main()
             build = build & "-" & pieces(i)
         Next i
     End If
-    target = InputBox("Existing output folder", "Fixture builder", CurDir$)
-    If Len(target) = 0 Then GoTo Cleanup
+    target = OUTPUT_FOLDER
     Set fs = CreateObject("Scripting.FileSystemObject")
+    If Len(target) = 0 Then
+        ' SolidWorks' working directory is often its install folder, which is not writable.
+        target = fs.BuildPath(CreateObject("WScript.Shell").SpecialFolders("MyDocuments"), "FixtureBuilder")
+        If Not fs.FolderExists(target) Then fs.CreateFolder target
+    End If
     root = "SolidWorks-" & version & "-" & build
     folder = fs.BuildPath(target, root)
     ' Refuse reuse so failed partials or previous-run files cannot enter the zip.
@@ -1022,39 +1060,54 @@ Public Sub main()
     oldStep = app.GetUserPreferenceIntegerValue(78)
     preferenceSet = True
     If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
-    rows = "["
+    resultRows = ""
+    WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
     For i = 0 To DESIGN_COUNT - 1
-        If i > 0 Then rows = rows & ","
-        rows = rows & RunDesign(i, folder, version, build, CLng(pieces(0)))
+        RunDesign i, folder, version, build, CLng(pieces(0))
     Next i
-    rows = rows & "]"
-    WriteUtf8 fs.BuildPath(folder, "results.json"), rows
     Set shell = CreateObject("WScript.Shell")
     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "Compress-Archive -LiteralPath '" & Replace(folder, "'", "''") & _
         "' -DestinationPath '" & Replace(folder & ".zip", "'", "''") & "' -Force" & Chr$(34)
     If shell.Run(command, 0, True) <> 0 Then Err.Raise 5, , "Zip creation failed"
-    finalMessage = "Created " & root & ".zip"
+    finalMessage = "Created " & root & ".zip. See results.json and FixtureBuilder.log in " & folder
     GoTo Cleanup
 Fatal:
-    finalMessage = step & " (line " & CStr(Erl) & "): " & Err.Description
+    fatalLine = Erl: fatalNumber = Err.Number: fatalDescription = Err.Description: fatalStep = step
+    finalMessage = fatalStep & " (line " & CStr(fatalLine) & "): " & fatalDescription
+    On Error Resume Next
+    If Len(folder) > 0 Then AppendLog folder, currentIdentity, fatalStep, fatalLine, fatalNumber, fatalDescription
     Resume Cleanup
 Cleanup:
     On Error Resume Next
+    Err.Clear
     If preferenceSet Then app.SetUserPreferenceIntegerValue 78, oldStep
+    If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
+    Err.Clear
     If actionSaved Then app.SetUserPreferenceIntegerValue swRebuildErrorAction, oldAction
+    If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
+    Err.Clear
     If warnSaved Then app.SetUserPreferenceToggle swWarnSaveUpdateErrors, oldWarn
+    If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
+    Err.Clear
     If rebuildSaved Then app.SetUserPreferenceToggle swShowErrorsEveryRebuild, oldRebuild
+    If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
+    Err.Clear
     If inputSaved Then app.SetUserPreferenceToggle swInputDimValOnCreate, oldInput
+    If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
     If Len(finalMessage) > 0 Then MsgBox finalMessage
 End Sub
 
-Private Function RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long) As String
+Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long)
     Dim identity As String, status As String, message As String, files As String
     Dim started As Double, elapsed As Double, native As String, stepFile As String
     Dim fs As Object, title As Variant, template As String
     Dim oldFeatureErrors As Boolean, featureErrorsSaved As Boolean
+    Dim resultRow As String, priorRows As String
+    Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
     On Error GoTo Failed
+    Set doc = Nothing
+    Set loadedDocs = Nothing
     started = Timer
     identity = DesignId(index)
     currentIdentity = identity
@@ -1092,9 +1145,18 @@ Private Function RunDesign(ByVal index As Long, ByVal folder As String, ByVal ve
     files = "[" & Quote(native) & "," & Quote(stepFile) & "]"
     GoTo Finished
 Failed:
-    message = step & " (line " & CStr(Erl) & "): " & Err.Description
+    failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
+    AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
+    message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+    status = "failed"
+    files = "[]"
+    Resume Finished
 Finished:
-    On Error Resume Next
+    On Error GoTo ReportFailed
+    priorRows = resultRows
+    If Len(priorRows) > 0 Then priorRows = priorRows & ","
+    GoSub PersistRow
+    On Error GoTo CleanupFailed
     If status <> "ok" Then
         Set fs = CreateObject("Scripting.FileSystemObject")
         If fs.FileExists(fs.BuildPath(folder, identity & ".sldprt")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".sldprt")
@@ -1112,13 +1174,48 @@ Finished:
         Next title
     End If
     Set loadedDocs = Nothing
+    On Error GoTo ReportFailed
+    GoSub PersistRow
+    Exit Sub
+CleanupFailed:
+    failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
+    AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
+    message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+    status = "failed"
+    files = "[]"
+    GoSub PersistRow
+    Resume Next
+ReportFailed:
+    ' Propagate reporting failures to main's final visible error, never swallow them.
+    Err.Raise Err.Number, "RunDesign reporting", Err.Description
+PersistRow:
     elapsed = Timer - started
     If elapsed < 0 Then elapsed = elapsed + 86400#
-    RunDesign = "{""id"":" & Quote(identity) & ",""status"":" & Quote(status) & _
+    resultRow = "{""id"":" & Quote(identity) & ",""status"":" & Quote(status) & _
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
         ",""build"":" & Quote(build) & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & "}"
-End Function
+    resultRows = priorRows & resultRow
+    WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
+    Return
+End Sub
+
+Private Sub ReportCleanupError(ByVal folder As String, ByRef finalMessage As String)
+    Dim number As Long, lineNumber As Long, description As String, failedStep As String
+    lineNumber = Erl: number = Err.Number: description = Err.Description: failedStep = step
+    finalMessage = failedStep & " (line " & CStr(lineNumber) & "): " & description
+    If Len(folder) > 0 Then AppendLog folder, currentIdentity, failedStep, lineNumber, number, description
+End Sub
+
+Private Sub AppendLog(ByVal folder As String, ByVal identity As String, ByVal failedStep As String, ByVal lineNumber As Long, ByVal errorNumber As Long, ByVal description As String)
+    Dim channel As Integer
+    channel = FreeFile
+    Open folder & "\FixtureBuilder.log" For Append As #channel
+    Print #channel, Format$(Now, "yyyy-mm-dd hh:nn:ss") & " recipe=" & identity & _
+        " step=" & failedStep & " Erl=" & CStr(lineNumber) & " Err.Number=" & CStr(errorNumber) & _
+        " Err.Description=" & Replace(Replace(CleanError(description), vbCr, "\r"), vbLf, "\n")
+    Close #channel
+End Sub
 
 Private Function TryTemplate(ByVal path As String, ByRef tried As String) As String
     Dim fs As Object
@@ -1210,11 +1307,15 @@ Private Sub BlankProperties()
 End Sub
 
 Private Function Quote(ByVal text As String) As String
+    Dim code As Long
     text = Replace(text, "\", "\\")
     text = Replace(text, Chr$(34), "\" & Chr$(34))
     text = Replace(text, vbCr, "\r")
     text = Replace(text, vbLf, "\n")
     text = Replace(text, vbTab, "\t")
+    For code = 0 To 31
+        text = Replace(text, Chr$(code), "\u" & Right$("0000" & Hex$(code), 4))
+    Next code
     Quote = Chr$(34) & text & Chr$(34)
 End Function
 
@@ -1702,16 +1803,12 @@ def _vb_ops(ops, helpers):
                 lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    If Not feature.Select2(' + _vb(mark == 4) + ', ' + str(mark) + ') Then Err.Raise 5, , "Sweep selection failed"']
             lines.append('    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)')
         elif kind == 'revolve':
-            a = [1 if x == op.get('axis','Z') else 0 for x in 'XYZ']
+            a = helpers['axis'](op.get('axis', 'Z'))
             lines += ['    Set feature = Ref(' + _vb(op.get('profile','last')) + ')',
+                      '    Set axis1 = WorldAxis(' + ', '.join(map(_vb, a)) + ')',
+                      '    doc.ClearSelection2 True',
                       '    If Not feature.Select2(False, 0) Then Err.Raise 5, , "Revolve selection failed"',
-                      '    doc.EditSketch', '    p = LocalPoint(0#, 0#, 0#)',
-                      '    q = LocalPoint(' + ', '.join(_vb(x*.01) for x in a) + ')',
-                      '    If Abs(q(2)) > 0.0000001 Or Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2) < 0.0000001 Then Err.Raise 5, , "Axis must lie in sketch plane"',
-                      '    Set segment = doc.SketchManager.CreateCenterLine(p(0), p(1), p(2), q(0), q(1), q(2))',
-                      '    doc.SketchManager.InsertSketch True', '    doc.ClearSelection2 True',
-                      '    If Not feature.Select2(False, 0) Then Err.Raise 5, , "Revolve selection failed"',
-                      '    Pick segment, True, 4']
+                      '    If Not axis1.Select2(True, 16) Then Err.Raise 5, , "Revolve axis selection failed"']
             boolean = op.get('operation',op.get('op_type',op.get('op','new')))
             lines.append('    Set feature = doc.FeatureManager.FeatureRevolve2(True, True, False, ' + _vb(boolean == 'cut') + ', False, False, 0, 0, ' + _vb(op.get('angle',360)*3.141592653589793/180) + ', 0#, False, False, 0#, 0#, 0, 0#, 0#, ' + _vb(boolean != 'new') + ', True, True)')
         lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')

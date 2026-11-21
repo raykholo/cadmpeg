@@ -664,24 +664,13 @@ class Builder:
                     set_step('FeatureExtrusion3')
                     feature = fm.FeatureExtrusion3(True, False, reverse, end, 0, depth, depth, False, False, False, False, 0.0, 0.0, False, False, False, False, operation(op) != 'new', True, True, 0, 0.0, False)
             elif kind == 'revolve':
-                set_step('Select2')
-                check(profile.Select2(False, 0), 'revolve profile selection failed')
-                set_step('EditSketch')
-                doc.EditSketch()
-                a = axis(op.get('axis', 'Z'))
-                origin = self.point([0, 0, 0])
-                endpoint = self.point([v * 10 for v in a])
-                if abs(endpoint[2]) > TOL or math.dist(origin[:2], endpoint[:2]) < TOL:
-                    raise NotScripted('revolve axis must lie in the sketch plane')
-                set_step('CreateCenterLine')
-                line = check(doc.SketchManager.CreateCenterLine(*origin, *endpoint), 'revolve axis creation failed')
-                set_step('InsertSketch')
-                doc.SketchManager.InsertSketch(True)
+                revolution_axis = self.world_axis(op.get('axis', 'Z'))
                 set_step('ClearSelection2')
                 doc.ClearSelection2(True)
                 set_step('Select2')
                 check(profile.Select2(False, 0), 'revolve profile selection failed')
-                select(doc, line, True, 4, topology=False)
+                set_step('Select2')
+                check(revolution_axis.Select2(True, 16), 'revolve axis selection failed')
                 set_step('FeatureRevolve2')
                 feature = fm.FeatureRevolve2(True, True, False, operation(op) == 'cut', False, False, 0, 0, math.radians(op.get('angle', 360)), 0.0, False, False, 0.0, 0.0, 0, 0.0, 0.0, operation(op) != 'new', True, True)
             elif kind == 'hole':
@@ -839,6 +828,22 @@ def safe_error(exc):
     text = re.sub('(?:[A-Za-z]:[\\\\/]|/)[^\\s\\"\\\']+', '<path>', text)
     return text
 
+def write_results(folder, results):
+    pending = folder / 'results.json.tmp'
+    pending.write_text(json.dumps(results, indent=2), encoding='utf-8')
+    pending.replace(folder / 'results.json')
+
+def log_error(folder, exc):
+    number = getattr(exc, 'hresult', getattr(exc, 'errno', 0)) or 0
+    frames = []
+    trace = exc.__traceback__
+    while trace is not None:
+        frames.append(trace.tb_lineno)
+        trace = trace.tb_next
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), recipe=current_identity, step=step, Erl=frames[-1] if frames else 0, **{'Err.Number': number, 'Err.Description': safe_error(exc)})
+    with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
+        stream.write(json.dumps(entry) + '\n')
+
 def run(app, output):
     set_step('GetUserPreferenceToggle')
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
@@ -885,6 +890,7 @@ def run_quiet(app, output):
     folder = pathlib.Path(output) / ('SolidWorks-%s-%s' % (version, build))
     folder.mkdir(parents=True, exist_ok=False)
     results = []
+    write_results(folder, results)
     set_step('GetUserPreferenceIntegerValue')
     old_step = app.GetUserPreferenceIntegerValue(78)
     try:
@@ -932,8 +938,12 @@ def run_quiet(app, output):
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
+                log_error(folder, exc)
                 row.update(status='failed', error=diagnostic_error(exc))
             finally:
+                row['seconds'] = round(time.perf_counter() - start, 4)
+                results.append(row)
+                write_results(folder, results)
                 if doc is not None:
                     try:
                         try:
@@ -944,25 +954,38 @@ def run_quiet(app, output):
                             set_step('CloseDoc')
                             app.CloseDoc(doc.GetTitle())
                     except Exception as exc:
+                        log_error(folder, exc)
                         row.update(status='failed', error=diagnostic_error(exc), files=[])
+                        write_results(folder, results)
                 if builder is not None:
                     for title in builder.loaded:
                         try:
                             set_step('CloseDoc')
                             app.CloseDoc(title)
                         except Exception as exc:
+                            log_error(folder, exc)
                             row.update(status='failed', error=diagnostic_error(exc), files=[])
+                            write_results(folder, results)
                 if row['status'] != 'ok':
                     for extension in ('.sldprt', '.sldasm', '.step'):
-                        (folder / (design['id'] + extension)).unlink(missing_ok=True)
+                        try:
+                            (folder / (design['id'] + extension)).unlink(missing_ok=True)
+                        except Exception as exc:
+                            log_error(folder, exc)
+                            row.update(status='failed', error=diagnostic_error(exc), files=[])
+                            write_results(folder, results)
                 row['seconds'] = round(time.perf_counter() - start, 4)
-                results.append(row)
-        (folder / 'results.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
+                write_results(folder, results)
         archive = folder.with_suffix('.zip')
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             names = ['results.json'] + [n for r in results for n in r['files']]
+            if (folder / 'FixtureBuilder.log').exists():
+                names.append('FixtureBuilder.log')
             for name in names:
                 bundle.write(folder / name, folder.name + '/' + name)
+    except Exception as exc:
+        log_error(folder, exc)
+        raise
     finally:
         set_step('SetUserPreferenceIntegerValue')
         app.SetUserPreferenceIntegerValue(78, old_step)

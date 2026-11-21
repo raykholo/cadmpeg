@@ -201,3 +201,93 @@ explicit interface assignments. The Python native-COM plumbing follows
 and [type information](https://github.com/mhammond/pywin32/blob/main/com/win32com/client/build.py).
 The interface conversions follow the official
 [SOLIDWORKS hierarchy guide](https://help.solidworks.com/2025/English/api/sldworksapiprogguide/GettingStarted/Understanding_the_SolidWorks_API_Class_Hierarchy.htm).
+
+## SW 2023 SP5 revolve stop and incremental reporting (2026-11-20)
+
+The field report cannot establish the failing COM statement: the supplied screenshot
+shows an extruded part and no error, and the old runner did not checkpoint results.
+The following distinguishes verified defects from the change to axis construction.
+
+### Revolve contract
+
+[FeatureRevolve2 API Help](https://help.solidworks.com/2021/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFeatureManager~FeatureRevolve2.html)
+and the [2024 declaration and angle descriptions](https://help.solidworks.com/2024/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.ifeaturemanager~featurerevolve2.html)
+confirm **20**, not 18, arguments. The names in the field request also total 20.
+The ordered parameter names are recorded independently in
+`mock/solidworks_signatures.py::REVOLVE_PARAMETERS`; the type signature remains
+`BBBBBBIIDDBBDDIDDBBB`. Both existing front ends already passed this signature
+and converted the recipe's degrees to radians in argument 9. Reducing the call
+to 18 arguments would introduce a dispatch error, so the 20-argument call is
+retained. The independent mock rejects 18 arguments and wrong Boolean/integer
+positions before dispatch. Tests cover both 360 and 270 degrees.
+
+The help specifies profile mark 0 and axis mark 4 **or** 16. Thus the old mark 4
+was not itself a documented signature violation. Previously the runner reopened
+the profile, created a centerline, closed the sketch, then selected the retained
+segment object. It now creates an explicit world reference axis from a separate
+construction sketch, clears selections, selects the original profile at 0, and
+selects the reference axis at 16. This avoids depending on the profile's edit
+state and a sketch-segment reference across sketch closure. It also avoids
+looking up localized axis names. See
+[InsertAxis2](https://help.solidworks.com/2022/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~InsertAxis2.html):
+one Boolean AutoSize argument, Boolean success result. Axis creation, lookup,
+and both selections are checked before FeatureRevolve2. The mock tracks cleared
+and appended selections and rejects missing profiles, missing axes, and unmarked
+axes; it accepts documented construction centerlines as well as reference axes.
+The old centerline approach is not proven to have caused the volunteer's stop.
+
+### Review of features used after P01
+
+Each row was checked against its linked declaration, parameter order, and
+selection remarks. No further argument-count/order mismatch was found. The
+independent mock's typed dispatch inventory agrees with these declarations;
+we did not change correct legacy calls merely because newer variants exist.
+Lengths are passed in metres; angles in radians.
+
+| API / reviewed declaration | Arguments | Selection / parameter checks |
+|---|---:|---|
+| [InsertProtrusionSwept3](https://help.solidworks.com/2017/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertProtrusionSwept3.html) | 17 | Profile 1, path 4; guide 2 unused. Propagate, Alignment, TwistCtrlOption, KeepTangency, BAdvancedSmoothing, StartMatchingType, EndMatchingType, IsThinBody, Thickness1, Thickness2, ThinType, PathAlign, Merge, UseFeatScope, UseAutoSelect, TwistAngle, BMergeSmoothFaces. |
+| [InsertProtrusionBlend2](https://help.solidworks.com/2018/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFeatureManager~InsertProtrusionBlend2.html) | 18 | Profiles selected in recipe order, mark 1. Closed, KeepTangency, ForceNonRational, TessToleranceFactor, StartMatchingType, EndMatchingType, StartTangentLength, EndTangentLength, StartTangentDir, EndTangentDir, IsThinBody, Thickness1, Thickness2, ThinType, Merge, UseFeatScope, UseAutoSelect, GuideCurveInfluence. |
+| [HoleWizard5](https://help.solidworks.com/2021/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~HoleWizard5.html) | 27 | GenericHoleType, StandardIndex, FastenerTypeIndex, SSize, EndType, Diameter, Depth, Length, Value1 through Value12, ThreadClass, RevDir, FeatureScope, AutoSelect, AssemblyFeatureScope, AutoSelectComponents, PropagateFeatureToParts. Support selected by ray at the requested model point, mark 0. |
+| [FeatureFillet3](https://help.solidworks.com/2024/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.ifeaturemanager~featurefillet3.html) | 14 | Edges at 1. Options, R1, R2, Rho, Ftyp, OverflowType, ConicRhoType, Radii, Dist2Arr, RhoArr, SetBackDistances, PointRadiusArray, PointDist2Array, PointRhoArray. Variable endpoint radii use Radii; unused arrays Empty/None. |
+| [InsertFeatureChamfer](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertFeatureChamfer.html) | 8 | Options, ChamferType, Width, Angle, OtherDist, VertexChamDist1, VertexChamDist2, VertexChamDist3. Distance-distance values remain in positions 6/7; angle-distance uses 3/4. |
+| [FeatureLinearPattern3](https://help.solidworks.com/2015/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFeatureManager~FeatureLinearPattern3.html) | 10 | Num1, Spacing1, Num2, Spacing2, FlipDir1, FlipDir2, DName1, DName2, GeometryPattern, VaryInstance. Part directions 1/2, features 4; assembly components 1, directions 2/4. |
+| [FeatureCircularPattern4](https://help.solidworks.com/2024/english/api/sldworksapi/solidworks.interop.sldworks~solidworks.interop.sldworks.ifeaturemanager~featurecircularpattern4.html) | 7 | Number, Spacing, FlipDirection, DName, GeometryPattern, EqualSpacing, VaryInstance. Axis 1, features 4; EqualSpacing=True makes Spacing the total angle in radians. |
+| [InsertMirrorFeature](https://help.solidworks.com/2024/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertMirrorFeature.html?format=P&value=) | 4 | BMirrorBody, BGeometryPattern, BMerge, BKnit. Feature seeds 1, mirror plane 2. |
+| [InsertRefPlane](https://help.solidworks.com/2022/English/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFeatureManager~InsertRefPlane.html) | 6 | Three ordered constraint/integer and distance-or-angle/double pairs; reference marks 0/1/2. Offset planes use the first reference at 0. Returns IRefPlane, then the runner retrieves the newest IFeature. |
+
+Some 2023 Help URLs returned only the site's navigation shell; the linked
+2015–2024 declarations provide the readable contracts for these retained APIs.
+Actual installed SolidWorks 2023 dispatch and kernel behavior still require a
+real run, especially Hole Wizard database defaults and geometric validity.
+
+### Durable results and failure handling
+
+Both front ends create valid empty JSON on startup and rewrite the whole result
+array after every recipe, before closing its document, including failed and
+not-scripted rows. Cleanup changes rewrite the same row instead of appending a
+duplicate. Python replaces the file from a completed UTF-8 temporary file; VBA
+uses its UTF-8 writer. VBA JSON quoting now escapes all control characters.
+
+A recipe error appends a timestamped `FixtureBuilder.log` entry containing recipe,
+step, Erl, Err.Number and Err.Description before persisting the failed row.
+Python uses its traceback line and HRESULT/errno equivalents. Errors are cleaned
+of unrelated paths as before. Logs are packaged alongside results when present.
+VBA uses `Resume Finished` to leave its active handler before reporting/cleanup;
+cleanup failures are logged and checkpointed, and reporting failures propagate
+to the final visible error rather than disappearing under `On Error Resume Next`.
+Diagnostic formatting and I/O helpers preserve the failing CAD step.
+
+[ShowFeatureErrorDialog](https://help.solidworks.com/2020/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~ShowFeatureErrorDialog.html)
+is disabled for document work, alongside the existing input-dimension, rebuild,
+and save-update guards. The output folder now comes from OUTPUT_FOLDER (fallback
+CurDir$), eliminating the startup InputBox. The sole MsgBox occurs at completion
+or fatal shutdown after preference restoration. A COM server crash or call that
+never returns cannot be caught by an in-process macro; completed rows remain on
+disk, while a real SolidWorks run is needed to exclude such a host failure.
+
+Validation: `python3 builders/gen/generate.py` succeeded. With the lane TMPDIR,
+the requested five unittest modules passed: **65 tests, 18.942 seconds, OK**.
+This includes failure injection at recipe 3, first-recipe persistence, log-before-
+result ordering, continuation after failure/cleanup failure, revolve arity/types,
+axis marks, radians, and generated VBA lint/dispatch/handler checks.

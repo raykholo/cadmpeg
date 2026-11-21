@@ -42,10 +42,12 @@ def instrument_vba(source):
     output = []
     in_procedure = False
     continuation = False
+    diagnostic_helper = False
     for raw in source.splitlines():
         line = raw.strip()
         if re.match(r'(Public|Private) (Sub|Function) ', line):
             in_procedure = True
+            diagnostic_helper = bool(re.match(r'(Public|Private) (Sub|Function) (AppendLog|CleanError|WriteUtf8)\b', line))
         # Ignore strings, comments and continuation lines when finding API statements.
         clean = re.sub(r'"(?:[^"]|"")*"', '""', line).split("'", 1)[0]
         api_text = re.sub(r'\bErr\.\w+', '', clean)
@@ -54,12 +56,16 @@ def instrument_vba(source):
         executable = in_procedure and bool(clean.strip()) and not re.match(
             r'(Public |Private |Dim |End |Else\b|ElseIf\b|Case\b|Next\b|Loop\b|\w+:$)', clean)
         if executable and not continuation:
-            if attrs:
+            if attrs and not diagnostic_helper:
                 # Last member is outermost in VBA's left-to-right notation.
                 label = attrs[-1]
                 output.append('    step = currentIdentity & ": ' + label + '"')
-            # Number source statements (including helpers), never continuation lines.
-            output.append(str(len(output) + 1) + ' ' + raw)
+            # Snapshot the original Erl before any numbered handler statement can
+            # obscure it. Diagnostic code also must not replace the failing step.
+            if re.match(r'(failureLine|fatalLine|lineNumber) = Erl:', clean):
+                output.append(raw)
+            else:
+                output.append(str(len(output) + 1) + ' ' + raw)
         else:
             output.append(raw)
         continuation = clean.rstrip().endswith('_')

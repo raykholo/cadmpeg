@@ -244,7 +244,7 @@ class SolidWorksTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'Modify dialog'):
             Document(app).AddDimension2(0, 0, 0)
 
-    def test_vba_prompt_guard_covers_cancel_success_and_error(self):
+    def test_vba_prompt_guard_covers_defaults_success_and_error(self):
         _, artifacts = runtime(source_spec())
         macro = artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         main = macro.split('Public Sub main()', 1)[1].split('End Sub', 1)[0]
@@ -252,7 +252,9 @@ class SolidWorksTests(unittest.TestCase):
         self.assertLess(main.index('app.SetUserPreferenceToggle swInputDimValOnCreate, False'),
                         main.index('revision = app.RevisionNumber()'))
         self.assertIn('On Error GoTo Fatal', main)
-        self.assertIn('If Len(target) = 0 Then GoTo Cleanup', main)
+        self.assertIn('SpecialFolders("MyDocuments"), "FixtureBuilder")', main)
+        self.assertNotIn('CurDir', main)
+        self.assertNotIn('InputBox(', main)
         self.assertIn('Resume Cleanup', main)
         self.assertIn('GoTo Cleanup', main)
         self.assertNotIn('Exit Sub', main)
@@ -310,7 +312,7 @@ class SolidWorksTests(unittest.TestCase):
         self.assertEqual(rows[0]['error'],'S01a: SaveAs: SolidWorks SaveAs error 32')
         self.assertEqual(app.preferences[78],203)
         with zipfile.ZipFile(next(Path(self.temp.name).glob('*.zip'))) as bundle:
-            self.assertEqual(len(bundle.namelist()),1)
+            self.assertEqual({Path(n).name for n in bundle.namelist()}, {'results.json', 'FixtureBuilder.log'})
         self.assertEqual(list(Path(self.temp.name).rglob('*.sldprt')),[])
 
     def test_privacy_failure_prevents_save(self):

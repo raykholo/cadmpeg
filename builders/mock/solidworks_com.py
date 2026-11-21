@@ -233,12 +233,18 @@ class Feature:
 
     def Select2(self, append, mark):
         self.app.record('Select2', self.kind, append, mark)
+        if not append:
+            self.app.selections = []
+        self.app.selections = getattr(self.app, 'selections', []) + [(self, mark)]
         if hasattr(self, 'plane'):
             self.app.currentdoc.SketchManager.ActiveSketch.__dict__['ModelToSketchTransform'] = self.plane
         return True
 
     def Select4(self, append, data):
         self.app.record('Select4', self.kind, append, getattr(data, 'Mark', 0))
+        if not append:
+            self.app.selections = []
+        self.app.selections = getattr(self.app, 'selections', []) + [(self, getattr(data, 'Mark', 0))]
         return True
 
 
@@ -324,7 +330,9 @@ class SketchManager:
 
     def CreateCenterLine(self, x1, y1, z1, x2, y2, z2):
         self.app.record('CreateCenterLine', x1, y1, z1, x2, y2, z2)
-        return Feature(self.app, 'CenterLine')
+        segment = Feature(self.app, 'CenterLine')
+        segment.ConstructionGeometry = True
+        return segment
 
     def CreatePoint(self, x, y, z):
         self.app.record('CreatePoint', x, y, z)
@@ -360,7 +368,23 @@ class FeatureManager:
     def FeatureCut4(self, *args):
         return self.feature('FeatureCut4', args, 27)
 
-    def FeatureRevolve2(self, *args):
+    def FeatureRevolve2(self, SingleDir, IsSolid, IsThin, IsCut, ReverseDir,
+                        BothDirectionUpToSameEntity, Dir1Type, Dir2Type, Dir1Angle,
+                        Dir2Angle, OffsetReverse1, OffsetReverse2, OffsetDistance1,
+                        OffsetDistance2, ThinType, ThinThickness1, ThinThickness2,
+                        Merge, UseFeatScope, UseAutoSelect):
+        args = (SingleDir, IsSolid, IsThin, IsCut, ReverseDir,
+                BothDirectionUpToSameEntity, Dir1Type, Dir2Type, Dir1Angle,
+                Dir2Angle, OffsetReverse1, OffsetReverse2, OffsetDistance1,
+                OffsetDistance2, ThinType, ThinThickness1, ThinThickness2,
+                Merge, UseFeatScope, UseAutoSelect)
+        selected = getattr(self.app, 'selections', [])
+        if not any(entity.kind == 'Sketch' and mark == 0 for entity, mark in selected):
+            raise AssertionError('FeatureRevolve2 requires a profile sketch at mark 0')
+        if not any((entity.kind == 'RefAxis' or
+                    (entity.kind == 'CenterLine' and entity.ConstructionGeometry)) and mark in (4, 16)
+                   for entity, mark in selected):
+            raise AssertionError('FeatureRevolve2 requires a revolution axis at mark 4 or 16')
         return self.feature('FeatureRevolve2', args, 20)
 
     def FeatureFillet3(self, options, r1, r2, rho, typ, overflow, conic, radii, distances, rhos, setbacks, points, point_distances, point_rhos):
@@ -563,6 +587,7 @@ class Document:
 
     def ClearSelection2(self, all):
         self.app.record('ClearSelection2', all)
+        self.app.selections = []
 
     def AddDimension2(self, x, y, z):
         self.app.record('AddDimension2', x, y, z)
