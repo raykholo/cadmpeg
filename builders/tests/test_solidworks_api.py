@@ -39,6 +39,10 @@ RECEIVERS = {
     'startPoint': ('ISketchPoint',), 'endPoint': ('ISketchPoint',),
     'FoldedFlatPattern': ('IFeature',), 'BreakCornerFeature': ('IFeature',),
     'VariableFilletDocumented': ('IFeature',),
+    # Round 5.
+    'baseData': ('IBaseFlangeFeatureData',), 'cornerData': ('ICornerReliefFeatureData',),
+    'cornerItem': ('ISMCornerReliefData',), 'filletData': ('ISimpleFilletFeatureData2',),
+    'equations': ('IEquationMgr',), 'filletItem': ('IVertex',), 'lastDimension': ('IDimension',), 'widthDimension': ('IDimension',), 'sheet': ('IFeature',), 'dimensionValue': ('IDimension',),
 }
 
 
@@ -195,7 +199,7 @@ class ApiContractTests(unittest.TestCase):
         error = rows[0]['error']
         for value in ('CreateCornerRectangle', 'XZ', 'p1', 'p2', '0.02', '0.03', '0.04'):
             self.assertIn(value, error)
-        self.assertEqual(entries[0]['builder'], '2026.11.22.1')
+        self.assertEqual(entries[0]['builder'], '2026.11.22.2')
         # Restoration also covers exceptions, and preserves a pre-existing True setting.
         self.scope['sw_major'] = 34
         manager = app.currentdoc.SketchManager
@@ -220,7 +224,7 @@ class ApiContractTests(unittest.TestCase):
         by_id = {r['id']: r for r in rows}
         self.assertTrue(all(by_id[i]['status'] == 'ok' for i in ids),
                         [by_id[i] for i in sorted(ids)])
-        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 77)
+        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 88)
         calls = [c for c in app.calls if c[0] == 'MultiSelect2']
         self.assertGreaterEqual(len(calls), len(ids))
         self.assertIn(('MultiSelect2', 1, True, 1), calls)  # appended mate entity
@@ -559,7 +563,7 @@ class SwRevolveResultsTests(unittest.TestCase):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn('axis1.Select2(True, 16)', macro)
         # Only the edge flange edits a sketch (its profile, per the API Help example).
-        flange = macro.split('Private Function EdgeFlange(', 1)[1].split('End Function', 1)[0]
+        flange = macro.split('Private Function FlangeProfile(', 1)[1].split('End Function', 1)[0]
         self.assertIn('doc.EditSketch', flange)
         self.assertNotIn('doc.EditSketch', macro.replace(flange, ''))
 
@@ -775,18 +779,19 @@ class Sw2026Round3Tests(unittest.TestCase):
 
     def test_feature_that_returns_nothing_reports_the_selection(self):
         with patch.object(sw.FeatureManager, 'FeatureFillet3', return_value=None):
-            rows, _, _ = self.build(('P04d',))
-            self.assertIn('fillet_variable API returned no feature (selected=1 mark0=0 mark1=1)', rows['P04d']['error'])
+            rows, _, _ = self.build(('P04d',), fillet_featuredata_nothing=True)
+            self.assertIn('fillet_variable API returned no feature', rows['P04d']['error'])
+            self.assertIn('first call: options=33 arrays=Empty (selected=1 mark0=0 mark1=1)', rows['P04d']['error'])
             # Round 4: the variable fillet retries in the documented shape on every
             # revision, so its failure reports both attempts there too.
-            rows, _, _ = self.build(('P04d',), '33.4.0')
+            rows, _, _ = self.build(('P04d',), '33.4.0', fillet_featuredata_nothing=True)
             self.assertIn('first call: options=33 arrays=Empty', rows['P04d']['error'])
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn('If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()', macro)
 
     def test_vba_local_point_recovery_paths(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.1"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.2"', macro)
         local = macro.split('Private Function LocalPoint(', 1)[1].split('End Function', 1)[0]
         self.assertIn('And (x <> 0# Or y <> 0# Or z <> 0#) Then', local)
         self.assertIn('LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)', local)

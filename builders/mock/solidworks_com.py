@@ -3,6 +3,7 @@
 This checks dispatch signatures, selection marks, units and save ordering. It is
 not a geometric kernel and cannot certify a feature's validity in SolidWorks.
 """
+import math
 import pathlib
 import sys
 import types
@@ -77,8 +78,18 @@ ENUMS = {
     'swThinWallType_e': {'swThinWallOneDirection': 0},
     # Round 4 (sheet metal). Values read from SolidWorks.Interop.swconst 25.5.0 and
     # 32.1.0 assembly metadata (identical); names from the 2024 swconst enum pages.
-    'swFeatureNameID_e': {'swFmSheetMetal': 30, 'swFmBaseFlange': 34, 'swFmEdgeFlange': 37,
-                          'swFmFlatPattern': 38, 'swFmBreakCorner': 70},
+    'swFeatureNameID_e': {'swFmFillet': 1, 'swFmSheetMetal': 30, 'swFmBaseFlange': 34, 'swFmEdgeFlange': 37,
+                          'swFmFlatPattern': 38, 'swFmBreakCorner': 70, 'swFmCornerRelief': 120},
+    # Round 5: read from the swconst 32.1.0 interop (ICornerReliefFeatureData is 2022+).
+    'swCornerReliefType_e': {'swCornerCircularRelief': 0, 'swCornerSquareRelief': 1, 'swCornerBendWaistRelief': 2,
+                             'swCornerTearRelief': 3, 'swCornerConstantWidthRelief': 4, 'swCornerObroundRelief': 5,
+                             'swCornerMixed': 6, 'swCornerFullRoundRelief': 7, 'swCornerSuitCaseRelief': 8,
+                             'swCornerRectangularRelief': 9},
+    'swCornerReliefBendType_e': {'swCornerReliefBendType_TwoBend': 0, 'swCornerReliefBendType_ThreeBend': 1},
+    'swCornerReliefError_e': {'swCornerReliefError_None': 0, 'swCornerReliefError_InvalidFaces': 1,
+                              'swCornerReliefError_InvalidBody': 2, 'swCornerReliefError_InvalidCornerType': 3,
+                              'swCornerReliefError_InvalidReliefType': 4, 'swCornerReliefError_IndexNotAvailable': 5,
+                              'swCornerReliefError_GenericFailure': 6},
     'swBendAllowanceTypes_e': {'swBendAllowanceBendTable': 1, 'swBendAllowanceKFactor': 2,
                                'swBendAllowanceDirect': 3, 'swBendAllowanceDeduction': 4},
     'swSheetMetalReliefTypes_e': {'swSheetMetalReliefRectangular': 1, 'swSheetMetalReliefTear': 2,
@@ -98,6 +109,12 @@ ENUMS = {
     # IComponent2.SetSuppression2's return value; success is swSuppressionChangeOk.
     'swSuppressionError_e': {'swSuppressionBadComponent': 0, 'swSuppressionBadState': 1,
                              'swSuppressionChangeOk': 2, 'swSuppressionChangeFailed': 3},
+    # IAssemblyDoc.AddMate5's Errors; success is swAddMateError_NoError (read from the
+    # SolidWorks 2017 and 2024 swconst interop assemblies; round 4 failed every mate on 1).
+    'swAddMateError_e': {'swAddMateError_ErrorUknown': 0, 'swAddMateError_NoError': 1,
+                         'swAddMateError_IncorrectMateType': 2, 'swAddMateError_IncorrectAlignment': 3,
+                         'swAddMateError_IncorrectSelections': 4, 'swAddMateError_OverDefinedAssembly': 5,
+                         'swAddMateError_IncorrectGearRatios': 6},
 }
 BITMASKS = {'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e',
             'swDeleteSelectionOptions_e'}
@@ -149,7 +166,7 @@ ENUM_ARGUMENTS = {
         6: 'swTangencyType_e', 10: 'swThinWallType_e', 11: 'SweepPathAlign'},
     'SummaryInfo': {0: 'swSummInfoField_e'},
     'Add3': {2: 'swCustomInfoType_e', 4: 'swCustomPropertyAddOption_e'},
-    'InsertSheetMetalBaseFlange2': {6: 'swEndConditions_e', 7: 'swEndConditions_e', 8: 'swEndConditions_e',
+    'InsertSheetMetalBaseFlange2': {6: 'swEndConditions_e', 7: 'swEndConditions_e',
                                     11: 'swSheetMetalReliefTypes_e'},
     'CreateDefinition': {0: 'swFeatureNameID_e'},
     'InsertSheetMetalHem2': {0: 'swHemTypes_e', 1: 'swHemPositionTypes_e', 10: 'swSheetMetalReliefTypes_e',
@@ -160,6 +177,8 @@ ENUM_ARGUMENTS = {
 }
 # Enumerated property puts, validated at the put.
 PROPERTY_ENUMS = {('ICustomBendAllowance', 'Type'): 'swBendAllowanceTypes_e',
+                  ('ISheetMetalFeatureData', 'BendAllowanceType'): 'swBendAllowanceTypes_e',
+                  ('ISMCornerReliefData', 'ReliefType'): 'swCornerReliefType_e',
                   ('IEdgeFlangeFeatureData', 'OffsetDimType'): 'swFlangeDimTypes_e',
                   ('IEdgeFlangeFeatureData', 'PositionType'): 'swFlangePositionTypes_e',
                   ('IEdgeFlangeFeatureData', 'OffsetType'): 'swFlangeOffsetTypes_e',
@@ -178,6 +197,7 @@ def install_pywin32():
     pythoncom.IID_IDispatch = 'IDispatch'
     pythoncom.VT_ARRAY, pythoncom.VT_R8 = 8192, 5
     pythoncom.VT_DISPATCH = 9
+    pythoncom.VT_VARIANT = 12
     client = types.ModuleType('win32com.client')
     client.VARIANT = Variant
     client.Dispatch = lambda obj: obj
@@ -295,6 +315,17 @@ class Feature:
         self.app.record('GetDefinition', self.kind)
         return getattr(self, 'definition', None)
 
+    def ModifyDefinition(self, data, doc, component):
+        self.app.record('ModifyDefinition', self.kind, type(data).__name__)
+        if getattr(self.app, 'modify_definition_fails', False):
+            return False
+        self.definition = data
+        return True
+
+    def GetFirstDisplayDimension(self):
+        self.app.record('GetFirstDisplayDimension', self.kind)
+        return getattr(self, 'first_dimension', None)
+
     def IsSuppressed2(self, option, names):
         self.app.record('IsSuppressed2', option)
         return (getattr(self, 'suppressed', False),)
@@ -324,10 +355,171 @@ class CustomBendAllowance:
 
 class SheetMetalFeatureData:
     def __init__(self, app, thickness, radius, allowance):
-        self.app, self.Thickness, self.BendRadius, self.allowance = app, thickness, radius, allowance
+        self.app, self.Thickness, self.BendRadius = app, thickness, radius
+        # Passing no allowance object gives the document's default (not the recipe's K-factor).
+        self.allowance = allowance if allowance is not None else CustomBendAllowance(app)
+        self.BendAllowanceType, self.KFactor = self.allowance.Type, self.allowance.KFactor
 
     def GetCustomBendAllowance(self):
+        self.allowance.Type, self.allowance.KFactor = self.BendAllowanceType, self.KFactor
         return self.allowance
+
+    def AccessSelections(self, doc, component):
+        self.app.record('AccessSelections', 'SheetMetal')
+        return True
+
+    def ReleaseSelectionAccess(self):
+        self.app.record('ReleaseSelectionAccess', 'SheetMetal')
+
+
+class BaseFlangeFeatureData:
+    def __init__(self, app):
+        self.app = app
+        self.settings = {}
+        self.allowance = None
+
+    def Initialize(self, use_material, override_allowance, allowance, override_relief, relief_type, use_ratio, ratio, width, depth):
+        self.app.record('InitializeBaseFlange', use_material, override_allowance, relief_type, ratio)
+        validate_enum('swSheetMetalReliefTypes_e', relief_type)
+        self.allowance = allowance
+
+
+for _name in ('Thickness', 'ReverseThickness', 'BendRadius', 'UseGaugeTable'):
+    def _bf_property(name=_name):
+        def put(self, value):
+            self.settings[name] = value
+        return property(lambda self: self.settings.get(name), put)
+    setattr(BaseFlangeFeatureData, _name, _bf_property())
+
+
+class SimpleFilletFeatureData2:
+    def __init__(self, app):
+        self.app = app
+        self.settings = {}
+        self.fillet_type = None
+        self.radii = {}
+
+    def Initialize(self, fillet_type):
+        self.app.record('InitializeFillet', fillet_type)
+        validate_enum('swFeatureFilletType_e', fillet_type)
+        self.fillet_type = fillet_type
+        return True
+
+    def _items(self):
+        edges = self.settings.get('Edges')
+        edges = edges.value if isinstance(edges, Variant) else (edges or ())
+        # A variable-radius fillet has one item per end vertex of each edge.
+        return [v for e in edges for v in (e.GetStartVertex(), e.GetEndVertex())]
+
+    @property
+    def FilletItemsCount(self):
+        return len(self._items())
+
+    def GetFilletItemAtIndex(self, index):
+        self.app.record('GetFilletItemAtIndex', index)
+        items = self._items()
+        return items[index] if 0 <= index < len(items) else None
+
+    def SetRadius(self, item, radius):
+        self.app.record('SetRadius', item.kind, radius)
+        self.radii[id(item)] = radius
+
+    def GetRadius(self, item):
+        return self.radii.get(id(item), 0.0)
+
+
+for _name in ('Edges', 'DefaultRadius'):
+    def _sf_property(name=_name):
+        def put(self, value):
+            self.settings[name] = value
+        return property(lambda self: self.settings.get(name), put)
+    setattr(SimpleFilletFeatureData2, _name, _sf_property())
+
+
+class SMCornerReliefData:
+    def __init__(self, app, index, relief_type):
+        self.app, self.CornerIndex = app, index
+        self.settings = dict(ReliefType=relief_type, SlotLength=0.0, SlotWidth=0.0, RatioToThickness=True)
+
+
+for _name in ('ReliefType', 'SlotLength', 'SlotWidth', 'RatioToThickness'):
+    def _sc_property(name=_name):
+        def put(self, value):
+            self.settings[name] = value
+        return property(lambda self: self.settings.get(name), put)
+    setattr(SMCornerReliefData, _name, _sc_property())
+
+
+class CornerReliefFeatureData:
+    def __init__(self, app):
+        self.app = app
+        self.corners = []
+        self.corner_type = None
+
+    def Initialize(self, corner_type):
+        self.app.record('InitializeCornerRelief', corner_type)
+        validate_enum('swCornerReliefBendType_e', corner_type)
+        self.corner_type = corner_type
+        return True
+
+    def CollectAllCorners(self, relief_type, corners):
+        self.app.record('CollectAllCorners', relief_type)
+        validate_enum('swCornerReliefType_e', relief_type)
+        count = getattr(self.app, 'flange_corner_count', 0)
+        if getattr(self.app, 'corner_relief_error', 0):
+            return self.app.corner_relief_error
+        self.corners = [SMCornerReliefData(self.app, i, relief_type) for i in range(count)]
+        corners.value = tuple(self.corners)
+        return 0
+
+    def GetCornerAtIndex(self, index, corner):
+        self.app.record('GetCornerAtIndex', index)
+        if not 0 <= index < len(self.corners):
+            return 5
+        corner.value = self.corners[index]
+        return 0
+
+    @property
+    def CornerCount(self):
+        return len(self.corners)
+
+
+class EquationMgr:
+    def __init__(self, app):
+        self.app, self.equations = app, []
+
+    def Add2(self, index, equation, solve):
+        self.app.record('AddEquation', index, equation, solve)
+        if getattr(self.app, 'equation_rejected', None) and self.app.equation_rejected in equation:
+            return -1
+        self.equations.append(equation)
+        # A small evaluator: '"name" = 20mm' defines a global variable (mm); any other
+        # '"D1@..." = expression' drives that dimension (metres) unless the double
+        # app.equations_not_applied models SolidWorks ignoring the equation.
+        import re
+        match = re.fullmatch(r'\s*"([^"]+)"\s*=\s*(.+)', equation)
+        if not hasattr(self.app, 'global_variables'):
+            self.app.global_variables = {}
+        name, rhs = match.groups()
+        if rhs.endswith('mm') and '@' not in name:
+            self.app.global_variables[name] = float(rhs[:-2])
+        elif not getattr(self.app, 'equations_not_applied', False):
+            expression = re.sub(r'"([^"]+)"', lambda m: repr(self.app.global_variables[m.group(1)]), rhs)
+            self.app.dimensions[name].value_m = eval(expression, {'__builtins__': {}}, {}) * 0.001
+        return len(self.equations) - 1
+
+    def GetCount(self):
+        return len(self.equations)
+
+    def EvaluateAll(self):
+        self.app.record('EvaluateAll')
+        return len(self.equations)
+
+    def Value(self, index):
+        return self.app.equation_value(self.equations[index]) if hasattr(self.app, 'equation_value') else 0.0
+
+    def Equation(self, index):
+        return self.equations[index]
 
 
 class EdgeFlangeFeatureData:
@@ -345,7 +537,7 @@ class EdgeFlangeFeatureData:
         return 0 if len(self.edges) == len(self.sketches) and self.edges else 3
 
 
-for _name in ('BendAngle', 'OffsetType', 'OffsetDistance', 'OffsetDimType', 'PositionType', 'UsePositionOffset',
+for _name in ('GapDistance', 'BendAngle', 'OffsetType', 'OffsetDistance', 'OffsetDimType', 'PositionType', 'UsePositionOffset',
               'UseDefaultBendAllowance', 'UseDefaultBendRadius', 'BendRadius', 'UseDefaultBendRelief',
               'AutoReliefType', 'UseReliefRatio', 'ReliefRatio', 'ReliefWidth', 'ReliefDepth'):
     def _property(name=_name):
@@ -531,7 +723,9 @@ class FeatureManager:
         return types.SimpleNamespace()
 
     def FeatureExtrusion3(self, *args):
-        return self.feature('FeatureExtrusion3', args, 23)
+        feature = self.feature('FeatureExtrusion3', args, 23)
+        feature.first_dimension = DisplayDimension(self.app, 'D1@Boss-Extrude1')
+        return feature
 
     def FeatureCut4(self, *args):
         return self.feature('FeatureCut4', args, 27)
@@ -577,6 +771,11 @@ class FeatureManager:
         return self.feature('InsertMirrorFeature', (body, geometry, merge, knit), 4)
 
     def InsertFeatureChamfer(self, options, typ, distance, angle, distance2, vertex1, vertex2, vertex3):
+        # Distance runs along the first face unless the Flip bit is set (the default
+        # orientation can be inverted with app.chamfer_flip_inverted).
+        flipped = bool(options & 1) != bool(getattr(self.app, 'chamfer_flip_inverted', False))
+        edges = [e for e, _ in getattr(self.app, 'selections', []) if e.kind == 'Edge']
+        self.app.chamfer_model = (distance, angle, flipped, tuple(edges[0].point)) if typ == 1 and edges else None
         return self.feature('InsertFeatureChamfer', (options, typ, distance, angle, distance2, vertex1, vertex2, vertex3), 8)
 
     def InsertProtrusionBlend2(self, *args):
@@ -589,32 +788,60 @@ class FeatureManager:
         self.app.record('CreateCustomBendAllowance')
         return CustomBendAllowance(self.app)
 
-    def InsertSheetMetalBaseFlange2(self, *args):
-        allowance = args[9]
-        feature = self.feature('InsertSheetMetalBaseFlange2', args[:9] + (('KFactor', allowance.Type, allowance.KFactor),) + args[10:], 19)
+    def _build_base_flange(self, thickness, radius, allowance, thicken_dir, record):
         if not any(entity.kind == 'Sketch' and mark == 0 for entity, mark in getattr(self.app, 'selections', [])):
-            raise AssertionError('InsertSheetMetalBaseFlange2 requires the profile sketch at mark 0')
+            raise AssertionError('the base flange requires the profile sketch at mark 0')
+        feature = Feature(self.app, 'SMBaseFlange')
         doc = self.app.currentdoc
-        feature.kind = 'SMBaseFlange'
         sheet = Feature(self.app, 'SheetMetal')
-        sheet.definition = SheetMetalFeatureData(self.app, args[0], args[2], allowance)
+        sheet.definition = SheetMetalFeatureData(self.app, thickness, radius, allowance)
         flat = Feature(self.app, 'FlatPattern')
         flat.suppressed = True
         doc.command = [sheet, feature, flat]
         doc.tree.extend(doc.command)
         # Thickness side double: the first ThickenDir value builds on the wrong side.
-        doc.shift = {2: -args[0]} if getattr(self.app, 'thicken_wrong_first', False) and args[1] is False else {}
+        doc.shift = {2: -thickness} if getattr(self.app, 'thicken_wrong_first', False) and thicken_dir is False else {}
         return feature
+
+    def InsertSheetMetalBaseFlange2(self, *args):
+        allowance = args[9]
+        shown = ('KFactor', allowance.Type, allowance.KFactor) if allowance is not None else None
+        self.feature('InsertSheetMetalBaseFlange2', args[:9] + (shown,) + args[10:], 19)
+        # Round 4 field defect (revision 34.4.0): the call returned Nothing every time.
+        calls = getattr(self.app, 'baseflange_calls', 0)
+        self.app.baseflange_calls = calls + 1
+        if calls < getattr(self.app, 'baseflange_nothing_calls', 0):
+            return None
+        return self._build_base_flange(args[0], args[2], allowance, args[1], True)
 
     def CreateDefinition(self, kind):
         self.app.record('CreateDefinition', kind)
-        return EdgeFlangeFeatureData(self.app) if kind == 37 else None
+        return {37: EdgeFlangeFeatureData, 34: BaseFlangeFeatureData, 1: SimpleFilletFeatureData2,
+                120: CornerReliefFeatureData}.get(kind, lambda app: None)(self.app)
 
     def CreateFeature(self, data):
-        self.app.record('CreateFeature', type(data).__name__, tuple(sorted(data.settings.items())))
+        self.app.record('CreateFeature', type(data).__name__, tuple(sorted(getattr(data, 'settings', {}).items(), key=lambda kv: kv[0])))
+        if isinstance(data, BaseFlangeFeatureData):
+            if getattr(self.app, 'basefeature_nothing', False) or 'Thickness' not in data.settings:
+                return None
+            return self._build_base_flange(data.settings['Thickness'], data.settings.get('BendRadius'), data.allowance,
+                                           data.settings.get('ReverseThickness'), False)
+        if isinstance(data, SimpleFilletFeatureData2):
+            if getattr(self.app, 'fillet_featuredata_nothing', False) or data.fillet_type != 1:
+                return None
+            feature = Feature(self.app, 'VarFillet')
+            self.app.currentdoc.latest = feature
+            return feature
+        if isinstance(data, CornerReliefFeatureData):
+            if getattr(self.app, 'corner_relief_nothing', False) or not data.corners:
+                return None
+            feature = Feature(self.app, 'CornerRelief')
+            self.app.currentdoc.latest = feature
+            return feature
         if not data.edges:
             return None
         feature = Feature(self.app, 'EdgeFlange')
+        self.app.flange_corner_count = max(0, len(data.edges) - 1)
         self.app.currentdoc.latest = feature
         return feature
 
@@ -717,24 +944,30 @@ class Extension:
 
 
 class DimensionValue:
-    def __init__(self, app):
-        self.app = app
+    def __init__(self, app, name='D1@Sketch1'):
+        self.app, self.FullName, self.value_m = app, name, 0.0
+        if not hasattr(app, 'dimensions'):
+            app.dimensions = {}
+        app.dimensions[name] = self
 
     @property
     def SystemValue(self):
-        return 0
+        return self.value_m
 
     @SystemValue.setter
     def SystemValue(self, value):
+        self.value_m = value
         self.app.record('DimensionValue', value)
 
 
 class DisplayDimension:
-    def __init__(self, app):
-        self.app = app
+    def __init__(self, app, name='D1@Sketch1'):
+        self.app, self.name = app, name
 
     def GetDimension2(self, index):
-        return DimensionValue(self.app)
+        if not hasattr(self, 'dimension'):
+            self.dimension = DimensionValue(self.app, self.name)
+        return self.dimension
 
 
 class Component:
@@ -881,7 +1114,14 @@ class Document:
         self.app.record('AddDimension2', x, y, z)
         if self.app.toggles[10]:
             raise RuntimeError('Input dimension value would open Modify dialog')
-        return DisplayDimension(self.app)
+        self.dimension_count = getattr(self, 'dimension_count', 0) + 1
+        return DisplayDimension(self.app, 'D%d@Sketch%d' % (self.dimension_count, getattr(self.app, 'sketch_count', 1)))
+
+    def GetEquationMgr(self):
+        self.app.record('GetEquationMgr')
+        if not hasattr(self, 'equation_manager'):
+            self.equation_manager = EquationMgr(self.app)
+        return self.equation_manager
 
     def GetBodies2(self, typ, visible):
         for body in self.app.bodies:
@@ -966,6 +1206,12 @@ class Face(Feature):
         self.point, self.Normal = point, normal
 
     def GetClosestPointOn(self, x, y, z):
+        model = getattr(self.app, 'chamfer_model', None)
+        if model and tuple(self.Normal) == (0, 0, 1) and all(abs(a - b) < 1e-9 for a, b in zip((x, y, z), model[3])):
+            # After an angle-distance chamfer on the top-face edge: the top face
+            # recedes by the distance (on this face) or by distance*tan(angle).
+            distance, angle, flipped = model[:3]
+            return (x, y - (distance * math.tan(angle) if flipped else distance), z, 0, 0)
         return tuple(self.point) + (0, 0)
 
 
@@ -1018,7 +1264,7 @@ class Application:
         self.save_error = 0
         self.property_error = 0
         self.suppression_status = 2  # swSuppressionChangeOk
-        self.mate_error = 0
+        self.mate_error = 1  # swAddMateError_NoError
         self.opened = {}
         self.preferences = {78: 203, 306: 3}
         self.toggles = {10: False, 77: True, 329: True}
@@ -1072,6 +1318,7 @@ class Application:
     def NewDocument(self, template, size, width, height):
         self.record('NewDocument', template, size, width, height)
         self.currentdoc = Document(self)
+        self.chamfer_model = None
         return self.currentdoc
 
     def OpenDoc6(self, path, typ, options, config, errors, warnings):
@@ -1207,6 +1454,9 @@ for _class, _owners in (
     (Component, ('IComponent2',)), (SelectionManager, ('ISelectionMgr',)),
     (Curve, ('ICurve',)), (EdgeFlangeFeatureData, ('IEdgeFlangeFeatureData',)),
     (SheetMetalFeatureData, ('ISheetMetalFeatureData',)),
+    (BaseFlangeFeatureData, ('IBaseFlangeFeatureData',)),
+    (SimpleFilletFeatureData2, ('ISimpleFilletFeatureData2',)),
+    (CornerReliefFeatureData, ('ICornerReliefFeatureData',)), (EquationMgr, ('IEquationMgr',)),
 ):
     _install_dispatch(_class, _owners)
 
@@ -1264,5 +1514,9 @@ for _class, _owners in (
     (SelectData, ('ISelectData',)), (SketchPoint, ('ISketchPoint',)),
     (CustomBendAllowance, ('ICustomBendAllowance',)), (SheetMetalFeatureData, ('ISheetMetalFeatureData',)),
     (EdgeFlangeFeatureData, ('IEdgeFlangeFeatureData',)),
+    (BaseFlangeFeatureData, ('IBaseFlangeFeatureData',)),
+    (SimpleFilletFeatureData2, ('ISimpleFilletFeatureData2',)),
+    (SMCornerReliefData, ('ISMCornerReliefData',)), (CornerReliefFeatureData, ('ICornerReliefFeatureData',)),
+    (EquationMgr, ('IEquationMgr',)),
 ):
     _install_properties(_class, _owners)

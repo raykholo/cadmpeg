@@ -40,7 +40,7 @@ class NativeRound2Tests(unittest.TestCase):
     def test_scripted_count_and_explicit_vba_python_gaps(self):
         designs = self.scope['DESIGNS']
         self.assertEqual(len(designs), 99)
-        self.assertEqual(sum(d['scripted'] for d in designs), 77)
+        self.assertEqual(sum(d['scripted'] for d in designs), 88)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(designs):
             reason = design['why_not'] if not design['scripted'] else ''
@@ -126,8 +126,8 @@ class NativeRound2Tests(unittest.TestCase):
         call = self.app.calls[-2]
         self.assertEqual(call[:4], ('InsertFeatureChamfer',4,1,.002))
         self.assertAlmostEqual(call[4], math.pi/6)
-        with self.assertRaisesRegex(self.scope['NotScripted'], 'reference-face'):
-            self.apply(kind='chamfer', edge=selector, ref_face={'face':{'contains':[0,0,0],'normal':'+Z'}}, mode='distance_angle', d1=2, angle=30)
+        with self.assertRaisesRegex(self.scope['NotScripted'], 'ref_face is only implemented for the distance_angle mode'):
+            self.scope['preflight'](dict(scripted=True, ops=[dict(kind='chamfer', edge=selector, ref_face={'face':{'contains':[0,0,0],'normal':'+Z'}}, mode='distance', d1=2)]))
 
     def test_pattern_reference_axes_and_selection_marks(self):
         from builders.mock.solidworks_com import Feature

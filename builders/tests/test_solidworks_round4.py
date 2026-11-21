@@ -22,9 +22,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 NEW = ('S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S04a S04b S04f S04g '
        'S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d').split()
 STILL_NOT = {
-    'S02i': 'bend-transition member', 'S03a': 'Corner Relief feature', 'S03b': 'Corner Relief feature',
-    'S03c': 'Corner Relief feature', 'S03d': 'Corner Relief feature', 'S03e': 'Corner Relief feature',
-    'S03f': 'Corner Relief feature', 'S05a': 'Corner Relief feature', 'S04c': 'hem double',
+    'S02i': 'bend-transition member', 'S04c': 'hem double',
     'S04d': 'hem teardrop', 'S04e': 'hem rolled',
 }
 
@@ -74,7 +72,7 @@ class SheetMetalScriptedTests(Round4Base):
                 self.assertIn(reason, by_id[design_id]['why_not'])
                 with self.assertRaises(self.scope['NotScripted']):
                     self.scope['preflight'](by_id[design_id])
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 77)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 88)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(self.designs):
             if design['id'] in STILL_NOT:
@@ -102,9 +100,10 @@ class SheetMetalScriptedTests(Round4Base):
             self.assertEqual(len(call), 20)
             self.assertEqual(call[1:4], (thickness, False, .001))
             self.assertEqual(call[10], ('KFactor', 2, .44))
-            self.assertEqual(call[11:13], (False, 1))
+            # Round 5: the corrected first call (see test_solidworks_round5).
+            self.assertEqual(call[11:13], (True, 1))
             self.assertAlmostEqual(call[13], thickness / 2)
-            self.assertEqual(call[15:20], (.5, True, True, True, True))
+            self.assertEqual(call[15:20], (.5, True, True, False, False))
         check = next(e for e in entries if e['recipe'] == 'S01b' and e['step'] == 'expect check')
         self.assertIn('thickness=2.5', check['Err.Description'])
         self.assertIn('k_factor=0.44', check['Err.Description'])
@@ -264,8 +263,9 @@ class ExpectCheckFailureTests(Round4Base):
     def test_previously_scripted_recipes_still_build(self):
         rows, app, entries = self.build([d['id'] for d in self.designs])
         ok = {i for i, r in rows.items() if r['status'] == 'ok'}
-        self.assertEqual(len(ok), 77)
-        self.assertEqual(len(ok - set(NEW)), 52)
+        # Revision 26.5 (this default): the seven Corner Relief recipes are gated to 2022+.
+        self.assertEqual(len(ok), 81)
+        self.assertEqual(len(ok - set(NEW)), 56)
         self.assertFalse([r for r in rows.values() if r['status'] == 'failed'])
 
 
@@ -333,9 +333,10 @@ class Round3FieldFixTests(Round4Base):
 
     def test_variable_fillet_reports_both_attempts_when_both_fail(self):
         with patch.object(sw.FeatureManager, 'FeatureFillet3', lambda self, *args: None):
-            rows, app, entries = self.build(('P04d',), '34.4.0')
+            rows, app, entries = self.build(('P04d',), '34.4.0', fillet_featuredata_nothing=True)
         self.assertEqual(rows['P04d']['status'], 'failed')
         self.assertIn('fillet_variable API returned no feature', rows['P04d']['error'])
+        self.assertIn('featuredata: Type=VariableRadius', rows['P04d']['error'])
         self.assertIn('first call: options=33 arrays=Empty (selected=1 mark0=0 mark1=1)', rows['P04d']['error'])
 
     def test_suppression_success_is_swSuppressionChangeOk(self):

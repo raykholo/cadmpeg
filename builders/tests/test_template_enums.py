@@ -51,7 +51,17 @@ class TemplateTests(unittest.TestCase):
                   'swHemTypeOpen': ('swHemTypes_e', 'swHemTypeOpen'), 'swHemTypeClosed': ('swHemTypes_e', 'swHemTypeClosed'),
                   'swHemPositionTypeInside': ('swHemPositionTypes_e', 'swHemPositionTypeInside'),
                   'swBreakCornerTypeFillet': ('swBreakCornerTypes_e', 'swBreakCornerTypeFillet'),
-                  'swSuppressionChangeOk': ('swSuppressionError_e', 'swSuppressionChangeOk'), 'swThisConfiguration': ('swInConfigurationOpts_e', 'swThisConfiguration')}
+                  'swSuppressionChangeOk': ('swSuppressionError_e', 'swSuppressionChangeOk'), 'swThisConfiguration': ('swInConfigurationOpts_e', 'swThisConfiguration'), 'swAddMateError_NoError': ('swAddMateError_e', 'swAddMateError_NoError'),
+                  # Round 5
+                  'swFmFillet': ('swFeatureNameID_e', 'swFmFillet'), 'swFmBaseFlange': ('swFeatureNameID_e', 'swFmBaseFlange'),
+                  'swFmCornerRelief': ('swFeatureNameID_e', 'swFmCornerRelief'),
+                  'swFeatureFilletType_VariableRadius': ('swFeatureFilletType_e', 'swFeatureFilletType_VariableRadius'),
+                  'swCornerReliefBendType_TwoBend': ('swCornerReliefBendType_e', 'swCornerReliefBendType_TwoBend'),
+                  'swCornerCircularRelief': ('swCornerReliefType_e', 'swCornerCircularRelief'),
+                  'swCornerSquareRelief': ('swCornerReliefType_e', 'swCornerSquareRelief'),
+                  'swCornerTearRelief': ('swCornerReliefType_e', 'swCornerTearRelief'),
+                  'swEndCondBlind': ('swEndConditions_e', 'swEndCondBlind'),
+                  'swChamferAngleDistance': ('swChamferType_e', 'swChamferAngleDistance')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)

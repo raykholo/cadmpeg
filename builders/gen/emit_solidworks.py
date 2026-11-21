@@ -31,7 +31,15 @@ SW_CONSTANTS = {
     'swFlangeDimTypeOuterVirtualSharp': 1, 'swFlangeDimTypeInnerVirtualSharp': 2,
     'swFlangeOffsetBlind': 1, 'swHemTypeOpen': 0, 'swHemTypeClosed': 1,
     'swHemPositionTypeInside': 1, 'swBreakCornerTypeFillet': 1,
-    'swSuppressionChangeOk': 2, 'swThisConfiguration': 1,
+    'swSuppressionChangeOk': 2, 'swThisConfiguration': 1, 'swAddMateError_NoError': 1,
+    # Round 5. Values read from the SolidWorks.Interop.swconst 32.1.0 enum metadata.
+    # swFeatureNameID_e: swFmFillet 1, swFmBaseFlange 34, swFmCornerRelief 120 (2022+);
+    # swFeatureFilletType_e VariableRadius 1; swCornerReliefBendType_e TwoBend 0;
+    # swCornerReliefType_e Circular 0, Square 1, Tear 3; swEndConditions_e Blind 0.
+    'swFmFillet': 1, 'swFmBaseFlange': 34, 'swFmCornerRelief': 120,
+    'swFeatureFilletType_VariableRadius': 1, 'swCornerReliefBendType_TwoBend': 0,
+    'swCornerCircularRelief': 0, 'swCornerSquareRelief': 1, 'swCornerTearRelief': 3,
+    'swEndCondBlind': 0, 'swChamferAngleDistance': 1,
 }
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal"})
@@ -131,7 +139,7 @@ TOL = 1e-7  # contract's 1e-4 mm, in SolidWorks' metres
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
-BUILDER_VERSION = '2026.11.22.1'
+BUILDER_VERSION = '2026.11.22.2'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -606,7 +614,12 @@ def preflight(design):
             elif not ('component' in op and any(k in op for k in ('grounded','visible','suppressed'))):
                 raise NotScripted('assembly: unsupported component state action')
         if kind == 'app_specific':
-            if op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance'):
+            if op.get('app') == 'solidworks' and op.get('op') == 'parameter':
+                params = op.get('params', {})
+                if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))) \
+                        or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
+                    raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
+            elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] == 'appearance':
                 if op['params'].get('color') not in ('red', 'green', 'blue'):
@@ -638,8 +651,22 @@ def preflight(design):
             directions = [op[k] for k in ('dir1', 'dir2') if k in op] if kind == 'pattern_rect' else [op]
             if not directions or any(d.get('axis') not in ('X', 'Y', 'Z', '-X', '-Y', '-Z') for d in directions):
                 raise NotScripted(kind + ': only world-axis directions are implemented')
-        if any(key.endswith('_expression') for key in op):
-            raise NotScripted('driving parameter expressions are not implemented')
+        driven = [key for key in op if key.endswith('_expression')]
+        if driven:
+            # Round 5: IEquationMgr. A rectangle sketch's width dimension and an extrude's depth.
+            allowed = {'sketch': 'width_expression', 'extrude': 'distance_expression'}
+            names = {o['params']['name'] for o in design['ops'][:position]
+                     if o['kind'] == 'app_specific' and o.get('op') == 'parameter'}
+            for key in driven:
+                if allowed.get(kind) != key:
+                    raise NotScripted(kind + ' ' + key + ': only width_expression on a rectangle sketch and '
+                                      'distance_expression on an extrude are implemented (IEquationMgr)')
+                expression_value(op[key], {n: 1.0 for n in names}, NotScripted)
+            if kind == 'sketch' and (not op.get('dims', True) or not any(
+                    e.get('type', e.get('kind', next(iter(e), ''))) in ('rect_center', 'rect_2pt') for e in op.get('entities', []))):
+                raise NotScripted('sketch width_expression: needs a dimensioned rectangle (its width dimension is driven)')
+            if kind == 'extrude' and op.get('extent', 'distance') != 'distance':
+                raise NotScripted('extrude distance_expression: needs a blind distance')
         if kind in ('extrude', 'revolve') and operation(op) == 'intersect':
             raise NotScripted('intersection feature operation is not implemented')
         if kind == 'extrude' and op.get('direction') == 'two_sides':
@@ -657,7 +684,17 @@ def preflight(design):
         if kind == 'extrude' and op.get('extent', 'distance') not in ('distance', 'through_all'):
             raise NotScripted('extrude to_face requires an end-condition reference adapter')
         if kind == 'chamfer' and op.get('ref_face'):
-            raise NotScripted('chamfer reference-face orientation is not implemented')
+            # Round 5: the face the first distance runs along, for angle-distance chamfers on an
+            # axis-aligned edge of an axis-aligned planar face that contains it.
+            ref = op['ref_face'].get('face', {})
+            if op.get('mode') != 'distance_angle':
+                raise NotScripted('chamfer ref_face is only implemented for the distance_angle mode, not ' + str(op.get('mode')))
+            if 'contains' not in ref or 'normal' not in ref or 'through' not in op['edge'].get('edge', {}):
+                raise NotScripted('chamfer ref_face: needs a face {contains, normal} and an edge {through, dir}')
+            face_normal, edge_direction = axis(ref['normal']), axis(op['edge']['edge']['dir'])
+            offset = [a - b for a, b in zip(op['edge']['edge']['through'], ref['contains'])]
+            if abs(sum(n*o for n, o in zip(face_normal, offset))) > 1e-9 or sum(n*d for n, d in zip(face_normal, edge_direction)) != 0:
+                raise NotScripted('chamfer ref_face: the reference face does not contain the chamfer edge')
         if kind == 'revolve' and op.get('axis', 'Z') not in ('X', 'Y', 'Z'):
             raise NotScripted('revolve reference axis must be a world axis')
         if kind in ('extrude', 'revolve', 'sweep', 'loft'):
@@ -669,6 +706,7 @@ def preflight(design):
 SHEET_FLANGE_KEYS = {'edges', 'height', 'angle', 'direction', 'height_datum', 'bend_position', 'bend_radius',
                      'corner_relief', 'corner_relief_size', 'corner_gap', 'width_type', 'offset', 'width', 'from_corner',
                      'offset1', 'offset2', 'bend_relief', 'bend_relief_width', 'bend_relief_depth'}
+CORNER_RELIEF = {'round': swCornerCircularRelief, 'square': swCornerSquareRelief, 'tear': swCornerTearRelief}
 SHEET_BASE_KEYS = {'thickness', 'bend_radius', 'k_factor', 'corner_relief', 'corner_relief_size', 'corner_gap',
                    'bend_relief', 'direction', 'profile'}
 PLANE_NORMAL = {'XY': 2, 'XZ': 1, 'YZ': 0}
@@ -679,6 +717,16 @@ def signed_axis(value):
     if not isinstance(value, str) or value.lstrip('+-') not in ('X', 'Y', 'Z'):
         raise NotScripted('sheetmetal: direction must be a world axis, got ' + repr(value))
     return 'XYZ'.index(value[-1]), (-1 if value.startswith('-') else 1)
+
+
+def version_gate(design):
+    """(minimum revision major, reason) when a design needs a newer SolidWorks than the
+    2018 baseline, else None. The multi-edge corner relief feature data is 2022+ (major 30)."""
+    for op in design['ops']:
+        if op['kind'] == 'sheetmetal' and op.get('action') == 'flange' and len(op.get('app', {}).get('edges', ())) > 1:
+            return 30, ('sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) '
+                        'needs SolidWorks 2022 (revision 30) or newer; this is revision ')
+    return None
 
 
 def base_flange_plane(previous):
@@ -713,9 +761,15 @@ def sheetmetal_preflight(op, previous):
         if extra:
             raise NotScripted('sheetmetal flange option mapping is not implemented: ' + ', '.join(sorted(extra)))
         if len(p['edges']) != 1:
-            raise NotScripted('sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear '
-                              'shape and its size) need the Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) '
-                              'with face-triple corner selection; not implemented')
+            # Round 5: several edges with a two-bend Corner Relief feature (ICornerReliefFeatureData,
+            # SolidWorks 2022+, gated on the revision at run time by version_gate).
+            if p.get('width_type', 'full') != 'full':
+                raise NotScripted('sheetmetal flange on several edges: part-width flanges with corner relief are not implemented')
+            if p.get('corner_relief') not in CORNER_RELIEF:
+                raise NotScripted('sheetmetal flange on several edges: corner relief shape ' + str(p.get('corner_relief')) + ' is not implemented')
+            for key in ('corner_relief_size', 'corner_gap'):
+                if not isinstance(p.get(key), (int, float)) or p[key] < 0:
+                    raise NotScripted('sheetmetal flange on several edges: ' + key + ' must be a number, got ' + repr(p.get(key)))
         if p.get('height_datum', 'default') not in ('default', 'alternative_default_record_option'):
             raise NotScripted('sheetmetal flange height datum ' + str(p.get('height_datum')))
         if p.get('bend_position', 'default') not in ('default', 'alternative_default_record_option'):
@@ -878,6 +932,24 @@ def chamfer_arguments(op, major=26):
     return (options, 1, op['d1']*MM, math.radians(op.get('angle', 45)), 0, 0, 0, 0)
 
 
+def expression_value(expression, parameters, error=RuntimeError):
+    """Evaluate a driving expression (+ - * / parentheses, numbers, parameter names) in mm."""
+    if not re.fullmatch(r'[A-Za-z0-9_+\-*/(). ]+', expression):
+        raise error('driving expression ' + repr(expression) + ' uses characters other than names, numbers and + - * / ( )')
+    unknown = [n for n in re.findall(r'[A-Za-z_][A-Za-z0-9_]*', expression) if n not in parameters]
+    if unknown:
+        raise error('driving expression ' + repr(expression) + ' uses undefined parameter ' + unknown[0])
+    try:
+        value = eval(re.sub(r'[A-Za-z_][A-Za-z0-9_]*', lambda m: repr(float(parameters[m.group(0)])), expression), {'__builtins__': {}}, {})
+    except Exception as exc:
+        raise error('driving expression ' + repr(expression) + ' cannot be evaluated: ' + type(exc).__name__)
+    return float(value)
+
+
+def equation_text(target, expression):
+    return '"%s" = %s' % (target, re.sub(r'[A-Za-z_][A-Za-z0-9_]*', lambda m: '"%s"' % m.group(0), expression))
+
+
 def double_array(values):
     import pythoncom
     from win32com.client import VARIANT
@@ -915,6 +987,9 @@ class Builder:
         self.profile_plane = None
         self.sheet = None
         self.flange_axis = None
+        self.parameters = {}
+        self.driven = []
+        self.width_dimension = None
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -923,7 +998,29 @@ class Builder:
         self.doc.ClearSelection2(True)
         check(segment.Select4(False, None), 'dimension segment selection failed')
         dim = check(self.doc.AddDimension2(*position), 'dimension creation failed')
-        check(dim.GetDimension2(0), 'dimension value unavailable').SystemValue = value
+        dimension = check(dim.GetDimension2(0), 'dimension value unavailable')
+        dimension.SystemValue = value
+        return dimension
+
+    def add_equation(self, text):
+        manager = check(self.doc.GetEquationMgr(), 'GetEquationMgr returned nothing')
+        index = manager.Add2(manager.GetCount(), text, True)
+        if index < 0:
+            raise RuntimeError('IEquationMgr.Add2 rejected the equation ' + text)
+        return index
+
+    def drive(self, dimension, expression, label):
+        """Link a dimension to a global-variable expression and remember what it must evaluate to."""
+        text = equation_text(check(dimension.FullName, 'dimension name unavailable'), expression)
+        self.add_equation(text)
+        self.driven.append((dimension, expression_value(expression, self.parameters)*MM, label + ': ' + text))
+
+    def verify_equations(self):
+        """After the rebuild every driven dimension must hold the expression's value."""
+        for dimension, expected, label in self.driven:
+            measured = float(dimension.SystemValue)
+            if abs(measured - expected) > 1e-9:
+                raise RuntimeError('equation did not drive its dimension: %s; dimension is %.9g m, expected %.9g m' % (label, measured, expected))
 
     def point(self, point):
         if self.three_d:
@@ -1052,8 +1149,10 @@ class Builder:
                     p, q = self.point(ent['p1']), self.point(ent['p2'])
                 segments = check(create_entity(sm, 'CreateCornerRectangle', *p, *q), 'rectangle creation failed')
                 if op.get('dims', True):
-                    self.dimension(segments[0], abs(q[0]-p[0]), (q[0], p[1]-0.005, 0))
+                    width = self.dimension(segments[0], abs(q[0]-p[0]), (q[0], p[1]-0.005, 0))
                     self.dimension(segments[1], abs(q[1]-p[1]), (q[0]+0.005, q[1], 0))
+                    if self.width_dimension is None:
+                        self.width_dimension = width
             elif kind == 'circle':
                 c = self.point(ent['c']); r = ent['r']*MM
                 segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
@@ -1079,6 +1178,9 @@ class Builder:
             sm.Insert3DSketch(True)
         else:
             sm.InsertSketch(True)
+        if op.get('width_expression'):
+            self.drive(check(self.width_dimension, 'sketch has no width dimension to drive'), op['width_expression'], 'sketch width')
+        self.width_dimension = None
         return check(newest_feature(doc), 'closed sketch feature missing')
 
     def variable_fillet_documented(self, edge, radii, op):
@@ -1099,6 +1201,160 @@ class Builder:
             mitigations['fillet3-variable-doc-example']['fallback_ok'] += 1
         return feature
 
+    def chamfer_reference_face(self, op):
+        """Angle-distance chamfer whose first distance must run along ref_face (flip=True: along the
+        other face). Which face the distance lands on is not stated in the InsertFeatureChamfer
+        Help, so it is measured: the reference face's closest point to the old edge is d1 away when
+        the distance runs along it and d1*tan(angle) away otherwise. A wrong side is deleted and
+        rebuilt with the Flip option toggled once; anything else fails."""
+        global call_inputs
+        doc, fm = self.doc, self.doc.FeatureManager
+        d1, angle = op['d1']*MM, math.radians(op.get('angle', 45))
+        want_flipped = bool(op.get('flip'))
+        along, across = d1, d1*math.tan(angle)
+        wanted = across if want_flipped else along
+        point = xyz(op['edge']['edge']['through'])
+        flip_bit = want_flipped
+        for attempt in range(2):
+            doc.ClearSelection2(True)
+            select(doc, resolve(doc, op['edge']))
+            args = chamfer_arguments(dict(op, flip=flip_bit), sw_major)
+            call_inputs = 'InsertFeatureChamfer%s ref_face=%s flip option=%s' % (args, op['ref_face']['face'], flip_bit)
+            feature = check(fm.InsertFeatureChamfer(*args), 'InsertFeatureChamfer returned no feature: ' + call_inputs + selection_summary(doc))
+            ref = resolve(doc, op['ref_face'])
+            measured = math.dist(tuple(float(v) for v in ref.GetClosestPointOn(*point)[:3]), point)
+            if abs(measured - wanted) <= 1e-6 or abs(along - across) <= 1e-9:
+                break
+            other = along if want_flipped else across
+            if attempt or abs(measured - other) > 1e-6:
+                raise RuntimeError('chamfer: the reference face is %.6g m from the chamfered edge, expected %.6g m (distance on %s face) '
+                                   'or %.6g m (distance on the other face) (%s)' % (measured, wanted, 'the other' if want_flipped else 'the reference', other, call_inputs))
+            record_mitigation('chamfer-ref-face-flip-retry', primary_failed=True, always=True)
+            doc.ClearSelection2(True)
+            check(feature.Select2(False, 0), 'wrong-side chamfer selection failed')
+            check(doc.Extension.DeleteSelection2(0), 'DeleteSelection2 could not remove the chamfer built on the wrong face')
+            flip_bit = not flip_bit
+        if attempt:
+            mitigations['chamfer-ref-face-flip-retry']['fallback_ok'] += 1
+        return feature
+
+    def variable_fillet_featuredata(self, edge, radii, op):
+        """Round 5: both FeatureFillet3 shapes returned nothing on revision 34.4.0
+        (P04d/e). The feature-data route: CreateDefinition(swFmFillet) gives an
+        ISimpleFilletFeatureData2; Initialize(swFeatureFilletType_VariableRadius),
+        the edge, then one SetRadius per end-vertex fillet item. The mapping from
+        item to vertex is checked, never assumed: an item that is not a vertex at
+        an edge end fails with its count/type in the message."""
+        global call_inputs
+        import pythoncom
+        from win32com.client import VARIANT
+        doc, fm = self.doc, self.doc.FeatureManager
+        record_mitigation('fillet-variable-featuredata', primary_failed=True, always=True)
+        values = tuple(float(v) for v in radii.value)
+        call_inputs += '; doc-example retry (options 195, arrays 0) also returned no feature; featuredata: Type=VariableRadius edge radii(m) start,end=%s' % (values,)
+        if op.get('transition') == 'straight':
+            raise RuntimeError('variable fillet feature data has no transition-type member (ISimpleFilletFeatureData2); '
+                               'the straight transition cannot be set on this route (' + call_inputs + ')')
+        doc.ClearSelection2(True)
+        data = check(fm.CreateDefinition(swFmFillet), 'CreateDefinition(swFmFillet) returned nothing: ' + call_inputs)
+        check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: ' + call_inputs)
+        data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
+        count = data.FilletItemsCount
+        if count != 2:
+            raise RuntimeError('variable fillet feature data reports %s fillet items for one edge; two end-vertex items expected (%s)' % (count, call_inputs))
+        ends = [(edge.GetStartVertex(), values[0]), (edge.GetEndVertex(), values[1])]
+        assigned = set()
+        for index in range(count):
+            item = check(data.GetFilletItemAtIndex(index), 'GetFilletItemAtIndex(%d) returned nothing' % index)
+            try:
+                point = tuple(float(v) for v in item.GetPoint()[:3])
+            except Exception as exc:
+                raise RuntimeError('fillet item %d is not a vertex (GetPoint failed: %s); cannot assign its radius (%s)' % (index, type(exc).__name__, call_inputs))
+            match = [i for i, (vertex, _) in enumerate(ends) if math.dist(point, tuple(float(v) for v in vertex.GetPoint()[:3])) <= TOL]
+            if len(match) != 1 or match[0] in assigned:
+                raise RuntimeError('fillet item %d at %s matches no unassigned edge end (%s)' % (index, point, call_inputs))
+            assigned.add(match[0])
+            data.SetRadius(item, ends[match[0]][1])
+        feature = fm.CreateFeature(data)
+        if feature is not None:
+            mitigations['fillet-variable-featuredata']['fallback_ok'] += 1
+        else:
+            call_inputs += '; CreateFeature(ISimpleFilletFeatureData2) returned no feature'
+        return feature
+
+    def base_flange_feature(self, profile, t, r, k, reverse):
+        """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
+        recipe on revision 34.4.0 (round 4). Three attempts, each failure kept:
+        the corrected call, the API Help example's argument shape, and the
+        IBaseFlangeFeatureData route (CreateDefinition(swFmBaseFlange))."""
+        global call_inputs
+        doc, fm = self.doc, self.doc.FeatureManager
+        failures = []
+        base = 'Thickness(m)=%g ThickenDir=%s Radius(m)=%g KFactor=%g' % (t, reverse, r, k)
+
+        def prepare(with_allowance=True):
+            allowance = None
+            if with_allowance:
+                allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
+                allowance.Type = swBendAllowanceKFactor
+                allowance.KFactor = k
+            doc.ClearSelection2(True)
+            check(profile.Select2(False, 0), 'base flange profile selection failed')
+            return allowance
+
+        # Attempt 1. Round 5 corrections to the 19 arguments: ExtrudeDist2 0 and
+        # DirToUse 1 (one direction), the sheet-metal default relief, and
+        # Merge True / UseFeatScope False / UseAutoSelect False, because the base
+        # flange is the first body and there is nothing to scope or auto-select.
+        allowance = prepare()
+        call_inputs = base + ' first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False'
+        feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance,
+            True, swSheetMetalReliefRectangular, t*0.5, t*0.5, 0.5, True, True, False, False)
+        if feature is not None:
+            return feature
+        failures.append('InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc))
+        # Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
+        # (default bend allowance, default relief, ratio 0.5, DirToUse 0). The
+        # help pages were not retrievable while this was written (script-rendered);
+        # the shape is reconstructed from the example, so it is low confidence.
+        record_mitigation('baseflange-doc-example', primary_failed=True, always=True)
+        prepare(False)
+        call_inputs = base + ' doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True'
+        feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 0, None,
+            True, swSheetMetalReliefRectangular, 0.0, 0.0, 0.5, False, True, False, False)
+        if feature is not None:
+            mitigations['baseflange-doc-example']['fallback_ok'] += 1
+            # No allowance object was passed: set the K-factor on the Sheet-Metal feature.
+            sheet = check(find_feature(doc, 'SheetMetal'), 'no Sheet-Metal feature after the doc-example base flange')
+            data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
+            check(data.AccessSelections(doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+            try:
+                data.BendAllowanceType = swBendAllowanceKFactor
+                data.KFactor = k
+                modified = sheet.ModifyDefinition(data, doc, None)
+            finally:
+                data.ReleaseSelectionAccess()
+            check(modified, 'ModifyDefinition could not set the K-factor on the doc-example base flange: ' + call_inputs)
+            return feature
+        failures.append('InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc))
+        # Attempt 3: the feature-data route that InsertSheetMetalBaseFlange2 is
+        # documented as superseded by.
+        record_mitigation('baseflange-featuredata', primary_failed=True, always=True)
+        allowance = prepare()
+        call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
+        data = check(fm.CreateDefinition(swFmBaseFlange), 'CreateDefinition(swFmBaseFlange) returned nothing; ' + '; '.join(failures))
+        data.Initialize(False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0.0, 0.0)
+        data.Thickness = t
+        data.ReverseThickness = reverse
+        data.BendRadius = r
+        data.UseGaugeTable = False
+        feature = fm.CreateFeature(data)
+        if feature is not None:
+            mitigations['baseflange-featuredata']['fallback_ok'] += 1
+            return feature
+        failures.append('CreateFeature(IBaseFlangeFeatureData) returned no feature: ' + call_inputs + selection_summary(doc))
+        raise RuntimeError('base flange failed three ways: ' + '; '.join(failures))
+
     def base_flange(self, p):
         global call_inputs
         doc, fm = self.doc, self.doc.FeatureManager
@@ -1108,15 +1364,7 @@ class Builder:
         profile = self.reference('last')
         reverse = False
         for attempt in range(2):
-            allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
-            allowance.Type = swBendAllowanceKFactor
-            allowance.KFactor = k
-            doc.ClearSelection2(True)
-            check(profile.Select2(False, 0), 'base flange profile selection failed')
-            call_inputs = 'Thickness(m)=%g ThickenDir=%s Radius(m)=%g KFactor=%g relief=Rectangular ratio 0.5' % (t, reverse, r, k)
-            feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.01, False, 0, 0, 0, allowance, False,
-                swSheetMetalReliefRectangular, t*0.5, t*0.5, 0.5, True, True, True, True)
-            check(feature, 'InsertSheetMetalBaseFlange2 returned no feature: ' + call_inputs)
+            feature = self.base_flange_feature(profile, t, r, k, reverse)
             near, far = measured_extreme(doc, axis_index, -sign), measured_extreme(doc, axis_index, sign)
             if abs(near - offset) <= 1e-3 and abs(far - (offset + sign*p['thickness'])) <= 1e-3:
                 break
@@ -1138,17 +1386,10 @@ class Builder:
                      'SolidWorks; they belong to Corner Relief features and a flat base flange has no corners')
         return feature
 
-    def edge_flange(self, p):
+    def flange_profile(self, p, edge, a, b, span, angle, height, axis_index, sign):
+        """One edge's profile sketch (the API Help edge-flange example); returns the sketch."""
         global call_inputs
-        import pythoncom
-        from win32com.client import VARIANT
-        doc, fm, sm = self.doc, self.doc.FeatureManager, self.doc.SketchManager
-        edge = resolve(doc, p['edges'][0])
-        a, b = (tuple(float(v)*1000 for v in vertex.GetPoint()[:3]) for vertex in (edge.GetStartVertex(), edge.GetEndVertex()))
-        span = flange_span(p, a, b)
-        settings = flange_settings(p, self.sheet)
-        axis_index, sign = signed_axis(p.get('direction', '+Z'))
-        angle, height = math.radians(p['angle']), p['height']*MM
+        doc, sm = self.doc, self.doc.SketchManager
         call_inputs = 'DAngle(rad)=%g FlipDir=False edge(mm)=%s..%s' % (angle, a, b)
         sketch_feature = check(doc.InsertSketchForEdgeFlange(edge, angle, False), 'InsertSketchForEdgeFlange returned no sketch: ' + call_inputs)
         doc.ClearSelection2(True)
@@ -1176,9 +1417,30 @@ class Builder:
             check(create_entity(sm, 'CreateLine', q0[0], q0[1], 0.0, q1[0], q1[1], 0.0), 'edge flange profile line failed')
         doc.ClearSelection2(True)
         sm.InsertSketch(True)
+        return profile
+
+    def edge_flange(self, p):
+        global call_inputs
+        import pythoncom
+        from win32com.client import VARIANT
+        doc, fm = self.doc, self.doc.FeatureManager
+        many = len(p['edges']) > 1
+        if many and sw_major < 30:
+            raise NotScripted('sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) '
+                              'needs SolidWorks 2022 (revision 30) or newer; this is revision ' + str(sw_major))
+        edges = [resolve(doc, query) for query in p['edges']]
+        settings = flange_settings(p, self.sheet)
+        axis_index, sign = signed_axis(p.get('direction', '+Z'))
+        angle, height = math.radians(p['angle']), p['height']*MM
+        profiles, ends = [], []
+        for edge in edges:
+            a, b = (tuple(float(v)*1000 for v in vertex.GetPoint()[:3]) for vertex in (edge.GetStartVertex(), edge.GetEndVertex()))
+            span = flange_span(p, a, b)
+            ends.append(span)
+            profiles.append(self.flange_profile(p, edge, a, b, span, angle, height, axis_index, sign))
         data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
         dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
-        errors = data.AddEdges(VARIANT(dispatch, (edge,)), VARIANT(dispatch, (profile,)))
+        errors = data.AddEdges(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)))
         if errors != 0:
             raise RuntimeError('IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e %s' % errors)
         data.BendAngle = angle
@@ -1201,8 +1463,12 @@ class Builder:
             else:
                 data.ReliefWidth = width*MM
                 data.ReliefDepth = depth*MM
-        call_inputs = ('OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s relief=%s span=%s'
-                       % (height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'], span or 'full'))
+        if many:
+            # IEdgeFlangeFeatureData.GapDistance: the gap between adjacent flanges at their corner.
+            data.GapDistance = p['corner_gap']*MM
+        call_inputs = ('OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s relief=%s span=%s edges=%d%s'
+                       % (height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'],
+                          ends[0] or 'full', len(edges), (' GapDistance(m)=%g' % (p['corner_gap']*MM)) if many else ''))
         feature = check(fm.CreateFeature(data), 'CreateFeature(edge flange) returned no feature: ' + call_inputs)
         if feature.GetTypeName2() != 'EdgeFlange':
             raise RuntimeError('CreateFeature(edge flange) returned a %s feature' % feature.GetTypeName2())
@@ -1211,6 +1477,54 @@ class Builder:
                      % ('inner virtual sharp' if settings['dim'] == 2 else 'outer virtual sharp',
                         'material outside' if settings['position'] == 2 else 'material inside'))
         self.flange_axis = (axis_index, sign)
+        if many:
+            self.corner_relief(p, feature)
+        return feature
+
+    def corner_relief(self, p, flange):
+        """Two-bend Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) on
+        the corners the multi-edge flange created. The relief type is mapped exactly;
+        the size goes to ISMCornerReliefData.SlotLength/SlotWidth (see the audit: what
+        SolidWorks does with those two members for each relief type is not documented),
+        and is read back from the feature data so a size that did not stick fails."""
+        global call_inputs
+        import pythoncom
+        from win32com.client import VARIANT
+        doc, fm = self.doc, self.doc.FeatureManager
+        relief_type = CORNER_RELIEF[p['corner_relief']]
+        size = p['corner_relief_size']*MM
+        call_inputs = 'Initialize(TwoBend) CollectAllCorners(ReliefType=%d) size(m)=%g relief=%s' % (relief_type, size, p['corner_relief'])
+        doc.ClearSelection2(True)
+        data = check(fm.CreateDefinition(swFmCornerRelief), 'CreateDefinition(swFmCornerRelief) returned nothing')
+        check(data.Initialize(swCornerReliefBendType_TwoBend), 'ICornerReliefFeatureData.Initialize(TwoBend) returned False: ' + call_inputs)
+        corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+        error = data.CollectAllCorners(relief_type, corners)
+        if error != 0:
+            raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e %s: %s' % (error, call_inputs))
+        found = tuple(corners.value or ())
+        if not found:
+            raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: ' + call_inputs)
+        for corner in found:
+            if relief_type != swCornerTearRelief:
+                corner.RatioToThickness = False
+                corner.SlotLength = size
+                corner.SlotWidth = size
+        for index in range(len(found)):
+            holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+            error = data.GetCornerAtIndex(index, holder)
+            if error != 0:
+                raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
+            corner = holder.value
+            if relief_type != swCornerTearRelief and (abs(float(corner.SlotLength) - size) > 1e-9 or abs(float(corner.SlotWidth) - size) > 1e-9):
+                raise RuntimeError('corner %d kept SlotLength=%g SlotWidth=%g, not the requested %g m: %s'
+                                   % (index, float(corner.SlotLength), float(corner.SlotWidth), size, call_inputs))
+        feature = check(fm.CreateFeature(data), 'CreateFeature(corner relief) returned no feature: ' + call_inputs)
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'corner relief %s: type mapped to swCornerReliefType_e %d; corner_relief_size %g mm set as '
+                     'SlotLength and SlotWidth of each corner (%s); corner_gap %g mm set as IEdgeFlangeFeatureData.GapDistance'
+                     % (p['corner_relief'], relief_type, p['corner_relief_size'],
+                        'tear relief has no size' if relief_type == swCornerTearRelief else 'unverified meaning per relief type',
+                        p['corner_gap']))
         return feature
 
     def hem(self, p):
@@ -1332,7 +1646,8 @@ class Builder:
                 select(self.doc, self.component_entity(constraint[key]), i > 0, 1)
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             feature = assembly.AddMate5(*mate_arguments(constraint, concentric), errors)
-            if errors.value:
+            # swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown).
+            if errors.value != swAddMateError_NoError:
                 raise RuntimeError('SolidWorks AddMate5 error %s' % errors.value)
             check(feature, 'mate API returned no mate')
         return feature
@@ -1474,9 +1789,16 @@ class Builder:
                 feature = fm.FeatureFillet3(options, 0, 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
                 if feature is None:
                     feature = self.variable_fillet_documented(edge, radii, op)
+                if feature is None:
+                    feature = self.variable_fillet_featuredata(edge, radii, op)
             elif kind == 'app_specific':
                 params = op['params']
-                if op['op'] == 'sketch3d':
+                if op['op'] == 'parameter':
+                    # A global variable: IEquationMgr.Add2 of '"name" = <value>mm'.
+                    self.add_equation('"%s" = %smm' % (params['name'], repr(float(params['value']))))
+                    self.parameters[params['name']] = float(params['value'])
+                    feature = self.last or doc
+                elif op['op'] == 'sketch3d':
                     feature = self.sketch(dict(params, three_d=True))
                     # Container names are references used by subsequent features.
                     self.refs[params['name']] = feature
@@ -1507,6 +1829,8 @@ class Builder:
                 feature = fm.FeatureFillet3(195, op['r']*MM, 0, 0, 0, 0, 0, None, None, None, None, None, None, None)
             elif kind == 'sheetmetal':
                 feature = self.sheetmetal(op)
+            elif kind == 'chamfer' and op.get('ref_face'):
+                feature = self.chamfer_reference_face(op)
             elif kind == 'chamfer':
                 select(doc, resolve(doc, op['edge']))
                 if op.get('mode') == 'two_distances' and sw_major >= 34:
@@ -1538,6 +1862,9 @@ class Builder:
             if feature is None and kind in ('fillet', 'chamfer') and sw_major >= 34:
                 raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc))
         check(feature, kind + ' API returned no feature')
+        if kind == 'extrude' and op.get('distance_expression'):
+            display = check(feature.GetFirstDisplayDimension(), 'the extrude has no depth dimension to drive')
+            self.drive(check(display.GetDimension2(0), 'depth dimension unavailable'), op['distance_expression'], 'extrude depth')
         self.last = feature
         self.refs[op.get('name', op.get('id', str(self.index)))] = feature
         self.index += 1
@@ -1665,6 +1992,9 @@ def run_quiet(app, output):
                 if major < 26:
                     raise NotScripted('needs SolidWorks 2018+')
                 preflight(design)
+                gate = version_gate(design)
+                if gate and major < gate[0]:
+                    raise NotScripted(gate[1] + str(major))
                 is_assembly = any(o['kind'] == 'assembly' for o in design['ops'])
                 for op in design['ops']:
                     if op['kind'] == 'assembly' and 'insert' in op:
@@ -1682,6 +2012,7 @@ def run_quiet(app, output):
                 for op in design['ops']:
                     builder.apply(op)
                 check(doc.EditRebuild3(), 'rebuild failed')
+                builder.verify_equations()
                 if not is_assembly and design.get('expect'):
                     set_step('expect check')
                     log_line(folder, 'expect check', verify_expect(doc, design['expect']))
@@ -1758,8 +2089,8 @@ if __name__ == '__main__':
 VB_RUNTIME = r'''Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.11.22.1 (sheet metal, expect.json checks).
-Private Const BUILDER_VERSION As String = "2026.11.22.1"
+' Fixture Builder version 2026.11.22.2 (sheet metal, expect.json checks, round 5).
+Private Const BUILDER_VERSION As String = "2026.11.22.2"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
@@ -1791,6 +2122,14 @@ Private sketchPlane As String
 Private matrixLogged As Boolean
 Private checkFailures As String
 Private checkReport As String
+Private lastDimension As Object
+Private widthDimension As Object
+Private drivenDimensions(15) As Object
+Private drivenExpected(15) As Double
+Private drivenLabels(15) As String
+Private drivenCount As Long
+Private flangeEdges(7) As Object
+Private flangeSketches(7) As Object
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
@@ -1897,6 +2236,8 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     Set primaryFailures = CreateObject("Scripting.Dictionary")
     Set fallbackSuccesses = CreateObject("Scripting.Dictionary")
     matrixLogged = False
+    drivenCount = 0
+    Set widthDimension = Nothing
     apiInputs = "": callInputs = ""
     step = identity & ": preflight"
     status = "failed"
@@ -1904,6 +2245,7 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     currentFolder = folder
     message = Unsupported(index)
     If Len(message) = 0 Then message = MissingDependency(index, folder)
+    If Len(message) = 0 Then message = VersionGate(index, major)
     If major < 26 Then message = "needs SolidWorks 2018+"
     If Len(message) > 0 Then
         status = "not_scripted"
@@ -1921,6 +2263,7 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     doc.ShowFeatureErrorDialog = False
     BuildDesign index
     If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
+    VerifyEquations
     If Not IsAssembly(index) Then VerifyDesign index
     Set fs = CreateObject("Scripting.FileSystemObject")
     native = identity & IIf(IsAssembly(index), ".sldasm", ".sldprt")
@@ -2401,7 +2744,8 @@ End Function
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal width As Long) As Object
     Dim errors As Long
     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
-    If errors <> 0 Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors)
+    ' swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown); round 4 failed every mate on 1.
+    If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors)
     Require CreateMate, "Mate API returned no mate"
 End Function
 
@@ -2664,6 +3008,37 @@ Private Sub Dimension(ByVal segment As Object, ByVal size As Double, ByVal x As 
     Set value = display.GetDimension2(0)
     Require value, "Dimension value unavailable"
     value.SystemValue = size
+    Set lastDimension = value
+End Sub
+
+Private Sub AddEquation(ByVal text As String)
+    ' IEquationMgr.Add2(Index, Equation, Solve) -> index, -1 on failure.
+    Dim equations As Object, index As Long
+    Set equations = doc.GetEquationMgr()
+    Require equations, "GetEquationMgr returned nothing"
+    index = equations.Add2(equations.GetCount(), text, True)
+    If index < 0 Then Err.Raise 5, , "IEquationMgr.Add2 rejected the equation " & text
+End Sub
+
+Private Sub DriveDimension(ByVal target As Object, ByVal rightSide As String, ByVal expected As Double, ByVal label As String)
+    ' Link a dimension to a global-variable expression; VerifyEquations checks it after the rebuild.
+    Dim text As String
+    Require target, "Nothing to drive for " & label
+    text = """" & target.FullName & """ = " & rightSide
+    AddEquation text
+    If drivenCount > 15 Then Err.Raise 5, , "Too many driven dimensions"
+    Set drivenDimensions(drivenCount) = target
+    drivenExpected(drivenCount) = expected
+    drivenLabels(drivenCount) = label & ": " & text
+    drivenCount = drivenCount + 1
+End Sub
+
+Private Sub VerifyEquations()
+    Dim i As Long, measured As Double
+    For i = 0 To drivenCount - 1
+        measured = drivenDimensions(i).SystemValue
+        If Abs(measured - drivenExpected(i)) > 0.000000001 Then Err.Raise 5, , "Equation did not drive its dimension: " & drivenLabels(i) & "; dimension is " & NumberList(Array(measured)) & " m, expected " & NumberList(Array(drivenExpected(i))) & " m"
+    Next i
 End Sub
 
 Private Function NewestFeature() As Object
@@ -2771,26 +3146,93 @@ Private Sub FinishChecks()
     If Len(checkReport) > 0 Then AppendLog currentFolder, currentIdentity, "expect check", 0, 0, Trim$(checkReport)
 End Sub
 
+Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor As Double, ByVal withAllowance As Boolean) As Object
+    ' Fresh K-factor allowance (or Nothing) and the profile sketch selected at mark 0.
+    Dim allowance As Object
+    If withAllowance Then
+        Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
+        Require allowance, "CreateCustomBendAllowance returned nothing"
+        allowance.Type = swBendAllowanceKFactor
+        allowance.KFactor = kFactor
+    End If
+    doc.ClearSelection2 True
+    If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profile selection failed"
+    Set PrepareBaseFlange = allowance
+End Function
+
+Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean) As Object
+    ' Round 5. InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
+    ' recipe on revision 34.4.0 (round 4). Three attempts, each failure kept: the
+    ' corrected call, the API Help example's argument shape, then the
+    ' IBaseFlangeFeatureData route (CreateDefinition(swFmBaseFlange)).
+    Dim allowance As Object, feature As Object, failures As String, baseInputs As String
+    Dim sheet As Object, sheetData As Object, baseData As Object, modified As Boolean
+    baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+    callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
+    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
+    If Not feature Is Nothing Then
+        Set BaseFlangeFeature = feature
+        Exit Function
+    End If
+    failures = "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary()
+    ' Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
+    ' (default bend allowance, default relief, ratio 0.5, DirToUse 0). The Help
+    ' pages were script-rendered and not retrievable; this shape is reconstructed.
+    RecordMitigation "baseflange-doc-example", True, True
+    PrepareBaseFlange profileFeature, kFactor, False
+    callInputs = baseInputs & " doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True"
+    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 0, Nothing, True, swSheetMetalReliefRectangular, 0#, 0#, 0.5, False, True, False, False)
+    If Not feature Is Nothing Then
+        fallbackSuccesses("baseflange-doc-example") = fallbackSuccesses("baseflange-doc-example") + 1
+        ' No allowance object was passed: set the K-factor on the Sheet-Metal feature.
+        Set sheet = FindFeature("SheetMetal")
+        Require sheet, "No Sheet-Metal feature after the doc-example base flange"
+        Set sheetData = sheet.GetDefinition()
+        Require sheetData, "Sheet-Metal feature data unavailable"
+        If Not sheetData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
+        sheetData.BendAllowanceType = swBendAllowanceKFactor
+        sheetData.KFactor = kFactor
+        modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
+        sheetData.ReleaseSelectionAccess
+        If Not modified Then Err.Raise 5, , "ModifyDefinition could not set the K-factor on the doc-example base flange: " & callInputs
+        Set BaseFlangeFeature = feature
+        Exit Function
+    End If
+    failures = failures & "; InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary()
+    ' Attempt 3: the feature-data route InsertSheetMetalBaseFlange2 is superseded by.
+    RecordMitigation "baseflange-featuredata", True, True
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+    callInputs = baseInputs & " feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False"
+    Set baseData = doc.FeatureManager.CreateDefinition(swFmBaseFlange)
+    If baseData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmBaseFlange) returned nothing; " & failures
+    baseData.Initialize False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0#, 0#
+    baseData.Thickness = thickness
+    baseData.ReverseThickness = reverseSide
+    baseData.BendRadius = radius
+    baseData.UseGaugeTable = False
+    Set feature = doc.FeatureManager.CreateFeature(baseData)
+    If Not feature Is Nothing Then
+        fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
+        Set BaseFlangeFeature = feature
+        Exit Function
+    End If
+    failures = failures & "; CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary()
+    Err.Raise 5, , "Base flange failed three ways: " & failures
+End Function
+
 Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal planeOffset As Double) As Object
     ' thickness, radius and planeOffset in metres. Thickness must lie on the
     ' requested side of the sketch plane; ThickenDir's sense is not documented,
     ' so a wrong side is undone once and rebuilt with ThickenDir reversed.
-    Dim profileFeature As Object, allowance As Object, feature As Object, attempt As Long
+    Dim profileFeature As Object, feature As Object, attempt As Long
     Dim reverseSide As Boolean, near As Double, far As Double, origin As Double, depth As Double, wrong As Boolean
     Set profileFeature = lastFeature
     Require profileFeature, "Base flange profileFeature sketch missing"
     origin = planeOffset * 1000#
     depth = thickness * 1000#
     For attempt = 0 To 1
-        Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
-        Require allowance, "CreateCustomBendAllowance returned nothing"
-        allowance.Type = swBendAllowanceKFactor
-        allowance.KFactor = kFactor
-        doc.ClearSelection2 True
-        If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profileFeature selection failed"
-        callInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
-        Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0.01, False, 0, 0, 0, allowance, False, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, True, True)
-        If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalBaseFlange2 returned no feature: " & callInputs
+        Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, reverseSide)
         near = MeasuredExtreme(axisIndex, -side)
         far = MeasuredExtreme(axisIndex, side)
         If Abs(near - origin) <= 0.001 And Abs(far - (origin + side * depth)) <= 0.001 Then Exit For
@@ -2806,14 +3248,12 @@ Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, B
     Set BaseFlange = feature
 End Function
 
-Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double) As Object
+Private Function FlangeProfile(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant) As Object
     ' Lengths in metres, angle in radians. spanStart/spanEnd are model points of
     ' a part-width flange, or Empty for the whole edge.
     Dim sketchFeature As Object, profileSketch As Object, matrix As Variant, segments As Variant, profileLine As SldWorks.SketchLine
     Dim startPoint As Object, endPoint As Object, pa As Variant, pb As Variant, offsets As Variant
     Dim corners(4, 1) As Double, count As Long, i As Long, segment As Object
-    Dim flangeData As Object, edges(0) As Object, sketches(0) As Object, edgeList As Variant, sketchList As Variant
-    Dim result As Long, feature As Object
     callInputs = "DAngle(rad)=" & NumberList(Array(angle)) & " FlipDir=False"
     Set sketchFeature = doc.InsertSketchForEdgeFlange(edge, angle, False)
     Require sketchFeature, "InsertSketchForEdgeFlange returned no sketch: " & callInputs
@@ -2859,10 +3299,28 @@ Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal h
     Next i
     doc.ClearSelection2 True
     doc.SketchManager.InsertSketch True
+    Set FlangeProfile = profileSketch
+End Function
+
+Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double) As Object
+    Set flangeEdges(0) = edge
+    Set flangeSketches(0) = FlangeProfile(edge, angle, height, axisIndex, side, spanStart, spanEnd)
+    Set EdgeFlange = FlangeFeature(1, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, -1#)
+End Function
+
+Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal cornerGap As Double) As Object
+    ' count edges in flangeEdges/flangeSketches (typed Object arrays: the API wants
+    ' dispatch arrays). cornerGap >= 0 sets IEdgeFlangeFeatureData.GapDistance (several edges).
+    Dim edges() As Object, sketches() As Object, edgeList As Variant, sketchList As Variant, i As Long
+    Dim result As Long, feature As Object, flangeData As Object
+    ReDim edges(count - 1)
+    ReDim sketches(count - 1)
+    For i = 0 To count - 1
+        Set edges(i) = flangeEdges(i)
+        Set sketches(i) = flangeSketches(i)
+    Next i
     Set flangeData = doc.FeatureManager.CreateDefinition(swFmEdgeFlange)
     Require flangeData, "CreateDefinition(swFmEdgeFlange) returned nothing"
-    Set edges(0) = edge
-    Set sketches(0) = profileSketch
     edgeList = edges
     sketchList = sketches
     result = flangeData.AddEdges(edgeList, sketchList)
@@ -2887,7 +3345,8 @@ Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal h
             flangeData.ReliefDepth = reliefDepth
         End If
     End If
-    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth))
+    If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
+    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)), "")
     Set feature = doc.FeatureManager.CreateFeature(flangeData)
     If feature Is Nothing Then Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & callInputs
     If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
@@ -2895,6 +3354,41 @@ Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal h
         AppendLog currentFolder, currentIdentity, "option", 0, 0, "flange option chosen: length to the " & IIf(dimType = swFlangeDimTypeInnerVirtualSharp, "inner", "outer") & " virtual sharp, position material " & IIf(positionType = swFlangePositionTypeMaterialOutside, "outside", "inside")
     End If
     Set EdgeFlange = feature
+End Function
+
+Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue As Double, ByVal reliefName As String, ByVal gapValue As Double) As Object
+    ' Two-bend Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) on
+    ' the corners the multi-edge flange created. The type is mapped exactly; the size
+    ' goes to ISMCornerReliefData.SlotLength/SlotWidth (their meaning per relief type
+    ' is undocumented) and is read back so a size that did not stick fails.
+    Dim cornerData As Object, corners As Variant, holder As Variant, cornerItem As Object, reliefError As Long, index As Long
+    callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
+    doc.ClearSelection2 True
+    Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
+    If cornerData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmCornerRelief) returned nothing"
+    If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False: " & callInputs
+    reliefError = cornerData.CollectAllCorners(reliefType, corners)
+    If reliefError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
+    If Not IsArray(corners) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: " & callInputs
+    For index = LBound(corners) To UBound(corners)
+        Set cornerItem = corners(index)
+        If reliefType <> swCornerTearRelief Then
+            cornerItem.RatioToThickness = False
+            cornerItem.SlotLength = sizeValue
+            cornerItem.SlotWidth = sizeValue
+        End If
+    Next index
+    For index = 0 To UBound(corners) - LBound(corners)
+        reliefError = cornerData.GetCornerAtIndex(index, holder)
+        If reliefError <> 0 Then Err.Raise 5, , "GetCornerAtIndex(" & CStr(index) & ") returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
+        Set cornerItem = holder
+        If reliefType <> swCornerTearRelief Then
+            If Abs(cornerItem.SlotLength - sizeValue) > 0.000000001 Or Abs(cornerItem.SlotWidth - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept SlotLength=" & NumberList(Array(cornerItem.SlotLength)) & " SlotWidth=" & NumberList(Array(cornerItem.SlotWidth)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
+        End If
+    Next index
+    Set CornerReliefFeature = doc.FeatureManager.CreateFeature(cornerData)
+    If CornerReliefFeature Is Nothing Then Err.Raise 5, , "CreateFeature(corner relief) returned no feature: " & callInputs
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as SlotLength and SlotWidth of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "unverified meaning per relief type") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
 End Function
 
 Private Function FlangeSpan(ByVal edge As Object, ByVal kind As String, ByVal corner As Variant, ByVal firstValue As Double, ByVal secondValue As Double) As Variant
@@ -3000,6 +3494,43 @@ Private Function FoldedFlatPattern() As Object
     If Not CBool(states(LBound(states))) Then Err.Raise 5, , "The flat pattern is unfolded; the recipe saves the folded part"
 End Function
 
+Private Function ChamferByReferenceFace(ByVal ex As Double, ByVal ey As Double, ByVal ez As Double, ByVal edx As Double, ByVal edy As Double, ByVal edz As Double, ByVal fx As Double, ByVal fy As Double, ByVal fz As Double, ByVal fnx As Double, ByVal fny As Double, ByVal fnz As Double, ByVal distance As Double, ByVal angle As Double, ByVal wantFlipped As Boolean) As Object
+    ' Round 5. Angle-distance chamfer whose first distance runs along the reference
+    ' face (wantFlipped: along the other face). Which face the distance lands on is
+    ' not stated in the InsertFeatureChamfer Help, so it is measured: the reference
+    ' face's closest point to the old edge is distance away when the distance runs
+    ' along it and distance*tan(angle) away otherwise. A wrong side is deleted and
+    ' rebuilt with the Flip option toggled once; anything else fails.
+    Dim feature As Object, face As Object, close As Variant, attempt As Long, flipBit As Boolean
+    Dim along As Double, across As Double, wanted As Double, other As Double, measured As Double
+    along = distance: across = distance * Tan(angle)
+    If wantFlipped Then
+        wanted = across: other = along
+    Else
+        wanted = along: other = across
+    End If
+    flipBit = wantFlipped
+    For attempt = 0 To 1
+        doc.ClearSelection2 True
+        Pick Geom("edge", ex, ey, ez, edx, edy, edz), False, 0
+        callInputs = "InsertFeatureChamfer(" & CStr(IIf(flipBit, 5, 4)) & ", 1, " & NumberList(Array(distance, angle)) & ") ref face normal=" & NumberList(Array(fnx, fny, fnz)) & " flip option=" & CStr(flipBit)
+        Set feature = doc.FeatureManager.InsertFeatureChamfer(IIf(flipBit, 5, 4), swChamferAngleDistance, distance, angle, 0#, 0#, 0#, 0#)
+        If feature Is Nothing Then Err.Raise 5, , "InsertFeatureChamfer returned no feature: " & callInputs & SelectionSummary()
+        Set face = Geom("face", fx, fy, fz, fnx, fny, fnz)
+        close = face.GetClosestPointOn(ex, ey, ez)
+        measured = Sqr((close(0) - ex) ^ 2 + (close(1) - ey) ^ 2 + (close(2) - ez) ^ 2)
+        If Abs(measured - wanted) <= 0.000001 Or Abs(along - across) <= 0.000000001 Then Exit For
+        If attempt = 1 Or Abs(measured - other) > 0.000001 Then Err.Raise 5, , "Chamfer: the reference face is " & NumberList(Array(measured)) & " m from the chamfered edge, expected " & NumberList(Array(wanted)) & " m (distance on " & IIf(wantFlipped, "the other", "the reference") & " face) or " & NumberList(Array(other)) & " m (distance on the other face) (" & callInputs & ")"
+        RecordMitigation "chamfer-ref-face-flip-retry", True, True
+        doc.ClearSelection2 True
+        If Not feature.Select2(False, 0) Then Err.Raise 5, , "Wrong-side chamfer selection failed"
+        If Not doc.Extension.DeleteSelection2(0) Then Err.Raise 5, , "DeleteSelection2 could not remove the chamfer built on the wrong face"
+        flipBit = Not flipBit
+    Next attempt
+    If attempt > 0 Then fallbackSuccesses("chamfer-ref-face-flip-retry") = fallbackSuccesses("chamfer-ref-face-flip-retry") + 1
+    Set ChamferByReferenceFace = feature
+End Function
+
 Private Function VariableFilletDocumented(ByVal edge As Object, ByVal radii As Variant, ByVal options As Long) As Object
     ' Round 3 (revision 34.4.0): FeatureFillet3 returned no feature with the edge
     ' at mark 1 (P04d/e). Retry in the API Help example's shape: options
@@ -3012,6 +3543,56 @@ Private Function VariableFilletDocumented(ByVal edge As Object, ByVal radii As V
     End If
     Set VariableFilletDocumented = doc.FeatureManager.FeatureFillet3(195 Or (options And 4), 0#, 0#, 0#, 1, 0, 0, radii, 0, 0, 0, 0, 0, 0)
     If Not VariableFilletDocumented Is Nothing Then fallbackSuccesses("fillet3-variable-doc-example") = fallbackSuccesses("fillet3-variable-doc-example") + 1
+End Function
+
+Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As Variant, ByVal options As Long) As Object
+    ' Round 5: both FeatureFillet3 shapes returned nothing (P04d/e). Feature-data
+    ' route: CreateDefinition(swFmFillet) -> ISimpleFilletFeatureData2, Initialize
+    ' (swFeatureFilletType_VariableRadius), the edge, one SetRadius per end-vertex
+    ' item. The item-to-vertex mapping is checked, never assumed.
+    Dim filletData As Object, edgeArray(0) As Object, edgeList As Variant, count As Long, index As Long
+    Dim filletItem As Object, point As Variant, ends(1) As Object, endRadius(1) As Double, matched As Long, k As Long
+    Dim assigned(1) As Boolean, failure As String
+    RecordMitigation "fillet-variable-featuredata", True, True
+    endRadius(0) = radii(LBound(radii)): endRadius(1) = radii(LBound(radii) + 1)
+    callInputs = callInputs & "; doc-example retry (options 195, arrays 0) also returned no feature; featuredata: Type=VariableRadius edge radii(m) start,end=" & NumberList(Array(endRadius(0), endRadius(1)))
+    If (options And 4) <> 0 Then Err.Raise 5, , "Variable fillet feature data has no transition-type member (ISimpleFilletFeatureData2); the straight transition cannot be set on this route (" & callInputs & ")"
+    doc.ClearSelection2 True
+    Set filletData = doc.FeatureManager.CreateDefinition(swFmFillet)
+    If filletData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmFillet) returned nothing: " & callInputs
+    If Not filletData.Initialize(swFeatureFilletType_VariableRadius) Then Err.Raise 5, , "ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: " & callInputs
+    Set edgeArray(0) = edge
+    edgeList = edgeArray
+    filletData.Edges = edgeList
+    count = filletData.FilletItemsCount
+    If count <> 2 Then Err.Raise 5, , "Variable fillet feature data reports " & CStr(count) & " fillet items for one edge; two end-vertex items expected (" & callInputs & ")"
+    Set ends(0) = edge.GetStartVertex()
+    Set ends(1) = edge.GetEndVertex()
+    For index = 0 To count - 1
+        Set filletItem = filletData.GetFilletItemAtIndex(index)
+        If filletItem Is Nothing Then Err.Raise 5, , "GetFilletItemAtIndex(" & CStr(index) & ") returned nothing"
+        On Error Resume Next
+        point = filletItem.GetPoint()
+        failure = Err.Description
+        If Err.Number <> 0 Then point = Empty
+        Err.Clear
+        On Error GoTo 0
+        If Not IsArray(point) Then Err.Raise 5, , "Fillet item " & CStr(index) & " is not a vertex (GetPoint failed: " & failure & "); cannot assign its radius (" & callInputs & ")"
+        matched = -1
+        For k = 0 To 1
+            If PointDistance(point, ends(k).GetPoint()) <= 0.0000001 Then matched = k
+        Next k
+        If matched < 0 Then Err.Raise 5, , "Fillet item " & CStr(index) & " matches no edge end (" & callInputs & ")"
+        If assigned(matched) Then Err.Raise 5, , "Fillet item " & CStr(index) & " repeats an edge end (" & callInputs & ")"
+        assigned(matched) = True
+        filletData.SetRadius filletItem, endRadius(matched)
+    Next index
+    Set VariableFilletFeatureData = doc.FeatureManager.CreateFeature(filletData)
+    If VariableFilletFeatureData Is Nothing Then
+        callInputs = callInputs & "; CreateFeature(ISimpleFilletFeatureData2) returned no feature"
+    Else
+        fallbackSuccesses("fillet-variable-featuredata") = fallbackSuccesses("fillet-variable-featuredata") + 1
+    End If
 End Function
 '''
 
@@ -3054,6 +3635,21 @@ def _vb_sheetmetal(op, previous, helpers):
     if action == 'flange':
         settings = helpers['flange_settings'](p, base['app'])
         axis_index, sign = helpers['signed_axis'](p.get('direction', '+Z'))
+        if len(p['edges']) > 1:
+            # Round 5: several edges; one profile sketch each, one feature, then the Corner Relief feature.
+            mode, relief_type, width, depth = settings['relief']
+            lines = ['    If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)']
+            for i, edge in enumerate(p['edges']):
+                lines += ['    Set segment = ' + _vb_geom(edge),
+                          '    Set flangeEdges(%d) = segment' % i,
+                          '    Set flangeSketches(%d) = FlangeProfile(segment, %s, %s, %d, %d, Empty, Empty)'
+                          % (i, _vb(math.radians(p['angle'])), _vb(p['height']*mm), axis_index, sign)]
+            args = [len(p['edges']), math.radians(p['angle']), p['height']*mm, settings['dim'], settings['position'],
+                    settings['radius']*mm, mode, relief_type, width*mm, depth*mm, p['corner_gap']*mm]
+            lines.append('    Set feature = FlangeFeature(' + ', '.join(map(_vb, args)) + ')')
+            lines.append('    Set feature = CornerReliefFeature(%d, %s, %s, %s)' % (
+                helpers['CORNER_RELIEF'][p['corner_relief']], _vb(p['corner_relief_size']*mm), _vb(p['corner_relief']), _vb(p['corner_gap']*mm)))
+            return lines
         lines = ['    Set segment = ' + _vb_geom(p['edges'][0])]
         kind = p.get('width_type', 'full')
         if kind == 'width':
@@ -3090,8 +3686,14 @@ def _vb_sheetmetal(op, previous, helpers):
     return ['    Set feature = FoldedFlatPattern()']
 
 
+def equation_rhs(expression):
+    import re
+    return re.sub(r'[A-Za-z_][A-Za-z0-9_]*', lambda m: '"%s"' % m.group(0), expression)
+
+
 def _vb_ops(ops, helpers):
     lines = []
+    parameters = {}
     for index, op in enumerate(ops):
         kind = op['kind']
         if kind == 'app_specific' and op['op'] == 'sketch3d':
@@ -3122,8 +3724,11 @@ def _vb_ops(ops, helpers):
                         local('p1', 'p'); local('p2', 'q')
                     lines.append('    segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))')
                     if op.get('dims', True):
-                        lines += ['    Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#',
-                                  '    Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#']
+                        lines += ['    Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#']
+                        if op.get('width_expression') and 'widthKept' not in op:
+                            lines.append('    Set widthDimension = lastDimension')
+                            op = dict(op, widthKept=True)
+                        lines.append('    Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#')
                 elif typ == 'circle':
                     local('c', 'p')
                     lines.append('    Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), ' + _vb(ent['r']*.001) + ')')
@@ -3146,6 +3751,10 @@ def _vb_ops(ops, helpers):
                     if op.get('dims',True) and 'r' in ent:
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.001) + ', middle(0), middle(1), middle(2)')
             lines += ['    doc.ClearSelection2 True', '    doc.SketchManager.' + ('Insert3DSketch' if op.get('three_d') else 'InsertSketch') + ' True', '    Set feature = NewestFeature()']
+            if op.get('width_expression'):
+                lines += ['    DriveDimension widthDimension, ' + _vb(equation_rhs(op['width_expression'])) + ', '
+                          + _vb(helpers['expression_value'](op['width_expression'], parameters)*.001) + ', "sketch width"',
+                          '    Set widthDimension = Nothing']
         elif kind == 'extrude':
             lines.append('    Set feature = Ref(' + _vb(op.get('profile', 'last')) + ')')
             lines.append('    If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"')
@@ -3159,6 +3768,12 @@ def _vb_ops(ops, helpers):
             else:
                 call = 'FeatureExtrusion3(' + prefix + common + _vb(boolean != 'new') + ', True, True, 0, 0#, False)'
             lines.append('    Set feature = doc.FeatureManager.' + call)
+            if op.get('distance_expression'):
+                lines += ['    Require feature, "Extrude API returned no feature"',
+                          '    Set display = feature.GetFirstDisplayDimension()',
+                          '    Require display, "The extrude has no depth dimension to drive"',
+                          '    DriveDimension display.GetDimension2(0), ' + _vb(equation_rhs(op['distance_expression'])) + ', '
+                          + _vb(helpers['expression_value'](op['distance_expression'], parameters)*.001) + ', "extrude depth"']
         elif kind == 'assembly':
             if 'insert' in op:
                 insertion = op['insert']
@@ -3225,6 +3840,12 @@ def _vb_ops(ops, helpers):
             options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
             lines.append('    Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')
             lines.append('    If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, ' + str(options) + ')')
+            lines.append('    If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, ' + str(options) + ')')
+        elif kind == 'app_specific' and op['op'] == 'parameter':
+            params = op['params']
+            parameters[params['name']] = float(params['value'])
+            lines += ['    AddEquation ' + _vb('"%s" = %smm' % (params['name'], repr(float(params['value'])))),
+                      '    Set feature = doc.FirstFeature()']
         elif kind == 'app_specific' and op['op'] == 'appearance':
             params = op['params']; target = params.get('target','part')
             expression = 'PartDocument(doc)' if target == 'part' else ('components(' + _vb(target['component']) + ')' if 'component' in target else _vb_geom(target))
@@ -3248,6 +3869,11 @@ def _vb_ops(ops, helpers):
             for i, edge in enumerate(op['edges']):
                 lines.append('    Pick ' + _vb_geom(edge) + ', ' + _vb(i > 0) + ', 1')
             lines.append('    Set feature = doc.FeatureManager.FeatureFillet3(195, ' + _vb(op['r']*.001) + ', 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)')
+        elif kind == 'chamfer' and op.get('ref_face'):
+            query, ref = op['edge']['edge'], op['ref_face']['face']
+            args = [x*.001 for x in query['through']] + list(helpers['axis'](query['dir'])) + [x*.001 for x in ref['contains']] \
+                + list(helpers['axis'](ref['normal'])) + [op['d1']*.001, math.radians(op.get('angle', 45)), bool(op.get('flip'))]
+            lines.append('    Set feature = ChamferByReferenceFace(' + ', '.join(map(_vb, args)) + ')')
         elif kind == 'chamfer':
             lines.append('    Pick ' + _vb_geom(op['edge']) + ', False, 0')
             args = helpers['chamfer_arguments'](op)
@@ -3438,6 +4064,12 @@ def emit(spec):
     vb = vb.replace('SW_CONSTANT_DECLARATIONS', '\n'.join('Private Const %s As Long = %d' % pair for pair in SW_CONSTANTS.items()))
     vb += '\nPrivate Function DesignId(ByVal index As Long) As String\n    Select Case index\n' + ids + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Function Unsupported(ByVal index As Long) As String\n    Select Case index\n' + '\n'.join(reasons) + '\n    End Select\nEnd Function\n'
+    gates = []
+    for i, design in enumerate(designs):
+        gate = scope['version_gate'](design) if design['scripted'] else None
+        if gate:
+            gates.append('        Case %d: If major < %d Then VersionGate = %s & CStr(major)' % (i, gate[0], _vb(gate[1])))
+    vb += '\nPrivate Function VersionGate(ByVal index As Long, ByVal major As Long) As String\n    Select Case index\n' + '\n'.join(gates) + ('\n' if gates else '') + '    End Select\nEnd Function\n'
     vb += '\nPrivate Sub BuildDesign(ByVal index As Long)\n    Select Case index\n' + '\n'.join(bodies) + '\n    End Select\nEnd Sub\n'
     vb += '\nPrivate Sub VerifyDesign(ByVal index As Long)\n    checkFailures = ""\n    checkReport = ""\n    Select Case index\n'
     for i, design in enumerate(designs):
@@ -3461,7 +4093,7 @@ def emit(spec):
         body = '' if reasons[i] != '        Case %d: Unsupported = ""' % i else _vb_ops(design['ops'], scope)
         vb += '\nPrivate Sub Build%d()\n' % i
         # Emit only used declarations, keeping the structural lint meaningful.
-        declarations = {'data':'Object', 'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant', 'span':'Variant'}
+        declarations = {'data':'Object', 'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant', 'span':'Variant', 'display':'Object'}
         import re
         for name, typ in declarations.items():
             if re.search(r'\b' + name + r'\b', body, re.I):

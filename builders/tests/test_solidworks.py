@@ -110,6 +110,9 @@ class SolidWorksTests(unittest.TestCase):
             with self.subTest(design=design['id']):
                 try:
                     scope['preflight'](design)
+                    # Round 5: revision 26 (this default mock) is older than the Corner Relief feature.
+                    if scope['version_gate'](design):
+                        raise scope['NotScripted'](scope['version_gate'](design)[1])
                 except scope['NotScripted']:
                     self.assertEqual(row['status'], 'not_scripted', row)
                     self.assertTrue(row['error'])
@@ -136,7 +139,7 @@ class SolidWorksTests(unittest.TestCase):
                 feature_ops = []
                 for op in design['ops']:
                     kind = op['kind']
-                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] in ('sketch3d', 'work_plane')):
+                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] in ('sketch3d', 'work_plane', 'parameter')):
                         continue
                     if kind == 'sheetmetal':
                         if op['action'] == 'flat_pattern':
