@@ -13,10 +13,10 @@ from pathlib import Path
 import sys
 out = Path(sys.argv[1])
 sw = Path('builders/dist/solidworks/FixtureBuilder.bas').read_text()
-assert 'Dim closestPoint As Variant' in sw
+assert 'Dim closeFlag As Variant' in sw
 # Restore both old declarations and every reference; do not edit the checkout.
 import re
-(out/'close.bas').write_text(re.sub(r'\bclosestPoint\b', 'close', sw))
+(out/'close.bas').write_text(re.sub(r'\bcloseFlag\b', 'close', sw))
 # Independent malformed VBA control exercises the grammar, beyond the name rule.
 (out/'syntax.bas').write_text(sw + '\nPublic Sub Broken(\nEnd Sub\n')
 # Put an error at EOF to prove Roslyn consumes all of the rule body.
