@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Read Dutchman reports through the tailnet portal; no database or sudo access.
+
+Install: install -Dm755 portal/deploy/report-read ~/.local/bin/report-read
+URL: FIXTURES_REPORT_URL, FH_ADMIN_BASE_URL, or the origin of
+~/.config/fixture-portal/admin-url (FIXTURES_ADMIN_URL_FILE overrides that path).
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("prefix", nargs="?")
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--personal", action="store_true")
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--status")
+    parser.add_argument("--limit", type=int, default=50)
+    args = parser.parse_args()
+    if args.list == bool(args.prefix):
+        parser.error("choose an ID prefix or --list")
+    if args.prefix and not re.fullmatch(r"[0-9a-f]{1,64}", args.prefix):
+        parser.error("ID prefix must be 1–64 lowercase hexadecimal characters")
+    if not 1 <= args.limit <= 100:
+        parser.error("--limit must be between 1 and 100")
+    if args.status and not args.list:
+        parser.error("--status requires --list")
+    try:
+        token = (Path.home() / ".secrets/fixtures-report-reader-token").read_text().strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", token):
+            raise ValueError("invalid token file")
+        base = os.environ.get("FIXTURES_REPORT_URL") or os.environ.get("FH_ADMIN_BASE_URL")
+        if not base:
+            config = Path(os.environ.get("FIXTURES_ADMIN_URL_FILE", "~/.config/fixture-portal/admin-url")).expanduser()
+            url = urllib.parse.urlsplit(config.read_text().strip())
+            base = urllib.parse.urlunsplit((url.scheme, url.netloc, "", "", ""))
+        url = urllib.parse.urlsplit(base)
+        if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment or url.path not in ("", "/"):
+            raise ValueError("configure an HTTPS portal origin with FIXTURES_REPORT_URL")
+        query = {"personal": "1"} if args.personal else {}
+        if args.list:
+            query["limit"] = args.limit
+            if args.status:
+                query["status"] = args.status
+        path = "/api/reports" + ("" if args.list else "/" + args.prefix)
+        request = urllib.request.Request(base.rstrip("/") + path + "?" + urllib.parse.urlencode(query), headers={
+            "Authorization": "Bearer " + token,
+            "User-Agent": "fixtures-report-read/1.0",
+            "Accept": "application/json",
+        })
+        # Never forward a credential to a redirected location.
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+        with urllib.request.build_opener(NoRedirect()).open(request, timeout=30) as response:
+            raw = response.read().decode("utf-8")
+        result = json.loads(raw)
+    except urllib.error.HTTPError as error:
+        message = {404: "report not found or reader token refused", 409: "ambiguous report prefix; use more characters", 429: "read limit reached; retry in 60 seconds"}.get(error.code, "portal request failed")
+        print(f"report-read: {message} (HTTP {error.code})", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, urllib.error.URLError):
+        print("report-read: could not read token/URL configuration or reach the portal", file=sys.stderr)
+        return 1
+    if args.json:
+        print(raw)
+    else:
+        rows = result["reports"] if args.list else [result]
+        if not rows:
+            print("No reports.")
+        for row in rows:
+            print(f"{row['id']}  {row['status']}" + ("  DELETED" if row['deleted'] else ""))
+            for key in ("received", "version", "os", "source_app", "source_format", "kind", "signature", "fixed_in", "signature_group", "confirmed", "pulled", "pull_error", "bundle_path"):
+                if row.get(key) is not None:
+                    print(f"  {key}: {row[key]}")
+            for group in row.get("group_counts", []):
+                print(f"  group: {group['n']} × {group['status']} / {group['fixed_in']} / {group['kind']}")
+            if args.personal:
+                print(f"  discord_user_id: {row.get('discord_user_id')}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

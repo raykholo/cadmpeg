@@ -1083,6 +1083,7 @@ mod tests {
             checks: tokio::sync::Semaphore::new(1),
             wake_cmd: None,
             last_wake: Mutex::new(std::collections::HashMap::new()),
+            report_reads: Mutex::new(std::collections::VecDeque::new()),
         })
     }
 

@@ -60,6 +60,7 @@ pub struct AppState {
     pub wake_cmd: Option<PathBuf>,
     /// When each thread last woke someone, so a burst of messages wakes once.
     pub last_wake: Mutex<HashMap<i64, std::time::Instant>>,
+    pub report_reads: Mutex<std::collections::VecDeque<std::time::Instant>>,
 }
 
 pub struct Bot {
@@ -1190,6 +1191,43 @@ async fn signin(
             }
         } else if !crate::pairs::authorized(st.check_token.as_deref(), req.headers()) {
             return StatusCode::NOT_FOUND.into_response();
+        }
+        return next.run(req).await;
+    }
+    if path == "/api/reports" || path.starts_with("/api/reports/") {
+        let authorized = st.conn().and_then(|c| {
+            crate::reports::reader_authorized(&c, req.headers()).map_err(AppError::from)
+        });
+        match authorized {
+            Ok(true) => (),
+            Ok(false) => return StatusCode::NOT_FOUND.into_response(),
+            Err(e) => return e.into_response(),
+        }
+        // A read budget shared by all holders of this credential, per portal process.
+        // Keep it in memory so reading reports never mutates the database.
+        {
+            let mut reads = match st.report_reads.lock() {
+                Ok(reads) => reads,
+                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            };
+            let now = std::time::Instant::now();
+            while reads
+                .front()
+                .is_some_and(|t| now.duration_since(*t).as_secs() >= 60)
+            {
+                reads.pop_front();
+            }
+            if reads.len() >= 120 {
+                return (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [
+                        (header::RETRY_AFTER, "60"),
+                        (header::CACHE_CONTROL, "no-store"),
+                    ],
+                )
+                    .into_response();
+            }
+            reads.push_back(now);
         }
         return next.run(req).await;
     }
@@ -7612,6 +7650,209 @@ mod tests {
                 StatusCode::NOT_FOUND
             );
         }
+    }
+
+    #[tokio::test]
+    async fn report_reader_token_file_auth_rotation_and_scope() {
+        use std::os::unix::fs::PermissionsExt;
+        let st = pair_state();
+        let out = st.data_dir.join("reader-token");
+        let mint = vec![
+            "reader-token".into(),
+            "--out".into(),
+            out.to_str().unwrap().into(),
+        ];
+        crate::reports::command(&st.conn().unwrap(), &st.data_dir, &mint)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::metadata(&out).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let token = std::fs::read_to_string(&out).unwrap();
+        let stored = db::setting(&st.conn().unwrap(), "report_reader_token_sha256")
+            .unwrap()
+            .unwrap();
+        assert_ne!(stored, token.trim());
+        assert_eq!(
+            stored,
+            format!("{:x}", Sha256::digest(token.trim().as_bytes()))
+        );
+        assert!(
+            crate::reports::command(&st.conn().unwrap(), &st.data_dir, &mint)
+                .await
+                .is_err()
+        );
+        for path in ["/api/reports", "/api/reports/abcd"] {
+            for supplied in [
+                None,
+                Some("wrong"),
+                Some("bot-secret"),
+                Some("check-secret"),
+            ] {
+                assert_eq!(
+                    bot_call(&st, path, supplied, None).await.status(),
+                    StatusCode::NOT_FOUND
+                );
+            }
+        }
+        assert_eq!(
+            bot_call(&st, "/api/reports", Some(token.trim()), None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            bot_call(&st, "/api/bot/reports", Some(token.trim()), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_file(&out).unwrap();
+        crate::reports::command(&st.conn().unwrap(), &st.data_dir, &mint)
+            .await
+            .unwrap();
+        assert_eq!(
+            bot_call(&st, "/api/reports", Some(token.trim()), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn report_reader_details_prefix_privacy_deleted_and_filters() {
+        let st = pair_state();
+        let c = st.conn().unwrap();
+        db::set_setting(
+            &c,
+            "report_reader_token_sha256",
+            &format!("{:x}", Sha256::digest(b"reader-secret")),
+        )
+        .unwrap();
+        c.execute("INSERT INTO report_groups(id,signature,seq,confirmed) VALUES(1,'diagnostic signature',1,1)", []).unwrap();
+        for (id, received, status) in [
+            ("abcd000000000000", 10, "new"),
+            ("abcd111111111111", 20, "triaged"),
+        ] {
+            c.execute("INSERT INTO reports(id,received,version,os,source_app,source_format,signature,signature_group,kind,consent,discord_user_id,pulled) VALUES(?1,?2,'1.0','linux','cad app','cad','diagnostic signature',1,'summary','{}','123456789012345678',1)", rusqlite::params![id,received]).unwrap();
+            c.execute(
+                "UPDATE reports SET status=?2 WHERE id=?1",
+                rusqlite::params![id, status],
+            )
+            .unwrap();
+        }
+        let before = c.total_changes();
+        drop(c);
+        let folder = st.data_dir.join("reports/abcd000000000000");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("bundle"), b"stored bundle").unwrap();
+        let call = |path: &str| {
+            let st = st.clone();
+            let path = path.to_string();
+            async move { bot_call(&st, &path, Some("reader-secret"), None).await }
+        };
+        assert_eq!(
+            call("/api/reports/abcd").await.status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(
+            call("/api/reports/ffff").await.status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            call("/api/reports/xyz").await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        let response = call("/api/reports/abcd0").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let row = pair_json(response).await;
+        assert_eq!(row["id"], "abcd000000000000");
+        assert_eq!(row["signature_group"], 1);
+        assert_eq!(row["group"], 1);
+        assert_eq!(row["confirmed"], true);
+        assert_eq!(row["signature"], "diagnostic signature");
+        assert_eq!(row["bundle_path"], serde_json::json!(folder.join("bundle")));
+        assert_eq!(row["group_counts"].as_array().unwrap().len(), 2);
+        for key in [
+            "email",
+            "ip",
+            "ip_address",
+            "user_agent",
+            "contact",
+            "discord_user_id",
+        ] {
+            assert!(row.get(key).is_none(), "{key}");
+        }
+        let personal = pair_json(call("/api/reports/abcd0?personal=1").await).await;
+        assert_eq!(personal["discord_user_id"], "123456789012345678");
+        let list = pair_json(call("/api/reports?status=triaged&since=15&limit=1").await).await;
+        assert_eq!(list["reports"].as_array().unwrap().len(), 1);
+        assert_eq!(list["reports"][0]["id"], "abcd111111111111");
+        assert!(list["reports"][0].get("discord_user_id").is_none());
+        let personal = pair_json(call("/api/reports?personal=1&limit=1").await).await;
+        assert_eq!(
+            personal["reports"][0]["discord_user_id"],
+            "123456789012345678"
+        );
+        assert_eq!(st.conn().unwrap().total_changes(), before);
+        crate::reports::command(
+            &st.conn().unwrap(),
+            &st.data_dir,
+            &["delete".into(), "abcd000000000000".into()],
+        )
+        .await
+        .unwrap();
+        let gone = pair_json(call("/api/reports/abcd0?personal=1").await).await;
+        assert_eq!(gone["deleted"], true);
+        for key in [
+            "signature",
+            "bundle_path",
+            "discord_user_id",
+            "signature_group",
+        ] {
+            assert!(gone[key].is_null(), "{key}");
+        }
+        assert_eq!(gone["group_counts"], serde_json::json!([]));
+        assert_eq!(
+            bot_call(&st, "/api/reports/abcd1", Some("reader-secret"), Some("{}"))
+                .await
+                .status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn report_reader_rate_limit() {
+        let st = pair_state();
+        db::set_setting(
+            &st.conn().unwrap(),
+            "report_reader_token_sha256",
+            &format!("{:x}", Sha256::digest(b"reader-secret")),
+        )
+        .unwrap();
+        for _ in 0..120 {
+            assert_eq!(
+                bot_call(&st, "/api/reports", Some("reader-secret"), None)
+                    .await
+                    .status(),
+                StatusCode::OK
+            );
+        }
+        let limited = bot_call(&st, "/api/reports", Some("reader-secret"), None).await;
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(limited.headers()[header::RETRY_AFTER], "60");
+        st.report_reads.lock().unwrap().clear();
+        assert_eq!(
+            bot_call(&st, "/api/reports", Some("reader-secret"), None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
     #[tokio::test]
@@ -17817,16 +18058,9 @@ esac
         );
         // Attach a STEP to the existing pair, as the attach path does.
         st.conn().unwrap().execute("UPDATE pairs SET step_sha256=?1, step_size=3, step_name='Design.step', updated=1 WHERE id=1", ["b".repeat(64)]).unwrap();
-        let pairs = pair_json(
-            bot_call(
-                &st,
-                "/api/check/progress/pairs",
-                Some("worker-secret"),
-                None,
-            )
-            .await,
-        )
-        .await;
+        let pairs =
+            pair_json(bot_call(&st, "/api/check/progress/pairs", Some("worker-secret"), None).await)
+                .await;
         assert_eq!(pairs["pairs"][0]["has_step"], true);
         assert_eq!(pairs["pairs"][0]["step_sha256"], "b".repeat(64));
         let response = bot_call(
@@ -18123,16 +18357,9 @@ esac
                 StatusCode::NOT_FOUND
             );
         }
-        let pairs = pair_json(
-            bot_call(
-                &st,
-                "/api/check/progress/pairs",
-                Some("worker-secret"),
-                None,
-            )
-            .await,
-        )
-        .await;
+        let pairs =
+            pair_json(bot_call(&st, "/api/check/progress/pairs", Some("worker-secret"), None).await)
+                .await;
         assert_eq!(pairs["pairs"].as_array().unwrap().len(), 2);
         assert_eq!(pairs["pairs"][0]["created"], "1970-01-01T00:00:00Z");
         for (file, expected) in [("native", b"CAD".as_slice()), ("step", b"STEP".as_slice())] {
