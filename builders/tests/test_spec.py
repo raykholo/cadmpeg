@@ -186,6 +186,15 @@ class SpecTests(unittest.TestCase):
                                  (core.BUILDERS/'docs'/(app+'.md')).read_bytes())
                 self.assertEqual((core.BUILDERS/'dist'/app/'README.md').read_bytes(),
                                  (core.BUILDERS/'docs'/(app+'.md')).read_bytes())
+            totals = json.loads((Path(folder)/'coverage.json').read_text())
+            self.assertEqual(set(totals), set(core.APPS))
+            self.assertEqual((core.BUILDERS/'dist/coverage.json').read_bytes(),
+                             (Path(folder)/'coverage.json').read_bytes())
+            table = (core.BUILDERS/'COVERAGE.md').read_text()
+            for app, counts in totals.items():
+                self.assertEqual(counts['designs'], len(list(core.iter_recipes(self.specs[app]))))
+                self.assertEqual(counts['designs'], counts['scripted']+counts['not_yet'])
+                self.assertIn(f"| {counts['designs']} | {counts['scripted']} | {counts['not_yet']} |", table)
             archive = Path(folder)/'fusion/FixtureBuilder.zip'
             self.assertEqual(archive.read_bytes(), (core.BUILDERS/'dist/fusion/FixtureBuilder.zip').read_bytes())
             with zipfile.ZipFile(archive) as bundle:

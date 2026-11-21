@@ -622,6 +622,11 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/cam-recipes.json", get(bulk::recipes))
         .route("/agents.txt", get(bulk::guide))
         .route("/drawings/{file}", get(reference_drawing))
+        .route("/builders", get(builders_index))
+        .route("/builders/", get(builders_index))
+        .route("/builders/coverage.json", get(builders_coverage))
+        .route("/builders/{app}", get(builder_guide))
+        .route("/builders/{app}/", get(builder_guide))
         .route("/builders/{app}/{file}", get(builder_file))
         .route(
             "/og.png",
@@ -731,10 +736,223 @@ fn booklet_link(st: &AppState) -> String {
     )
 }
 
-/// Only reference PNGs and PDFs beside recipes.html are public.
+const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 3] = [
+    ("inventor", "Inventor", "Inventor 2018+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["build_inventor.vb", "build_inventor.py"]),
+    ("solidworks", "SolidWorks", "SolidWorks 2018+", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
+    ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
+];
+
+#[derive(Deserialize)]
+struct BuilderCoverage {
+    designs: usize,
+    scripted: usize,
+    not_yet: usize,
+}
+
+fn builder_root(st: &AppState) -> Result<PathBuf, AppError> {
+    Ok(st
+        .booklet_path
+        .parent()
+        .ok_or_else(not_found)?
+        .join("builders"))
+}
+
+fn builder_public(response: impl IntoResponse) -> Response {
+    (
+        [
+            (header::CACHE_CONTROL, "no-cache"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        response,
+    )
+        .into_response()
+}
+
+fn builder_page(title: &str, body: &str) -> Response {
+    let head = r#"<style>.builders{min-width:0;overflow-wrap:anywhere}.builders .downloads{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.builders .btn{box-sizing:border-box;max-width:100%;white-space:normal;font-size:1.1rem;padding:14px 20px}.builders li{margin:10px 0}.builders code{white-space:normal;overflow-wrap:anywhere}.builders ol,.builders ul{padding-left:24px}</style>"#;
+    builder_public(Html(crate::html::page_full(
+        title,
+        head,
+        r#"<a href="/builders/">Fixture Builders</a>"#,
+        &format!("<main class=\"builders\">{body}</main>"),
+        false,
+    )))
+}
+
+async fn builders_index(State(st): St) -> R {
+    let bytes = std::fs::read(builder_root(&st)?.join("coverage.json")).map_err(|_| not_found())?;
+    let coverage: BTreeMap<String, BuilderCoverage> =
+        serde_json::from_slice(&bytes).map_err(|_| not_found())?;
+    let mut body = String::from("<h1>Fixture Builders</h1><p>Choose your CAD app to build a batch of fixture recipes and send the zip.</p>");
+    for (app, name, versions, description, _) in BUILDER_APPS {
+        let counts = coverage.get(app).ok_or_else(not_found)?;
+        body.push_str(&format!(r#"<section class="panel builder-card"><h2>{name}</h2><p>{description}</p><p><strong>{versions}</strong></p><p>{} designs / {} scripted / {} not yet</p><p><a class="btn" href="/builders/{app}/">Open {name} guide</a></p></section>"#, counts.designs, counts.scripted, counts.not_yet));
+    }
+    body.push_str("<p class=\"muted\">Scripted means the generated Python front end completed against its recording mock; real CAD execution is not verified.</p>");
+    Ok(builder_page("Fixture Builders", &body))
+}
+
+async fn builders_coverage(State(st): St) -> R {
+    let bytes = std::fs::read(builder_root(&st)?.join("coverage.json")).map_err(|_| not_found())?;
+    Ok(builder_public((
+        [(header::CONTENT_TYPE, "application/json")],
+        bytes,
+    )))
+}
+
+async fn builder_guide(State(st): St, Path(app): Path<String>) -> R {
+    let (_, name, _, _, files) = BUILDER_APPS
+        .iter()
+        .find(|entry| entry.0 == app)
+        .ok_or_else(not_found)?;
+    // generate.py copies builders/docs/<app>.md here; deploy syncs this distribution.
+    let markdown = std::fs::read_to_string(builder_root(&st)?.join(&app).join("README.md"))
+        .map_err(|_| not_found())?;
+    let mut body = String::from(
+        r#"<p><a href="/builders/">← All Fixture Builders</a></p><nav class="downloads" aria-label="Builder downloads">"#,
+    );
+    for file in *files {
+        body.push_str(&format!(
+            r#"<a class="btn" href="/builders/{app}/{file}" download="{file}">Download {file}</a>"#
+        ));
+    }
+    body.push_str("</nav>");
+    body.push_str(&builder_markdown(&markdown));
+    Ok(builder_page(&format!("{name} Fixture Builder"), &body))
+}
+
+/// A deliberately small Markdown subset. All text and attributes are escaped;
+/// links allow only web URLs, fragments and root-relative paths.
+fn builder_inline(text: &str, depth: usize) -> String {
+    if depth > 8 {
+        return esc(text);
+    }
+    let mut out = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix('`') {
+            if let Some(end) = after.find('`') {
+                out.push_str(&format!("<code>{}</code>", esc(&after[..end])));
+                rest = &after[end + 1..];
+                continue;
+            }
+        }
+        if let Some(after) = rest.strip_prefix('[') {
+            if let Some(end) = after.find("](") {
+                let url_start = &after[end + 2..];
+                if let Some(url_end) = url_start.find(')') {
+                    let url = &url_start[..url_end];
+                    let safe = !url
+                        .chars()
+                        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+                        && (url.starts_with("https://")
+                            || url.starts_with("http://")
+                            || url.starts_with('#')
+                            || (url.starts_with('/') && !url.starts_with("//")));
+                    if safe {
+                        out.push_str(&format!(
+                            "<a href=\"{}\">{}</a>",
+                            esc(url),
+                            builder_inline(&after[..end], depth + 1)
+                        ));
+                        rest = &url_start[url_end + 1..];
+                        continue;
+                    }
+                }
+            }
+        }
+        let mut matched = false;
+        for (marker, tag) in [("**", "strong"), ("__", "strong"), ("*", "em"), ("_", "em")] {
+            if let Some(after) = rest.strip_prefix(marker) {
+                if let Some(end) = after.find(marker).filter(|end| *end > 0) {
+                    out.push_str(&format!(
+                        "<{tag}>{}</{tag}>",
+                        builder_inline(&after[..end], depth + 1)
+                    ));
+                    rest = &after[end + marker.len()..];
+                    matched = true;
+                    break;
+                }
+            }
+        }
+        if matched {
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        out.push_str(&esc(&ch.to_string()));
+        rest = &rest[ch.len_utf8()..];
+    }
+    out
+}
+
+fn builder_markdown(markdown: &str) -> String {
+    let mut out = String::new();
+    let mut block = "";
+    for line in markdown.lines() {
+        let line = line.trim();
+        let heading = line.bytes().take_while(|b| *b == b'#').count();
+        let numbered = line
+            .find(". ")
+            .filter(|end| *end > 0 && line[..*end].bytes().all(|b| b.is_ascii_digit()));
+        let item = line.strip_prefix("- ").or_else(|| line.strip_prefix("* "));
+        let (kind, text) = if line.is_empty() {
+            ("", "")
+        } else if (1..=6).contains(&heading) && line.as_bytes().get(heading) == Some(&b' ') {
+            ("heading", line[heading + 1..].trim())
+        } else if let Some(text) = item {
+            ("ul", text)
+        } else if let Some(end) = numbered {
+            ("ol", &line[end + 2..])
+        } else {
+            ("p", line)
+        };
+        if block != kind || kind == "heading" {
+            match block {
+                "p" => out.push_str("</p>"),
+                "ul" => out.push_str("</li></ul>"),
+                "ol" => out.push_str("</li></ol>"),
+                _ => {}
+            }
+            match kind {
+                "p" => out.push_str("<p>"),
+                "ul" => out.push_str("<ul><li>"),
+                "ol" => out.push_str("<ol><li>"),
+                _ => {}
+            }
+        } else if kind == "ul" || kind == "ol" {
+            out.push_str("</li><li>");
+        } else if kind == "p" {
+            out.push(' ');
+        }
+        if kind == "heading" {
+            out.push_str(&format!(
+                "<h{heading}>{}</h{heading}>",
+                builder_inline(text, 0)
+            ));
+            block = "";
+        } else {
+            out.push_str(&builder_inline(text, 0));
+            block = kind;
+        }
+    }
+    match block {
+        "p" => out.push_str("</p>"),
+        "ul" => out.push_str("</li></ul>"),
+        "ol" => out.push_str("</li></ol>"),
+        _ => {}
+    }
+    out
+}
+
 /// A Fixture Builder script volunteers download (generated into builders/dist/<app>/ and synced beside the booklet
 /// by deploy.sh). Only the three apps and plain file names with the builder file types; served as downloads.
 async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) -> R {
+    if BUILDER_APPS.iter().any(|entry| entry.0 == app) && file == "README.md" {
+        return Ok(builder_public((
+            StatusCode::MOVED_PERMANENTLY,
+            [(header::LOCATION, format!("/builders/{app}/"))],
+        )));
+    }
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if !matches!(app.as_str(), "inventor" | "solidworks" | "fusion")
         || file.is_empty()
@@ -15929,6 +16147,139 @@ esac
             db::relocate_paths(&c, std::path::Path::new("/srv/fx/data")).unwrap(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn builder_pages_show_coverage_guides_and_permanent_readme_redirects() {
+        let mut st = pair_state();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.booklet_path = state.data_dir.join("recipes.html");
+        let root = st.data_dir.join("builders");
+        std::fs::create_dir_all(&root).unwrap();
+        let coverage = r#"{"inventor":{"designs":167,"scripted":138,"not_yet":29},"solidworks":{"designs":99,"scripted":52,"not_yet":47},"fusion":{"designs":155,"scripted":83,"not_yet":72}}"#;
+        std::fs::write(root.join("coverage.json"), coverage).unwrap();
+        for path in ["/builders", "/builders/"] {
+            let response = owner_call(&st, path, None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+            assert_eq!(
+                response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+                "nosniff"
+            );
+            assert!(!response.headers().contains_key(header::CONTENT_DISPOSITION));
+            let body = String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 100_000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 3);
+            for text in [
+                "Inventor 2018+",
+                "SolidWorks 2018+",
+                "Current Fusion",
+                "167 designs / 138 scripted / 29 not yet",
+                "99 designs / 52 scripted / 47 not yet",
+                "155 designs / 83 scripted / 72 not yet",
+            ] {
+                assert!(body.contains(text), "{text}");
+            }
+            for (app, _, _, _, _) in BUILDER_APPS {
+                assert!(body.contains(&format!("href=\"/builders/{app}/\"")));
+            }
+        }
+        let response = owner_call(&st, "/builders/coverage.json", None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
+        assert_eq!(
+            axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap()
+                .as_ref(),
+            coverage.as_bytes()
+        );
+        let licence = "Please use a licensed copy: commercial, trial, education and hobby/maker licences are all fine.";
+        for (app, name, _, _, files) in BUILDER_APPS {
+            std::fs::create_dir_all(root.join(app)).unwrap();
+            std::fs::write(root.join(app).join("README.md"), format!("# Run in {name}\n\n{licence}\n\n## Download and run\n\n1. Open **Tools** and *run* `main`.\n2. Send the zip.\n\n- Keep files private.\n- [Send zip](https://example.com/upload)\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))")).unwrap();
+            let response = owner_call(&st, &format!("/builders/{app}/"), None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "text/html; charset=utf-8"
+            );
+            assert_eq!(
+                response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+                "nosniff"
+            );
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+            assert!(!response.headers().contains_key(header::CONTENT_DISPOSITION));
+            let body = String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 100_000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap();
+            for text in [
+                licence,
+                "<h2>Download and run</h2>",
+                "<ol><li>Open <strong>Tools</strong> and <em>run</em> <code>main</code>.",
+                "<ul><li>Keep files private.",
+                "&lt;script&gt;alert(1)&lt;/script&gt;",
+                "href=\"https://example.com/upload\"",
+                "href=\"/builders/\"",
+                "prefers-color-scheme:dark",
+            ] {
+                assert!(body.contains(text), "{app}: {text}");
+            }
+            assert!(!body.contains("<script>alert(1)</script>"));
+            assert!(!body.contains("href=\"javascript:"));
+            for file in files {
+                assert!(body.contains(&format!(
+                    "href=\"/builders/{app}/{file}\" download=\"{file}\">Download {file}"
+                )));
+            }
+            let response = owner_call(&st, &format!("/builders/{app}/README.md"), None).await;
+            assert_eq!(response.status(), StatusCode::MOVED_PERMANENTLY);
+            assert_eq!(
+                response.headers()[header::LOCATION],
+                format!("/builders/{app}/")
+            );
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+            assert_eq!(
+                response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+                "nosniff"
+            );
+        }
+        for path in [
+            "/builders/other",
+            "/builders/other/",
+            "/builders/other/README.md",
+            "/builders/Inventor/",
+            "/builders/inventor/guide.html",
+        ] {
+            assert_eq!(
+                owner_call(&st, path, None).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        assert!(include_str!("../deploy/stack/Caddyfile").contains("/builders /builders/*"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn builder_markdown_escapes_unsupported_markup_and_link_attributes() {
+        let html = builder_markdown("### Heading\n\nText & <img src=x onerror=alert(1)>\nnext line\n\n[link](https://example.com/\"onclick=\"bad) [bad](//example.com)\n\n`<b>` __bold__ _italic_\n\n> quoted\n\n```\n<div>raw</div>\n```");
+        assert!(html.contains("<h3>Heading</h3>"));
+        assert!(html.contains("Text &amp; &lt;img src=x onerror=alert(1)&gt; next line"));
+        assert!(html.contains("href=\"https://example.com/&quot;onclick=&quot;bad\""));
+        assert!(!html.contains("href=\"//"));
+        assert!(html.contains("<code>&lt;b&gt;</code> <strong>bold</strong> <em>italic</em>"));
+        assert!(!html.contains("<img"));
+        assert!(!html.contains("<div>raw"));
     }
 
     #[tokio::test]

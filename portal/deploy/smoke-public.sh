@@ -28,6 +28,8 @@ check /og.png 200
 check /scoreboard 200 "fixture history scoreboard"
 check /scoreboard/score.json 200 '"rows"'
 # Fixture Builder downloads (generated into builders/dist, synced by deploy.sh).
-check /builders/inventor/README.md 200 "Inventor"
+check /builders/ 200 "SolidWorks"
+check /builders/solidworks/ 200 "Download"
+check /builders/inventor/README.md 301
 check /builders/solidworks/FixtureBuilder.bas 200 "Sub "
 exit $fail

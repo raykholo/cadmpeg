@@ -1,5 +1,7 @@
 # Run the Fixture Builder in SolidWorks
 
+Please use a licensed copy: commercial, trial, education and hobby/maker licences are all fine.
+
 For volunteers with SolidWorks 2018 or newer on Windows. You do not need to write code. Windows PowerShell must be available to pack the zip. The builder makes the supported booklet recipes with real SolidWorks features, then saves native files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
 
 ## Download and run
