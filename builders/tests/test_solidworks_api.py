@@ -218,6 +218,9 @@ class VbaReservedWordTests(unittest.TestCase):
         self.assertEqual(emitter.rename_vba_reserved('    x = doc.Name & "close" \' step\n    step = 1'),
                          '    x = doc.Name & "close" \' step\n    stepLabel = 1')
         self.assertEqual(emitter.vba_reserved_identifiers('Sub A()\n12  step = "x"\nEnd Sub\n'), ['step'])
+        # 11-20: LibreOffice's VBA-compat compiler rejects `Dim binary` (Binary is an Open/Option keyword).
+        self.assertEqual(emitter.vba_reserved_identifiers('Sub A()\n    Dim binary As Object\nEnd Sub\n'), ['binary'])
+        self.assertEqual(emitter.vba_reserved_identifiers('Sub A()\n    Open p For Append As #1\nEnd Sub\n'), [])
 
 
 class SwRevolveResultsTests(unittest.TestCase):

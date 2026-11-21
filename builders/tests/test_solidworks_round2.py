@@ -170,7 +170,8 @@ class NativeRound2Tests(unittest.TestCase):
         self.assertIn(('CreateLine',0,0,0,.02,.02,.01),self.app.calls)
         self.assertEqual(sum(c[0]=='Insert3DSketch' for c in self.app.calls),2)
         self.assertFalse(any(c[0]=='InsertSketch' for c in self.app.calls))
-        self.assertIn(('DimensionValue',math.sqrt(.02**2+.02**2+.01**2)),self.app.calls)
+        self.assertTrue(any(c[0]=='DimensionValue' and math.isclose(c[1],math.sqrt(.02**2+.02**2+.01**2),abs_tol=1e-12)
+                            for c in self.app.calls), self.app.calls)  # float digits differ across Python versions
 
     def insert(self, recipe, name, at='default', grounded=False):
         (Path(self.scratch.name)/(recipe+'.sldprt')).write_text('mock native')
