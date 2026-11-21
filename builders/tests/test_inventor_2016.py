@@ -22,9 +22,7 @@ class Inventor2016Tests(unittest.TestCase):
                     self.assertEqual(doc.UnitsOfMeasure.LengthUnits, 'in')
                     app.calls.clear()
                     with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
-                        root = Path(directory) / ('Inventor-%s-Build-171' % (major + 1996))
-                        root.mkdir()
-                        (root / 'Part.ipt').write_text('dependency')
+                        mock.prepare_design(app, design, directory, module)
                         row = module.run(app, directory, [design])[0]
                     self.assertEqual(row['status'], 'ok', row['error'])
                     self.assertIn(('FileManager.GetTemplateFile', 12291 if assembly else 12290, 8962), app.calls)
@@ -117,7 +115,7 @@ class Inventor2016Tests(unittest.TestCase):
         design = next(d for d in module.DESIGNS if d['id'] == did)
         app = mock.Application(design, major=major)
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
-            mock.prepare_design(app, design, directory)
+            mock.prepare_design(app, design, directory, module)
             row = module.run(app, directory, [design])[0]
         self.assertEqual(row['status'], 'ok', row['error'])
         return module, app

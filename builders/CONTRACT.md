@@ -53,11 +53,15 @@ Anything a builder can't do yet: the recipe still appears, with results status "
 Never skip silently.
 
 ## Output a generated script produces at run time
-<out>/<App>-<version>-<build>/ e.g. Inventor-2027-Build-123/
+Never delete or overwrite an existing output folder (Ray's rule). Each run creates a NEW folder
+<out>/<script name>-<program>-<builder version>/ (then -2, -3, ... when taken), writes the full path as the first line of its
+run.log (kept out of the zip) and shows it at the end; results.json rows carry only the folder's own NAME
+(output_folder), never a path. The files below go in that folder; the zip's
+archive folder is named <App>-<version>-<build>/ e.g. Inventor-2027-Build-123/.
   <RecipeID><variant>.<native ext> + <same>.step (AP214, AP242 if the app offers it) per design;
   results.json: [{"id":"P04d","status":"ok"|"failed"|"not_scripted","error":"<exact app error text>",
                   "files":["P04d.ipt","P04d.step"],"app":"Inventor","version":"2027","build":"...","seconds":1.2}]
-  then one zip <App>-<version>-<build>.zip of that folder.
+  then one zip <App>-<version>-<build>.zip of those files, written inside the same new folder.
 Privacy before every save: Inventor iProperties Author, Company, Manager, Last Saved By (if writable), Designer,
   Engineer, Checked By, Creator -> ""; SolidWorks Summary Author/Keywords/Comments + custom props Author/Company/
   DrawnBy/CheckedBy -> ""; never write the user's name, machine name or paths into any file or results.json

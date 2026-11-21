@@ -215,6 +215,11 @@ import sys
 import time
 import zipfile
 
+# Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
+# output folder. An existing folder is never reused, cleared or overwritten.
+SCRIPT_NAME = "build_inventor"
+BUILDER_VERSION = "2026.11.22.1"
+
 # Optional positional COM arguments must be VT_ERROR/DISP_E_PARAMNOTFOUND on Windows.
 COM_MISSING = None
 if sys.platform == "win32":
@@ -904,17 +909,32 @@ def metric_template(app, doc_type):
         raise RuntimeError("Metric template unavailable for document type %s; install metric part/assembly templates" % doc_type) from exc
 
 
+def new_output_folder(parent, base):
+    # mkdir is atomic: the first name that does not exist yet is ours; nothing existing is touched.
+    parent = Path(parent)
+    parent.mkdir(parents=True, exist_ok=True)
+    for number in range(1, 100000):
+        folder = parent / (base if number == 1 else base + "-" + str(number))
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            continue
+        return folder
+    raise RuntimeError("No free output folder name under the output folder")
+
+
 def run(app, output, designs=None):
     version = str(app.SoftwareVersion.DisplayVersion)
     build = str(app.SoftwareVersion.BuildIdentifier)
     major = int(app.SoftwareVersion.Major)
     folder_name = "Inventor-" + safe_token(version) + "-" + safe_token(build)
-    root = Path(output) / folder_name
-    root.mkdir(parents=True, exist_ok=True)
+    root = new_output_folder(output, SCRIPT_NAME + "-Inventor-" + BUILDER_VERSION)
+    log_path = root / "run.log"
+    log_path.write_text(str(root) + "\n", encoding="utf-8")  # first line: the full output folder
     results = []
     for design in DESIGNS if designs is None else designs:
         started = time.monotonic()
-        row = dict(id=design["id"], status="failed", error="", files=[], app="Inventor", version=version, build=build)
+        row = dict(id=design["id"], status="failed", error="", files=[], app="Inventor", version=version, build=build, output_folder=root.name)
         doc = None
         try:
             if not re.fullmatch(r"[A-Za-z0-9_-]+", design["id"]):
@@ -950,11 +970,16 @@ def run(app, output, designs=None):
                         row.update(status="failed", error=error_text(exc, root))
         row["seconds"] = round(time.monotonic()-started, 4)
         results.append(row)
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(row["id"] + " " + row["status"] + (": " + row["error"] if row["error"] else "") + "\n")
     (root / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
-    with zipfile.ZipFile(Path(output) / (folder_name + ".zip"), "w", zipfile.ZIP_DEFLATED) as archive:
+    with zipfile.ZipFile(root / (folder_name + ".zip"), "x", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(root.iterdir()):
             if path.is_file() and (path.name == "results.json" or any(path.name in row["files"] for row in results)):
                 archive.write(path, folder_name + "/" + path.name)
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write("Fixture Builder output folder: " + str(root) + "\n")
+    print("Fixture Builder output folder: " + str(root))
     return results
 
 
@@ -989,6 +1014,10 @@ Private lastProfile As Object
 Private refs As Dictionary(Of String, Object)
 Private opIndex As Integer
 Private outputRoot As String
+' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
+' output folder. An existing folder is never reused, cleared or overwritten.
+Private Const ScriptName As String = "build_inventor"
+Private Const BuilderVersion As String = "2026.11.22.1"
 Private planes As Dictionary(Of String, Object)
 
 Sub Main()
@@ -1005,14 +1034,15 @@ Sub Main()
     Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
     Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
     Dim folderName As String = "Inventor-" & Token(version) & "-" & Token(build)
-    Dim root As String = Path.Combine(output, folderName)
-    Directory.CreateDirectory(root)
+    Dim root As String = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)
+    Dim logPath As String = Path.Combine(root, "run.log")
+    File.WriteAllText(logPath, root & vbCrLf, New System.Text.UTF8Encoding(False))
     outputRoot = root
     Dim results As New List(Of Object)()
     Dim archiveFiles As New List(Of String)()
     For Each design As Object In designs
         Dim watch As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
-        Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}}
+        Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"output_folder", Path.GetFileName(root)}}
         Dim doc As Object = Nothing
         Try
             If major < 20 Then
@@ -1082,19 +1112,33 @@ Sub Main()
         End Try
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
+        File.AppendAllText(logPath, CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
     Next
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(results), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
-    Dim zipPath As String = Path.Combine(output, folderName & ".zip")
-    If File.Exists(zipPath) Then
-        File.Delete(zipPath)
-    End If
+    Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using archive As ZipArchive = ZipFile.Open(zipPath, ZipArchiveMode.Create)
         For Each fileName As String In archiveFiles
             ZipFileExtensions.CreateEntryFromFile(archive, Path.Combine(root, fileName), folderName & "/" & fileName, CompressionLevel.Optimal)
         Next
     End Using
+    File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
+    MsgBox("Fixture Builder output folder:" & vbCrLf & root & vbCrLf & "Send the zip inside it.", MsgBoxStyle.Information, "Inventor fixtures")
 End Sub
+
+Function NewOutputFolder(parent As String, baseName As String) As String
+    ' Never reuse an existing folder: take the first of base, base-2, base-3, ... that does not exist.
+    Directory.CreateDirectory(parent)
+    Dim number As Integer = 1
+    Do
+        Dim candidate As String = Path.Combine(parent, If(number = 1, baseName, baseName & "-" & CStr(number)))
+        If Not Directory.Exists(candidate) AndAlso Not File.Exists(candidate) Then
+            Directory.CreateDirectory(candidate)
+            Return candidate
+        End If
+        number += 1
+    Loop
+End Function
 
 Function G(o As Object, key As String, fallback As Object) As Object
     If o.ContainsKey(key) Then

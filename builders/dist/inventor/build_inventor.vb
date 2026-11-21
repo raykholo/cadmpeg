@@ -18,6 +18,10 @@ Private lastProfile As Object
 Private refs As Dictionary(Of String, Object)
 Private opIndex As Integer
 Private outputRoot As String
+' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
+' output folder. An existing folder is never reused, cleared or overwritten.
+Private Const ScriptName As String = "build_inventor"
+Private Const BuilderVersion As String = "2026.11.22.1"
 Private planes As Dictionary(Of String, Object)
 
 Sub Main()
@@ -127,14 +131,15 @@ Sub Main()
     Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
     Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
     Dim folderName As String = "Inventor-" & Token(version) & "-" & Token(build)
-    Dim root As String = Path.Combine(output, folderName)
-    Directory.CreateDirectory(root)
+    Dim root As String = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)
+    Dim logPath As String = Path.Combine(root, "run.log")
+    File.WriteAllText(logPath, root & vbCrLf, New System.Text.UTF8Encoding(False))
     outputRoot = root
     Dim results As New List(Of Object)()
     Dim archiveFiles As New List(Of String)()
     For Each design As Object In designs
         Dim watch As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
-        Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}}
+        Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"output_folder", Path.GetFileName(root)}}
         Dim doc As Object = Nothing
         Try
             If major < 20 Then
@@ -204,19 +209,33 @@ Sub Main()
         End Try
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
+        File.AppendAllText(logPath, CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
     Next
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(results), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
-    Dim zipPath As String = Path.Combine(output, folderName & ".zip")
-    If File.Exists(zipPath) Then
-        File.Delete(zipPath)
-    End If
+    Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using archive As ZipArchive = ZipFile.Open(zipPath, ZipArchiveMode.Create)
         For Each fileName As String In archiveFiles
             ZipFileExtensions.CreateEntryFromFile(archive, Path.Combine(root, fileName), folderName & "/" & fileName, CompressionLevel.Optimal)
         Next
     End Using
+    File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
+    MsgBox("Fixture Builder output folder:" & vbCrLf & root & vbCrLf & "Send the zip inside it.", MsgBoxStyle.Information, "Inventor fixtures")
 End Sub
+
+Function NewOutputFolder(parent As String, baseName As String) As String
+    ' Never reuse an existing folder: take the first of base, base-2, base-3, ... that does not exist.
+    Directory.CreateDirectory(parent)
+    Dim number As Integer = 1
+    Do
+        Dim candidate As String = Path.Combine(parent, If(number = 1, baseName, baseName & "-" & CStr(number)))
+        If Not Directory.Exists(candidate) AndAlso Not File.Exists(candidate) Then
+            Directory.CreateDirectory(candidate)
+            Return candidate
+        End If
+        number += 1
+    Loop
+End Function
 
 Function G(o As Object, key As String, fallback As Object) As Object
     If o.ContainsKey(key) Then

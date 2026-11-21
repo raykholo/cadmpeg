@@ -654,7 +654,7 @@ class Application:
         return Translator(self)
 
 
-def prepare_design(app, design, directory):
+def prepare_design(app, design, directory, module=None):
     """Seed the profile topology and assembly files used by contract runs."""
     # Native profile topology fixtures: intersecting rectangles become three
     # clipped paths, and a diagonal partitions a rectangle into two paths.
@@ -666,8 +666,18 @@ def prepare_design(app, design, directory):
         ]
     if design['id'] == 'X07b':
         app.region_loops = [[[-10,-15],[10,15],[-10,15]], [[-10,-15],[10,-15],[10,15]]]
-    dependency_root = Path(directory)/('Inventor-' + app.SoftwareVersion.DisplayVersion + '-' + app.SoftwareVersion.BuildIdentifier)
-    dependency_root.mkdir()
-    for op in design['ops']:
-        if op['type'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
-            (dependency_root/(op['insert']['recipe']+'.ipt')).write_text('fixture dependency', encoding='utf-8')
+    recipes = [op['insert']['recipe'] for op in design['ops']
+               if op['type'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']]
+    if module is None or not recipes:
+        return
+    # The builder always writes to a fresh folder, so seed the assembly dependencies into
+    # whichever folder it creates for this run.
+    original = getattr(module, '_original_new_output_folder', module.new_output_folder)
+    module._original_new_output_folder = original
+
+    def seeding(parent, base):
+        folder = Path(original(parent, base))
+        for recipe in recipes:
+            (folder/(recipe+'.ipt')).write_text('fixture dependency', encoding='utf-8')
+        return folder
+    module.new_output_folder = seeding
