@@ -43,7 +43,8 @@ ENUMS = {
     'swOpenDocOptions_e': {'swOpenDocOptions_Silent': 1},
     'swRebuildOnActivation_e': {'swUserDecision': 0, 'swDontRebuildActiveDoc': 1, 'swRebuildActiveDoc': 2},
     'swAddComponentConfigOptions_e': {'swAddComponentConfigOptions_CurrentSelectedConfig': 0},
-    'swComponentSuppressionState_e': {'swComponentSuppressed': 0, 'swComponentResolved': 2},
+    # swComponentFullyResolved = 2 (swComponentResolved is 3); per the 2024 enum page.
+    'swComponentSuppressionState_e': {'swComponentSuppressed': 0, 'swComponentFullyResolved': 2},
     'swComponentVisibilityState_e': {'swComponentHidden': 0, 'swComponentVisible': 1},
     'swSelectType_e': {'swSelFACES': 2},
     'swSelectOption_e': {'swSelectOptionDefault': 0, 'swSelectOptionExtensive': 1},
@@ -74,8 +75,32 @@ ENUMS = {
     # PathAlign values are documented inline on InsertProtrusionSwept3.
     'SweepPathAlign': {'None': 0, 'DirectionVector': 2, 'AllFaces': 3},
     'swThinWallType_e': {'swThinWallOneDirection': 0},
+    # Round 4 (sheet metal). Values read from SolidWorks.Interop.swconst 25.5.0 and
+    # 32.1.0 assembly metadata (identical); names from the 2024 swconst enum pages.
+    'swFeatureNameID_e': {'swFmSheetMetal': 30, 'swFmBaseFlange': 34, 'swFmEdgeFlange': 37,
+                          'swFmFlatPattern': 38, 'swFmBreakCorner': 70},
+    'swBendAllowanceTypes_e': {'swBendAllowanceBendTable': 1, 'swBendAllowanceKFactor': 2,
+                               'swBendAllowanceDirect': 3, 'swBendAllowanceDeduction': 4},
+    'swSheetMetalReliefTypes_e': {'swSheetMetalReliefRectangular': 1, 'swSheetMetalReliefTear': 2,
+                                  'swSheetMetalReliefObround': 3, 'swSheetMetalReliefNone': 4},
+    'swReliefTearTypes_e': {'swReliefTearTypeRip': 1, 'swReliefTearTypeExtend': 2},
+    'swFlangePositionTypes_e': {'swFlangePositionTypeMaterialInside': 1, 'swFlangePositionTypeMaterialOutside': 2,
+                                'swFlangePositionTypeBendOutside': 3, 'swFlangePositionTypeBendCenterLine': 4,
+                                'swFlangePositionTypeBendSharp': 5, 'swFlangePositionTypeBendTangent': 6},
+    'swFlangeDimTypes_e': {'swFlangeDimTypeOuterVirtualSharp': 1, 'swFlangeDimTypeInnerVirtualSharp': 2,
+                           'swFlangeDimTypeBendTangentArc': 3},
+    'swFlangeOffsetTypes_e': {'swFlangeOffsetBlind': 1, 'swFlangeOffsetUpToVertex': 2},
+    'swHemTypes_e': {'swHemTypeOpen': 0, 'swHemTypeClosed': 1, 'swHemTypeTearDrop': 2, 'swHemTypeRolled': 3},
+    'swHemPositionTypes_e': {'swHemPositionTypeInside': 1, 'swHemPositionTypeOutside': 2},
+    'swBreakCornerTypes_e': {'swBreakCornerTypeFillet': 1, 'swBreakCornerTypeChamfer': 2},
+    'swInConfigurationOpts_e': {'swThisConfiguration': 1, 'swAllConfiguration': 2},
+    'swDeleteSelectionOptions_e': {'swDelete_Children': 1, 'swDelete_Absorbed': 2},
+    # IComponent2.SetSuppression2's return value; success is swSuppressionChangeOk.
+    'swSuppressionError_e': {'swSuppressionBadComponent': 0, 'swSuppressionBadState': 1,
+                             'swSuppressionChangeOk': 2, 'swSuppressionChangeFailed': 3},
 }
-BITMASKS = {'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e'}
+BITMASKS = {'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e',
+            'swDeleteSelectionOptions_e'}
 
 
 def validate_enum(group, value):
@@ -124,7 +149,21 @@ ENUM_ARGUMENTS = {
         6: 'swTangencyType_e', 10: 'swThinWallType_e', 11: 'SweepPathAlign'},
     'SummaryInfo': {0: 'swSummInfoField_e'},
     'Add3': {2: 'swCustomInfoType_e', 4: 'swCustomPropertyAddOption_e'},
+    'InsertSheetMetalBaseFlange2': {6: 'swEndConditions_e', 7: 'swEndConditions_e', 8: 'swEndConditions_e',
+                                    11: 'swSheetMetalReliefTypes_e'},
+    'CreateDefinition': {0: 'swFeatureNameID_e'},
+    'InsertSheetMetalHem2': {0: 'swHemTypes_e', 1: 'swHemPositionTypes_e', 10: 'swSheetMetalReliefTypes_e',
+                             11: 'swReliefTearTypes_e'},
+    'InsertSheetMetalBreakCorner': {0: 'swBreakCornerTypes_e'},
+    'IsSuppressed2': {0: 'swInConfigurationOpts_e'},
+    'DeleteSelection2': {0: 'swDeleteSelectionOptions_e'},
 }
+# Enumerated property puts, validated at the put.
+PROPERTY_ENUMS = {('ICustomBendAllowance', 'Type'): 'swBendAllowanceTypes_e',
+                  ('IEdgeFlangeFeatureData', 'OffsetDimType'): 'swFlangeDimTypes_e',
+                  ('IEdgeFlangeFeatureData', 'PositionType'): 'swFlangePositionTypes_e',
+                  ('IEdgeFlangeFeatureData', 'OffsetType'): 'swFlangeOffsetTypes_e',
+                  ('IEdgeFlangeFeatureData', 'AutoReliefType'): 'swSheetMetalReliefTypes_e'}
 
 
 class Variant:
@@ -170,7 +209,7 @@ class TypeInfo:
 
 
 class TypeLibrary:
-    names = ('IModelDoc2', 'IPartDoc', 'IAssemblyDoc', 'IEntity')
+    names = ('IModelDoc2', 'IPartDoc', 'IAssemblyDoc', 'IEntity', 'ISketchLine')
 
     def __init__(self, owner):
         self.owner = owner
@@ -246,7 +285,74 @@ class Feature:
         if not append:
             self.app.selections = []
         self.app.selections = getattr(self.app, 'selections', []) + [(self, getattr(data, 'Mark', 0))]
+        # Field defect double (revision 34.4.0, round 3): topology Select4
+        # returned False although the entity was selected.
+        if getattr(self.app, 'select4_false_but_selects', False) and isinstance(self, (Face, Edge, Vertex)):
+            return False
         return True
+
+    def GetDefinition(self):
+        self.app.record('GetDefinition', self.kind)
+        return getattr(self, 'definition', None)
+
+    def IsSuppressed2(self, option, names):
+        self.app.record('IsSuppressed2', option)
+        return (getattr(self, 'suppressed', False),)
+
+    def GetStartPoint2(self):
+        return self.ends[0]
+
+    def GetEndPoint2(self):
+        return self.ends[1]
+
+
+def _same_entity(a, b):
+    keys = ('kind', 'point', 'tangent', 'Normal')
+    da, db = getattr(a, '__dict__', {}), getattr(b, '__dict__', {})
+    return da.get('kind') in ('Edge', 'Face', 'Vertex') and all(da.get(k) == db.get(k) for k in keys)
+
+
+class SketchPoint:
+    def __init__(self, app, x, y):
+        self.app, self.X, self.Y = app, x, y
+
+
+class CustomBendAllowance:
+    def __init__(self, app):
+        self.app, self.Type, self.KFactor = app, 1, 0.5
+
+
+class SheetMetalFeatureData:
+    def __init__(self, app, thickness, radius, allowance):
+        self.app, self.Thickness, self.BendRadius, self.allowance = app, thickness, radius, allowance
+
+    def GetCustomBendAllowance(self):
+        return self.allowance
+
+
+class EdgeFlangeFeatureData:
+    def __init__(self, app):
+        self.app = app
+        self.edges, self.sketches = (), ()
+        self.settings = {}
+
+    def AddEdges(self, edges, sketches):
+        for array in (edges, sketches):
+            if getattr(array, 'kind', None) != 8201:
+                raise TypeError('AddEdges requires dispatch arrays')
+        self.edges, self.sketches = edges.value, sketches.value
+        self.app.record('AddEdges', len(self.edges), len(self.sketches))
+        return 0 if len(self.edges) == len(self.sketches) and self.edges else 3
+
+
+for _name in ('BendAngle', 'OffsetType', 'OffsetDistance', 'OffsetDimType', 'PositionType', 'UsePositionOffset',
+              'UseDefaultBendAllowance', 'UseDefaultBendRadius', 'BendRadius', 'UseDefaultBendRelief',
+              'AutoReliefType', 'UseReliefRatio', 'ReliefRatio', 'ReliefWidth', 'ReliefDepth'):
+    def _property(name=_name):
+        def put(self, value):
+            self.settings[name] = value
+        return property(lambda self: self.settings.get(name), put)
+    setattr(EdgeFlangeFeatureData, _name, _property())
 
 
 class MathTransform:
@@ -309,6 +415,10 @@ class MathPoint:
         # zeros for every transformed sketch point.
         if getattr(self.app, 'zero_math_points', False):
             local = (0.0, 0.0, 0.0)
+        # Suspected from round 3 (P09 boss at z = 0 on the +Y face, no zero
+        # detected): in-plane coordinates zero while the normal one is not.
+        if getattr(self.app, 'partial_zero_math_points', False):
+            local = (0.0, 0.0, 0.001)
         return MathPoint(self.app, local)
 
 
@@ -327,9 +437,16 @@ class Sketch:
     def __init__(self, app):
         self.app = app
         self.plane = 'XY'
+        self.segments = []
+
+    def GetSketchSegments(self):
+        self.app.record('GetSketchSegments', len(self.segments))
+        return tuple(self.segments) or None
 
     @property
     def ModelToSketchTransform(self):
+        if isinstance(self.plane, tuple) and self.plane[0] == 'matrix':
+            return MathTransform(self.app, self.plane[1])
         values = model_to_sketch_values(self.plane)
         # A transform whose matrix is unusable too (the plane-map fallback case).
         if getattr(self.app, 'zero_transform_matrix', False):
@@ -377,6 +494,19 @@ class SketchManager:
     def Create3PointArc(self, x1, y1, z1, x2, y2, z2, x3, y3, z3):
         self.app.record('Create3PointArc', x1, y1, z1, x2, y2, z2, x3, y3, z3)
         return Feature(self.app, 'Arc')
+
+    def SketchUseEdge3(self, chain, inner):
+        self.app.record('SketchUseEdge3', chain, inner)
+        edges = [e for e, _ in getattr(self.app, 'selections', []) if e.kind == 'Edge']
+        if len(edges) != 1 or not isinstance(self.ActiveSketch.plane, tuple):
+            return False
+        m = self.ActiveSketch.plane[1]
+        def local(p):
+            return tuple((p[0]*m[j] + p[1]*m[3+j] + p[2]*m[6+j]) * m[12] + m[9+j] for j in range(3))
+        line = Feature(self.app, 'Line')
+        line.ends = tuple(SketchPoint(self.app, *local(v.point)[:2]) for v in edges[0].vertices)
+        self.ActiveSketch.segments.append(line)
+        return True
 
 
 class FeatureManager:
@@ -427,7 +557,12 @@ class FeatureManager:
 
     def FeatureFillet3(self, options, r1, r2, rho, typ, overflow, conic, radii, distances, rhos, setbacks, points, point_distances, point_rhos):
         values = (options, r1, r2, rho, typ, overflow, conic, radii, distances, rhos, setbacks, points, point_distances, point_rhos)
-        return self.feature('FeatureFillet3', tuple(v.value if isinstance(v, Variant) else v for v in values), 14)
+        feature = self.feature('FeatureFillet3', tuple(v.value if isinstance(v, Variant) else v for v in values), 14)
+        # Field defect double (round 3, P04d/e): a variable-radius call with Empty
+        # unused arrays returned no feature.
+        if getattr(self.app, 'variable_fillet_rejects_empty', False) and typ == 1 and distances is None:
+            return None
+        return feature
 
     def HoleWizard5(self, *args):
         return self.feature('HoleWizard5', args, 27)
@@ -449,6 +584,51 @@ class FeatureManager:
 
     def InsertProtrusionSwept3(self, *args):
         return self.feature('InsertProtrusionSwept3', args, 17)
+
+    def CreateCustomBendAllowance(self):
+        self.app.record('CreateCustomBendAllowance')
+        return CustomBendAllowance(self.app)
+
+    def InsertSheetMetalBaseFlange2(self, *args):
+        allowance = args[9]
+        feature = self.feature('InsertSheetMetalBaseFlange2', args[:9] + (('KFactor', allowance.Type, allowance.KFactor),) + args[10:], 19)
+        if not any(entity.kind == 'Sketch' and mark == 0 for entity, mark in getattr(self.app, 'selections', [])):
+            raise AssertionError('InsertSheetMetalBaseFlange2 requires the profile sketch at mark 0')
+        doc = self.app.currentdoc
+        feature.kind = 'SMBaseFlange'
+        sheet = Feature(self.app, 'SheetMetal')
+        sheet.definition = SheetMetalFeatureData(self.app, args[0], args[2], allowance)
+        flat = Feature(self.app, 'FlatPattern')
+        flat.suppressed = True
+        doc.command = [sheet, feature, flat]
+        doc.tree.extend(doc.command)
+        # Thickness side double: the first ThickenDir value builds on the wrong side.
+        doc.shift = {2: -args[0]} if getattr(self.app, 'thicken_wrong_first', False) and args[1] is False else {}
+        return feature
+
+    def CreateDefinition(self, kind):
+        self.app.record('CreateDefinition', kind)
+        return EdgeFlangeFeatureData(self.app) if kind == 37 else None
+
+    def CreateFeature(self, data):
+        self.app.record('CreateFeature', type(data).__name__, tuple(sorted(data.settings.items())))
+        if not data.edges:
+            return None
+        feature = Feature(self.app, 'EdgeFlange')
+        self.app.currentdoc.latest = feature
+        return feature
+
+    def InsertSheetMetalHem2(self, *args):
+        if not any(entity.kind == 'Edge' for entity, _ in getattr(self.app, 'selections', [])):
+            raise AssertionError('InsertSheetMetalHem2 requires a selected edge')
+        feature = self.feature('InsertSheetMetalHem2', args, 16)
+        feature.kind = 'Hem'
+        doc = self.app.currentdoc
+        # Hem side double: Reverse=False folds toward -Y, Reverse=True grows +Y.
+        if args[2]:
+            doc.grow = {1: args[4]*1000 + 4}
+        doc.latest = feature
+        return feature
 
 
 class Summary(InterfaceDispatch):
@@ -510,9 +690,23 @@ class Extension:
         entities = objects.value
         if not append:
             self.app.selections = []
-        self.app.selections = getattr(self.app, 'selections', []) + [(e, data.Mark) for e in entities]
+        current = getattr(self.app, 'selections', [])
+        # SolidWorks never selects an already selected entity twice.
+        added = [e for e in entities if not any(_same_entity(e, s) for s, _ in current)]
+        self.app.selections = current + [(e, data.Mark) for e in added]
         self.app.record('MultiSelect2', len(entities), append, data.Mark)
-        return len(entities)
+        return len(added)
+
+    def DeleteSelection2(self, options):
+        self.app.record('DeleteSelection2', options)
+        doc = self.app.currentdoc
+        for entity, _ in getattr(self.app, 'selections', []):
+            if entity in doc.tree:
+                doc.tree.remove(entity)
+            if entity.kind == 'Hem':
+                doc.grow = {}
+        self.app.selections = []
+        return True
 
 
     def SaveAs(self, path, version, options, export, errors, warnings):
@@ -587,7 +781,7 @@ class Component:
 
     def SetSuppression2(self, state):
         self.app.record('SetSuppression2', self.name, state)
-        return self.app.suppression_error
+        return self.app.suppression_status
 
 
 class Document:
@@ -602,6 +796,9 @@ class Document:
 
     def __init__(self, app):
         self.app = app
+        self.tree = []
+        self.shift, self.grow = {}, {}
+        self.command = []
         self.ShowFeatureErrorDialog = True
         self.SketchManager = SketchManager(app)
         self.FeatureManager = FeatureManager(app)
@@ -626,12 +823,55 @@ class Document:
         errors.value = self.app.mate_error
         return Feature(self.app, 'Mate')
 
+    @property
+    def latest(self):
+        return self.tree[-1] if self.tree else None
+
+    @latest.setter
+    def latest(self, feature):
+        # A sheet-metal part keeps Flat-Pattern last; new features go above it.
+        if self.tree and self.tree[-1].kind == 'FlatPattern':
+            self.tree.insert(len(self.tree) - 1, feature)
+        else:
+            self.tree.append(feature)
+
     def FirstFeature(self):
         feature = None
+        for created in reversed(self.tree):
+            created.next = feature
+            feature = created
         for plane in ('YZ', 'XZ', 'XY'):
             feature = Feature(self.app, 'RefPlane', feature)
             feature.plane = plane
         return feature
+
+    def InsertSketchForEdgeFlange(self, edge, angle, flip):
+        self.app.record('InsertSketchForEdgeFlange', edge.kind, angle, flip)
+        # The profile plane contains the edge; sketch x along the edge, y = +Z.
+        u = tuple(float(v) for v in edge.tangent)
+        v = (0.0, 0.0, 1.0) if abs(u[2]) < .5 else (1.0, 0.0, 0.0)
+        n = (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
+        axes, origin = (u, v, n), edge.point
+        rotation = [axes[j][i] for i in range(3) for j in range(3)]
+        translation = [-sum(o*a for o, a in zip(origin, axis)) for axis in axes]
+        sketch = Feature(self.app, 'ProfileFeature')
+        sketch.plane = ('matrix', tuple(rotation + translation + [1.0, 0.0, 0.0, 0.0]))
+        self.SketchManager.ActiveSketch.segments = []
+        self.latest = sketch
+        return sketch
+
+    def EditUndo2(self, steps):
+        self.app.record('EditUndo2', steps)
+        for feature in self.command:
+            if feature in self.tree:
+                self.tree.remove(feature)
+        self.command, self.shift = [], {}
+
+    def InsertSheetMetalBreakCorner(self, kind, distance):
+        self.app.record('InsertSheetMetalBreakCorner', kind, distance)
+        if not any(e.kind == 'Edge' for e, _ in getattr(self.app, 'selections', [])):
+            raise AssertionError('InsertSheetMetalBreakCorner requires selected corner edges')
+        self.latest = Feature(self.app, 'BreakCorner')
 
     def ClearSelection2(self, all):
         self.app.record('ClearSelection2', all)
@@ -662,9 +902,9 @@ class Document:
         self.app.record('EditSketch')
 
     def FeatureByPositionReverse(self, index):
-        if index != 0:
+        if index not in (0, 1) or len(self.tree) <= index:
             raise AssertionError(index)
-        return self.latest
+        return self.tree[-1 - index]
 
     def GraphicsRedraw2(self):
         self.app.record('GraphicsRedraw2')
@@ -691,10 +931,11 @@ class Vertex(Feature):
 
 
 class Edge(Feature):
-    def __init__(self, app, point=(0, 0, 0), tangent=(1, 0, 0)):
+    def __init__(self, app, point=(0, 0, 0), tangent=(1, 0, 0), ends=None):
         super().__init__(app, 'Edge')
         self.point, self.tangent = point, tangent
-        self.vertices = [Vertex(app, tuple(point[i]+sign*tangent[i]*.005 for i in range(3))) for sign in (-1, 1)]
+        ends = ends or [tuple(point[i]+sign*tangent[i]*.005 for i in range(3)) for sign in (-1, 1)]
+        self.vertices = [Vertex(app, tuple(end)) for end in ends]
 
     def GetStartVertex(self):
         self.app.record('GetStartVertex')
@@ -728,6 +969,9 @@ class Face(Feature):
         return tuple(self.point) + (0, 0)
 
 
+DEFAULT_GEOMETRY = dict(volume=1000.0, bbox=[[0, 0, 0], [10, 10, 10]])
+
+
 class Body:
     def __init__(self, edges=(), faces=()):
         self.edges, self.faces = edges, faces
@@ -738,6 +982,32 @@ class Body:
     def GetFaces(self):
         return self.faces
 
+    def geometry(self):
+        source = getattr(self.app, 'geometry', None)
+        return (source() if source else None) or DEFAULT_GEOMETRY
+
+    def GetMassProperties(self, density):
+        self.app.record('GetMassProperties', density)
+        volume = self.geometry()['volume'] * 1e-9
+        return (0.0, 0.0, 0.0, volume, 0.0, volume*density) + (0.0,)*6
+
+    def GetExtremePoint(self, x, y, z, outx, outy, outz):
+        direction = (x, y, z)
+        axis_index = next(i for i in range(3) if direction[i])
+        side = 1 if direction[axis_index] > 0 else 0
+        doc = self.app.currentdoc
+        value = self.geometry()['bbox'][side][axis_index] + doc.shift.get(axis_index, 0)*1000
+        sheet = next((f for f in doc.tree if f.kind == 'SheetMetal'), None)
+        if sheet is not None and side and axis_index == 2 and not any(f.kind in ('EdgeFlange', 'Hem') for f in doc.tree):
+            # Before any flange the part is the flat base flange: thickness above its sketch.
+            value = sheet.definition.Thickness * 1000 + doc.shift.get(axis_index, 0)*1000
+        if side:
+            value += doc.grow.get(axis_index, 0)
+        for i, out in enumerate((outx, outy, outz)):
+            out.value = float(value if i == axis_index else 0.0) * 0.001
+        self.app.record('GetExtremePoint', x, y, z)
+        return True
+
 
 class Application:
     def __init__(self, revision='26.5.0', bodies=()):
@@ -747,7 +1017,7 @@ class Application:
         self.revision, self.bodies = revision, bodies
         self.save_error = 0
         self.property_error = 0
-        self.suppression_error = 0
+        self.suppression_status = 2  # swSuppressionChangeOk
         self.mate_error = 0
         self.opened = {}
         self.preferences = {78: 203, 306: 3}
@@ -826,8 +1096,26 @@ def prepare_topology(scope, app):
     """Seed selector topology identically for coverage and contract tests."""
     # Topology fixtures come from the selector coordinates, never from names.
     edges, faces = [], []
+    geometry = {}
     for design in scope['DESIGNS']:
+        points = []
+        rect = next((e for o in design['ops'] if o['kind'] == 'sketch' for e in o.get('entities', []) if e.get('type') == 'rect_2pt'), None)
         for op in design['ops']:
+            if op['kind'] == 'sheetmetal' and op.get('action') == 'corner_round':
+                for corner in op['app']['corners']:
+                    p = scope['xyz'](corner)
+                    if not any(e.point == p and e.tangent == (0, 0, 1) for e in edges):
+                        edges.append(Edge(app, p, (0, 0, 1)))
+            if op['kind'] == 'sheetmetal' and op.get('action') == 'flange' and rect:
+                # A flange edge runs the whole side of the base flange's rectangle.
+                for selector in op['app']['edges']:
+                    q = selector['edge']; p = scope['xyz'](q['through']); n = scope['axis'](q['dir'])
+                    k = n.index(1)
+                    ends = []
+                    for value in sorted((rect['p1'][k], rect['p2'][k])):
+                        end = list(p); end[k] = value * .001; ends.append(tuple(end))
+                    edges[:] = [e for e in edges if not (e.point == p and e.tangent == n)]
+                    edges.append(Edge(app, p, n, ends))
             selectors = []
             def collect(value):
                 if isinstance(value, dict):
@@ -837,6 +1125,8 @@ def prepare_topology(scope, app):
                 elif isinstance(value, list):
                     for child in value: collect(child)
             collect(op)
+            points += [s['edge']['through'] for s in selectors if 'edge' in s and 'through' in s['edge']]
+            points += [s['face']['contains'] for s in selectors if 'face' in s and 'contains' in s['face']]
             for selector in selectors:
                 if 'edge' in selector and 'through' in selector['edge']:
                     q = selector['edge']; p = scope['xyz'](q['through'])
@@ -848,7 +1138,18 @@ def prepare_topology(scope, app):
                     n = scope['axis'](q['normal'])
                     if not any(f.point == p and f.Normal == n for f in faces):
                         faces.append(Face(app, p, n))
+        # A correct kernel's result: expect.json's values, the rest spanning the selectors.
+        expect = design.get('expect') or {}
+        low = [min([pt[i] for pt in points] + [0]) for i in range(3)]
+        high = [max([pt[i] for pt in points] + [10]) for i in range(3)]
+        size = expect.get('size')
+        default_box = [[0, 0, 0], list(size)] if size else [[None]*3, [None]*3]
+        bbox = [[(expect.get('bbox') or default_box)[side][i] for i in range(3)] for side in (0, 1)]
+        bbox = [[low[i] if bbox[0][i] is None else bbox[0][i] for i in range(3)],
+                [high[i] if bbox[1][i] is None else bbox[1][i] for i in range(3)]]
+        geometry[design['id']] = dict(volume=float(expect.get('volume', 1000.0)), bbox=bbox)
     app.bodies = [Body(edges, faces)]
+    app.geometry = lambda: geometry.get(scope.get('current_identity'))
 
 
 # Validate at dispatch entry, before legacy log normalization drops ByRef outputs
@@ -861,7 +1162,8 @@ def _interfaces(obj):
     if isinstance(obj, Edge): return ('IEdge',)
     if isinstance(obj, Feature):
         if obj.kind == 'Mate': return ('IMate2',)
-        if obj.kind in ('Line', 'Circle', 'Arc', 'CenterLine'): return ('ISketchSegment',)
+        if obj.kind == 'Line': return ('ISketchSegment', 'ISketchLine')
+        if obj.kind in ('Circle', 'Arc', 'CenterLine'): return ('ISketchSegment',)
         if obj.kind == 'Point': return ('ISketchPoint',)
         return ('IFeature',)
     return obj._interfaces
@@ -903,7 +1205,8 @@ for _class, _owners in (
     (MathUtility, ('IMathUtility',)), (MathPoint, ('IMathPoint',)),
     (DisplayDimension, ('IDisplayDimension',)), (Properties, ('ICustomPropertyManager',)),
     (Component, ('IComponent2',)), (SelectionManager, ('ISelectionMgr',)),
-    (Curve, ('ICurve',)),
+    (Curve, ('ICurve',)), (EdgeFlangeFeatureData, ('IEdgeFlangeFeatureData',)),
+    (SheetMetalFeatureData, ('ISheetMetalFeatureData',)),
 ):
     _install_dispatch(_class, _owners)
 
@@ -942,6 +1245,8 @@ def _install_properties(cls, interfaces):
             if not owners: raise AssertionError('wrong interface for property ' + name)
             interface = owners[0]
             validate_call(interface, name, (value,), 'put')
+            if (interface, name) in PROPERTY_ENUMS:
+                validate_enum(PROPERTY_ENUMS[interface, name], value)
             app = self if isinstance(self, Application) else getattr(self, 'app', None)
             if app is not None: app.dispatch_calls.append((interface, name, (value,), 'put'))
         object.__setattr__(self, name, value)
@@ -956,6 +1261,8 @@ for _class, _owners in (
     (Edge, ('IEdge', 'IEntity')), (Vertex, ('IVertex', 'IEntity')),
     (MathPoint, ('IMathPoint',)), (MathTransform, ('IMathTransform',)),
     (DimensionValue, ('IDimension',)), (Component, ('IComponent2',)),
-    (SelectData, ('ISelectData',)),
+    (SelectData, ('ISelectData',)), (SketchPoint, ('ISketchPoint',)),
+    (CustomBendAllowance, ('ICustomBendAllowance',)), (SheetMetalFeatureData, ('ISheetMetalFeatureData',)),
+    (EdgeFlangeFeatureData, ('IEdgeFlangeFeatureData',)),
 ):
     _install_properties(_class, _owners)

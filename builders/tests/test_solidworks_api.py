@@ -32,6 +32,13 @@ RECEIVERS = {
     'component': ('IComponent2',), 'model': ('IModelDoc2',),
     'support': ('IPartDoc', 'IFace2', 'IComponent2'), 'point': ('IMathPoint',),
     'axis1': ('IFeature',), 'axis2': ('IFeature',),
+    # Round 4 (sheet metal and expect.json checks).
+    'sheetData': ('ISheetMetalFeatureData',), 'flangeData': ('IEdgeFlangeFeatureData',),
+    'allowance': ('ICustomBendAllowance',), 'profileFeature': ('IFeature',),
+    'profileSketch': ('ISketch',), 'sketchFeature': ('IFeature',), 'profileLine': ('ISketchLine',),
+    'startPoint': ('ISketchPoint',), 'endPoint': ('ISketchPoint',),
+    'FoldedFlatPattern': ('IFeature',), 'BreakCornerFeature': ('IFeature',),
+    'VariableFilletDocumented': ('IFeature',),
 }
 
 
@@ -90,7 +97,7 @@ class ApiContractTests(unittest.TestCase):
 
     def test_every_documented_signature_rejects_wrong_interface_and_arity(self):
         values = dict(B=False, I=0, D=0.0, S='', O=None,
-                      A=sw.Variant(8197, (0.0,)), L=sw.Variant(16387, 0))
+                      A=sw.Variant(8197, (0.0,)), L=sw.Variant(16387, 0), R=sw.Variant(16389, 0.0))
         for interface, members in METHODS.items():
             for name, signature in members.items():
                 args = tuple(values[t] for t in signature)
@@ -188,7 +195,7 @@ class ApiContractTests(unittest.TestCase):
         error = rows[0]['error']
         for value in ('CreateCornerRectangle', 'XZ', 'p1', 'p2', '0.02', '0.03', '0.04'):
             self.assertIn(value, error)
-        self.assertEqual(entries[0]['builder'], '2026.11.21.3')
+        self.assertEqual(entries[0]['builder'], '2026.11.22.1')
         # Restoration also covers exceptions, and preserves a pre-existing True setting.
         self.scope['sw_major'] = 34
         manager = app.currentdoc.SketchManager
@@ -213,7 +220,7 @@ class ApiContractTests(unittest.TestCase):
         by_id = {r['id']: r for r in rows}
         self.assertTrue(all(by_id[i]['status'] == 'ok' for i in ids),
                         [by_id[i] for i in sorted(ids)])
-        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 52)
+        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 77)
         calls = [c for c in app.calls if c[0] == 'MultiSelect2']
         self.assertGreaterEqual(len(calls), len(ids))
         self.assertIn(('MultiSelect2', 1, True, 1), calls)  # appended mate entity
@@ -224,6 +231,7 @@ class ApiContractTests(unittest.TestCase):
             with self.subTest(major=major):
                 self.scope['DESIGNS'] = [d for d in self.scope['DESIGNS'] if d['id'] in ('P02a', 'P02b')]
                 app = sw.Application('%d.4.0' % major)
+                sw.prepare_topology(self.scope, app)
                 original_save = self.scope['save']
                 def save(doc, path):
                     if self.scope['current_identity'] == 'P02b':
@@ -305,7 +313,7 @@ class ApiContractTests(unittest.TestCase):
         pick = macro.split('Private Sub Pick(', 1)[1].split('End Sub', 1)[0]
         self.assertLess(pick.index('TryTopologySelect('), pick.index('RecordMitigation "select4->multiselect2", True'))
         self.assertLess(pick.index('RecordMitigation "select4->multiselect2", True'), pick.index('MultiSelect2('))
-        self.assertLess(pick.index('MultiSelect2('), pick.index('fallbackSuccesses('))
+        self.assertLess(pick.index('MultiSelect2('), pick.index('fallbackSuccesses("select4->multiselect2")'))
         for name in ('arraydata-copy-always', 'addtodb-always'):
             self.assertIn('RecordMitigation "' + name + '"', macro)
         for helper in ('RecordMitigation', 'MitigationText', 'MitigationJson'):
@@ -316,7 +324,8 @@ class ApiContractTests(unittest.TestCase):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         local = macro.split('Private Function LocalPoint(', 1)[1].split('End Function', 1)[0]
         self.assertIn('If swMajor >= 34 Then', local)
-        self.assertIn('LocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))', local)
+        self.assertIn('LocalPoint = CheckedLocalPoint(x, y, z, values, sketchTransform)', local)
+        self.assertIn('CheckedLocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))', macro)
         self.assertIn('LocalPoint = point.ArrayData', local)  # legacy branch retained
         for helper in ('BeginEntity', 'EndEntity'):
             body = macro.split('Private Sub ' + helper + '(', 1)[1].split('End Sub', 1)[0]
@@ -525,6 +534,7 @@ class SwRevolveResultsTests(unittest.TestCase):
         scope = self.scope
         scope['DESIGNS'] = scope['DESIGNS'][2:4]
         app = sw.Application()
+        sw.prepare_topology(scope, app)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
             rows = scope['run'](app, output)
         self.assertTrue(all(r['status'] == 'ok' for r in rows), rows)
@@ -548,7 +558,10 @@ class SwRevolveResultsTests(unittest.TestCase):
         self.assertIn(('Select2', 'RefAxis', True, 16), app.calls)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn('axis1.Select2(True, 16)', macro)
-        self.assertNotIn('doc.EditSketch', macro)
+        # Only the edge flange edits a sketch (its profile, per the API Help example).
+        flange = macro.split('Private Function EdgeFlange(', 1)[1].split('End Function', 1)[0]
+        self.assertIn('doc.EditSketch', flange)
+        self.assertNotIn('doc.EditSketch', macro.replace(flange, ''))
 
     def test_vba_checkpoints_log_order_and_handler_resume(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
@@ -574,6 +587,7 @@ class SwRevolveResultsTests(unittest.TestCase):
         scope = self.scope
         scope['DESIGNS'] = scope['DESIGNS'][:2]
         app = sw.Application('31.5.0')
+        sw.prepare_topology(scope, app)
         original_close = app.CloseDoc
         closed = []
         def close_document(title):
@@ -587,7 +601,7 @@ class SwRevolveResultsTests(unittest.TestCase):
             folder = Path(output) / 'SolidWorks-2023-5-0'
             self.assertEqual([r['status'] for r in rows], ['failed', 'ok'])
             self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
-            entry = json.loads((folder / 'FixtureBuilder.log').read_text().splitlines()[0])
+            entry = next(e for e in map(json.loads, (folder / 'FixtureBuilder.log').read_text().splitlines()) if e['Err.Number'] or 'CloseDoc' in e['step'])
             self.assertIn('CloseDoc', entry['step'])
             self.assertEqual(entry['Err.Description'], 'injected close failure')
             self.assertEqual(len(closed), 2)
@@ -738,7 +752,7 @@ class Sw2026Round3Tests(unittest.TestCase):
         with patch.object(sw.Edge, 'Select4', return_value=False), patch.object(sw.Extension, 'MultiSelect2', lost):
             rows, _, _ = self.build(('P04c',))
         self.assertEqual(rows['P04c']['status'], 'failed')
-        self.assertIn('selected-before=1 after=1', rows['P04c']['error'])
+        self.assertIn('selected-before=1 after-select4=1 after=1', rows['P04c']['error'])
         self.assertEqual(rows['P04c']['mitigations']['multiselect2-append-count'],
                          {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
 
@@ -763,14 +777,16 @@ class Sw2026Round3Tests(unittest.TestCase):
         with patch.object(sw.FeatureManager, 'FeatureFillet3', return_value=None):
             rows, _, _ = self.build(('P04d',))
             self.assertIn('fillet_variable API returned no feature (selected=1 mark0=0 mark1=1)', rows['P04d']['error'])
+            # Round 4: the variable fillet retries in the documented shape on every
+            # revision, so its failure reports both attempts there too.
             rows, _, _ = self.build(('P04d',), '33.4.0')
-            self.assertNotIn('selected=', rows['P04d']['error'])
+            self.assertIn('first call: options=33 arrays=Empty', rows['P04d']['error'])
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn('If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()', macro)
 
     def test_vba_local_point_recovery_paths(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.21.3"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.1"', macro)
         local = macro.split('Private Function LocalPoint(', 1)[1].split('End Function', 1)[0]
         self.assertIn('And (x <> 0# Or y <> 0# Or z <> 0#) Then', local)
         self.assertIn('LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)', local)

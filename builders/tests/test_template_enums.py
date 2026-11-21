@@ -37,6 +37,23 @@ class TemplateTests(unittest.TestCase):
                     'swRebuildActiveDoc': 2, 'swWarnSaveUpdateErrors': 329,
                     'swRebuildErrorAction': 306, 'swContinueResponse_Stop': 1, 'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9,
                     'swDefaultTemplateDrawing': 10, 'swFileLocationsDocumentTemplates': 6}
+        # Round 4 (sheet metal): each value must equal the mock's independent enum table.
+        round4 = {'swSolidBody': ('swBodyType_e', 'swSolidBody'), 'swFmEdgeFlange': ('swFeatureNameID_e', 'swFmEdgeFlange'),
+                  'swBendAllowanceKFactor': ('swBendAllowanceTypes_e', 'swBendAllowanceKFactor'),
+                  'swSheetMetalReliefRectangular': ('swSheetMetalReliefTypes_e', 'swSheetMetalReliefRectangular'),
+                  'swSheetMetalReliefObround': ('swSheetMetalReliefTypes_e', 'swSheetMetalReliefObround'),
+                  'swReliefTearTypeRip': ('swReliefTearTypes_e', 'swReliefTearTypeRip'),
+                  'swFlangePositionTypeMaterialInside': ('swFlangePositionTypes_e', 'swFlangePositionTypeMaterialInside'),
+                  'swFlangePositionTypeMaterialOutside': ('swFlangePositionTypes_e', 'swFlangePositionTypeMaterialOutside'),
+                  'swFlangeDimTypeOuterVirtualSharp': ('swFlangeDimTypes_e', 'swFlangeDimTypeOuterVirtualSharp'),
+                  'swFlangeDimTypeInnerVirtualSharp': ('swFlangeDimTypes_e', 'swFlangeDimTypeInnerVirtualSharp'),
+                  'swFlangeOffsetBlind': ('swFlangeOffsetTypes_e', 'swFlangeOffsetBlind'),
+                  'swHemTypeOpen': ('swHemTypes_e', 'swHemTypeOpen'), 'swHemTypeClosed': ('swHemTypes_e', 'swHemTypeClosed'),
+                  'swHemPositionTypeInside': ('swHemPositionTypes_e', 'swHemPositionTypeInside'),
+                  'swBreakCornerTypeFillet': ('swBreakCornerTypes_e', 'swBreakCornerTypeFillet'),
+                  'swSuppressionChangeOk': ('swSuppressionError_e', 'swSuppressionChangeOk'), 'swThisConfiguration': ('swInConfigurationOpts_e', 'swThisConfiguration')}
+        for name, source in round4.items():
+            expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)
         vb = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         lint_vba(vb)

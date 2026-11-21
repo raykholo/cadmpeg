@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 167 | 138 | 29 |
-| SolidWorks | 99 | 52 | 47 |
+| SolidWorks | 99 | 77 | 22 |
 | Fusion | 155 | 94 | 61 |
 | Solid Edge | 97 | 51 | 46 |
 
@@ -106,38 +106,38 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | E03c | scripted | — | — | — |
 | E03d | scripted | — | — | — |
 | E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | — | — |
-| S01a | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | scripted |
-| S01b | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | scripted |
-| S02a | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | scripted |
-| S02b | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | scripted |
-| S02c | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | scripted |
-| S02d | not yet: sheetmetal flange overrides height_datum: relational width/offset, alternative height datum/bend position and relief… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange height_datum alternative mapping is not implemented |
-| S02e | not yet: sheetmetal flange overrides bend_position: relational width/offset, alternative height datum/bend position and relief… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange bend_position alternative mapping is not implemented |
-| S02f | not yet: sheetmetal flange overrides from_corner, offset, width, width_type: relational width/offset, alternative height datum… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange option mapping is not implemented: from_corner, offset, width, width_type |
-| S02g | not yet: sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend posi… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange option mapping is not implemented: offset1, offset2, width_type |
-| S02h | not yet: sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and re… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief_depth |
-| S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange option mapping is not implemented: bend_transition |
-| S03a | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03b | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03c | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03d | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03e | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S04a | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04b | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04d | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04f | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S04g | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
-| S05a | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
-| S06a | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
-| S06b | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
-| S06c | not yet: sheetmetal flange overrides bend_relief_width: relational width/offset, alternative height datum/bend position and re… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
-| S06d | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
-| S07a | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
-| S07b | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
-| S07c | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
+| S01a | scripted | scripted | — | scripted |
+| S01b | scripted | scripted | — | scripted |
+| S02a | scripted | scripted | — | scripted |
+| S02b | scripted | scripted | — | scripted |
+| S02c | scripted | scripted | — | scripted |
+| S02d | not yet: sheetmetal flange overrides height_datum: relational width/offset, alternative height datum/bend position and relief… | scripted | — | not yet: Sheet-metal flange height_datum alternative mapping is not implemented |
+| S02e | not yet: sheetmetal flange overrides bend_position: relational width/offset, alternative height datum/bend position and relief… | scripted | — | not yet: Sheet-metal flange bend_position alternative mapping is not implemented |
+| S02f | not yet: sheetmetal flange overrides from_corner, offset, width, width_type: relational width/offset, alternative height datum… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: from_corner, offset, width, width_type |
+| S02g | not yet: sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend posi… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: offset1, offset2, width_type |
+| S02h | not yet: sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and re… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief_depth |
+| S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (the documented members cover… | — | not yet: Sheet-metal flange option mapping is not implemented: bend_transition |
+| S03a | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03b | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03c | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03d | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03e | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S04a | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04b | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem double: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04d | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem teardrop: "its other values as they come" are SolidWorks PropertyManager defaults that the API does no… | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem rolled: "its other values as they come" are SolidWorks PropertyManager defaults that the API does not… | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04f | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S04g | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | not yet: Sheet-metal hem mapping is not implemented; native ordered API and saved-state validation required |
+| S05a | scripted | not yet: sheetmetal flange on several edges: SolidWorks two-bend corner reliefs (round, square or tear shape and its size) nee… | — | not yet: Sheet-metal multi-edge flange requires corner-gap and corner-relief mapping |
+| S06a | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
+| S06b | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
+| S06c | not yet: sheetmetal flange overrides bend_relief_width: relational width/offset, alternative height datum/bend position and re… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
+| S06d | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | not yet: Sheet-metal flange option mapping is not implemented: bend_relief, bend_relief_width |
+| S07a | scripted | scripted | — | not yet: Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
+| S07b | scripted | scripted | — | not yet: Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
+| S07c | scripted | scripted | — | not yet: Sheet-metal corner_round mapping is not implemented; native ordered API and saved-state validation required |
 | S08a | scripted | — | — | — |
 | S08b | scripted | — | — | — |
 | S09a | not yet: sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preserv… | — | — | — |
@@ -146,10 +146,10 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S11a | scripted | — | — | — |
 | S11b | scripted | — | — | — |
 | S12a | scripted | — | — | — |
-| S13a | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | scripted |
-| S13b | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | scripted |
-| S13c | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Mixed feature mirror needs a proven common installed interface array; Hole and Pattern arrays cannot be combined as O… |
-| S13d | scripted | not yet: sheetmetal base_flange: bend, relief and corner-rule feature data are not implemented | — | not yet: Sheet-metal flat_pattern mapping is not implemented; native ordered API and saved-state validation required |
+| S13a | scripted | scripted | — | scripted |
+| S13b | scripted | scripted | — | scripted |
+| S13c | scripted | scripted | — | not yet: Mixed feature mirror needs a proven common installed interface array; Hole and Pattern arrays cannot be combined as O… |
+| S13d | scripted | scripted | — | not yet: Sheet-metal flat_pattern mapping is not implemented; native ordered API and saved-state validation required |
 | S14a | scripted | — | — | — |
 | S15a | scripted | — | — | — |
 | S15b | scripted | — | — | — |

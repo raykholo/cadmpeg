@@ -1,5 +1,155 @@
 # SolidWorks dispatch audit (2018+)
 
+## Round 4 (sheet metal), builder 2026.11.22.1
+
+### Round-3 field run and its three causes
+
+f15sim's run of 2026.11.21.3 on SolidWorks 2026 (revision 34.4.0): 40 ok,
+12 failed, 47 not scripted, no regressions. The 12 failures had three causes.
+
+* Second selection (P04c, A02a/b, A03a/b, A04a/b, A05a/b). Every row logged
+  `append=True mark=1 selected-before=2 after=2` after
+  `select4->multiselect2 count=2 primary-failed=2 fallback-ok=1`. The builder
+  read the "before" count after a Select4 that returned False, and Select4 had
+  in fact selected the entity; MultiSelect2 then selected nothing new, so the
+  count never grew. The baseline is now read before Select4. A Select4 that
+  returns False but grew the selection (appending: by exactly one; replacing:
+  from empty to one) is accepted (`select4-false-but-selected`, primary-failed
+  = returned False, fallback-ok = the count proved it selected), so the
+  fallback never selects twice. A replacing pick over an existing selection
+  still falls back to MultiSelect2, which replaces it. Errors carry
+  `selected-before`, `after-select4` and `after`. The assembly face points are
+  in the component part's own frame (Geom runs on the component's model
+  document, then GetCorrespondingEntity maps it): A02a's block face +Z through
+  [0,0,10] mm logged 0,0,0.01 m, which is right.
+* P04d/e variable fillet: FeatureFillet3 returned no feature with the edge at
+  mark 1 (`selected=1 mark0=0 mark1=1`). The
+  [FeatureFillet3 Help](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~FeatureFillet3.html)
+  says every array scales with the selected edges or the call fails, and its
+  only variable-radius example passes 0 (not Empty) for every unused array and
+  options Propagate|UniformRadius|AttachEdges|KeepFeatures. The builder keeps
+  its first call and, if it returns nothing, retries once in the example's
+  shape (`fillet3-variable-doc-example`, options 195, arrays 0, same radii in
+  vertex order). This is a documented-shape retry, not a proven cause; a
+  failure now reports both attempts and the selection counts.
+* A01e: `SetSuppression2` returned success. Its return is
+  [swSuppressionError_e](https://help.solidworks.com/2024/english/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.swSuppressionError_e.html), where
+  swSuppressionChangeOk = 2 and 0 is swSuppressionBadComponent; the builder
+  tested `<> 0`. It now requires 2 and names the status otherwise. The mock
+  returned 0 for success and is corrected (and its enum name for state 2 is
+  swComponentFullyResolved, as documented).
+
+### Sheet-metal calls
+
+Signatures from the 2024 API Help pages linked below (the base flange page also
+checked on the 2026 Help), recorded in `mock/solidworks_signatures.py`. Every
+member, and every enum value used, was also read from the
+SolidWorks.Interop.sldworks / swconst 25.5.0 (SolidWorks 2017) and 32.1.0
+(2024) NuGet assemblies: all exist in 2017, so the 2018 floor holds, and the
+enum values are identical in both.
+
+| Interface | Member | Ordered argument types | Returns / notes | Confidence |
+|---|---|---|---|---|
+| IFeatureManager | [InsertSheetMetalBaseFlange2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertSheetMetalBaseFlange2.html) | D B D D D B I I I O B I D D D B B B B | IFeature; obsolete since CreateDefinition(swFmBaseFlange), still in the 2026 Help; 2010+ | medium |
+| IFeatureManager | [CreateCustomBendAllowance](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~CreateCustomBendAllowance.html) | — | ICustomBendAllowance; Type=2 (K-factor), KFactor | high |
+| IModelDoc2 | [InsertSketchForEdgeFlange](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~InsertSketchForEdgeFlange.html) | O D B | sketch feature; FlangeEdge, DAngle (rad), FlipDir | medium |
+| ISketchManager | [SketchUseEdge3](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchManager~SketchUseEdge3.html) | B B | Boolean; 2016+ (the Help example uses the obsolete SketchUseEdge) | medium |
+| ISketch | [GetSketchSegments](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketch~GetSketchSegments.html) | — | array of ISketchSegment | high |
+| ISketchLine | [GetStartPoint2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISketchLine~GetStartPoint2.html) / GetEndPoint2 | — | ISketchPoint (X, Y in sketch metres) | high |
+| IFeatureManager | [CreateDefinition](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~CreateDefinition.html) | I | swFmEdgeFlange = 37 gives IEdgeFlangeFeatureData | medium |
+| IEdgeFlangeFeatureData | [AddEdges](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IEdgeFlangeFeatureData~AddEdges.html) | O O | swEdgeFlangeError_e, 0 = no error; 2012 SP02+ | medium |
+| IFeatureManager | [CreateFeature](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~CreateFeature.html) | O | IFeature | medium |
+| IFeatureManager | [InsertSheetMetalHem2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertSheetMetalHem2.html) | I I B D D D D D O B I I B D D D | IFeature; 2011 SP03+, not obsolete | medium |
+| IModelDoc2 | [InsertSheetMetalBreakCorner](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~InsertSheetMetalBreakCorner.html) | I D | Sub; check newest feature is BreakCorner | medium |
+| IModelDocExtension | [DeleteSelection2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDocExtension~DeleteSelection2.html) | I | Boolean; removes a hem folded the wrong way | high |
+| IModelDoc2 | [EditUndo2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~EditUndo2.html) | I | Sub; undoes a base flange built on the wrong side | medium |
+| IFeature | [GetDefinition](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeature~GetDefinition.html) | — | ISheetMetalFeatureData (Thickness, BendRadius, GetCustomBendAllowance) | high |
+| IFeature | [IsSuppressed2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeature~IsSuppressed2.html) | I O | array of Boolean; swThisConfiguration = 1 | high |
+| IBody2 | [GetMassProperties](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBody2~GetMassProperties.html) | D | array; index 3 = volume (m3) of a solid body | high |
+| IBody2 | [GetExtremePoint](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBody2~GetExtremePoint.html) | D D D R R R | Boolean; exact extreme point along a direction | high |
+
+Enum values: swFeatureNameID_e swFmEdgeFlange = 37; swBendAllowanceTypes_e
+K-factor = 2; swSheetMetalReliefTypes_e Rectangular 1, Obround 3;
+swFlangePositionTypes_e material inside 1, outside 2; swFlangeDimTypes_e outer
+virtual sharp 1, inner 2; swFlangeOffsetTypes_e blind 1; swHemTypes_e open 0,
+closed 1; swHemPositionTypes_e inside 1; swBreakCornerTypes_e fillet 1;
+swReliefTearTypes_e rip 1; swInConfigurationOpts_e this configuration 1.
+
+How each recipe op maps:
+
+* base_flange: the closed sketch is selected at mark 0 and passed to
+  InsertSheetMetalBaseFlange2 with thickness, bend radius and a custom bend
+  allowance (K-factor), relief Rectangular ratio 0.5. As the first feature it
+  creates Sheet-Metal1, so these are the part's defaults (volunteer S01b
+  feedback: thickness on the Sheet-Metal feature, Base-Flange1 has no
+  override). The Help does not say which side ThickenDir thickens, so the
+  builder measures it: if the plate lies on the wrong side of the sketch it
+  undoes once (EditUndo2) and rebuilds with ThickenDir reversed
+  (`baseflange-thicken-reverse`, logged on every revision). corner_relief and
+  corner_gap have no Sheet-Metal setting in SolidWorks; this is logged.
+* flange (one edge): the Help's IEdgeFlangeFeatureData example, step by step:
+  InsertSketchForEdgeFlange, EditSketch, SketchUseEdge3 on the edge, three
+  lines from the converted line's end points, close, CreateDefinition(37),
+  AddEdges(edges, sketches), set BendAngle, OffsetType blind, OffsetDistance,
+  OffsetDimType, PositionType, default bend allowance and radius, then
+  CreateFeature. The profile's far side is offset along the perpendicular
+  whose model direction (from the sketch's ModelToSketchTransform.ArrayData,
+  not MathPoint) points the requested way. Defaults are SolidWorks': length to
+  the outer virtual sharp, material inside (S02a's 15428.32 mm3 is exactly
+  that). The "alternative" twins pick inner virtual sharp (S02d) and material
+  outside (S02e) and log the choice. Part-width flanges (S02f/g) draw a
+  four-sided profile on the edge between the computed end points instead of
+  converting the whole edge (lower confidence). Reliefs: "round" is Obround,
+  "straight" and "default" Rectangular; an explicit width or depth turns the
+  ratio off and the other value is 0.5 x thickness, which is what the
+  volunteers' 2023/2024 builds showed for S02h (depth 1.00, width 1.00); a
+  shape with no width uses ratio 0.5.
+* hem (single): InsertSheetMetalHem2, open when the gap is > 0, position
+  inside, PCBA Nothing (parent bend allowance), default relief. The recipe's
+  free-edge point (z 22) is above the SolidWorks flange top (20, outer virtual
+  sharp), so the edge is taken at the measured flange top
+  (`hem-edge-at-flange-top`, logged). The fold side is measured: a hem that
+  went the wrong way is deleted (DeleteSelection2) and rebuilt with Reverse
+  (`hem-reverse-retry`).
+* corner_round: the corner thickness edges, then InsertSheetMetalBreakCorner
+  fillet with the radius; the newest feature must be BreakCorner.
+* flat_pattern saved folded: SolidWorks keeps a Flat-Pattern feature in every
+  sheet-metal part, suppressed while folded; the builder requires it present
+  and suppressed. Because Flat-Pattern stays last in the tree, every "newest
+  feature" lookup (sketch, plane, axis, shell) now skips it.
+
+Still not scripted, each with its reason in results.json: S03a-f and S05a
+(several edges in one flange: the round/square/tear corner relief and its size
+need the Corner Relief feature, ICornerReliefFeatureData, which is SolidWorks
+2022+ and selects each corner by three faces); S02i (IEdgeFlangeFeatureData
+has no bend-transition member); S04c-e (double, teardrop, rolled hems "with
+values as they come": the PropertyManager defaults are not exposed, and
+InsertSheetMetalHem2 needs explicit values).
+
+### expect.json checks
+
+The builder now fails any part recipe whose result differs from expect.json,
+before it saves anything: volume (sum of IBody2.GetMassProperties index 3,
+tolerance max(0.05 mm3, 1e-4 relative)), each non-null bbox bound
+(IBody2.GetExtremePoint, 0.01 mm), size extents, and solidworks_sheet
+thickness, bend radius and K-factor (Sheet-Metal feature data; the bend
+allowance must be K-factor). The measured values are logged per recipe
+(`step=expect check`). Values marked manual, hints, differs_from and flat stay
+for a person.
+
+### What f15sim's run will confirm
+
+The mock records dispatch shape only; nothing here has run on SolidWorks. The
+next run shows whether: Select4 now succeeds by count with no MultiSelect2 in
+the nine selection recipes; the variable fillet builds on the retry (or still
+fails, then with both attempts logged); A01e passes; each sheet-metal call
+returns a feature; the base flange lands on +Z first time (no
+`baseflange-thicken-reverse`); the edge-flange profile is accepted and the
+expect checks match (S02a 15428.32, S04a 16970.8, S07 and S13 volumes); and
+whether the hem needed `hem-reverse-retry`. The expect checks also cover the
+previously scripted P recipes for the first time, so a P recipe that used to
+report ok with wrong geometry will now fail with the measured numbers.
+
 ## SolidWorks 2026 round 3, builder 2026.11.21.3
 
 Round 2 (2026.11.21.2, revision 34.4.0): 23 ok, 14 failed, 62 not scripted.
