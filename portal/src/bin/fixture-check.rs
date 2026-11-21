@@ -784,8 +784,16 @@ fn losses(v: &Value, out: &mut BTreeSet<String>) {
         }
     }
 }
+/// One body as the evaluator reports it. Empty when only a summary is available.
+#[derive(Debug, Clone)]
+struct Part {
+    faces: u64,
+    volume: Option<f64>,
+    dims: [f64; 3],
+}
 #[derive(Debug, Clone)]
 struct Analysis {
+    parts: Vec<Part>,
     rev: Option<String>,
     bodies: f64,
     faces: f64,
@@ -831,7 +839,23 @@ fn parse(check: &Value, measure: &Value) -> Result<Analysis> {
     let mut codes = BTreeSet::new();
     losses(check, &mut codes);
     losses(measure, &mut codes);
+    let parts = doc["parts"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|p| {
+                    let d = |i: usize| finite(&p["dims"][i]);
+                    Some(Part {
+                        faces: p["faces"].as_u64()?,
+                        volume: finite(&p["volume_mm3"]),
+                        dims: [d(0)?, d(1)?, d(2)?],
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Analysis {
+        parts,
         rev: check["generator"]
             .as_str()
             .filter(|s| {
@@ -1020,6 +1044,7 @@ fn eval_measure(eval: &Value) -> Result<Value> {
     let mut volume = Some(0.);
     let mut min = [f64::INFINITY; 3];
     let mut max = [f64::NEG_INFINITY; 3];
+    let mut parts = Vec::new();
     for body in bodies {
         faces = faces
             .checked_add(body["faces"].as_u64().ok_or_else(invalid)?)
@@ -1037,8 +1062,18 @@ fn eval_measure(eval: &Value) -> Result<Value> {
             min[i] = min[i].min(lo);
             max[i] = max[i].max(hi);
         }
+        let dim =
+            |i: usize| Some(finite(&body["bbox"]["max"][i])? - finite(&body["bbox"]["min"][i])?);
+        if let (Some(f), Some(x), Some(y), Some(z)) =
+            (body["faces"].as_u64(), dim(0), dim(1), dim(2))
+        {
+            parts.push(serde_json::json!({
+                "faces": f, "volume_mm3": finite(&body["volume_mm3"]), "dims": [x, y, z]
+            }));
+        }
     }
     Ok(serde_json::json!({"measure":{"document":{
+        "parts":parts,
         "bodies":bodies.len(),"faces":faces,
         "closed_volume":volume.map(|v| serde_json::json!({"status":"measured","value":v})),
         "bbox":if bodies.is_empty() { Value::Null } else { serde_json::json!({"status":"measured","min":min,"max":max}) }
@@ -1120,6 +1155,49 @@ fn mesh_only_step(path: &Path) -> Result<bool> {
     Ok(mesh && !exact)
 }
 
+/// Per-body tolerance: the whole-design rules, applied to one body.
+fn same_part(n: &Part, s: &Part) -> bool {
+    let (Some(nv), Some(sv)) = (n.volume, s.volume) else {
+        return false;
+    };
+    let tol = 0.01_f64.max(1e-5 * s.dims.iter().map(|v| v * v).sum::<f64>().sqrt());
+    n.faces == s.faces
+        && (nv - sv).abs() <= sv.abs() * 0.001
+        && (0..3).all(|i| (n.dims[i] - s.dims[i]).abs() <= tol)
+}
+/// The volumes of the native bodies left over when EVERY STEP body is matched by its own native
+/// body and the native side has more bodies. None for anything else, or without per-body data.
+fn extra_bodies(native: &Analysis, step: &Analysis) -> Option<Vec<f64>> {
+    let (n, s) = (native.parts.len(), step.parts.len());
+    if s == 0 || n <= s || n as f64 != native.bodies || s as f64 != step.bodies {
+        return None;
+    }
+    let mut used = vec![false; n];
+    for sp in &step.parts {
+        let found = (0..n).find(|&i| !used[i] && same_part(&native.parts[i], sp))?;
+        used[found] = true;
+    }
+    Some(
+        native
+            .parts
+            .iter()
+            .zip(used)
+            .filter(|(_, u)| !u)
+            .map(|(p, _)| p.volume.unwrap_or(0.))
+            .collect(),
+    )
+}
+fn incomplete_reason(extra: &[f64]) -> String {
+    let list: Vec<String> = extra.iter().take(5).map(|v| format!("{v:.1}")).collect();
+    let more = extra.len().saturating_sub(5);
+    format!(
+        "pass, reference incomplete: every STEP body matched; the design has {} more {} ({} mm3{}) that the STEP doesn't contain",
+        extra.len(),
+        if extra.len() == 1 { "body" } else { "bodies" },
+        list.join(", "),
+        if more > 0 { format!(", and {more} more") } else { String::new() }
+    )
+}
 fn verdict(native: &Analysis, step: Option<&Analysis>) -> (&'static str, String) {
     if step.is_some_and(|s| s.bodies == 0.) {
         return ("partial", TESSELLATED_REASON.into());
@@ -1159,7 +1237,14 @@ fn verdict(native: &Analysis, step: Option<&Analysis>) -> (&'static str, String)
     ] {
         match (a, b) {
             (Some(a), Some(b)) if (a - b).abs() <= tol => (),
-            (Some(a), Some(b)) => return ("partial", format!("{key}: native {a} vs STEP {b}")),
+            (Some(a), Some(b)) => {
+                if key == "bodies" {
+                    if let Some(extra) = extra_bodies(native, step) {
+                        return ("pass", incomplete_reason(&extra));
+                    }
+                }
+                return ("partial", format!("{key}: native {a} vs STEP {b}"));
+            }
             _ => {
                 return (
                     "partial",
@@ -1207,6 +1292,7 @@ fn visibility_verdict(native: &Analysis, step: &Analysis) -> Option<String> {
         return None;
     }
     let mut visible = native.clone();
+    visible.parts = Vec::new();
     visible.bodies = m.bodies as f64;
     visible.faces = m.faces as f64;
     visible.volume = Some(m.volume);
@@ -1621,6 +1707,7 @@ fn pair_report(
             empty.bbox = None;
             empty.errors = 0.;
             empty.visible = None;
+            empty.parts = Vec::new();
             Some(empty)
         }
         Some(Err(Error::File(s))) if s != "too large to check here" && s != "output limit" => {
@@ -1654,6 +1741,19 @@ fn pair_report(
     let mut report = Report::new(status, &reason, rev);
     report.add("native", native);
     if let Some(a) = step {
+        if status == "pass" && reason.starts_with("pass, reference incomplete") {
+            if let Some(extra) = extra_bodies(native, &a) {
+                report.metrics.insert("reference_incomplete".into(), 1.);
+                report
+                    .metrics
+                    .insert("extra_bodies".into(), extra.len() as f64);
+                for (i, v) in extra.iter().take(10).enumerate() {
+                    report
+                        .metrics
+                        .insert(format!("extra_body_{}_volume_mm3", i + 1), *v);
+                }
+            }
+        }
         report.add("step", &a);
     }
     Ok(report)

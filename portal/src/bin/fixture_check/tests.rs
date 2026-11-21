@@ -290,6 +290,84 @@ fn verdict_rules() {
     b.bbox = Some([100001., 100000., 100000.]);
     assert_eq!(verdict(&b, Some(&large)).0, "pass");
 }
+fn part(faces: u64, volume: f64, dims: [f64; 3]) -> Part {
+    Part {
+        faces,
+        volume: Some(volume),
+        dims,
+    }
+}
+fn with_parts(parts: Vec<Part>) -> Analysis {
+    let mut a = sample();
+    a.bodies = parts.len() as f64;
+    a.faces = parts.iter().map(|p| p.faces).sum::<u64>() as f64;
+    a.volume = Some(parts.iter().filter_map(|p| p.volume).sum());
+    a.bbox = Some([30., 20., 10.]);
+    a.parts = parts;
+    a
+}
+#[test]
+fn extra_native_bodies_are_a_reference_incomplete_pass() {
+    let main = part(174, 16332.2, [30., 20., 10.]);
+    let small = part(3, 3.2, [2., 2., 1.]);
+    let step = with_parts(vec![main.clone()]);
+    // Pair 2: the design has the STEP's body plus a small one the STEP omits.
+    let native = with_parts(vec![small.clone(), main.clone()]);
+    let (status, reason) = verdict(&native, Some(&step));
+    assert_eq!(status, "pass");
+    assert_eq!(
+        reason,
+        "pass, reference incomplete: every STEP body matched; the design has 1 more body (3.2 mm3) that the STEP doesn't contain"
+    );
+    let root = Scratch::new(&env::temp_dir()).unwrap();
+    let step_path = root.0.join("reference.step");
+    fs::write(
+        &step_path,
+        "ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=MANIFOLD_SOLID_BREP('a',#2);\nENDSEC;\nEND-ISO-10303-21;\n",
+    )
+    .unwrap();
+    let report = pair_report(&native, Some(Ok(step.clone())), &step_path, "r").unwrap();
+    assert_eq!(report.status, "pass");
+    assert_eq!(report.metrics["reference_incomplete"], 1.);
+    assert_eq!(report.metrics["extra_bodies"], 1.);
+    assert_eq!(report.metrics["extra_body_1_volume_mm3"], 3.2);
+    // The STEP body does not match: unchanged.
+    let off = with_parts(vec![part(174, 16000., [30., 20., 10.])]);
+    let (status, reason) = verdict(&native, Some(&off));
+    assert_eq!(
+        (status, reason.as_str()),
+        ("partial", "bodies: native 2 vs STEP 1")
+    );
+    let faces = with_parts(vec![part(170, 16332.2, [30., 20., 10.])]);
+    assert_eq!(verdict(&native, Some(&faces)).0, "partial");
+    // The STEP has more bodies than the native: unchanged.
+    let (status, reason) = verdict(&step, Some(&native));
+    assert_eq!(
+        (status, reason.as_str()),
+        ("partial", "bodies: native 1 vs STEP 2")
+    );
+    // Equal bodies: the ordinary pass.
+    let (status, reason) = verdict(&step, Some(&step));
+    assert_eq!(status, "pass");
+    assert!(reason.starts_with("reads the same"));
+    // Without per-body data the verdict stays partial.
+    let mut summary = native.clone();
+    summary.parts.clear();
+    assert_eq!(verdict(&summary, Some(&step)).0, "partial");
+}
+#[test]
+fn eval_bodies_carry_their_own_volume_and_box() {
+    let body =
+        |v: f64, x: f64| json!({"faces":6,"volume_mm3":v,"bbox":{"min":[0,0,0],"max":[x,1,1]}});
+    let a = parse(
+        &json!({"check_report":{"findings":[]}}),
+        &eval_measure(&json!({"bodies":[body(1.0, 2.0), body(3.0, 4.0)]})).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(a.parts.len(), 2);
+    assert_eq!(a.parts[1].volume, Some(3.0));
+    assert_eq!(a.parts[1].dims, [4., 1., 1.]);
+}
 #[test]
 fn error_classes_are_fixed() {
     assert!(
