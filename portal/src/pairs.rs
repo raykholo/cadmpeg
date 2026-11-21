@@ -307,6 +307,21 @@ pub(crate) fn step_schema(header: &[u8]) -> Option<String> {
     None
 }
 
+/// Files that are never a CAD design: a bundle's index/manifest, documents, images, office files. A pair whose
+/// design is one of these is refused (11-21: an ingest of a volunteer's shared folder made pairs of its
+/// index.csv, index.html and manifest.json). Unknown extensions still pass, so CAD formats we can't read yet are
+/// still collected, and so is a lone PDF (CAD programs export 3D PDF); these belong with the submission as notes or
+/// companions, never as its design.
+pub(crate) fn not_a_design(ext: &str) -> bool {
+    matches!(
+        ext.to_ascii_lowercase().as_str(),
+        "csv" | "tsv" | "json" | "jsonl" | "html" | "htm" | "xml" | "txt" | "md" | "log" | "yaml" | "yml"
+            | "ini" | "cfg" | "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "svg" | "doc"
+            | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "rtf" | "odt" | "ods" | "url" | "lnk"
+            | "ds_store"
+    )
+}
+
 fn native_ext(ext: &str) -> bool {
     crate::formats::format(ext).is_some()
 }
@@ -1211,6 +1226,12 @@ async fn save_checked_input(
     fetch_id: Option<i64>,
     problem: &mut Option<(&'static str, String)>,
 ) -> Result<(Value, bool), Error> {
+    if not_a_design(&input.native.ext) {
+        return Err(bad(&format!(
+            "A .{} file isn't a CAD design. Send the part or assembly file; a bundle's index, notes or images can go along with it, but not as the design.",
+            input.native.ext.to_ascii_lowercase()
+        )));
+    }
     let existing = rows(&*st.conn()?)?.into_iter().find(|p| {
         owns(p, volunteer, input.discord.as_deref()) && p["native_sha256"] == input.native.hash
     });

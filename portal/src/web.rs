@@ -13435,6 +13435,12 @@ mod tests {
             assert_eq!(r.status(), StatusCode::CREATED);
             assert_eq!(pair_json(r).await["program"], program);
         }
+        // A shared folder's index files are not designs (11-21: index.csv, index.html and manifest.json from a
+        // volunteer's bundle became pairs 331-333).
+        for name in ["index.csv", "index.html", "manifest.json", "notes.TXT", "preview.png"] {
+            let r = pair_upload(&st, &[("native", name, "not cad")], &fields).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{name}");
+        }
         let r = pair_upload(
             &st,
             &[
