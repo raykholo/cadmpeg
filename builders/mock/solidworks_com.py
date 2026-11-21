@@ -12,6 +12,9 @@ import types
 # https://help.solidworks.com/2023/english/api/swconst/SolidWorks.Interop.swconst~SolidWorks.Interop.swconst.<enum>.html
 # The template-locations VBA example explicitly gives 6, 8, 9, 10.
 ENUMS = {
+    # swUserPreferenceStringValue_e values cross-checked 2026-11-20 against an independent swconst listing
+    # (Planet-Source-Code/bubba-1947-solidworks-viewer-plotter, swConst.bas lines 1264-1269): swFileLocationsBlocks 5,
+    # swFileLocationsDocumentTemplates 6, swDefaultTemplatePart 8, swDefaultTemplateAssembly 9, swDefaultTemplateDrawing 10.
     'swUserPreferenceStringValue_e': {'swFileLocationsDocumentTemplates': 6,
         'swDefaultTemplatePart': 8, 'swDefaultTemplateAssembly': 9, 'swDefaultTemplateDrawing': 10},
     'swUserPreferenceIntegerValue_e': {'swStepAP': 78},
