@@ -64,7 +64,15 @@ ENUMS = {
     'swWzdHoleStandards_e': {'swStandardISO': 8},
     'swWzdHoleStandardFastenerTypes_e': {'swStandardISOSocketHeadCap': 139,
         'swStandardISOSocketCTSKFlatHead': 140, 'swStandardISOScrewClearances': 144},
-    'swMateType_e': {'swMateCOINCIDENT': 0, 'swMateCONCENTRIC': 1, 'swMateDISTANCE': 5, 'swMateANGLE': 6},
+    # Round 6: swMateTANGENT = 4 (swconst 25.5.0 and 32.1.0). swDisplayStateOpts_e and
+    # swConfigurationOptions2_e (a flag set) are read from the same assemblies.
+    'swMateType_e': {'swMateCOINCIDENT': 0, 'swMateCONCENTRIC': 1, 'swMateTANGENT': 4, 'swMateDISTANCE': 5, 'swMateANGLE': 6},
+    'swDisplayStateOpts_e': {'swThisDisplayState': 1, 'swAllDisplayState': 2, 'swSpecifyDisplayState': 3},
+    'swConfigurationOptions2_e': {'swConfigOption_UseAlternateName': 1, 'swConfigOption_DontShowPartsInBOM': 2,
+                                  'swConfigOption_SuppressByDefault': 4, 'swConfigOption_HideByDefault': 8,
+                                  'swConfigOption_MinFeatureManager': 16, 'swConfigOption_InheritProperties': 32,
+                                  'swConfigOption_LinkToParent': 64, 'swConfigOption_DontActivate': 128,
+                                  'swConfigOption_DoDisolveInBOM': 256, 'swConfigOption_UseDescriptionInBOM': 512},
     'swMateAlign_e': {'swMateAlignALIGNED': 0, 'swMateAlignANTI_ALIGNED': 1, 'swMateAlignCLOSEST': 2},
     'swMateWidthOptions_e': {'swMateWidth_Centered': 0},
     'swSummInfoField_e': {'swSumInfoAuthor': 2, 'swSumInfoKeywords': 4, 'swSumInfoComment': 5},
@@ -117,7 +125,7 @@ ENUMS = {
                          'swAddMateError_IncorrectGearRatios': 6},
 }
 BITMASKS = {'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e',
-            'swDeleteSelectionOptions_e'}
+            'swDeleteSelectionOptions_e', 'swConfigurationOptions2_e'}
 
 
 def validate_enum(group, value):
@@ -174,6 +182,9 @@ ENUM_ARGUMENTS = {
     'InsertSheetMetalBreakCorner': {0: 'swBreakCornerTypes_e'},
     'IsSuppressed2': {0: 'swInConfigurationOpts_e'},
     'DeleteSelection2': {0: 'swDeleteSelectionOptions_e'},
+    # Round 6. record() receives the component name first for the IComponent2 members.
+    'AddConfiguration': {3: 'swConfigurationOptions2_e'},
+    'SetVisibility': {1: 'swComponentVisibilityState_e', 2: 'swDisplayStateOpts_e'},
 }
 # Enumerated property puts, validated at the put.
 PROPERTY_ENUMS = {('ICustomBendAllowance', 'Type'): 'swBendAllowanceTypes_e',
@@ -940,6 +951,8 @@ class Extension:
         self.app.record('SaveAs', pathlib.Path(path).name, version, options)
         errors.value = self.app.save_error
         pathlib.Path(path).write_text('recording fake CAD file', encoding='utf-8')
+        if str(path).endswith('.sldasm') and not errors.value:
+            self.app.saved_states[pathlib.Path(path).name] = self.app.currentdoc.state.snapshot()
         return not bool(errors.value)
 
 
@@ -970,6 +983,65 @@ class DisplayDimension:
         return self.dimension
 
 
+DEFAULT_DISPLAY_STATE = '<Default>_Display State 1'
+
+
+class AssemblyState:
+    """The configurations, suppression, display states and visibility of one assembly document."""
+    def __init__(self):
+        self.configs, self.active = ['Default'], 'Default'
+        self.suppressed = {}
+        self.display_states, self.active_display = [DEFAULT_DISPLAY_STATE], DEFAULT_DISPLAY_STATE
+        self.visibility = {}
+        self.components = []
+
+    def snapshot(self):
+        return dict(configs=list(self.configs), active=self.active, suppressed=dict(self.suppressed),
+                    display_states=list(self.display_states), active_display=self.active_display,
+                    visibility=dict(self.visibility), components=[c.name for c in self.components])
+
+
+class Configuration:
+    def __init__(self, app, state, name):
+        self.app, self.state, self.Name = app, state, name
+
+    def GetDisplayStates(self):
+        self.app.record('GetDisplayStates')
+        return tuple(self.state.display_states)
+
+    def CreateDisplayState(self, name):
+        self.app.record('CreateDisplayState', name)
+        if self.app.display_state_create_fails or name in self.state.display_states:
+            return False
+        self.state.display_states.append(name)
+        return True
+
+    def ApplyDisplayState(self, name):
+        self.app.record('ApplyDisplayState', name)
+        if name not in self.state.display_states:
+            return False
+        self.state.active_display = name
+        return True
+
+
+class ConfigurationManager:
+    def __init__(self, app, state):
+        self.app, self.state = app, state
+
+    @property
+    def ActiveConfiguration(self):
+        return Configuration(self.app, self.state, self.state.active)
+
+    def AddConfiguration(self, name, comment, alternate, options, parent, description):
+        self.app.record('AddConfiguration', name, comment, alternate, options, parent, description)
+        if self.app.add_configuration_nothing or name in self.state.configs:
+            return None
+        self.state.configs.append(name)
+        if not self.app.new_configuration_stays_inactive:
+            self.state.active = name
+        return Configuration(self.app, self.state, name)
+
+
 class Component:
     @property
     def MaterialPropertyValues(self):
@@ -980,8 +1052,26 @@ class Component:
         self.material = values.value if isinstance(values, Variant) else values
         self.app.record('MaterialPropertyValues', tuple(self.material))
 
-    def __init__(self, app, name, model):
+    def __init__(self, app, name, model, state=None):
         self.app, self.name, self.model = app, name, model
+        self.state = state or AssemblyState()
+        self.Name2 = name + '-1'
+        # IComponent2.GetBox: a pin standing on the origin (assembly coordinates, metres).
+        self.box = (-.0025, -.0025, 0.0, .0025, .0025, .02)
+        self.state.components.append(self)
+
+    def GetBox(self, include_planes, include_sketches):
+        self.app.record('GetBox', self.name, include_planes, include_sketches)
+        return self.box
+
+    def IsSuppressed(self):
+        self.app.record('IsSuppressed', self.name)
+        return bool(self.state.suppressed.get((self.state.active, self.Name2)))
+
+    def SetVisibility(self, visibility, option, names):
+        self.app.record('SetVisibility', self.name, visibility, option, tuple(names))
+        for name in names:
+            self.state.visibility[(name, self.Name2)] = visibility
 
     def Select4(self, append, data, popup):
         self.app.record('ComponentSelect4', self.name, append, getattr(data, 'Mark', 0), popup)
@@ -993,6 +1083,7 @@ class Component:
 
     def GetCorrespondingEntity(self, entity):
         self.app.record('GetCorrespondingEntity', self.name, entity.kind)
+        self.app.entity_owners.append(self.name)
         return entity
 
     @property
@@ -1006,14 +1097,18 @@ class Component:
 
     @property
     def Visible(self):
-        return 1
+        return self.state.visibility.get((self.state.active_display, self.Name2), 1)
 
     @Visible.setter
     def Visible(self, value):
         self.app.record('Visible', self.name, value)
+        if not self.app.visible_put_ignored:
+            self.state.visibility[(self.state.active_display, self.Name2)] = value
 
     def SetSuppression2(self, state):
         self.app.record('SetSuppression2', self.name, state)
+        if self.app.suppression_status == 2:
+            self.state.suppressed[(self.state.active, self.Name2)] = state == 0
         return self.app.suppression_status
 
 
@@ -1036,6 +1131,8 @@ class Document:
         self.SketchManager = SketchManager(app)
         self.FeatureManager = FeatureManager(app)
         self.Extension = Extension(app)
+        self.state = AssemblyState()
+        self.ConfigurationManager = ConfigurationManager(app, self.state)
         self.SummaryInfo = Summary(app, self)
         self._oleobj_ = self.SummaryInfo
         self.SelectionManager = SelectionManager(app)
@@ -1043,7 +1140,11 @@ class Document:
     def AddComponent5(self, path, option, new_config, use_reference, config, x, y, z):
         name = pathlib.Path(path).stem
         self.app.record('AddComponent5', name, option, new_config, use_reference, config, x, y, z)
-        return Component(self.app, name, self.app.opened[name])
+        return Component(self.app, name, self.app.opened[name], self.state)
+
+    def GetComponents(self, top_level_only):
+        self.app.record('GetComponents', top_level_only)
+        return tuple(self.state.components)
 
     def FixComponent(self):
         self.app.record('FixComponent')
@@ -1054,7 +1155,32 @@ class Document:
     def AddMate5(self, typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width, errors):
         self.app.record('AddMate5', typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width)
         errors.value = self.app.mate_error
+        if typ == 4 and errors.value == 1 and self.app.entity_owners:
+            self.place_tangent(align)
         return Feature(self.app, 'Mate')
+
+    def place_tangent(self, align):
+        """Move the first selected component against the second selected face, as SolidWorks would:
+        anti-aligned puts the cylinder outside the plane, aligned inside (inverted or stuck by a test flag)."""
+        moving = next(c for c in self.state.components if c.name == self.app.entity_owners[0])
+        plane = [e for e, _ in self.app.selections][1]
+        normal, point = plane.__dict__['Normal'], plane.__dict__['point']
+        index = next(i for i in range(3) if normal[i])
+        sign = normal[index]
+        outside = (align == 1) != bool(self.app.tangent_inverted)
+        if self.app.tangent_stuck:
+            outside = None
+        radius, length = .0025, .02
+        box = [-radius, -length / 2, -radius, radius, length / 2, radius]
+        low = point[index]
+        if outside is None:
+            span = (low - radius, low + radius)
+        elif outside == (sign > 0):
+            span = (low, low + 2 * radius)
+        else:
+            span = (low - 2 * radius, low)
+        box[index], box[index + 3] = span
+        moving.box = tuple(box)
 
     @property
     def latest(self):
@@ -1109,6 +1235,7 @@ class Document:
     def ClearSelection2(self, all):
         self.app.record('ClearSelection2', all)
         self.app.selections = []
+        self.app.entity_owners = []
 
     def AddDimension2(self, x, y, z):
         self.app.record('AddDimension2', x, y, z)
@@ -1154,7 +1281,14 @@ class Document:
         return True
 
     def GetConfigurationNames(self):
-        return ('Default',)
+        return tuple(self.state.configs)
+
+    def ShowConfiguration2(self, name):
+        self.app.record('ShowConfiguration2', name)
+        if name not in self.state.configs:
+            return False
+        self.state.active = name
+        return True
 
     def GetTitle(self):
         return getattr(self, 'title', 'mock-document')
@@ -1200,10 +1334,25 @@ class Curve:
         return tuple(self.point) + tuple(self.tangent)
 
 
+class Surface:
+    def __init__(self, app, cylinder=None):
+        self.app, self.cylinder = app, cylinder
+        # ISurface.CylinderParams: origin xyz, axis xyz, radius (metres).
+        self.CylinderParams = tuple(cylinder[0]) + tuple(cylinder[1]) + (cylinder[2],) if cylinder else None
+
+    def IsCylinder(self):
+        self.app.record('IsCylinder')
+        return self.cylinder is not None
+
+
 class Face(Feature):
-    def __init__(self, app, point=(0, 0, 0), normal=(0, 0, 1)):
+    def __init__(self, app, point=(0, 0, 0), normal=(0, 0, 1), cylinder=None):
         super().__init__(app, 'Face')
-        self.point, self.Normal = point, normal
+        self.point, self.Normal, self.cylinder = point, normal, cylinder
+
+    def GetSurface(self):
+        self.app.record('GetSurface')
+        return Surface(self.app, self.cylinder)
 
     def GetClosestPointOn(self, x, y, z):
         model = getattr(self.app, 'chamfer_model', None)
@@ -1266,6 +1415,14 @@ class Application:
         self.suppression_status = 2  # swSuppressionChangeOk
         self.mate_error = 1  # swAddMateError_NoError
         self.opened = {}
+        self.saved_states = {}
+        self.entity_owners = []
+        # Round 6 failure injection: a tangent mate on the wrong side, no side at all, AddConfiguration
+        # returning Nothing or not activating, CreateDisplayState failing, Visible ignored.
+        self.tangent_inverted = self.tangent_stuck = False
+        self.add_configuration_nothing = self.new_configuration_stays_inactive = False
+        self.display_state_create_fails = self.visible_put_ignored = False
+        self.reopen_states = None
         self.preferences = {78: 203, 306: 3}
         self.toggles = {10: False, 77: True, 329: True}
         # A real existing file, so tests cannot bypass the filesystem check.
@@ -1328,6 +1485,16 @@ class Application:
             return None
         model = Document(self)
         model.title = pathlib.Path(path).name
+        saved = self.saved_states.get(pathlib.Path(path).name)
+        if saved is not None:
+            # Reopening a saved assembly: its states come back as saved (or as a test altered them).
+            saved = self.reopen_states(saved) if self.reopen_states else saved
+            state = model.state
+            state.configs, state.active = list(saved['configs']), saved['active']
+            state.suppressed, state.visibility = dict(saved['suppressed']), dict(saved['visibility'])
+            state.display_states, state.active_display = list(saved['display_states']), saved['active_display']
+            for name in saved['components']:
+                Component(self, name, None, state)
         self.opened[pathlib.Path(path).stem] = model
         return model
 
@@ -1395,6 +1562,15 @@ def prepare_topology(scope, app):
         bbox = [[low[i] if bbox[0][i] is None else bbox[0][i] for i in range(3)],
                 [high[i] if bbox[1][i] is None else bbox[1][i] for i in range(3)]]
         geometry[design['id']] = dict(volume=float(expect.get('volume', 1000.0)), bbox=bbox)
+    # A tangent mate's cylinder (selector a): a Z-axis pin face of radius 2.5 mm through the origin.
+    for design in scope['DESIGNS']:
+        for op in design['ops']:
+            constraint = op.get('constraint') or {}
+            if constraint.get('type') == 'tangent':
+                q = constraint['a']['face']; p = scope['xyz'](q['contains']); n = scope['axis'](q['normal'])
+                for face in faces:
+                    if face.point == p and face.Normal == n:
+                        face.cylinder = ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), .0025)
     app.bodies = [Body(edges, faces)]
     app.geometry = lambda: geometry.get(scope.get('current_identity'))
 
@@ -1457,6 +1633,8 @@ for _class, _owners in (
     (BaseFlangeFeatureData, ('IBaseFlangeFeatureData',)),
     (SimpleFilletFeatureData2, ('ISimpleFilletFeatureData2',)),
     (CornerReliefFeatureData, ('ICornerReliefFeatureData',)), (EquationMgr, ('IEquationMgr',)),
+    (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
+    (Surface, ('ISurface',)),
 ):
     _install_dispatch(_class, _owners)
 
@@ -1518,5 +1696,7 @@ for _class, _owners in (
     (SimpleFilletFeatureData2, ('ISimpleFilletFeatureData2',)),
     (SMCornerReliefData, ('ISMCornerReliefData',)), (CornerReliefFeatureData, ('ICornerReliefFeatureData',)),
     (EquationMgr, ('IEquationMgr',)),
+    (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
+    (Surface, ('ISurface',)),
 ):
     _install_properties(_class, _owners)

@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 167 | 138 | 29 |
-| SolidWorks | 99 | 81 | 18 |
+| SolidWorks | 99 | 87 | 12 |
 | Fusion | 155 | 94 | 61 |
 | Solid Edge | 97 | 93 | 4 |
 
@@ -166,18 +166,18 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A04b | scripted | scripted | — | scripted |
 | A05a | scripted | scripted | — | scripted |
 | A05b | scripted | scripted | — | scripted |
-| A06a | scripted | not yet: assembly constraint: tangent solution-side selection is not implemented | — | scripted |
-| A06b | scripted | not yet: assembly constraint: tangent solution-side selection is not implemented | — | scripted |
+| A06a | scripted | scripted | — | scripted |
+| A06b | scripted | scripted | — | scripted |
 | A07a | scripted | scripted | — | scripted |
 | A07b | scripted | scripted | — | scripted |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: app_specific configuration: native feature<path> adapter is not implemented | — | scripted |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: app_specific configuration: native feature<path> adapter is not implemented | — | scripted |
-| A09a | scripted | not yet: app_specific display_state: native feature<path> adapter is not implemented | — | scripted |
-| A09b | scripted | not yet: app_specific display_state: native feature<path> adapter is not implemented | — | scripted |
+| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | — | scripted |
+| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | — | scripted |
+| A09a | scripted | scripted | — | scripted |
+| A09b | scripted | scripted | — | scripted |
 | A10a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
 | A10b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
 | D04a | scripted | scripted | — | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | not yet: drawing: sheet templates, projected views, model dimensions and DXF export adapter are not implemented | — | — |
+| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | not yet: drawing: the four linear dimensions (40, 30, 5, 25) are not implemented: each needs a drawing-view edge selected by i… | — | — |
 | D06a | scripted | — | — | — |
 | D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | — | — |
 | F01a | — | — | scripted | — |

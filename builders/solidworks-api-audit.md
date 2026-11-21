@@ -665,3 +665,117 @@ revision, with `primary-failed` and `fallback-ok` counts).
 4. P05e/f: whether `chamfer-ref-face-flip-retry` fired, and the orientation of the 2 mm leg.
 5. P12a/b: `AddEquation` log entries and the `SystemValue` read-back.
 6. A02 to A05: ok now that `swAddMateError_NoError = 1` is the success value.
+
+## Round 6 (tangent mate, configurations, display states, drawing), builder 2026.11.22.3
+
+Scope: A06a/b (tangent mate), A08a/b (configurations), A09a/b (display states) are scripted; D05a stays NotScripted with a
+narrower reason. 94 of 99 SolidWorks designs are now scripted (88 before).
+
+### Method, and what could not be checked
+
+help.solidworks.com returned "Access Denied" to a plain fetch, so **no Help page was read this round**. Every member name,
+signature and enum value below was read from the interop assemblies (SolidWorks.Interop.sldworks and swconst, 25.5.0 = SolidWorks 2017
+and 32.1.0 = 2024, with the reflection dumper in the scratchpad); each member used here exists in both, so the 2018 floor holds.
+Argument counts, types and enum values are therefore fixed. What a value *means* where the interop is silent is marked
+"unverified": the next volunteer run is the test of those, and each such place fails loudly (it never records a pass it did not
+measure).
+
+### 1. Tangent mate (A06a, A06b)
+
+Recipe: P16a (a pin, Ø5 x 20, axis Z) is inserted at the origin, P01a is grounded; the pin's cylindrical face (`contains
+[2.5, 0, 10]`, normal +X) is made tangent to P01a's top face (z = 10, normal +Z), `solution` outside (a) or inside (b). Inventor's
+`AddTangentConstraint(..., inside, offset)` means the cylinder lies on the side of the plane the face normal points to (outside) or
+behind it (inside); that is what is built here.
+
+- `IAssemblyDoc.AddMate5(MateTypeFromEnum, AlignFromEnum, Flip, Distance, DistanceAbsUpperLimit, DistanceAbsLowerLimit,
+  GearRatioNumerator, GearRatioDenominator, Angle, AngleAbsUpperLimit, AngleAbsLowerLimit, ForPositioningOnly, LockRotation,
+  WidthMateOption, ByRef ErrorStatus) -> IMate2` (already used by A02 to A05; 15 arguments). New values: `swMateTANGENT = 4`;
+  `swMateAlignANTI_ALIGNED = 1` for outside, `swMateAlignALIGNED = 0` for inside; offset 0, ratio 1:1, angle 0, centred width.
+  Success is `swAddMateError_NoError = 1`.
+- **Which alignment is which side is unverified** (the interop has no text). The reasoning: anti-aligned puts the two face normals
+  opposite, a cylinder resting on top of a plane has its surface normal pointing down at the contact. So the side is not trusted:
+  `tangent_side` measures it after the mate and the builder retries once with the other alignment.
+- Measured side: `IComponent2.GetBox(IncludeRefPlanes, IncludeSketches) -> double[6]` (xmin, ymin, zmin, xmax, ymax, zmax, metres).
+  Unverified: that the box is in assembly coordinates and tight for a cylinder (the interop does not say). Outside means the box
+  along the plane normal starts within 0.05 mm of the plane and rises; inside means it ends within 0.05 mm of the plane and falls.
+  A loose box would make a correct mate fail, never pass a wrong one; the error prints both measurements in mm.
+- Retry: `RecordMitigation tangent-other-alignment` (always, primary-failed), `IModelDoc2.EditUndo2(1)` (as the base-flange
+  thickness retry does), a second selection and `AddMate5` with the other alignment, then the same measurement. Wrong both ways
+  fails with both alignments' measurements in the error. `AddMate5` errors fail at once (they name the alignment, both components
+  and the solution).
+- Selecting the cylinder: `IFace2.Normal` is one vector and a cylinder has none, so the existing planar selector would not find
+  it. A cylinder selector (`resolve(..., cylindrical=True)`, VBA `CylinderFace`) takes only faces whose
+  `IFace2.GetSurface().IsCylinder()` is true and compares the radial direction at the point (from `ISurface.CylinderParams`: origin
+  xyz, axis xyz, radius) with the recipe normal, ignoring the sense of the face (|dot| = 1). Only the tangent mate uses it; every
+  other selector is unchanged. The `[2.5, 0, 10]` point is on P16's cylinder, whose radial direction there is +X.
+
+### 2. Configurations (A08a, A08b)
+
+Recipe: A01a plus a second configuration "second" in which P02a (the ring) is suppressed; (a) saved with the first configuration
+active (the recipe's "master"; SolidWorks names it Default), (b) saved with "second" active.
+
+- `IModelDoc2.ConfigurationManager` -> `IConfigurationManager.AddConfiguration(Name, Comment, AlternateName, Options,
+  ParentConfigName, Description) -> IConfiguration` (Options `swConfigurationOptions2_e`: 0 here, no flags; the 2024-only
+  `AddConfiguration2` is not used). A new configuration is activated by SolidWorks (not stated in the interop: unverified), so the
+  builder reads `ActiveConfiguration.Name` and, if it is not the new one, calls `IModelDoc2.ShowConfiguration2(Name) -> Boolean`
+  (mitigation `configuration-activate-after-add`).
+- In the new configuration the ring is suppressed with `IComponent2.SetSuppression2(swComponentSuppressed = 0)` (the same call
+  and success value, `swSuppressionChangeOk = 2`, as A01e). That it applies to the active configuration only is unverified.
+- The requested configuration is made active with `ShowConfiguration2` and `ActiveConfiguration.Name` is checked.
+- **Read-back from the saved file.** After both saves the assembly is closed, the saved `.sldasm` is reopened
+  (`OpenDoc6(path, swDocASSEMBLY, swOpenDocOptions_Silent, ...)`) and checked: `GetConfigurationNames` is exactly {first, "second"};
+  `ActiveConfiguration.Name` is the saved one; for each configuration (`ShowConfiguration2`) every component's
+  `IComponent2.IsSuppressed()` is true exactly for the ring in "second" and false everywhere else. Components are found with
+  `IAssemblyDoc.GetComponents(True)` keyed by `IComponent2.Name2` (suppressed components are assumed listed: unverified). A
+  mismatch fails the recipe and removes its files. The reopened document is closed again; the original one is not closed twice.
+
+### 3. Display states (A09a, A09b)
+
+Recipe: A01a plus a display state "View1" in which the ring is hidden; (a) saved with Default active, (b) with View1 active.
+
+- `IConfiguration.GetDisplayStates() -> string[]`, `IConfiguration.CreateDisplayState(Name) -> Boolean`,
+  `IConfiguration.ApplyDisplayState(Name) -> Boolean` (the 2018 floor has all three), on `ConfigurationManager.ActiveConfiguration`.
+  A new assembly is required to have exactly one display state (its name, `<Default>_Display State 1`, is read, not assumed);
+  anything else fails naming the list. There is no member that returns the active display state, so the active one is read through
+  component visibility.
+- The ring is hidden with `IComponent2.Visible = swComponentHidden (0)` while View1 is applied (the same property A01d uses), then
+  read back; if the put did not take, fallback `IComponent2.SetVisibility(0, swSpecifyDisplayState = 3, ["View1"])` (a Sub; the
+  option's enum name `swDisplayStateOpts_e` and that it applies here is unverified, 3 means "specify" in both candidate enums) under
+  mitigation `displaystate-setvisibility`. Still visible after both fails the recipe.
+- The wanted state is applied again (Default for a), then the saved file is reopened and read back: both state names present;
+  as opened, the ring's `Visible` is 1 in the saved state and 0 in View1 only; each state is applied and checked in turn.
+  Unverified: that `Visible` reads the active display state's value and that display states are not linked to configurations (the
+  default `LinkDisplayStatesToConfigurations` is not changed).
+
+### 4. Drawing (D05a), still not scripted
+
+Interop facts: `IDrawingDoc.CreateDrawViewFromModelView3(ModelName, ViewName, X, Y, Z) -> IView` and
+`CreateUnfoldedViewAt3(X, Y, Z, NotAligned) -> IView` (projected view) exist in both assemblies; the L bracket (sketched on XZ,
+extruded along Y) shows in the Top view; the DXF is `IModelDocExtension.SaveAs` with `swUserPreferenceIntegerValue_e.swDxfVersion`
+(`swDxfFormat_e.swDxfFormat_R2018 = 8`). What is not implemented is the four linear dimensions: each needs a drawing-view edge or
+vertex selected by its position on the sheet (the view-to-sheet transform of the model point, `IView` outline and scale) and then
+`AddDimension2` and a read-back equal to 40, 30, 5 and 25; the 25 (hole centre from x = 0) is only visible in the view that looks
+down the hole axis. Without them the drawing would not match the recipe, so D05a stays NotScripted (the reason says exactly this).
+A drawing was not built partly: no `IDrawingDoc` call is emitted.
+
+### Signatures recorded in `builders/mock/solidworks_signatures.py`
+
+`IConfigurationManager.AddConfiguration` (SSSISS) and `.ActiveConfiguration`; `IConfiguration.GetDisplayStates`,
+`.CreateDisplayState`, `.ApplyDisplayState`, `.Name`; `IModelDoc2.ShowConfiguration2` and `.ConfigurationManager`;
+`IAssemblyDoc.GetComponents`; `IComponent2.GetBox` (BB), `.IsSuppressed`, `.SetVisibility` (IIO, a Sub), `.Name2`;
+`IFace2.GetSurface`; `ISurface.IsCylinder`, `.CylinderParams`. Enums added to the mock: `swMateTANGENT`, `swDisplayStateOpts_e`,
+`swConfigurationOptions2_e`.
+
+### New mitigations
+
+`tangent-other-alignment`, `configuration-activate-after-add`, `displaystate-setvisibility` (all logged on every revision, with
+`primary-failed` and `fallback-ok` counts).
+
+### What the next volunteer run will confirm
+
+1. A06a/b: whether anti-aligned is outside (no `tangent-other-alignment` entry means yes), whether `GetBox` is assembly-space and
+   tight (the log prints the measured extent), and whether the cylindrical selector found the pin face.
+2. A08a/b: that `AddConfiguration` activates the new configuration, that `SetSuppression2` applies to it only, and the saved-file
+   read-back line in `FixtureBuilder.log` (`saved file read back: configurations=...`).
+3. A09a/b: that `Visible = 0` is stored per display state, and the read-back line (`display states=...`).
+4. A recipe that fails here fails with the measured values in its error; nothing is recorded as built that was not measured.

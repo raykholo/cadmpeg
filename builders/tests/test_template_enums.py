@@ -61,7 +61,16 @@ class TemplateTests(unittest.TestCase):
                   'swCornerSquareRelief': ('swCornerReliefType_e', 'swCornerSquareRelief'),
                   'swCornerTearRelief': ('swCornerReliefType_e', 'swCornerTearRelief'),
                   'swEndCondBlind': ('swEndConditions_e', 'swEndCondBlind'),
-                  'swChamferAngleDistance': ('swChamferType_e', 'swChamferAngleDistance')}
+                  'swChamferAngleDistance': ('swChamferType_e', 'swChamferAngleDistance'),
+                  # Round 6
+                  'swMateTANGENT': ('swMateType_e', 'swMateTANGENT'),
+                  'swMateAlignALIGNED': ('swMateAlign_e', 'swMateAlignALIGNED'),
+                  'swMateAlignANTI_ALIGNED': ('swMateAlign_e', 'swMateAlignANTI_ALIGNED'),
+                  'swComponentHidden': ('swComponentVisibilityState_e', 'swComponentHidden'),
+                  'swComponentVisible': ('swComponentVisibilityState_e', 'swComponentVisible'),
+                  'swSpecifyDisplayState': ('swDisplayStateOpts_e', 'swSpecifyDisplayState'),
+                  'swDocASSEMBLY': ('swDocumentTypes_e', 'swDocASSEMBLY'),
+                  'swOpenDocOptions_Silent': ('swOpenDocOptions_e', 'swOpenDocOptions_Silent')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)

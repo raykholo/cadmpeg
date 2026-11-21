@@ -139,7 +139,7 @@ class SolidWorksTests(unittest.TestCase):
                 feature_ops = []
                 for op in design['ops']:
                     kind = op['kind']
-                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] in ('sketch3d', 'work_plane', 'parameter')):
+                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] in ('sketch3d', 'work_plane', 'parameter', 'configuration', 'display_state')):
                         continue
                     if kind == 'sheetmetal':
                         if op['action'] == 'flat_pattern':
@@ -188,8 +188,10 @@ class SolidWorksTests(unittest.TestCase):
                 for save in saves:
                     before = calls[start:save]
                     self.assertEqual([c[1:] for c in before if c[0] == 'SummaryInfo'], [(2,''),(4,''),(5,'')])
+                    # Every configuration is blanked, including the second one of the round-6 configuration recipes.
+                    configs = ('', 'Default') + (('second',) if any(o.get('op') == 'configuration' for o in design['ops']) else ())
                     self.assertEqual([(c[1],c[2],c[4]) for c in before if c[0]=='Add3'],
-                        [(config,name,'') for config in ('','Default') for name in ('Author','Company','DrawnBy','CheckedBy')])
+                        [(config,name,'') for config in configs for name in ('Author','Company','DrawnBy','CheckedBy')])
                     start = save+1
                 if not is_assembly:
                     self.assertTrue(any(c[0]=='DimensionValue' for c in calls))

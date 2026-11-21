@@ -42,6 +42,13 @@ SW_CONSTANTS = {
     'swFeatureFilletType_VariableRadius': 1, 'swCornerReliefBendType_TwoBend': 0,
     'swCornerCircularRelief': 0, 'swCornerSquareRelief': 1, 'swCornerTearRelief': 3,
     'swEndCondBlind': 0, 'swChamferAngleDistance': 1,
+    # Round 6. Values read from the swconst 25.5.0 (SolidWorks 2017) and 32.1.0 (2024) interop
+    # assemblies (identical): swMateType_e Tangent 4; swMateAlign_e Aligned 0, AntiAligned 1;
+    # swComponentVisibilityState_e Hidden 0, Visible 1; swDisplayStateOpts_e SpecifyDisplayState 3;
+    # swDocumentTypes_e Assembly 2; swOpenDocOptions_e Silent 1.
+    'swMateTANGENT': 4, 'swMateAlignALIGNED': 0, 'swMateAlignANTI_ALIGNED': 1,
+    'swComponentHidden': 0, 'swComponentVisible': 1, 'swSpecifyDisplayState': 3,
+    'swDocASSEMBLY': 2, 'swOpenDocOptions_Silent': 1,
 }
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal"})
@@ -132,8 +139,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.2'
-LAST_PUBLISHED = '2026.11.22.2'
+BUILDER_VERSION = '2026.11.22.3'
+LAST_PUBLISHED = '2026.11.22.3'
 
 
 def _parse_version(version):
@@ -389,12 +396,49 @@ def api_interface(obj, name):
     raise RuntimeError('SolidWorks interface unavailable: ' + name)
 
 
-def resolve(doc, selector):
-    """Search actual body topology; names, selection IDs and traversal order are irrelevant."""
+def cylinder_radial(entity, point):
+    """The unit radial direction of a cylindrical face at a point on it, or None for any other face.
+
+    ISurface.IsCylinder / ISurface.CylinderParams (origin xyz, axis xyz, radius). A cylinder's
+    IFace2.Normal is not a single vector, so a cylindrical selector is matched by this instead."""
+    surface = entity.GetSurface()
+    if surface is None or not surface.IsCylinder():
+        return None
+    params = surface.CylinderParams
+    if not params or len(params) < 7:
+        return None
+    origin, direction = params[0:3], params[3:6]
+    length = math.sqrt(sum(c*c for c in direction))
+    if length == 0:
+        return None
+    unit = [c/length for c in direction]
+    offset = [p - o for p, o in zip(point, origin)]
+    along = sum(a*b for a, b in zip(offset, unit))
+    radial = [o - along*u for o, u in zip(offset, unit)]
+    size = math.sqrt(sum(c*c for c in radial))
+    return [c/size for c in radial] if size > 1e-9 else None
+
+
+def resolve(doc, selector, cylindrical=False):
+    """Search actual body topology; names, selection IDs and traversal order are irrelevant.
+
+    cylindrical=True (a tangent mate's cylinder) matches cylindrical faces only, by the radial
+    direction at the point, and ignores the sense of the face: ABS(dot) = 1."""
     hits = []
     part = api_interface(doc, 'PartDoc')
     for body in part.GetBodies2(0, False) or ():
-        if 'face' in selector:
+        if 'face' in selector and cylindrical:
+            query = selector['face']
+            point = xyz(query['contains'])
+            desired = axis(query['normal'])
+            for entity in body.GetFaces() or ():
+                close = entity.GetClosestPointOn(*point)
+                if not close or math.dist(close[:3], point) > TOL:
+                    continue
+                radial = cylinder_radial(entity, point)
+                if radial and abs(sum(a*b for a, b in zip(radial, desired))) >= 1 - 1e-6:
+                    hits.append(entity)
+        elif 'face' in selector:
             query = selector['face']
             point = xyz(query['contains'])
             desired = axis(query['normal'])
@@ -426,7 +470,7 @@ def resolve(doc, selector):
                         if math.dist(entity.GetPoint(), point) <= TOL:
                             hits.append(entity)
     if len(hits) != 1:
-        raise RuntimeError('geometric selector matched %d entities' % len(hits))
+        raise RuntimeError('geometric selector matched %d entities%s' % (len(hits), ' (cylindrical faces only)' if cylindrical else ''))
     return hits[0]
 
 
@@ -627,7 +671,10 @@ def preflight(design):
         if kind not in SUPPORTED:
             reason = {'thread': 'thread: thread-profile library and cosmetic thread callout adapter are not implemented',
                       'assembly': 'assembly: component document loading, scoped topology and mate solver adapter are not implemented',
-                      'drawing': 'drawing: sheet templates, projected views, model dimensions and DXF export adapter are not implemented'}
+                      'drawing': 'drawing: the four linear dimensions (40, 30, 5, 25) are not implemented: each needs a drawing-view edge selected by '
+                                 'its sheet position (the view transform of the model point) and its value read back, and the 25 only shows in '
+                                 'the view looking down the hole; the sheet, views and DXF export would otherwise be CreateDrawViewFromModelView3, '
+                                 'CreateUnfoldedViewAt3 and SaveAs with swDxfVersion'}
             raise NotScripted(reason.get(kind, kind + ': SolidWorks 2018 adapter is not implemented'))
         def inspect(value):
             if isinstance(value, dict):
@@ -650,10 +697,20 @@ def preflight(design):
                 if isinstance(position, str) and position not in ('default', 'off_to_side_default'):
                     raise NotScripted('assembly insert: unsupported component placement')
             elif 'constraint' in op:
-                if op['constraint']['type'] not in ('mate', 'flush', 'angle', 'insert'):
-                    raise NotScripted('assembly constraint: tangent solution-side selection is not implemented')
+                if op['constraint']['type'] not in ('mate', 'flush', 'angle', 'insert', 'tangent'):
+                    raise NotScripted('assembly constraint: type ' + str(op['constraint']['type']) + ' is not implemented')
                 if any('component' not in op['constraint'][k] for k in ('a', 'b')):
                     raise NotScripted('assembly constraint: requires two component-scoped selectors')
+                if op['constraint']['type'] == 'tangent':
+                    constraint = op['constraint']
+                    if constraint.get('solution', 'outside') not in ('outside', 'inside'):
+                        raise NotScripted('assembly tangent: solution must be outside or inside, got ' + repr(constraint.get('solution')))
+                    if any('face' not in constraint[k] for k in ('a', 'b')):
+                        raise NotScripted('assembly tangent: both selectors must be faces (a cylindrical face and a planar face)')
+                    if constraint['a']['component'] == constraint['b']['component']:
+                        raise NotScripted('assembly tangent: the two faces must be on different components')
+                    if not re.fullmatch(r'[+-]?[XYZ]', str(constraint['b']['face'].get('normal'))):
+                        raise NotScripted('assembly tangent: the planar face (b) needs a world-axis normal')
             elif 'pattern' in op:
                 pattern = op['pattern']
                 if 'dir1' not in pattern or any(pattern[k].get('axis') not in ('X','Y','Z','-X','-Y','-Z') for k in ('dir1','dir2') if k in pattern):
@@ -666,8 +723,10 @@ def preflight(design):
                 if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))) \
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
-            elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance'):
+            elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
+            if op['op'] in ('configuration', 'display_state'):
+                state_preflight(op, design['ops'][:position])
             if op['op'] == 'appearance':
                 if op['params'].get('color') not in ('red', 'green', 'blue'):
                     raise NotScripted('appearance: only explicit red, green and blue colors are implemented')
@@ -946,6 +1005,56 @@ def mate_arguments(constraint, concentric=False):
     return (kind, align, False, offset, offset, offset, 1, 1, angle, angle, angle, False, False, 0)
 
 
+SIDE_TOL = 5e-5  # metres: how far from the plane a tangent component's box may start (outside) or end (inside)
+
+
+def tangent_arguments(align):
+    # IAssemblyDoc.AddMate5 for a tangent mate: no offset, no angle, no gear ratio, centred width.
+    return (swMateTANGENT, align, False, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, False, False, 0)
+
+
+def tangent_plane(constraint):
+    """(unit normal, plane point in metres, wants outside) from the planar face (selector b) of a tangent constraint."""
+    face = constraint['b']['face']
+    return axis(face['normal']), xyz(face['contains']), constraint.get('solution', 'outside') == 'outside'
+
+
+def tangent_side(box, normal, point, outside):
+    """Is a component with this IComponent2.GetBox (xmin, ymin, zmin, xmax, ymax, zmax; metres) on the wanted side?
+
+    Outside: the box lies on the plane normal's side and touches the plane. Inside: it lies behind
+    the plane and touches it. Returns (ok, text)."""
+    index = next(i for i in range(3) if normal[i])
+    sign = normal[index]
+    a, b = (sign*(float(box[index + 3*k]) - point[index]) for k in (0, 1))
+    low, high = min(a, b), max(a, b)
+    if outside:
+        ok = abs(low) <= SIDE_TOL and high > SIDE_TOL
+    else:
+        ok = abs(high) <= SIDE_TOL and low < -SIDE_TOL
+    text = 'component box along the plane normal %s%s is %.4f..%.4f mm from the plane (wanted %s)' % (
+        '+' if sign > 0 else '-', 'XYZ'[index], low*1000, high*1000,
+        'outside: starting at 0 and rising' if outside else 'inside: ending at 0 and falling')
+    return ok, text
+
+
+def state_preflight(op, previous):
+    """Preflight of a SolidWorks configuration / display state op against the components inserted before it."""
+    params = op.get('params', {})
+    kind = op['op']
+    key, default = ('suppress', 'master') if kind == 'configuration' else ('hide', 'Default')
+    names = [i['insert'].get('name', i['insert']['recipe']) for i in previous if i['kind'] == 'assembly' and 'insert' in i]
+    name = params.get('name')
+    if not isinstance(name, str) or not name.strip() or re.search(r'[\\/:*?"<>|;,]', name):
+        raise NotScripted(kind + ': needs a plain non-empty name without path or list characters, got ' + repr(name))
+    targets = params.get(key)
+    if not isinstance(targets, list) or not targets or any(t not in names for t in targets):
+        raise NotScripted('%s: %s must name components inserted earlier in the recipe (%s), got %r'
+                          % (kind, key, ', '.join(names) or 'none inserted', targets))
+    if params.get('active', default) not in (default, name):
+        raise NotScripted('%s: active must be %r or the new name %r, got %r' % (kind, default, name, params.get('active')))
+
+
 def hole_arguments(op):
     # ISO M5 is only a database seed. All geometric values are explicitly overridden.
     typ = op['hole_type']
@@ -1037,6 +1146,7 @@ class Builder:
         self.parameters = {}
         self.driven = []
         self.width_dimension = None
+        self.state_checks = []
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -1675,15 +1785,176 @@ class Builder:
             feature = check(newest_feature(self.doc), 'reference plane feature missing')
         return feature
 
-    def component_entity(self, query):
+    def component_entity(self, query, cylindrical=False):
         component = self.components[query['component']]
         model = check(component.GetModelDoc2(), 'component model is not loaded')
-        entity = resolve(model, {k:v for k,v in query.items() if k != 'component'})
+        entity = resolve(model, {k:v for k,v in query.items() if k != 'component'}, cylindrical)
         return check(component.GetCorrespondingEntity(entity), 'component entity mapping failed')
+
+    def add_tangent_mate(self, constraint):
+        """A tangent mate between a cylinder (a) and a plane (b) on the recipe's side.
+
+        AddMate5 with swMateTANGENT; the alignment that puts a cylinder outside a plane is
+        anti-aligned (the two face normals oppose), inside is aligned. SolidWorks decides the
+        side, so the component's GetBox is measured after the mate and, when it is on the
+        other side, the mate is undone and made again with the other alignment, once."""
+        import pythoncom
+        from win32com.client import VARIANT
+        assembly = api_interface(self.doc, 'AssemblyDoc')
+        normal, point, outside = tangent_plane(constraint)
+        moving = self.components[constraint['a']['component']]
+        first = swMateAlignANTI_ALIGNED if outside else swMateAlignALIGNED
+        tried = []
+        for attempt, align in enumerate((first, swMateAlignANTI_ALIGNED + swMateAlignALIGNED - first)):
+            self.doc.ClearSelection2(True)
+            select(self.doc, self.component_entity(constraint['a'], True), False, 1)
+            select(self.doc, self.component_entity(constraint['b']), True, 1)
+            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            feature = assembly.AddMate5(*tangent_arguments(align), errors)
+            if errors.value != swAddMateError_NoError:
+                raise RuntimeError('SolidWorks AddMate5 error %s (tangent mate, alignment %d, %s on %s, solution %s)' % (
+                    errors.value, align, constraint['a']['component'], constraint['b']['component'], constraint.get('solution', 'outside')))
+            check(feature, 'mate API returned no mate')
+            box = check(moving.GetBox(False, False), 'component box unavailable after the tangent mate')
+            ok, text = tangent_side(box, normal, point, outside)
+            tried.append('alignment %d: %s' % (align, text))
+            if ok:
+                if attempt:
+                    mitigations['tangent-other-alignment']['fallback_ok'] += 1
+                return feature
+            if attempt == 0:
+                record_mitigation('tangent-other-alignment', primary_failed=True, always=True)
+                self.doc.EditUndo2(1)
+        raise RuntimeError('tangent mate of %s to %s is on the wrong side with both alignments, solution %s; %s' % (
+            constraint['a']['component'], constraint['b']['component'], constraint.get('solution', 'outside'), '; '.join(tried)))
+
+    def configuration(self, p):
+        """A second configuration with some components suppressed (AddConfiguration; SetSuppression2 in it)."""
+        doc = self.doc
+        manager = check(doc.ConfigurationManager, 'configuration manager unavailable')
+        existing = [str(n) for n in (doc.GetConfigurationNames() or ())]
+        master = str(check(manager.ActiveConfiguration, 'no active configuration').Name)
+        if p['name'] in existing:
+            raise RuntimeError('configuration %r already exists (existing: %s)' % (p['name'], ', '.join(existing)))
+        # Options 0: no alternate name, BOM, suppress-by-default or hide-by-default flags.
+        check(manager.AddConfiguration(p['name'], '', '', 0, '', ''),
+              'AddConfiguration returned no configuration: name=%r existing=%s' % (p['name'], ', '.join(existing)))
+        active = str(manager.ActiveConfiguration.Name)
+        if active != p['name']:
+            record_mitigation('configuration-activate-after-add', primary_failed=True, always=True)
+            check(doc.ShowConfiguration2(p['name']), 'cannot activate the new configuration %r (active: %r)' % (p['name'], active))
+            mitigations['configuration-activate-after-add']['fallback_ok'] += 1
+        instances = {}
+        for label, component in self.components.items():
+            instances[label] = str(component.Name2)
+        for target in p['suppress']:
+            self.component_state(self.components[target], {'suppressed': True})
+        wanted = master if p.get('active', 'master') == 'master' else p['name']
+        check(doc.ShowConfiguration2(wanted), 'cannot activate configuration %r (configurations: %s)' % (wanted, ', '.join(existing + [p['name']])))
+        if str(manager.ActiveConfiguration.Name) != wanted:
+            raise RuntimeError('active configuration is %r, expected %r' % (manager.ActiveConfiguration.Name, wanted))
+        self.state_checks.append(dict(kind='configuration', master=master, name=p['name'], targets=list(p['suppress']),
+                                      active=wanted, components=instances))
+        return self.last or doc
+
+    def display_state(self, p):
+        """A display state (IConfiguration.CreateDisplayState) with some components hidden in it."""
+        doc = self.doc
+        manager = check(doc.ConfigurationManager, 'configuration manager unavailable')
+        config = check(manager.ActiveConfiguration, 'no active configuration')
+        existing = [str(n) for n in (config.GetDisplayStates() or ())]
+        if len(existing) != 1:
+            raise RuntimeError('expected the one default display state in the new assembly, found %d: %s' % (len(existing), ', '.join(existing)))
+        default = existing[0]
+        if p['name'] in existing:
+            raise RuntimeError('display state %r already exists (existing: %s)' % (p['name'], ', '.join(existing)))
+        check(config.CreateDisplayState(p['name']), 'CreateDisplayState(%r) failed (existing: %s)' % (p['name'], ', '.join(existing)))
+        check(config.ApplyDisplayState(p['name']), 'ApplyDisplayState(%r) failed' % p['name'])
+        for target in p['hide']:
+            component = self.components[target]
+            component.Visible = swComponentHidden
+            if component.Visible != swComponentHidden:
+                # The property put was ignored: name the display state explicitly.
+                record_mitigation('displaystate-setvisibility', primary_failed=True, always=True)
+                component.SetVisibility(swComponentHidden, swSpecifyDisplayState, (p['name'],))
+                if component.Visible != swComponentHidden:
+                    raise RuntimeError('component %s is still visible in display state %r after Visible = 0 and SetVisibility(0, 3, [name])'
+                                       % (target, p['name']))
+                mitigations['displaystate-setvisibility']['fallback_ok'] += 1
+        instances = {label: str(component.Name2) for label, component in self.components.items()}
+        wanted = default if p.get('active', 'Default') == 'Default' else p['name']
+        check(config.ApplyDisplayState(wanted), 'ApplyDisplayState(%r) failed' % wanted)
+        self.state_checks.append(dict(kind='display_state', default=default, name=p['name'], targets=list(p['hide']),
+                                      active=wanted, components=instances))
+        return self.last or doc
+
+    def saved_components(self, model):
+        assembly = api_interface(model, 'AssemblyDoc')
+        return {str(c.Name2): c for c in (assembly.GetComponents(True) or ())}
+
+    def read_back_configuration(self, model, entry):
+        names = sorted(str(n) for n in (model.GetConfigurationNames() or ()))
+        if names != sorted([entry['master'], entry['name']]):
+            raise RuntimeError('saved file has configurations %s, expected %s' % (names, sorted([entry['master'], entry['name']])))
+        manager = model.ConfigurationManager
+        active = str(manager.ActiveConfiguration.Name)
+        if active != entry['active']:
+            raise RuntimeError('saved file has configuration %r active, expected %r' % (active, entry['active']))
+        for config in names:
+            check(model.ShowConfiguration2(config), 'cannot activate saved configuration %r' % config)
+            parts = self.saved_components(model)
+            for label, instance in entry['components'].items():
+                component = check(parts.get(instance), 'saved component %s (%s) not found in configuration %r' % (label, instance, config))
+                expected = config == entry['name'] and label in entry['targets']
+                if bool(component.IsSuppressed()) != expected:
+                    raise RuntimeError('saved configuration %r: component %s suppressed=%s, expected %s' % (config, label, not expected, expected))
+        check(model.ShowConfiguration2(active), 'cannot reactivate saved configuration %r' % active)
+        return 'configurations=%s active=%s suppressed-in-%s=%s' % ('/'.join(names), active, entry['name'], '/'.join(entry['targets']))
+
+    def read_back_display_state(self, model, entry):
+        config = check(model.ConfigurationManager.ActiveConfiguration, 'saved file has no active configuration')
+        names = sorted(str(n) for n in (config.GetDisplayStates() or ()))
+        wanted = sorted([entry['default'], entry['name']])
+        if names != wanted:
+            raise RuntimeError('saved file has display states %s, expected %s' % (names, wanted))
+        def visible(state):
+            parts = self.saved_components(model)
+            for label, instance in entry['components'].items():
+                component = check(parts.get(instance), 'saved component %s (%s) not found' % (label, instance))
+                expected = swComponentVisible if not (state == entry['name'] and label in entry['targets']) else swComponentHidden
+                if component.Visible != expected:
+                    raise RuntimeError('saved display state %r: component %s visible=%s, expected %s' % (state, label, component.Visible, expected))
+        # As opened, the active display state is the one that was saved.
+        visible(entry['active'])
+        for state in names:
+            check(config.ApplyDisplayState(state), 'cannot apply saved display state %r' % state)
+            visible(state)
+        return 'display states=%s hidden-in-%s=%s saved-active=%s' % ('/'.join(names), entry['name'], '/'.join(entry['targets']), entry['active'])
+
+    def check_saved_states(self, path):
+        """Reopen the saved assembly and read its configurations / display states back. Returns what was read."""
+        import pythoncom
+        from win32com.client import VARIANT
+        errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        model = self.app.OpenDoc6(str(path), swDocASSEMBLY, swOpenDocOptions_Silent, '', errors, warnings)
+        if errors.value:
+            raise RuntimeError('SolidWorks OpenDoc6 error %s reopening the saved assembly to read its states back' % errors.value)
+        model = check(model, 'the saved assembly could not be reopened to read its states back')
+        try:
+            report = []
+            for entry in self.state_checks:
+                report.append(self.read_back_configuration(model, entry) if entry['kind'] == 'configuration'
+                              else self.read_back_display_state(model, entry))
+            return 'saved file read back: ' + '; '.join(report)
+        finally:
+            self.app.CloseDoc(model.GetTitle())
 
     def add_mate(self, constraint):
         import pythoncom
         from win32com.client import VARIANT
+        if constraint['type'] == 'tangent':
+            return self.add_tangent_mate(constraint)
         assembly = api_interface(self.doc, 'AssemblyDoc')
         # An insert constraint is concentric plus a coincident/distance mate.
         feature = None
@@ -1849,6 +2120,10 @@ class Builder:
                     feature = self.sketch(dict(params, three_d=True))
                     # Container names are references used by subsequent features.
                     self.refs[params['name']] = feature
+                elif op['op'] == 'configuration':
+                    feature = self.configuration(params)
+                elif op['op'] == 'display_state':
+                    feature = self.display_state(params)
                 elif op['op'] == 'work_plane':
                     feature = self.reference_plane(dict(base=params['plane'], offset=params.get('offset', 0)))
                 elif op['op'] == 'appearance':
@@ -2069,6 +2344,12 @@ def run_quiet(app, output):
                 save(doc, folder / native)
                 privacy(doc)
                 save(doc, folder / step_file)
+                if builder.state_checks:
+                    # Close the assembly, reopen the saved file and read its states back.
+                    set_step('saved-file check')
+                    closing, doc = doc, None
+                    app.CloseDoc(closing.GetTitle())
+                    log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
                 row.update(status='ok', files=[native, step_file])
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
@@ -2145,6 +2426,8 @@ Private Const TEMPLATE_ASSEMBLY As String = ""
 Private Const TEMPLATE_DRAWING As String = ""
 ' Output parent folder; empty uses Documents\\FixtureBuilder (created if missing). No prompts during a run.
 Private Const OUTPUT_FOLDER As String = ""
+' Metres: how far from the plane a tangent component's box may start (outside) or end (inside).
+Private Const SIDE_TOL As Double = 0.00005
 SW_CONSTANT_DECLARATIONS
 Private app As Object
 Private doc As Object
@@ -2153,6 +2436,7 @@ Private lastFeature As Object
 Private root As String
 Private currentFolder As String
 Private components As Object
+Private stateChecks As Collection
 Private loadedDocs As Collection
 Private step As String
 Private currentIdentity As String
@@ -2300,6 +2584,7 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     End If
     Set refs = CreateObject("Scripting.Dictionary")
     Set components = CreateObject("Scripting.Dictionary")
+    Set stateChecks = New Collection
     Set loadedDocs = New Collection
     Set lastFeature = Nothing
     template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
@@ -2319,6 +2604,13 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     SaveFile fs.BuildPath(folder, native)
     BlankProperties
     SaveFile fs.BuildPath(folder, stepFile)
+    If stateChecks.Count > 0 Then
+        ' Close the assembly, reopen the saved file and read its states back.
+        step = identity & ": saved-file check"
+        app.CloseDoc doc.GetTitle()
+        Set doc = Nothing
+        AppendLog folder, currentIdentity, "saved-file check", 0, 0, CheckSavedStates(fs.BuildPath(folder, native))
+    End If
     status = "ok"
     files = "[" & Quote(native) & "," & Quote(stepFile) & "]"
     GoTo Finished
@@ -2794,6 +3086,305 @@ Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal f
     ' swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown); round 4 failed every mate on 1.
     If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors)
     Require CreateMate, "Mate API returned no mate"
+End Function
+
+Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
+    ' A cylinder's IFace2.Normal is not one vector: match by the radial direction at the point
+    ' (ISurface.CylinderParams: origin xyz, axis xyz, radius), ignoring the sense of the face.
+    Dim bodies As Variant, body As Variant, entities As Variant, entity As Variant
+    Dim close As Variant, params As Variant, surface As Object, count As Long
+    Dim length As Double, along As Double, ax As Double, ay As Double, az As Double
+    Dim rx As Double, ry As Double, rz As Double, size As Double
+    callInputs = "cylindrical face point(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z) & " direction=" & CStr(nx) & "," & CStr(ny) & "," & CStr(nz)
+    bodies = PartDocument(doc).GetBodies2(0, False)
+    If Not IsEmpty(bodies) Then
+        For Each body In bodies
+            entities = body.GetFaces()
+            If Not IsEmpty(entities) Then
+                For Each entity In entities
+                    close = entity.GetClosestPointOn(x, y, z)
+                    If (close(0) - x) ^ 2 + (close(1) - y) ^ 2 + (close(2) - z) ^ 2 <= 0.0000001 ^ 2 Then
+                        Set surface = entity.GetSurface()
+                        If Not surface Is Nothing Then
+                            If surface.IsCylinder() Then
+                                params = surface.CylinderParams
+                                length = Sqr(params(3) ^ 2 + params(4) ^ 2 + params(5) ^ 2)
+                                If length > 0 Then
+                                    ax = params(3) / length: ay = params(4) / length: az = params(5) / length
+                                    along = (x - params(0)) * ax + (y - params(1)) * ay + (z - params(2)) * az
+                                    rx = x - params(0) - along * ax: ry = y - params(1) - along * ay: rz = z - params(2) - along * az
+                                    size = Sqr(rx ^ 2 + ry ^ 2 + rz ^ 2)
+                                    If size > 0.000000001 Then
+                                        If Abs((rx * nx + ry * ny + rz * nz) / size) >= 0.999999 Then
+                                            count = count + 1
+                                            Set CylinderFace = entity
+                                        End If
+                                    End If
+                                End If
+                            End If
+                        End If
+                    End If
+                Next entity
+            End If
+        Next body
+    End If
+    If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities (cylindrical faces only)"
+End Function
+
+Private Function ComponentCylinderGeom(ByVal componentName As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
+    Dim assemblyDoc As Object, component As Object, entity As Object, message As String
+    Set assemblyDoc = doc
+    On Error GoTo Failed
+    Set component = components(componentName)
+    Set doc = component.GetModelDoc2()
+    Require doc, "Component model is not loaded"
+    Set entity = CylinderFace(x, y, z, nx, ny, nz)
+    Set doc = assemblyDoc
+    Set ComponentCylinderGeom = component.GetCorrespondingEntity(entity)
+    Require ComponentCylinderGeom, "Component entity mapping failed"
+    Exit Function
+Failed:
+    message = "(line " & CStr(Erl) & "): " & Err.Description
+    Set doc = assemblyDoc
+    Err.Raise 5, , message
+End Function
+
+Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double, ByVal px As Double, ByVal py As Double, ByVal pz As Double, ByVal wantOutside As Boolean, ByRef sideOk As Boolean) As String
+    ' Is the component (IComponent2.GetBox, assembly coordinates, metres) on the wanted side of the plane it touches?
+    Dim box As Variant, index As Long, sign As Double, plane As Double
+    Dim a As Double, b As Double, low As Double, high As Double
+    box = component.GetBox(False, False)
+    If Not IsArray(box) Then Err.Raise 5, , "Component box unavailable after the tangent mate"
+    If nx <> 0 Then
+        index = 0: sign = nx: plane = px
+    ElseIf ny <> 0 Then
+        index = 1: sign = ny: plane = py
+    Else
+        index = 2: sign = nz: plane = pz
+    End If
+    a = sign * (box(index) - plane)
+    b = sign * (box(index + 3) - plane)
+    low = a: high = b
+    If b < a Then
+        low = b: high = a
+    End If
+    If wantOutside Then
+        sideOk = Abs(low) <= SIDE_TOL And high > SIDE_TOL
+    Else
+        sideOk = Abs(high) <= SIDE_TOL And low < -SIDE_TOL
+    End If
+    TangentSide = "component box along the plane normal is " & Replace(Format$(low * 1000, "0.0000"), ",", ".") & ".." & Replace(Format$(high * 1000, "0.0000"), ",", ".") & " mm from the plane (wanted " & IIf(wantOutside, "outside: starting at 0 and rising", "inside: ending at 0 and falling") & ")"
+End Function
+
+Private Function ArrayHas(ByVal values As Variant, ByVal wanted As String) As Boolean
+    Dim item As Variant
+    For Each item In values
+        If CStr(item) = wanted Then ArrayHas = True
+    Next item
+End Function
+
+Private Function ComponentInstances() As Object
+    Dim map As Object, key As Variant, component As Object
+    Set map = CreateObject("Scripting.Dictionary")
+    For Each key In components.Keys
+        Set component = components(key)
+        map(CStr(key)) = CStr(component.Name2)
+    Next key
+    Set ComponentInstances = map
+End Function
+
+Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As Variant, ByVal requestedActive As String)
+    ' A second configuration with some components suppressed in it.
+    Dim configManager As Object, config As Object, existing As Variant, item As Variant, names As String
+    Dim master As String, wanted As String, entry As Object, component As Object
+    Set configManager = doc.ConfigurationManager
+    Require configManager, "Configuration manager unavailable"
+    existing = doc.GetConfigurationNames()
+    If Not IsEmpty(existing) Then
+        For Each item In existing
+            If Len(names) > 0 Then names = names & ", "
+            names = names & CStr(item)
+            If CStr(item) = configName Then Err.Raise 5, , "Configuration " & configName & " already exists (existing: " & names & ")"
+        Next item
+    End If
+    Set config = configManager.ActiveConfiguration
+    Require config, "No active configuration"
+    master = config.Name
+    ' Options 0: no alternate name, BOM, suppress-by-default or hide-by-default flags.
+    Set config = configManager.AddConfiguration(configName, "", "", 0, "", "")
+    Require config, "AddConfiguration returned no configuration: name=" & configName & " existing=" & names
+    Set config = configManager.ActiveConfiguration
+    If config.Name <> configName Then
+        RecordMitigation "configuration-activate-after-add", True, True
+        If Not doc.ShowConfiguration2(configName) Then Err.Raise 5, , "Cannot activate the new configuration " & configName & " (active: " & config.Name & ")"
+        fallbackSuccesses("configuration-activate-after-add") = fallbackSuccesses("configuration-activate-after-add") + 1
+    End If
+    For Each item In targets
+        Set component = components(CStr(item))
+        doc.ClearSelection2 True
+        If component.SetSuppression2(0) <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: SetSuppression2(0) did not return swSuppressionChangeOk (2) for " & CStr(item) & " in configuration " & configName
+    Next item
+    wanted = master
+    If requestedActive <> "master" Then wanted = configName
+    If Not doc.ShowConfiguration2(wanted) Then Err.Raise 5, , "Cannot activate configuration " & wanted & " (configurations: " & names & ", " & configName & ")"
+    Set config = configManager.ActiveConfiguration
+    If config.Name <> wanted Then Err.Raise 5, , "Active configuration is " & config.Name & ", expected " & wanted
+    Set entry = CreateObject("Scripting.Dictionary")
+    entry("kind") = "configuration"
+    entry("master") = master
+    entry("name") = configName
+    entry("active") = wanted
+    entry("targets") = targets
+    Set entry("components") = ComponentInstances()
+    stateChecks.Add entry
+End Sub
+
+Private Sub AddDisplayStateState(ByVal stateName As String, ByVal targets As Variant, ByVal requestedActive As String)
+    ' A display state (IConfiguration.CreateDisplayState) with some components hidden in it.
+    Dim configManager As Object, config As Object, states As Variant, item As Variant, names As String
+    Dim defaultState As String, wanted As String, entry As Object, component As Object, count As Long
+    Set configManager = doc.ConfigurationManager
+    Require configManager, "Configuration manager unavailable"
+    Set config = configManager.ActiveConfiguration
+    Require config, "No active configuration"
+    states = config.GetDisplayStates()
+    If Not IsEmpty(states) Then
+        For Each item In states
+            If Len(names) > 0 Then names = names & ", "
+            names = names & CStr(item)
+            defaultState = CStr(item)
+            count = count + 1
+        Next item
+    End If
+    If count <> 1 Then Err.Raise 5, , "Expected the one default display state in the new assembly, found " & CStr(count) & ": " & names
+    If defaultState = stateName Then Err.Raise 5, , "Display state " & stateName & " already exists (existing: " & names & ")"
+    If Not config.CreateDisplayState(stateName) Then Err.Raise 5, , "CreateDisplayState(" & stateName & ") failed (existing: " & names & ")"
+    If Not config.ApplyDisplayState(stateName) Then Err.Raise 5, , "ApplyDisplayState(" & stateName & ") failed"
+    For Each item In targets
+        Set component = components(CStr(item))
+        component.Visible = swComponentHidden
+        If component.Visible <> swComponentHidden Then
+            ' The property put was ignored: name the display state explicitly.
+            RecordMitigation "displaystate-setvisibility", True, True
+            component.SetVisibility swComponentHidden, swSpecifyDisplayState, Array(stateName)
+            If component.Visible <> swComponentHidden Then Err.Raise 5, , "Component " & CStr(item) & " is still visible in display state " & stateName & " after Visible = 0 and SetVisibility(0, 3, [name])"
+            fallbackSuccesses("displaystate-setvisibility") = fallbackSuccesses("displaystate-setvisibility") + 1
+        End If
+    Next item
+    wanted = defaultState
+    If requestedActive <> "Default" Then wanted = stateName
+    If Not config.ApplyDisplayState(wanted) Then Err.Raise 5, , "ApplyDisplayState(" & wanted & ") failed"
+    Set entry = CreateObject("Scripting.Dictionary")
+    entry("kind") = "display_state"
+    entry("default") = defaultState
+    entry("name") = stateName
+    entry("active") = wanted
+    entry("targets") = targets
+    Set entry("components") = ComponentInstances()
+    stateChecks.Add entry
+End Sub
+
+Private Function SavedComponents(ByVal model As Object) As Object
+    Dim parts As Object, everyComponent As Variant, item As Variant, component As Object
+    Set parts = CreateObject("Scripting.Dictionary")
+    everyComponent = AssemblyDocument(model).GetComponents(True)
+    If Not IsEmpty(everyComponent) Then
+        For Each item In everyComponent
+            Set component = item
+            Set parts(CStr(component.Name2)) = component
+        Next item
+    End If
+    Set SavedComponents = parts
+End Function
+
+Private Function ReadBackConfiguration(ByVal model As Object, ByVal entry As Object) As String
+    Dim existing As Variant, item As Variant, label As Variant, names As String, count As Long, found As Long
+    Dim configManager As Object, config As Object, active As String, parts As Object, component As Object
+    Dim instanceMap As Object, expected As Boolean
+    existing = model.GetConfigurationNames()
+    For Each item In existing
+        If Len(names) > 0 Then names = names & ", "
+        names = names & CStr(item)
+        count = count + 1
+        If CStr(item) = CStr(entry("master")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
+    Next item
+    If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has configurations " & names & ", expected " & CStr(entry("master")) & " and " & CStr(entry("name"))
+    Set configManager = model.ConfigurationManager
+    Set config = configManager.ActiveConfiguration
+    active = config.Name
+    If active <> CStr(entry("active")) Then Err.Raise 5, , "Saved file has configuration " & active & " active, expected " & CStr(entry("active"))
+    Set instanceMap = entry("components")
+    For Each item In existing
+        If Not model.ShowConfiguration2(CStr(item)) Then Err.Raise 5, , "Cannot activate saved configuration " & CStr(item)
+        Set parts = SavedComponents(model)
+        For Each label In instanceMap.Keys
+            If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found in configuration " & CStr(item)
+            Set component = parts(CStr(instanceMap(label)))
+            expected = (CStr(item) = CStr(entry("name"))) And ArrayHas(entry("targets"), CStr(label))
+            If CBool(component.IsSuppressed()) <> expected Then Err.Raise 5, , "Saved configuration " & CStr(item) & ": component " & CStr(label) & " suppressed=" & CStr(Not expected) & ", expected " & CStr(expected)
+        Next label
+    Next item
+    If Not model.ShowConfiguration2(active) Then Err.Raise 5, , "Cannot reactivate saved configuration " & active
+    ReadBackConfiguration = "configurations=" & names & " active=" & active & " suppressed-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/")
+End Function
+
+Private Sub CheckVisibility(ByVal model As Object, ByVal entry As Object, ByVal state As String)
+    Dim parts As Object, label As Variant, component As Object, instanceMap As Object, expected As Long
+    Set parts = SavedComponents(model)
+    Set instanceMap = entry("components")
+    For Each label In instanceMap.Keys
+        If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found"
+        Set component = parts(CStr(instanceMap(label)))
+        expected = swComponentVisible
+        If state = CStr(entry("name")) And ArrayHas(entry("targets"), CStr(label)) Then expected = swComponentHidden
+        If component.Visible <> expected Then Err.Raise 5, , "Saved display state " & state & ": component " & CStr(label) & " visible=" & CStr(component.Visible) & ", expected " & CStr(expected)
+    Next label
+End Sub
+
+Private Function ReadBackDisplayState(ByVal model As Object, ByVal entry As Object) As String
+    Dim configManager As Object, config As Object, states As Variant, item As Variant
+    Dim names As String, count As Long, found As Long
+    Set configManager = model.ConfigurationManager
+    Set config = configManager.ActiveConfiguration
+    states = config.GetDisplayStates()
+    For Each item In states
+        If Len(names) > 0 Then names = names & ", "
+        names = names & CStr(item)
+        count = count + 1
+        If CStr(item) = CStr(entry("default")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
+    Next item
+    If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has display states " & names & ", expected " & CStr(entry("default")) & " and " & CStr(entry("name"))
+    ' As opened, the active display state is the one that was saved.
+    CheckVisibility model, entry, CStr(entry("active"))
+    For Each item In states
+        If Not config.ApplyDisplayState(CStr(item)) Then Err.Raise 5, , "Cannot apply saved display state " & CStr(item)
+        CheckVisibility model, entry, CStr(item)
+    Next item
+    ReadBackDisplayState = "display states=" & names & " hidden-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/") & " saved-active=" & CStr(entry("active"))
+End Function
+
+Private Function CheckSavedStates(ByVal path As String) As String
+    ' Reopen the saved assembly and read its configurations / display states back.
+    Dim model As Object, errors As Long, warnings As Long, entry As Variant, report As String, message As String
+    Set model = app.OpenDoc6(path, swDocASSEMBLY, swOpenDocOptions_Silent, "", errors, warnings)
+    If errors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(errors) & " reopening the saved assembly to read its states back"
+    Require model, "The saved assembly could not be reopened to read its states back"
+    On Error GoTo Failed
+    For Each entry In stateChecks
+        If Len(report) > 0 Then report = report & "; "
+        If CStr(entry("kind")) = "configuration" Then
+            report = report & ReadBackConfiguration(model, entry)
+        Else
+            report = report & ReadBackDisplayState(model, entry)
+        End If
+    Next entry
+    app.CloseDoc model.GetTitle()
+    CheckSavedStates = "saved file read back: " & report
+    Exit Function
+Failed:
+    message = "(line " & CStr(Erl) & "): " & Err.Description
+    app.CloseDoc model.GetTitle()
+    Err.Raise 5, , message
 End Function
 
 Private Function ReferencePlane(ByVal plane As String, ByVal offset As Double) As Object
@@ -3654,7 +4245,7 @@ def _vb(value):
     return repr(value) + '#' if isinstance(value, float) else 'Nothing'
 
 
-def _vb_geom(selector):
+def _vb_geom(selector, cylinder=False):
     kind = next(k for k in ('face','edge') if k in selector)
     query = selector[kind]
     p = query['contains' if kind == 'face' else 'through']
@@ -3664,6 +4255,8 @@ def _vb_geom(selector):
         direction = query['normal' if kind == 'face' else 'dir']
         n = [(-1 if direction.startswith('-') else 1) if a == direction[-1] else 0 for a in 'XYZ']
     args = [kind] + [x*.001 for x in p] + n
+    if 'component' in selector and cylinder:
+        return 'ComponentCylinderGeom(' + ', '.join(map(_vb, [selector['component']] + args[1:])) + ')'
     if 'component' in selector:
         return 'ComponentGeom(' + ', '.join(map(_vb, [selector['component']] + args)) + ')'
     return 'Geom(' + ', '.join(map(_vb, args)) + ')'
@@ -3828,6 +4421,26 @@ def _vb_ops(ops, helpers):
                 values = helpers['placement'](insertion.get('at','default'))
                 lines.append('    transform = Array(' + ', '.join(map(_vb, values)) + ')')
                 lines.append('    Set feature = InsertComponent(' + _vb(insertion['recipe']) + ', ' + _vb(name) + ', transform, ' + _vb(insertion.get('grounded', False)) + ')')
+            elif 'constraint' in op and op['constraint']['type'] == 'tangent':
+                constraint = op['constraint']
+                normal, point, outside = helpers['tangent_plane'](constraint)
+                first = helpers['swMateAlignANTI_ALIGNED'] if outside else helpers['swMateAlignALIGNED']
+                moving, fixed = constraint['a']['component'], constraint['b']['component']
+                wording = 'Tangent mate of %s to %s is on the wrong side with both alignments, solution %s; ' % (moving, fixed, constraint.get('solution', 'outside'))
+                lines += ['    tangentTry = 0', '    tangentAlign = ' + str(first), '    tangentLog = ""', '    Do',
+                          '        doc.ClearSelection2 True',
+                          '        Pick ' + _vb_geom(constraint['a'], True) + ', False, 1',
+                          '        Pick ' + _vb_geom(constraint['b']) + ', True, 1',
+                          '        Set feature = CreateMate(' + ', '.join(['swMateTANGENT', 'tangentAlign'] + [_vb(v) for v in helpers['tangent_arguments'](0)[2:]]) + ')',
+                          '        tangentText = TangentSide(components(' + _vb(moving) + '), ' + ', '.join(map(_vb, list(normal) + list(point))) + ', ' + _vb(outside) + ', tangentOk)',
+                          '        tangentLog = tangentLog & "alignment " & CStr(tangentAlign) & ": " & tangentText & "; "',
+                          '        If tangentOk Then Exit Do',
+                          '        If tangentTry > 0 Then Err.Raise 5, , ' + _vb(wording) + ' & tangentLog',
+                          '        RecordMitigation "tangent-other-alignment", True, True',
+                          '        doc.EditUndo2 1',
+                          '        tangentAlign = 1 - tangentAlign',
+                          '        tangentTry = tangentTry + 1', '    Loop',
+                          '    If tangentTry > 0 Then fallbackSuccesses("tangent-other-alignment") = fallbackSuccesses("tangent-other-alignment") + 1']
             elif 'constraint' in op:
                 constraint = op['constraint']
                 for concentric in ([True, False] if constraint['type'] == 'insert' else [False]):
@@ -3888,6 +4501,13 @@ def _vb_ops(ops, helpers):
             lines.append('    Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')
             lines.append('    If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, ' + str(options) + ')')
             lines.append('    If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, ' + str(options) + ')')
+        elif kind == 'app_specific' and op['op'] in ('configuration', 'display_state'):
+            params = op['params']
+            if op['op'] == 'configuration':
+                lines.append('    AddConfigurationState ' + _vb(params['name']) + ', Array(' + ', '.join(_vb(t) for t in params['suppress']) + '), ' + _vb(params.get('active', 'master')))
+            else:
+                lines.append('    AddDisplayStateState ' + _vb(params['name']) + ', Array(' + ', '.join(_vb(t) for t in params['hide']) + '), ' + _vb(params.get('active', 'Default')))
+            lines.append('    Set feature = lastFeature')
         elif kind == 'app_specific' and op['op'] == 'parameter':
             params = op['params']
             parameters[params['name']] = float(params['value'])
@@ -4141,10 +4761,12 @@ def emit(spec):
         body = '' if reasons[i] != '        Case %d: Unsupported = ""' % i else _vb_ops(design['ops'], scope)
         vb += '\nPrivate Sub Build%d()\n' % i
         # Emit only used declarations, keeping the structural lint meaningful.
-        declarations = {'data':'Object', 'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant', 'span':'Variant', 'display':'Object'}
+        declarations = {'data':'Object', 'feature':'Object', 'active':'Object', 'segment':'Object', 'segments':'Variant', 'p':'Variant', 'q':'Variant', 'middle':'Variant', 'support':'Object', 'radii':'Variant', 'axis1':'Object', 'axis2':'Object', 'transform':'Variant', 'span':'Variant', 'display':'Object', 'tangentTry':'Long', 'tangentAlign':'Long', 'tangentLog':'String', 'tangentText':'String', 'tangentOk':'Boolean'}
         import re
+        # A name inside a string literal (the logged recipe parameters) is not a use.
+        code = re.sub(r'"(?:[^"]|"")*"', '""', body)
         for name, typ in declarations.items():
-            if re.search(r'\b' + name + r'\b', body, re.I):
+            if re.search(r'\b' + name + r'\b', code, re.I):
                 vb += '    Dim ' + name + ' As ' + typ + '\n'
         vb += body + '\nEnd Sub\n'
     py = '# Generated from the shared SolidWorks recipe spec. Python 3 + pywin32.\n'
