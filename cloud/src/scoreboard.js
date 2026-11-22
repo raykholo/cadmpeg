@@ -58,6 +58,7 @@ export function fixtureCards(score = {}) {
     for (const r of rows) statuses.set(r.status, (statuses.get(r.status) || 0) + 1);
     const statusText = [...statuses].map(([s, n]) => `${n} × ${s}`).join(" · ");
     return { fixture: true, family, program, rows, best, title: `${family} · ${program}`, render: ranked.map((r) => renderPath(r.thumb)).find(Boolean) ?? ranked.map((r) => renderPath(r.render)).find(Boolean) ?? null,
+      full: ranked.map((r) => renderPath(r.render)).find(Boolean) ?? null,
       url: `/d/fixture/${encodeURIComponent(program)}/${encodeURIComponent(family)}`,
       status: statuses.size === 1 ? `fixture:${best.status}` : "fixture:mixed", statusText,
       snapshot: { dutchman: score.dutchman, measured_at: score.generated_at }, history: [], reg: { kind: "fixture" }, n: best.rebuilt, total: best.total };

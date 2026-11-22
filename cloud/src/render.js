@@ -188,12 +188,12 @@ export function renderGallery(cards, program = "", score = {}, designs = {}) {
   const visible = program ? all.filter((c) => c.program === program) : all;
   const names = [...programs, ...new Set(all.map((c) => c.program).filter((p) => !programs.includes(p)))].filter((p) => all.some((c) => c.program === p));
   const shots = [];
-  const figure = (c, src, caption) => {
+  const figure = (c, src, caption, full = src) => {
     const id = `g${shots.length + 1}`;
-    shots.push(`<div class="lightbox" id="${id}" role="dialog" aria-label="${esc(c.title)}: ${esc(caption)}"><a class="close" href="#gallery" aria-label="Close">×</a><img src="${esc(src)}" alt="${esc(c.title)}: ${esc(caption)}" loading="lazy"><p>${esc(c.title)} · ${esc(caption)}</p></div>`);
+    shots.push(`<div class="lightbox" id="${id}" role="dialog" aria-label="${esc(c.title)}: ${esc(caption)}"><a class="close" href="#gallery" aria-label="Close">×</a><img src="${esc(full)}" alt="${esc(c.title)}: ${esc(caption)}" loading="lazy"><p>${esc(c.title)} · ${esc(caption)}</p></div>`);
     return `<a href="#${id}" class="thumb"><img src="${esc(src)}" alt="${esc(c.title)}: ${esc(caption)}" loading="lazy"><span>${esc(caption)}</span></a>`;
   };
-  const items = visible.map((c) => `<article class="shot"><div class="thumbs${c.original ? " two" : ""}">${c.original ? figure(c, c.original, "Original") : ""}${figure(c, c.render, c.original ? "SolidCraft (Dutchman)" : c.fixture ? "Dutchman result" : "SolidCraft (Dutchman)")}</div><p><a href="${esc(c.url)}">${esc(c.title)}</a> <small>${esc(c.statusText)}</small></p>${credit(c)}</article>`).join("");
+  const items = visible.map((c) => `<article class="shot"><div class="thumbs${c.original ? " two" : ""}">${c.original ? figure(c, c.original, "Original") : ""}${figure(c, c.render, c.original ? "SolidCraft (Dutchman)" : c.fixture ? "Dutchman result" : "SolidCraft (Dutchman)", c.full || c.render)}</div><p><a href="${esc(c.url)}">${esc(c.title)}</a> <small>${esc(c.statusText)}</small></p>${credit(c)}</article>`).join("");
   const body = `<h1 id="gallery">Gallery</h1><p class="lead">Pictures of public designs: the original next to Dutchman's result in SolidCraft. Click a picture to enlarge it.</p><nav class="filters" aria-label="Filter by source program">${["", ...names].map((p) => `<a href="/gallery${p ? `?program=${encodeURIComponent(p)}` : ""}"${p === program ? ' aria-current="page"' : ""}>${esc(p || "All")} <span>${p ? all.filter((c) => c.program === p).length : all.length}</span></a>`).join("")}</nav><div class="shots">${items}</div>${visible.length ? "" : `<p class="empty">No pictures${program ? ` from ${esc(program)}` : ""} yet.</p>`}${shots.join("")}`;
   return galleryDocument(body, false, "gallery");
 }

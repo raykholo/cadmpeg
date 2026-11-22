@@ -87,3 +87,8 @@ test('cards, detail and gallery show the picture pair and the licence credit; pr
   assert.match(renderGallery(cards, 'Inventor', { rows: [] }, designIndex), /No pictures from Inventor yet/);
   assert.match(gallery, /aria-current="page">Gallery/);
 });
+test('gallery enlarges a fixture to its full render, not the thumbnail', () => {
+  const g = renderGallery([], '', { rows: [{ recipe: 'A01a', program: 'Fusion', status: 'partial', rebuilt: 1, total: 2, thumb: 'img/thumb/a.png', render: 'img/a.png' }] }, {});
+  assert.match(g, /class="thumb"><img src="\/scoreboard\/img\/thumb\/a\.png"/);
+  assert.match(g, /class="lightbox"[^]*<img src="\/scoreboard\/img\/a\.png"/);
+});
