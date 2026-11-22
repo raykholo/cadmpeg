@@ -205,7 +205,12 @@ probe_candidate = ''
 PROBE_MAX_CANDIDATES = 6
 PROBE_SECONDS = 120
 HEM_CANDIDATES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-false', 'edge-other-face-reverse-true']
-CORNER_CANDIDATES = ['getcorner-as-object', 'collected-corners-readback', 'no-readback']
+# Round 10 (field, 34.4.0 / SolidWorks 2026, S03a-f/S05a): every round 9 candidate built the multi-edge flange 22 mm tall instead of 20, i.e.
+# 2 mm (the sheet thickness) too tall, while the single-edge flange S02a with the same settings is 20. The candidates now vary the flange length
+# reference: the length (profile sketch height and IEdgeFlangeFeatureData.OffsetDistance) less the thickness, the profile only, the offset
+# only, and the old length as the control. The corner read-back is the collected corner objects (GetCornerAtIndex returns
+# swCornerReliefError_IndexNotAvailable = 5 there) and checks only the one slot dimension the relief type keeps.
+CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-less-thickness', 'unchanged-length']
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
 
@@ -229,6 +234,18 @@ def probe_candidates(design):
                 and 'edge' in constraint['a'] and 'edge' in constraint['b']):
             return MATE_CANDIDATES[:PROBE_MAX_CANDIDATES]
     return []
+
+
+def multi_edge_lengths(candidate, height, thickness):
+    """(profile sketch height, OffsetDistance) of a several-edge flange for a probe candidate; same unit as the arguments."""
+    name = candidate or CORNER_CANDIDATES[0]
+    return (height - thickness if name in ('length-less-thickness', 'profile-less-thickness') else height,
+            height - thickness if name in ('length-less-thickness', 'offset-less-thickness') else height)
+
+
+# Round 10 (field, 34.4.0, collected-corners-readback): a corner object keeps only the one slot dimension its relief type uses; the other stays 0.
+# Round relief: SlotWidth; square: SlotLength; tear: none.
+CORNER_SIZE_MEMBER = {0: 'SlotWidth', 1: 'SlotLength'}
 
 
 def record_mitigation(name, primary_failed=False, always=False):
@@ -2241,12 +2258,17 @@ class Builder:
         settings = flange_settings(p, self.sheet)
         axis_index, sign = signed_axis(p.get('direction', '+Z'))
         angle, height = math.radians(p['angle']), p['height']*MM
+        profile_height, offset_height = height, height
+        flange_reference = ''
+        if many:
+            flange_reference = probe_candidate or CORNER_CANDIDATES[0]
+            profile_height, offset_height = multi_edge_lengths(flange_reference, height, self.sheet['thickness']*MM)
         profiles, ends = [], []
         for edge in edges:
             a, b = (tuple(float(v)*1000 for v in vertex.GetPoint()[:3]) for vertex in (edge.GetStartVertex(), edge.GetEndVertex()))
             span = flange_span(p, a, b)
             ends.append(span)
-            profiles.append(self.flange_profile(p, edge, a, b, span, angle, height, axis_index, sign))
+            profiles.append(self.flange_profile(p, edge, a, b, span, angle, profile_height, axis_index, sign))
         data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
         dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
         errors = data.AddEdges(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)))
@@ -2254,7 +2276,7 @@ class Builder:
             raise RuntimeError('IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e %s' % errors)
         data.BendAngle = angle
         data.OffsetType = swFlangeOffsetBlind
-        data.OffsetDistance = height
+        data.OffsetDistance = offset_height
         data.OffsetDimType = settings['dim']
         data.PositionType = settings['position']
         data.UsePositionOffset = False
@@ -2276,8 +2298,8 @@ class Builder:
             # IEdgeFlangeFeatureData.GapDistance: the gap between adjacent flanges at their corner.
             data.GapDistance = p['corner_gap']*MM
         call_inputs = ('OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s relief=%s span=%s edges=%d%s'
-                       % (height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'],
-                          ends[0] or 'full', len(edges), (' GapDistance(m)=%g' % (p['corner_gap']*MM)) if many else ''))
+                       % (offset_height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'],
+                          ends[0] or 'full', len(edges), (' GapDistance(m)=%g profile(m)=%g flange=%s' % (p['corner_gap']*MM, profile_height, flange_reference)) if many else ''))
         feature = check(fm.CreateFeature(data), 'CreateFeature(edge flange) returned no feature: ' + call_inputs)
         if feature.GetTypeName2() != 'EdgeFlange':
             raise RuntimeError('CreateFeature(edge flange) returned a %s feature' % feature.GetTypeName2())
@@ -2337,35 +2359,22 @@ class Builder:
         found = tuple(corners.value or ())
         if not found:
             raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: ' + call_inputs)
+        member = CORNER_SIZE_MEMBER.get(relief_type)
         for corner in found:
-            if relief_type != swCornerTearRelief:
+            if member:
                 corner.RatioToThickness = False
-                corner.SlotLength = size
-                corner.SlotWidth = size
-        # Round 9 probe candidates for the read-back (field, 34.4.0: GetCornerAtIndex with a Variant holder died with Err 13, type mismatch):
-        # the holder as an Object, the size read from the corner objects CollectAllCorners returned, or no read-back at all.
-        candidate = probe_candidate or CORNER_CANDIDATES[0]
-        call_inputs += ' readback=' + candidate
-        readers = []
-        if candidate == 'getcorner-as-object':
-            for index in range(len(found)):
-                holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
-                error = data.GetCornerAtIndex(index, holder)
-                if error != 0:
-                    raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
-                readers.append(holder.value)
-        elif candidate == 'collected-corners-readback':
-            readers = list(found)
-        for index, corner in enumerate(readers):
-            if relief_type != swCornerTearRelief and (abs(float(corner.SlotLength) - size) > 1e-9 or abs(float(corner.SlotWidth) - size) > 1e-9):
-                raise RuntimeError('corner %d kept SlotLength=%g SlotWidth=%g, not the requested %g m: %s'
-                                   % (index, float(corner.SlotLength), float(corner.SlotWidth), size, call_inputs))
+                setattr(corner, member, size)
+        # Round 10: the read-back is the size on the collected corner objects, and only the dimension the relief type keeps
+        # (field, 34.4.0: round SlotLength=0 SlotWidth=size, square SlotLength=size SlotWidth=0, tear no size).
+        for index, corner in enumerate(found):
+            if member and abs(float(getattr(corner, member)) - size) > 1e-9:
+                raise RuntimeError('corner %d kept %s=%g, not the requested %g m: %s' % (index, member, float(getattr(corner, member)), size, call_inputs))
         feature = check(fm.CreateFeature(data), 'CreateFeature(corner relief) returned no feature: ' + call_inputs)
         if self.folder is not None:
             log_line(self.folder, 'option', 'corner relief %s: type mapped to swCornerReliefType_e %d; corner_relief_size %g mm set as '
-                     'SlotLength and SlotWidth of each corner (%s); corner_gap %g mm set as IEdgeFlangeFeatureData.GapDistance'
-                     % (p['corner_relief'], relief_type, p['corner_relief_size'],
-                        'tear relief has no size' if relief_type == swCornerTearRelief else 'unverified meaning per relief type',
+                     '%s of each corner (%s); corner_gap %g mm set as IEdgeFlangeFeatureData.GapDistance'
+                     % (p['corner_relief'], relief_type, p['corner_relief_size'], member or 'nothing',
+                        'tear relief has no size' if relief_type == swCornerTearRelief else 'the one slot dimension this relief type keeps',
                         p['corner_gap']))
         return feature
 
@@ -5643,7 +5652,7 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
         End If
     End If
     If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
-    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)), "")
+    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)) & " flange=" & probeCandidate, "")
     Set feature = doc.FeatureManager.CreateFeature(flangeData)
     If feature Is Nothing Then Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & callInputs
     If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
@@ -5654,17 +5663,39 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
 End Function
 
 Private Sub CheckCornerSize(ByVal cornerItem As Object, ByVal index As Long, ByVal reliefType As Long, ByVal sizeValue As Double)
-    If reliefType = swCornerTearRelief Then Exit Sub
-    If Abs(cornerItem.SlotLength - sizeValue) > 0.000000001 Or Abs(cornerItem.SlotWidth - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept SlotLength=" & NumberList(Array(cornerItem.SlotLength)) & " SlotWidth=" & NumberList(Array(cornerItem.SlotWidth)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
+    ' Round 10 (field, 34.4.0): a corner keeps only the one slot dimension its relief type uses (round SlotWidth, square SlotLength, tear none).
+    Dim kept As Double, memberName As String
+    If reliefType = swCornerCircularRelief Then
+        memberName = "SlotWidth"
+        kept = cornerItem.SlotWidth
+    ElseIf reliefType = swCornerSquareRelief Then
+        memberName = "SlotLength"
+        kept = cornerItem.SlotLength
+    Else
+        Exit Sub
+    End If
+    If Abs(kept - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept " & memberName & "=" & NumberList(Array(kept)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
 End Sub
+
+Private Function MultiEdgeLength(ByVal height As Double, ByVal thickness As Double, ByVal forOffset As Boolean) As Double
+    ' Round 10: the several-edge flange came out one thickness too tall (22 mm for 20). The probe candidates vary which of the profile sketch
+    ' height and IEdgeFlangeFeatureData.OffsetDistance is reduced by the sheet thickness.
+    Dim lengthMode As String
+    lengthMode = probeCandidate
+    If Len(lengthMode) = 0 Then lengthMode = "length-less-thickness"
+    MultiEdgeLength = height
+    If lengthMode = "length-less-thickness" Then MultiEdgeLength = height - thickness
+    If lengthMode = "profile-less-thickness" And Not forOffset Then MultiEdgeLength = height - thickness
+    If lengthMode = "offset-less-thickness" And forOffset Then MultiEdgeLength = height - thickness
+End Function
 
 Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue As Double, ByVal reliefName As String, ByVal gapValue As Double) As Object
     ' Two-bend Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) on
     ' the corners the multi-edge flange created. The type is mapped exactly; the size
     ' goes to ISMCornerReliefData.SlotLength/SlotWidth (their meaning per relief type
     ' is undocumented) and is read back so a size that did not stick fails.
-    Dim cornerData As Object, corners As Variant, holder As Object, cornerItem As Object, reliefError As Long, index As Long
-    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long, readback As String
+    Dim cornerData As Object, corners As Variant, cornerItem As Object, reliefError As Long, index As Long
+    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long
     callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
     doc.ClearSelection2 True
     Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
@@ -5699,32 +5730,19 @@ Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue A
         Set cornerItem = corners(index)
         If reliefType <> swCornerTearRelief Then
             cornerItem.RatioToThickness = False
-            cornerItem.SlotLength = sizeValue
-            cornerItem.SlotWidth = sizeValue
+            If reliefType = swCornerCircularRelief Then cornerItem.SlotWidth = sizeValue
+            If reliefType = swCornerSquareRelief Then cornerItem.SlotLength = sizeValue
         End If
     Next index
-    ' Round 9 probe candidates for the read-back (field, 34.4.0: GetCornerAtIndex with a Variant holder died with Err 13, type mismatch):
-    ' the holder declared As Object, the size read from the corner objects CollectAllCorners returned, or no read-back at all.
-    readback = probeCandidate
-    If Len(readback) = 0 Then readback = "getcorner-as-object"
-    callInputs = callInputs & " readback=" & readback
-    If readback = "getcorner-as-object" Then
-        For index = 0 To UBound(corners) - LBound(corners)
-            Set holder = Nothing
-            reliefError = cornerData.GetCornerAtIndex(index, holder)
-            If reliefError <> 0 Then Err.Raise 5, , "GetCornerAtIndex(" & CStr(index) & ") returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
-            Set cornerItem = holder
-            CheckCornerSize cornerItem, index, reliefType, sizeValue
-        Next index
-    ElseIf readback = "collected-corners-readback" Then
-        For index = LBound(corners) To UBound(corners)
-            Set cornerItem = corners(index)
-            CheckCornerSize cornerItem, index - LBound(corners), reliefType, sizeValue
-        Next index
-    End If
+    ' Round 10: the read-back is the size on the collected corner objects (GetCornerAtIndex returns swCornerReliefError_IndexNotAvailable there),
+    ' and only the one dimension the relief type keeps.
+    For index = LBound(corners) To UBound(corners)
+        Set cornerItem = corners(index)
+        CheckCornerSize cornerItem, index - LBound(corners), reliefType, sizeValue
+    Next index
     Set CornerReliefFeature = doc.FeatureManager.CreateFeature(cornerData)
     If CornerReliefFeature Is Nothing Then Err.Raise 5, , "CreateFeature(corner relief) returned no feature: " & callInputs
-    AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as SlotLength and SlotWidth of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "unverified meaning per relief type") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as " & IIf(reliefType = swCornerCircularRelief, "SlotWidth", IIf(reliefType = swCornerSquareRelief, "SlotLength", "nothing")) & " of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "the one slot dimension this relief type keeps") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
 End Function
 
 Private Function FlangeSpan(ByVal edge As Object, ByVal kind As String, ByVal corner As Variant, ByVal firstValue As Double, ByVal secondValue As Double) As Variant
@@ -6603,11 +6621,12 @@ def _vb_sheetmetal(op, previous, helpers):
             for i, edge in enumerate(p['edges']):
                 lines += ['    Set segment = ' + _vb_geom(edge),
                           '    Set flangeEdges(%d) = segment' % i,
-                          '    Set flangeSketches(%d) = FlangeProfile(segment, %s, %s, %d, %d, Empty, Empty)'
-                          % (i, _vb(math.radians(p['angle'])), _vb(p['height']*mm), axis_index, sign)]
-            args = [len(p['edges']), math.radians(p['angle']), p['height']*mm, settings['dim'], settings['position'],
-                    settings['radius']*mm, mode, relief_type, width*mm, depth*mm, p['corner_gap']*mm]
-            lines.append('    Set feature = FlangeFeature(' + ', '.join(map(_vb, args)) + ')')
+                          '    Set flangeSketches(%d) = FlangeProfile(segment, %s, MultiEdgeLength(%s, %s, False), %d, %d, Empty, Empty)'
+                          % (i, _vb(math.radians(p['angle'])), _vb(p['height']*mm), _vb(thickness*mm), axis_index, sign)]
+            args = [len(p['edges']), math.radians(p['angle'])]
+            rest = [settings['dim'], settings['position'], settings['radius']*mm, mode, relief_type, width*mm, depth*mm, p['corner_gap']*mm]
+            lines.append('    Set feature = FlangeFeature(' + ', '.join(map(_vb, args)) + ', MultiEdgeLength(' + _vb(p['height']*mm) + ', '
+                         + _vb(thickness*mm) + ', True), ' + ', '.join(map(_vb, rest)) + ')')
             lines.append('    Set feature = CornerReliefFeature(%d, %s, %s, %s)' % (
                 helpers['CORNER_RELIEF'][p['corner_relief']], _vb(p['corner_relief_size']*mm), _vb(p['corner_relief']), _vb(p['corner_gap']*mm)))
             return lines

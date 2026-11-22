@@ -18,7 +18,7 @@ HEMS = ('S04a', 'S04b', 'S04f', 'S04g')
 CORNERS = ('S03a', 'S03b', 'S03c', 'S03d', 'S03e', 'S03f', 'S05a')
 MATE = ('P03a', 'P16a', 'A05a', 'A05b')
 HEM_NAMES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-false', 'edge-other-face-reverse-true']
-CORNER_NAMES = ['getcorner-as-object', 'collected-corners-readback', 'no-readback']
+CORNER_NAMES = ['length-less-thickness', 'profile-less-thickness', 'offset-less-thickness', 'unchanged-length']
 MATE_NAMES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
 
@@ -58,17 +58,18 @@ class CandidateListTests(ProbeBase):
 
 class FrameworkTests(ProbeBase):
     def test_candidate_one_fails_and_two_passes_keeps_two_and_logs_both(self):
-        rows, app, entries = self.build(('S03a',), '34.4.0', candidate_failures=fail_all('GetCornerAtIndex', 'Type mismatch', CORNER_NAMES[:1]))
+        rows, app, entries = self.build(('S03a',), '34.4.0', candidate_failures=fail_all('CollectAllCorners', 'Type mismatch', CORNER_NAMES[:1]))
         row = rows['S03a']
         self.assertEqual(row['status'], 'ok', row)
-        self.assertEqual(row['probe_kept'], 'collected-corners-readback')
+        self.assertEqual(row['probe_kept'], CORNER_NAMES[1])
         self.assertEqual([(p['name'], p['ok']) for p in row['probes']], [(n, n != CORNER_NAMES[0]) for n in CORNER_NAMES])
         self.assertIn('Type mismatch', row['probes'][0]['error'])
         lines = self.probe_lines(entries, 'S03a')
-        self.assertEqual(len(lines), 3)
-        self.assertRegex(lines[0], r'^probe S03a candidate 1 getcorner-as-object: failed .*Type mismatch')
-        self.assertEqual(lines[1], 'probe S03a candidate 2 collected-corners-readback: ok')
-        self.assertEqual(lines[2], 'probe S03a candidate 3 no-readback: ok')
+        self.assertEqual(len(lines), 4)
+        self.assertRegex(lines[0], r'^probe S03a candidate 1 length-less-thickness: failed .*Type mismatch')
+        self.assertEqual(lines[1], 'probe S03a candidate 2 profile-less-thickness: ok')
+        self.assertEqual(lines[2], 'probe S03a candidate 3 offset-less-thickness: ok')
+        self.assertEqual(lines[3], 'probe S03a candidate 4 unchanged-length: ok')
         self.assertEqual(row['files'], ['S03a.sldprt', 'S03a.step'])
 
     def test_all_candidates_failing_fails_the_recipe_with_every_error_and_saves_nothing(self):
@@ -77,7 +78,7 @@ class FrameworkTests(ProbeBase):
         row = rows['S03a']
         self.assertEqual(row['status'], 'failed')
         self.assertIsNone(row['probe_kept'])
-        self.assertEqual([p['ok'] for p in row['probes']], [False] * 3)
+        self.assertEqual([p['ok'] for p in row['probes']], [False] * 4)
         self.assertEqual(row['files'], [])
         for name in CORNER_NAMES:
             self.assertIn('boom ' + name, row['error'])
@@ -88,17 +89,17 @@ class FrameworkTests(ProbeBase):
         rows, app, entries = self.build(('S03a',), '34.4.0')
         row = rows['S03a']
         self.assertEqual(row['probe_kept'], CORNER_NAMES[0])
-        self.assertEqual([p['ok'] for p in row['probes']], [True] * 3)
-        self.assertEqual(len(self.calls(app, 'NewDocument')), 3)
+        self.assertEqual([p['ok'] for p in row['probes']], [True] * 4)
+        self.assertEqual(len(self.calls(app, 'NewDocument')), 4)
         self.assertEqual([c[1] for c in self.calls(app, 'SaveAs')], ['S03a.sldprt', 'S03a.step'])
         self.assertEqual(self.files.count('S03a.sldprt'), 1)
 
     def test_a_probe_that_fails_after_the_kept_one_does_not_touch_the_result(self):
-        rows, app, entries = self.build(('S03a',), '34.4.0', candidate_failures={'no-readback': {'CreateFeature': 'late'}})
+        rows, app, entries = self.build(('S03a',), '34.4.0', candidate_failures={'unchanged-length': {'CreateFeature': 'late'}})
         row = rows['S03a']
         self.assertEqual(row['status'], 'ok')
         self.assertEqual(row['probe_kept'], CORNER_NAMES[0])
-        self.assertEqual([p['ok'] for p in row['probes']], [True, True, False])
+        self.assertEqual([p['ok'] for p in row['probes']], [True, True, True, False])
         self.assertIn('S03a.sldprt', self.files)
 
     def test_the_per_recipe_time_cap_skips_the_probes_after_the_first_success(self):
@@ -114,11 +115,11 @@ class FrameworkTests(ProbeBase):
         self.assertEqual(len(self.calls(app, 'NewDocument')), 1)
 
     def test_the_cap_never_stops_the_search_for_a_first_success(self):
-        failures = fail_all('GetCornerAtIndex', 'Type mismatch', CORNER_NAMES[:1])
+        failures = fail_all('CollectAllCorners', 'Type mismatch', CORNER_NAMES[:1])
         with patch.dict(self.scope, {'PROBE_SECONDS': -1}):
             rows, app, entries = self.build(('S03a',), '34.4.0', candidate_failures=failures)
         row = rows['S03a']
-        self.assertEqual(row['probe_kept'], 'collected-corners-readback')
+        self.assertEqual(row['probe_kept'], CORNER_NAMES[1])
         self.assertTrue(row['probes'][2]['error'].startswith('skipped'))
 
     def test_every_candidate_starts_in_a_fresh_document_closed_without_saving(self):
@@ -201,10 +202,10 @@ class HemProbeTests(ProbeBase):
 
 class CornerProbeTests(ProbeBase):
     def test_a_to_c(self):
-        a, b, c = CORNER_NAMES
+        a, b, c, d = CORNER_NAMES
         for failures, kept in (({}, a),
-                               ({a: {'GetCornerAtIndex': 'Type mismatch'}}, b),
-                               ({a: {'GetCornerAtIndex': 'Type mismatch'}, b: {'CreateFeature': 'unreadable'}}, c)):
+                               ({a: {'CollectAllCorners': 'Type mismatch'}}, b),
+                               ({a: {'CollectAllCorners': 'Type mismatch'}, b: {'CreateFeature': 'unreadable'}}, c)):
             with self.subTest(kept=kept):
                 rows, app, entries = self.build(CORNERS, '34.4.0', candidate_failures=failures)
                 for design_id in CORNERS:
@@ -212,11 +213,9 @@ class CornerProbeTests(ProbeBase):
                     self.assertEqual(rows[design_id]['probe_kept'], kept, design_id)
                     self.assertEqual([p['name'] for p in rows[design_id]['probes']], CORNER_NAMES)
 
-    def test_only_the_first_candidate_calls_get_corner_at_index(self):
+    def test_no_candidate_reads_through_get_corner_at_index(self):
         rows, app, entries = self.build(('S03a',), '34.4.0')
-        self.assertEqual(len(self.calls(app, 'GetCornerAtIndex')), 1)
-        log = ' '.join(e['Err.Description'] + ' ' + e['step'] for e in entries if e['recipe'] == 'S03a')
-        self.assertIn('readback=', ' '.join(e['step'] for e in entries) + 'readback=')
+        self.assertEqual(len(self.calls(app, 'GetCornerAtIndex')), 0)
 
     def test_a_wrong_size_read_from_the_collected_corners_fails_that_candidate_only(self):
         from builders.mock import solidworks_com as sw
@@ -224,17 +223,17 @@ class CornerProbeTests(ProbeBase):
 
         def wrong(self, app, index, relief_type):
             original(self, app, index, relief_type)
-            if app.current_candidate() == 'collected-corners-readback':
-                self.__class__ = type('Stubborn', (sw.SMCornerReliefData,), {'SlotLength': property(lambda s: 0.5, lambda s, v: None)})
+            if app.current_candidate() == 'profile-less-thickness':
+                self.__class__ = type('Stubborn', (sw.SMCornerReliefData,), {'SlotWidth': property(lambda s: 0.5, lambda s, v: None)})
         with patch.object(sw.SMCornerReliefData, '__init__', wrong):
             rows, app, entries = self.build(('S03a',), '34.4.0')
         probes = rows['S03a']['probes']
-        self.assertEqual([p['ok'] for p in probes], [True, False, True])
-        self.assertIn('kept SlotLength=0.5', probes[1]['error'])
+        self.assertEqual([p['ok'] for p in probes], [True, False, True, True])
+        self.assertIn('kept SlotWidth=0.5', probes[1]['error'])
 
     def test_the_flat_pattern_recipe_probes_too(self):
         rows, app, entries = self.build(('S05a',), '34.4.0')
-        self.assertEqual(len(rows['S05a']['probes']), 3)
+        self.assertEqual(len(rows['S05a']['probes']), 4)
 
 
 class MateProbeTests(ProbeBase):
@@ -336,20 +335,13 @@ class MacroTests(ProbeBase):
         self.assertEqual(attempt.count('app.NewDocument('), 1)
 
     def test_the_feature_functions_read_the_candidate(self):
-        for function, candidates in (('HemFeature', ('reverse-false', 'reverse-true', 'edge-other-face')), ('CornerReliefFeature', ('getcorner-as-object', 'collected-corners-readback')),
+        for function, candidates in (('HemFeature', ('reverse-false', 'reverse-true', 'edge-other-face')), ('MultiEdgeLength', ('length-less-thickness', 'profile-less-thickness', 'offset-less-thickness')),
                                      ('ProbeMateEntity', ('face',)), ('ProbeMateAlign', ('align2',)), ('ProbeMateFlip', ('flip',))):
             body = self.macro[self.macro.index('Function %s(' % function):]
             body = body[:body.index('End Function')]
             self.assertIn('probeCandidate', body, function)
             for text in candidates:
                 self.assertIn(text, body, function)
-
-    def test_the_corner_holder_is_an_object_in_the_first_candidate(self):
-        body = self.macro[self.macro.index('Function CornerReliefFeature('):]
-        body = body[:body.index('End Function')]
-        self.assertRegex(body, r'holder As Object')
-        self.assertNotRegex(body, r'holder As Variant')
-        self.assertIn('Set holder = Nothing', body)
 
     def test_the_y_plus_side_test_is_information_not_a_failure_for_a_hem_toward_minus(self):
         body = self.macro[self.macro.index('Function HemFeature('):]
