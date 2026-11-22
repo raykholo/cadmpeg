@@ -1,7 +1,7 @@
 Attribute VB_Name = "FixtureLauncher"
 Option Explicit
 ' Dutchman Fixtures launcher for SolidWorks. Import this module once; it rarely changes.
-' Run main to build and send a batch. Run settings to change your answers. Run upload to resend the last zip.
+' Run main to build and send a batch. Run settings to change your answers or to opt in to automatic upload (off unless you turn it on). Run upload to resend the last zip.
 ' Late binding only: no references are needed.
 Private Const LAUNCHER_VERSION As String = "1"
 Private Const MANIFEST_URL As String = "https://fixtures.dutchmancad.xyz/builders/solidworks/latest.json"
@@ -17,10 +17,9 @@ Public Sub main()
     On Error GoTo Failed
     PrepareFolder
     LogLine "---- launcher " & LAUNCHER_VERSION & " started"
-    If Len(GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "")) = 0 Then AskUpload True
     LogLine "settings: RunMode=" & GetSetting(SETTINGS_APP, SETTINGS_SECTION, "RunMode", "left") & _
         " OutputRoot=" & GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", "(default)") & _
-        " UploadConsent=" & GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "") & _
+        " UploadConsent=" & GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no") & _
         " UploadLink=" & MaskToken(LoadLink())
     basPath = FetchBuilder()
     If Len(basPath) = 0 Then Exit Sub
@@ -47,7 +46,7 @@ Public Sub settings()
     answer = InputBox("Folder for the builder's output. Leave empty for Documents\FixtureBuilder.", "Dutchman Fixtures", _
         GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""))
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", Trim$(answer)
-    AskUpload False
+    ChooseUpload
     LogLine "settings changed"
     Exit Sub
 Failed:
@@ -67,7 +66,8 @@ Public Sub upload()
         Exit Sub
     End If
     If Len(LoadLink()) = 0 Then
-        MsgBox "No upload link is saved. Run settings first, or post the zip in the thread: " & zipPath, vbInformation, "Dutchman Fixtures"
+        MsgBox "Automatic upload is off, so no private link is saved. To turn it on, run settings and answer Yes to the upload question." & vbCrLf & _
+            "Posting the zip in the thread as usual is fine. Your zip: " & zipPath, vbInformation, "Dutchman Fixtures"
         Exit Sub
     End If
     UploadZip zipPath
@@ -79,30 +79,35 @@ End Sub
 
 ' ---------------------------------------------------------------- settings
 
-Private Sub AskUpload(ByVal firstRun As Boolean)
-    Dim reply As VbMsgBoxResult, link As String, intro As String
-    intro = ""
-    If firstRun Then intro = "First run. "
-    reply = MsgBox(intro & "After each run, may the launcher upload the finished zip to your private Dutchman Fixtures link, " & _
-        "so you do not have to post it by hand? Only the zip the builder made is sent.", vbYesNo + vbQuestion, "Dutchman Fixtures")
+Private Sub ChooseUpload()
+    Dim reply As VbMsgBoxResult, link As String, state As String
+    state = "off"
+    If GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no") = "yes" Then state = "on"
+    reply = MsgBox("Upload the finished zip automatically after each run? It is currently " & state & "." & vbCrLf & _
+        "Yes: you paste your private portal link, which stays on this computer, and only the zip the builder made is sent." & vbCrLf & _
+        "No: upload is turned off and any saved link is cleared. Posting the zip in the thread by hand is the normal route.", _
+        vbYesNo + vbQuestion, "Dutchman Fixtures")
     If reply <> vbYes Then
         SaveSetting SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no"
-        LogLine "upload consent: no (manual mode)"
+        SaveSetting SETTINGS_APP, SETTINGS_SECTION, "UploadLink", ""
+        gLink = ""
+        LogLine "upload: off, link cleared"
         Exit Sub
     End If
-    link = InputBox("Paste your private upload link (like https://fixtures.dutchmancad.xyz/v/...). Leave empty for manual mode.", _
+    link = InputBox("Paste your private upload link (like https://fixtures.dutchmancad.xyz/v/...). Leave empty to keep upload off.", _
         "Dutchman Fixtures", GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadLink", ""))
     link = CleanLink(link)
     If Len(link) = 0 Then
         SaveSetting SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no"
         SaveSetting SETTINGS_APP, SETTINGS_SECTION, "UploadLink", ""
-        LogLine "no link given (manual mode)"
+        gLink = ""
+        LogLine "upload: off, no link given"
         Exit Sub
     End If
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "yes"
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "UploadLink", link
     gLink = link
-    LogLine "upload consent: yes, link " & MaskToken(link)
+    LogLine "upload: on, link " & MaskToken(link)
 End Sub
 
 Private Function CleanLink(ByVal text As String) As String
@@ -461,7 +466,7 @@ Private Function RunBuilder(ByVal runPath As String, ByVal basPath As String) As
     On Error GoTo 0
     MsgBox "The builder is imported into the VBA project but the launcher cannot start it by itself." & vbCrLf & _
         "Open the VBA editor, click inside main in the FixtureBuilder module, and press Run (F5)." & vbCrLf & _
-        "When it finishes, run upload from this launcher to send the zip.", vbInformation, "Dutchman Fixtures"
+        "When it finishes, post the zip in the thread as usual (or run upload if you turned automatic upload on in settings).", vbInformation, "Dutchman Fixtures"
 End Function
 
 ' Route b: the user imports and runs the builder by hand.
@@ -470,7 +475,7 @@ Private Sub ManualFallback(ByVal basPath As String, ByVal why As String)
     MsgBox why & vbCrLf & vbCrLf & "Do this by hand:" & vbCrLf & _
         "1. In the VBA editor choose File > Import File and pick:" & vbCrLf & basPath & vbCrLf & _
         "2. Run FixtureBuilder.main." & vbCrLf & _
-        "3. When it finishes, run upload in the launcher to send the zip (or post it in the thread as before).", vbInformation, "Dutchman Fixtures"
+        "3. When it finishes, post the zip in the thread as usual (or run upload in the launcher if you turned automatic upload on in settings).", vbInformation, "Dutchman Fixtures"
 End Sub
 
 ' ---------------------------------------------------------------- step 4: zip and upload
@@ -488,8 +493,8 @@ Private Sub FinishRun()
     If GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no") = "yes" And Len(LoadLink()) > 0 Then
         UploadZip zipPath
     Else
-        LogLine "manual mode: no upload"
-        MsgBox "Done. Post this zip in the thread:" & vbCrLf & zipPath, vbInformation, "Dutchman Fixtures"
+        LogLine "upload is off: zip left for posting by hand"
+        MsgBox "All done. Your zip is here:" & vbCrLf & zipPath & vbCrLf & vbCrLf & "Post it in the thread as usual.", vbInformation, "Dutchman Fixtures"
     End If
 End Sub
 

@@ -125,7 +125,7 @@ class CornerReliefTests(Round4Base):
         order = [n for n in names[first:first + 10] if n in ('CollectAllCorners', 'GetBodyScope', 'SetBodyScope', 'GetBodies2')]
         self.assertEqual(order[:4], ['CollectAllCorners', 'GetBodies2', 'GetBodyScope', 'SetBodyScope'])
         self.assertEqual(order[4], 'CollectAllCorners')
-        self.assertEqual(names.count('SetBodyScope'), 3 * len(CORNERS))
+        self.assertEqual(names.count('SetBodyScope'), 4 * len(CORNERS))
 
     def test_without_the_defect_nothing_is_retried(self):
         rows, app, entries = self.build(('S03a',), '34.4.0')
@@ -141,7 +141,7 @@ class CornerReliefTests(Round4Base):
                      'SetBodyScope(the solid body) returned 0', 'CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more'):
             self.assertIn(text, row['error'])
         self.assertEqual(row['mitigations']['corner-relief-body-scope'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
-        self.assertEqual([c[0] for c in app.calls].count('InitializeCornerRelief'), 6)
+        self.assertEqual([c[0] for c in app.calls].count('InitializeCornerRelief'), 8)
 
     def test_two_bodies_leave_no_body_to_choose(self):
         original = sw.Document.GetBodies2
@@ -179,10 +179,12 @@ class HemTests(Round4Base):
             row = rows[design_id]
             self.assertEqual(row['status'], 'failed', row)
             self.assertEqual([p['ok'] for p in row['probes']], [False] * 4)
-            for probe in row['probes']:
-                self.assertIn('expected ' + expected, probe['error'])
-                self.assertIn('mm3', probe['error'])
-        self.assertIn('volume 17470.8000 mm3, expected 16970.80', rows['S04f']['error'])
+            # Round 10: a candidate on the wrong side fails on the side first; the two on the right side fail the expect check.
+            volume_errors = [p['error'] for p in row['probes'] if 'expected ' + expected in p['error']]
+            self.assertEqual(len(volume_errors), 2, row['probes'])
+            for error in volume_errors:
+                self.assertIn('mm3', error)
+        self.assertIn('volume 17470.8000 mm3, expected 16970.80', ' '.join(p['error'] for p in rows['S04f']['probes']))
         # S04g has no volume in its expect.json: nothing in the checks can tell, so the candidates pass and the log carries the numbers.
         self.assertEqual(rows['S04g']['status'], 'ok')
         self.assertIn('Position=Inside(1)', ' '.join(e['Err.Description'] for e in entries if e['recipe'] == 'S04g'))
@@ -191,7 +193,7 @@ class HemTests(Round4Base):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn('Private Const swHemPositionTypeInside As Long = 0', macro)
         self.assertIn('Position=Inside(" & CStr(swHemPositionTypeInside) & ")', macro)
-        self.assertIn('hem side (information)', macro)
+        self.assertIn('hem side: ', macro)
 
 
 class CornerRoundTests(Round4Base):

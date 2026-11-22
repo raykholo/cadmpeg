@@ -59,7 +59,9 @@ ENUMS = {
     # Round 9: all six values (swconst 32.1.0): Parallel 1, Perpendicular 2, Coincident 4, Distance 8, Angle 16, Tangent 32.
     'swRefPlaneReferenceConstraints_e': {'swRefPlaneReferenceConstraint_Parallel': 1, 'swRefPlaneReferenceConstraint_Perpendicular': 2,
         'swRefPlaneReferenceConstraint_Coincident': 4, 'swRefPlaneReferenceConstraint_Distance': 8,
-        'swRefPlaneReferenceConstraint_Angle': 16, 'swRefPlaneReferenceConstraint_Tangent': 32},
+        'swRefPlaneReferenceConstraint_Angle': 16, 'swRefPlaneReferenceConstraint_Tangent': 32,
+        # Round 10: OptionOriginOnCurve 512 (swconst 32.1.0), combined with Perpendicular.
+        'swRefPlaneReferenceConstraint_OptionOriginOnCurve': 512},
     # Round 9: swHelixDefinedBy_e, SolidWorks 2024 interop (swconst 32.1.0). The members are PitchAndRevolution 0,
     # HeightAndRevolution 1, HeightAndPitch 2, Spiral 3.
     'swHelixDefinedBy_e': {'swHelixDefinedBy_PitchAndRevolution': 0, 'swHelixDefinedBy_HeightAndRevolution': 1,
@@ -322,6 +324,11 @@ class Feature:
     def GetTypeName2(self):
         return self.kind
 
+    def GetSpecificFeature2(self):
+        # Round 10: a helix feature's IReferenceCurve (its first edge is the curve the plane is built on).
+        self.app.record('GetSpecificFeature2', self.kind)
+        return ReferenceCurve(self.app, self) if self.kind == 'Helix' else None
+
     def GetNextFeature(self):
         return self.next
 
@@ -512,9 +519,16 @@ class SMCornerReliefData:
         self.settings = dict(ReliefType=relief_type, SlotLength=0.0, SlotWidth=0.0, RatioToThickness=True)
 
 
+# Round 10 (field, 34.4.0): the corner objects keep only the one slot dimension the relief type uses: round (0) SlotWidth, square (1)
+# SlotLength; the other stays 0 and a put to it is dropped; tear (3) keeps neither. app.corner_keeps_both_slot_dimensions = True models
+# the earlier assumption that both stick.
+_CORNER_KEPT = {0: 'SlotWidth', 1: 'SlotLength'}
 for _name in ('ReliefType', 'SlotLength', 'SlotWidth', 'RatioToThickness'):
     def _sc_property(name=_name):
         def put(self, value):
+            if name in ('SlotLength', 'SlotWidth') and not getattr(self.app, 'corner_keeps_both_slot_dimensions', False) \
+                    and _CORNER_KEPT.get(self.settings['ReliefType']) != name:
+                return
             self.settings[name] = value
         return property(lambda self: self.settings.get(name), put)
     setattr(SMCornerReliefData, _name, _sc_property())
@@ -631,6 +645,16 @@ for _name in ('GapDistance', 'BendAngle', 'OffsetType', 'OffsetDistance', 'Offse
             self.settings[name] = value
         return property(lambda self: self.settings.get(name), put)
     setattr(EdgeFlangeFeatureData, _name, _property())
+
+
+class ReferenceCurve:
+    """IReferenceCurve of a helix: its first segment is an edge whose curve starts where the helix starts."""
+    def __init__(self, app, helix):
+        self.app, self.helix = app, helix
+
+    def GetFirstSegment(self):
+        self.app.record('GetFirstSegment')
+        return Edge(self.app, self.helix.start, self.helix.tangent)
 
 
 class HelixFeatureData:
@@ -836,6 +860,17 @@ class FeatureManager:
     def InsertRefPlane(self, constraint1, distance, constraint2, distance2, constraint3, distance3):
         self.app.record('InsertRefPlane', constraint1, distance, constraint2, distance2, constraint3, distance3)
         feature = Feature(self.app, 'RefPlane')
+        if (constraint1, constraint2) == (514, 0):
+            # Round 10: the curve alone, Perpendicular | OriginOnCurve: the plane is normal to the curve at its start.
+            selected = getattr(self.app, 'selections', [])
+            helix = next((e for e, m in selected if e.kind == 'Helix' and m == 0), None)
+            if helix is None or len(selected) != 1 or (distance, distance2, constraint3, distance3) != (0, 0, 0, 0):
+                raise AssertionError('InsertRefPlane perpendicular|OriginOnCurve needs the helix alone selected')
+            if self.app.plane_not_created:
+                return None
+            feature.plane = ('matrix', self._plane_normal_to(helix.start, helix.tangent))
+            self.app.currentdoc.latest = feature
+            return types.SimpleNamespace()
         if (constraint1, constraint2) == (2, 4):
             # Round 9: a plane perpendicular to the selected curve (mark 0) through the selected point (mark 1).
             selected = getattr(self.app, 'selections', [])
@@ -847,17 +882,14 @@ class FeatureManager:
                 return None
             start, tangent = helix.start, helix.tangent
             if math.dist(start, point.coordinates) > 1e-5:
-                raise AssertionError('the selected point %r is not the helix start %r' % (point.coordinates, start))
-            # Right-handed frame (u, v, n) with n the curve tangent, so the plane is perpendicular to the curve.
-            n = tangent
-            u = (n[1], -n[0], 0.0)
-            length = math.sqrt(sum(c*c for c in u))
-            u = tuple(c/length for c in u)
-            v = (n[1]*u[2]-n[2]*u[1], n[2]*u[0]-n[0]*u[2], n[0]*u[1]-n[1]*u[0])
-            axes = (u, v, n)
-            rotation = [axes[j][i] for i in range(3) for j in range(3)]
-            translation = [-sum(o*a for o, a in zip(start, axis)) for axis in axes]
-            feature.plane = ('matrix', tuple(rotation + translation + [1.0, 0.0, 0.0, 0.0]))
+                if not self.app.helix_starts_at_6_oclock:
+                    raise AssertionError('the selected point %r is not the helix start %r' % (point.coordinates, start))
+                # Field (SolidWorks 2026, W01a-g): a point that is not on the curve. A spiral or a tapered helix gives no plane; a
+                # constant helix gives a plane at the far end of the curve (the sketch origin was (0, 20, 10) for the climbing helix).
+                if helix.off_curve_makes_no_plane:
+                    return None
+                start = tuple(a + b for a, b in zip(start, helix.end_offset if helix.end_offset[1] > 0 else (0.0, 0.0, 0.0)))
+            feature.plane = ('matrix', self._plane_normal_to(start, tangent))
             self.app.currentdoc.latest = feature
             return types.SimpleNamespace()
         plane = self.app.currentdoc.SketchManager.ActiveSketch.plane
@@ -867,6 +899,19 @@ class FeatureManager:
         self.app.currentdoc.latest = feature
         # InsertRefPlane returns IRefPlane, not IFeature.
         return types.SimpleNamespace()
+
+    @staticmethod
+    def _plane_normal_to(start, tangent):
+        """model_to_sketch_values of the plane through start whose normal is the tangent (right-handed frame u, v, n)."""
+        n = tangent
+        u = (n[1], -n[0], 0.0)
+        length = math.sqrt(sum(c*c for c in u))
+        u = tuple(c/length for c in u)
+        v = (n[1]*u[2]-n[2]*u[1], n[2]*u[0]-n[0]*u[2], n[0]*u[1]-n[1]*u[0])
+        axes = (u, v, n)
+        rotation = [axes[j][i] for i in range(3) for j in range(3)]
+        translation = [-sum(o*a for o, a in zip(start, axis)) for axis in axes]
+        return tuple(rotation + translation + [1.0, 0.0, 0.0, 0.0])
 
     def helix_feature(self, defined, height, pitch, revolution, reverse, clockwise, start_angle, taper_angle=0.0, tapered=False,
                       outward=False, radius=0.01, variable=None):
@@ -879,6 +924,18 @@ class FeatureManager:
             norm = math.hypot(rise, radius)
             feature.tangent = (0.0, (-1.0 if reverse else 1.0) * rise / norm, (1.0 if clockwise else -1.0) * radius / norm)
         feature.start = (radius * math.cos(start_angle), 0.0, -radius * math.sin(start_angle))
+        if self.app.helix_starts_at_6_oclock:
+            # Field (SolidWorks 2026, W01): the helix on the Top plane starts at (0, 0, r), not (r, 0, 0): 6 o'clock of the circle.
+            if start_angle != 0:
+                raise AssertionError('the mock knows the SolidWorks 2026 start only for start angle 0')
+            feature.start = (0.0, 0.0, radius)
+            sign = -1.0 if clockwise else 1.0
+            if defined == 3:
+                feature.tangent = (sign * radius / norm, 0.0, rise / norm)
+            else:
+                feature.tangent = (sign * radius / norm, (-1.0 if reverse else 1.0) * rise / norm, 0.0)
+        feature.end_offset = (0.0, (-1.0 if reverse else 1.0) * height, 0.0)
+        feature.off_curve_makes_no_plane = defined == 3 or tapered
         feature.definition = HelixFeatureData(
             self.app, DefinedBy=defined, Height=height, Pitch=pitch, Revolution=revolution, StartingAngle=start_angle,
             ReverseDirection=reverse, Clockwise=clockwise, Taper=tapered, TaperAngle=taper_angle, TaperOutward=outward,
@@ -914,6 +971,13 @@ class FeatureManager:
         # Steady change of pitch between regions: height = sum of mean pitch x revolutions of each region.
         revolutions = regions[-1][0]
         height = sum((a[2] + b[2]) / 2 * (b[0] - a[0]) for a, b in zip(regions, regions[1:]))
+        if v['defined'] == 2:
+            # HeightAndPitch: each region's first argument is its cumulative height, so the revolutions follow from the pitches.
+            height, revolutions = regions[-1][0], sum((b[0] - a[0]) / ((a[2] + b[2]) / 2) for a, b in zip(regions, regions[1:]))
+        required = self.app.variable_helix_needs_defined
+        if required is not None and v['defined'] != required:
+            # Field (SolidWorks 2026, W01h): the PitchAndRevolution sequence returned True everywhere and made no feature.
+            return None
         return self.helix_feature(v['defined'], self.app.variable_height_shown if self.app.variable_height_shown is not None else height,
                                   regions[0][2], revolutions, v['reverse'], v['clockwise'], v['start'], radius=v['radius'],
                                   variable=[tuple(r) for r in regions])
@@ -1049,6 +1113,13 @@ class FeatureManager:
             return None
         feature = Feature(self.app, 'EdgeFlange')
         self.app.flange_corner_count = max(0, len(data.edges) - 1)
+        # Round 10 (field, 34.4.0, S03a-f/S05a): a flange on several edges reaches OffsetDistance + one sheet thickness (22 mm for 20),
+        # whatever the profile sketch height is; a single edge reaches OffsetDistance. app.multi_edge_flange_exact = True removes it.
+        sheet = next((f for f in self.app.currentdoc.tree if f.kind == 'SheetMetal'), None)
+        if len(data.edges) > 1 and sheet is not None and not getattr(self.app, 'multi_edge_flange_exact', False):
+            reach = data.settings.get('OffsetDistance', 0.0)*1000 + sheet.definition.Thickness*1000
+            top = (self.app.geometry() if getattr(self.app, 'geometry', None) else None) or DEFAULT_GEOMETRY
+            self.app.currentdoc.grow[2] = self.app.currentdoc.grow.get(2, 0) + reach - top['bbox'][1][2]
         self.app.currentdoc.latest = feature
         return feature
 
@@ -1058,8 +1129,20 @@ class FeatureManager:
         feature = self.feature('InsertSheetMetalHem2', args, 16)
         feature.kind = 'Hem'
         doc = self.app.currentdoc
-        # Hem side double: Reverse=False folds toward -Y, Reverse=True grows +Y.
-        if args[2] or self.app.hem_grows_both_ways:
+        # Hem side model (Round 10, from the field numbers): the hem sits on the +Y or -Y face of the flange. Reverse=False on the edge at
+        # the flange's outer face folds toward +Y (field: the +Y extreme rose by thickness + gap for the first candidate of S04a and S04f
+        # alike, the recipe direction having no say); Reverse=True, or the edge at the other face, folds toward -Y; both flip it back.
+        # The return leg is added material of HEM_ADDED_MM3 centred thickness + gap beyond the flange mid-plane on that side. The whole
+        # body's centre of mass moves toward +Y for either side (the hem is far beyond the body's centre), which is the trap a check on
+        # the body's own centre falls into. hem_grows_both_ways keeps the +Y extreme rising whichever side the hem took.
+        outer = self.app.currentdoc.hem_flange_outer()
+        selected = next(entity for entity, _ in reversed(self.app.selections) if entity.kind == 'Edge')
+        on_outer = abs(selected.point[1] * 1000 - outer) < 0.01
+        side = (1 if on_outer else -1) * (-1 if args[2] else 1)
+        if self.app.hem_side_flipped:
+            side = -side
+        doc.hem = dict(side=side, outer=outer, gap=args[4] * 1000)
+        if side > 0 or self.app.hem_grows_both_ways:
             doc.grow = {1: args[4]*1000 + 4}
         # Round 8 field defect (34.4.0): a hem with Position Outside (1), which is what 1 means in swHemPositionTypes_e, grew
         # +Y with both Reverse values (S04a/b/g) and carried 500 mm3 more material (S04f).
@@ -1146,6 +1229,12 @@ class Extension:
             point.coordinates = (x, y, z)
             self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(point, mark)]
             return not self.app.select_by_id2_returns_false
+        if typ == 'SKETCH':
+            sketch = next((f for f in self.app.currentdoc.tree if f.kind == 'Sketch' and f.Name == name), None)
+            if sketch is None:
+                return False
+            self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(sketch, mark)]
+            return True
         if typ == 'REFERENCECURVES':
             helix = next((f for f in self.app.currentdoc.tree if f.kind == 'Helix' and f.Name == name), None)
             if helix is None:
@@ -1360,6 +1449,10 @@ class Document:
     def MaterialPropertyValues(self, values):
         self.material = values.value if isinstance(values, Variant) else values
         self.app.record('MaterialPropertyValues', tuple(self.material))
+
+    def hem_flange_outer(self):
+        """mm. The flange's outer face along Y: the geometry's +Y extreme before any hem."""
+        return (self.app.geometry() or DEFAULT_GEOMETRY)['bbox'][1][1] + self.shift.get(1, 0) * 1000
 
     def __init__(self, app):
         self.app = app
@@ -1646,6 +1739,11 @@ class Curve:
     def CircleParams(self, value):
         self.__dict__['_circle'] = value
 
+    def GetEndParams(self, start, end, closed, periodic):
+        # ICurve.GetEndParams with its four ByRef outputs, as pywin32 returns them: (result, start, end, closed, periodic).
+        self.app.record('GetEndParams')
+        return (True, 0.0, 1.0, False, False)
+
     def Evaluate2(self, parameter, derivatives):
         return tuple(self.point) + tuple(self.tangent)
 
@@ -1684,6 +1782,8 @@ class Face(Feature):
         return tuple(self.point) + (0, 0)
 
 
+# Hem model: the part's centre of mass before a hem, the hem's added material (mm3) and the height of its return leg.
+HEM_BASE_COM, HEM_ADDED_MM3, HEM_LEG_Z = (50.0, 36.7, 3.3), 970.8, 17.7
 DEFAULT_GEOMETRY = dict(volume=1000.0, bbox=[[0, 0, 0], [10, 10, 10]])
 
 
@@ -1705,7 +1805,23 @@ class Body:
         self.app.record('GetMassProperties', density)
         volume = (self.geometry()['volume'] + getattr(self.app.currentdoc, 'volume_extra', 0.0)
                   + self.app.candidate_volume_extra.get(self.app.current_candidate(), 0.0)) * 1e-9
-        return (0.0, 0.0, 0.0, volume, 0.0, volume*density) + (0.0,)*6
+        if self.app.current_identity() in self.app.hem_recipes and getattr(self.app.currentdoc, 'hem', None) is None:
+            volume -= HEM_ADDED_MM3 * 1e-9  # the geometry's volume is the finished part's: the hem is not in it yet
+        com = self.centre_of_mass(volume * 1e9)
+        return tuple(c * 1e-3 for c in com) + (volume, 0.0, volume*density) + (0.0,)*6
+
+    def centre_of_mass(self, volume):
+        """mm. The geometry's own 'com' (default HEM_BASE_COM) before a hem; after one, the volume-weighted mix with the hem's material."""
+        base = tuple(self.geometry().get('com', HEM_BASE_COM))
+        hem = getattr(self.app.currentdoc, 'hem', None)
+        if hem is None:
+            return base
+        thickness = next((f.definition.Thickness * 1000 for f in self.app.currentdoc.tree if f.kind == 'SheetMetal'), 2.0)
+        middle = hem['outer'] - thickness / 2
+        leg = (base[0], middle + hem['side'] * (thickness + hem['gap']), HEM_LEG_Z)
+        added = HEM_ADDED_MM3 + getattr(self.app.currentdoc, 'volume_extra', 0.0)  # extra material (a defect) sits in the same leg
+        weight = added / max(volume, added)
+        return tuple(b + weight * (l - b) for b, l in zip(base, leg))
 
     def GetExtremePoint(self, x, y, z, outx, outy, outz):
         direction = (x, y, z)
@@ -2056,6 +2172,9 @@ class Application:
         self.select2_nothing_kinds = set()
         self.point_select_types = {'VERTEX', 'POINT', 'EXTSKETCHPOINT', 'DATUMPOINT'}
         self.helix_readback_overrides = {}
+        # Round 10 (W01 field defects): the helix starts at (0, 0, r); the variable-pitch sequence makes a feature only for this Helixdef.
+        self.helix_starts_at_6_oclock = False
+        self.variable_helix_needs_defined = None
         self.variable_height_shown = None
         self.pierced = False
         self.drawing_models = {}
@@ -2065,6 +2184,9 @@ class Application:
         self.candidate_volume_extra = {}
         self.current_candidate = lambda: ''
         self.hem_grows_both_ways = False
+        # Round 10: True folds every hem to the opposite side of the one the model gives it.
+        self.hem_side_flipped = False
+        self.hem_recipes, self.current_identity = set(), lambda: ''
         self.selected_view = None
         self.dxf_version_at_save = None
         self.preferences = {78: 203, 306: 3, 0: 7}
@@ -2246,6 +2368,8 @@ def prepare_topology(scope, app):
                 if not any(e.point == p and e.tangent == n for e in edges):
                     edges.append(Edge(app, p, n))
     app.current_candidate = lambda: scope.get('probe_candidate', '')
+    app.current_identity = lambda: scope.get('current_identity')
+    app.hem_recipes = {d['id'] for d in scope['DESIGNS'] if any(o['kind'] == 'sheetmetal' and o.get('action') == 'hem' for o in d['ops'])}
     app.bodies = [Body(edges, faces)]
     app.geometry = lambda: geometry.get(scope.get('current_identity'))
     # Round 7: the wire model of every model a drawing is of, from that recipe's own ops.
@@ -2308,7 +2432,7 @@ for _class, _owners in (
     (MathUtility, ('IMathUtility',)), (MathPoint, ('IMathPoint',)),
     (DisplayDimension, ('IDisplayDimension',)), (Properties, ('ICustomPropertyManager',)),
     (Component, ('IComponent2',)), (SelectionManager, ('ISelectionMgr',)),
-    (Curve, ('ICurve',)), (EdgeFlangeFeatureData, ('IEdgeFlangeFeatureData',)),
+    (Curve, ('ICurve',)), (ReferenceCurve, ('IReferenceCurve',)), (EdgeFlangeFeatureData, ('IEdgeFlangeFeatureData',)),
     (SheetMetalFeatureData, ('ISheetMetalFeatureData',)),
     (BaseFlangeFeatureData, ('IBaseFlangeFeatureData',)),
     (SimpleFilletFeatureData2, ('ISimpleFilletFeatureData2',)),

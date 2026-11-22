@@ -71,6 +71,8 @@ SW_CONSTANTS = {
     'swHelixDefinedBy_PitchAndRevolution': 0, 'swHelixDefinedBy_HeightAndRevolution': 1,
     'swHelixDefinedBy_HeightAndPitch': 2, 'swHelixDefinedBy_Spiral': 3,
     'swRefPlaneReferenceConstraint_Perpendicular': 2, 'swRefPlaneReferenceConstraint_Coincident': 4,
+    # Round 10: swRefPlaneReferenceConstraints_e OptionOriginOnCurve 512 (swconst 32.1.0).
+    'swRefPlaneReferenceConstraint_OptionOriginOnCurve': 512,
 }
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal", "drawing"})
@@ -162,8 +164,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.7'
-LAST_PUBLISHED = '2026.11.22.7'
+BUILDER_VERSION = '2026.11.22.8'
+LAST_PUBLISHED = '2026.11.22.8'
 
 
 def next_version(last_published=None, today=None):
@@ -205,7 +207,17 @@ probe_candidate = ''
 PROBE_MAX_CANDIDATES = 6
 PROBE_SECONDS = 120
 HEM_CANDIDATES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-false', 'edge-other-face-reverse-true']
-CORNER_CANDIDATES = ['getcorner-as-object', 'collected-corners-readback', 'no-readback']
+# Round 10 (field, 34.4.0 / SolidWorks 2026, S03a-f/S05a): every round 9 candidate built the multi-edge flange 22 mm tall instead of 20, i.e.
+# 2 mm (the sheet thickness) too tall, while the single-edge flange S02a with the same settings is 20. The candidates now vary the flange length
+# reference: the length (profile sketch height and IEdgeFlangeFeatureData.OffsetDistance) less the thickness, the profile only, the offset
+# only, and the old length as the control. The corner read-back is the collected corner objects (GetCornerAtIndex returns
+# swCornerReliefError_IndexNotAvailable = 5 there) and checks only the one slot dimension the relief type keeps.
+CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-less-thickness', 'unchanged-length']
+# Round 10 (W01): the plane normal to a helix at its start, and the variable-pitch helix. The helix start is read from the curve itself
+# (it is NOT assumed to be the recipe's (10, 0, 0): SolidWorks 2026 started the helix at (0, 0, 10) on the Top plane).
+PLANE_CANDIDATES = ['curve-start-vertex', 'origin-on-curve', '3d-sketch-point']
+VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions', 'height-pitch-sketch-by-name',
+                             'revolution-pitch-sketch-by-name']
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
 
@@ -220,6 +232,10 @@ def probe_entry(name, ok, error='', note=''):
 def probe_candidates(design):
     """Names of the candidate approaches of this recipe, in the order they are tried; [] for an ordinary recipe."""
     for op in design['ops']:
+        if op['kind'] == 'app_specific' and op.get('op') == 'helix_spiral' and op['params'].get('defined_by') == 'variable_pitch':
+            return VARIABLE_HELIX_CANDIDATES[:PROBE_MAX_CANDIDATES]
+        if op['kind'] == 'app_specific' and op.get('op') == 'plane_normal_to_curve':
+            return PLANE_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'sheetmetal' and op.get('action') == 'hem':
             return HEM_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'sheetmetal' and op.get('action') == 'flange' and len(op.get('app', {}).get('edges', ())) > 1:
@@ -229,6 +245,18 @@ def probe_candidates(design):
                 and 'edge' in constraint['a'] and 'edge' in constraint['b']):
             return MATE_CANDIDATES[:PROBE_MAX_CANDIDATES]
     return []
+
+
+def multi_edge_lengths(candidate, height, thickness):
+    """(profile sketch height, OffsetDistance) of a several-edge flange for a probe candidate; same unit as the arguments."""
+    name = candidate or CORNER_CANDIDATES[0]
+    return (height - thickness if name in ('length-less-thickness', 'profile-less-thickness') else height,
+            height - thickness if name in ('length-less-thickness', 'offset-less-thickness') else height)
+
+
+# Round 10 (field, 34.4.0, collected-corners-readback): a corner object keeps only the one slot dimension its relief type uses; the other stays 0.
+# Round relief: SlotWidth; square: SlotLength; tear: none.
+CORNER_SIZE_MEMBER = {0: 'SlotWidth', 1: 'SlotLength'}
 
 
 def record_mitigation(name, primary_failed=False, always=False):
@@ -686,6 +714,39 @@ def solid_bodies(doc):
 def measured_volume(doc):
     """mm3. IBody2.GetMassProperties: index 3 is the volume (m3) of a solid body."""
     return sum(float(body.GetMassProperties(1.0)[3]) for body in solid_bodies(doc)) * 1e9
+
+
+def measured_center(doc):
+    """mm. Volume-weighted centre of mass (x, y, z) of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the centre (m), 3 the volume."""
+    total, weighted = 0.0, [0.0, 0.0, 0.0]
+    for body in solid_bodies(doc):
+        properties = body.GetMassProperties(1.0)
+        volume = float(properties[3])
+        total += volume
+        for i in range(3):
+            weighted[i] += float(properties[i]) * volume
+    if total <= 0:
+        raise RuntimeError('no volume to take a centre of mass of')
+    return tuple(w / total * 1000 for w in weighted)
+
+
+def hem_side_verdict(axis_index, hem_sign, flange_outer, thickness, volume_before, volume_after, com_before, com_after):
+    """(ok, text). Which side of the flange the hem's material lies on, from the centre of mass before and after.
+
+    The whole body's centre moves the same way for either side (the hem is far from the body's centre, so its material pulls the
+    centre toward the flange whichever way it folds). The added material's own centroid, (V1*C1 - V0*C0) / (V1 - V0), is compared with
+    the flange's mid-plane along the flange normal instead: a hem folded toward +axis lies above it, toward -axis below it."""
+    added = volume_after - volume_before
+    label = 'XYZ'[axis_index]
+    numbers = 'COM (%.4f, %.4f, %.4f) -> (%.4f, %.4f, %.4f) mm, added volume %.4f mm3' % (com_before + com_after + (added,))
+    if added < 1e-3:
+        return False, 'the hem added no material (%s)' % numbers
+    centroid = (volume_after * com_after[axis_index] - volume_before * com_before[axis_index]) / added
+    middle = flange_outer - thickness / 2
+    delta = centroid - middle
+    text = '%s; added material centroid %s=%.4f vs flange mid-plane %.4f (%+.4f), recipe side %s' % (
+        numbers, label, centroid, middle, delta, '+' if hem_sign > 0 else '-')
+    return delta * hem_sign > 1e-3, text
 
 
 def measured_extreme(doc, axis_index, sign):
@@ -1511,6 +1572,7 @@ class Builder:
         self.state_checks = []
         self.drawing_interface = None
         self.curves = set()
+        self.helix_start = self.helix_tangent = None
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -1732,13 +1794,30 @@ class Builder:
         before_name = self.feature_name()
         if plan['regions']:
             regions = plan['regions']
-            # swconst: PitchAndRevolution; every later region's Height argument carries its (cumulative) revolutions.
-            self.false_call('InsertVariablePitchHelix', fm.InsertVariablePitchHelix(plan['reverse'], plan['clockwise'], plan['defined'], plan['start']))
+            # Round 10: the first route (PitchAndRevolution, each region's Height argument its revolutions, sketch selected by Select2) made
+            # no feature on SolidWorks 2026. Candidates: HeightAndPitch with each region's cumulative height (steady pitch change: the
+            # mean pitch of a region times its revolutions); the sketch selected by name; and the first route again.
+            candidate = probe_candidate if probe_candidate in VARIABLE_HELIX_CANDIDATES else VARIABLE_HELIX_CANDIDATES[0]
+            by_height = candidate.startswith('height-pitch')
+            defined = swHelixDefinedBy_HeightAndPitch if by_height else plan['defined']
+            if candidate.endswith('sketch-by-name'):
+                doc.ClearSelection2(True)
+                name = check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built').Name
+                doc.Extension.SelectByID2(name, 'SKETCH', 0.0, 0.0, 0.0, False, 0, None, 0)
+                if doc.SelectionManager.GetSelectedObjectCount2(-1) != 1:
+                    raise RuntimeError('the helix sketch %r could not be selected by name' % name + selection_summary(doc))
+            heights, total = [0.0], 0.0
+            for (r0, p0, _d0), (r1, p1, _d1) in zip(regions, regions[1:]):
+                total += (p0 + p1) / 2 * (r1 - r0)
+                heights.append(total)
+            if probe_candidate in VARIABLE_HELIX_CANDIDATES:
+                self.probe_note = '%s: Helixdef %d, region argument %s' % (candidate, defined, 'cumulative height' if by_height else 'revolutions')
+            self.false_call('InsertVariablePitchHelix', fm.InsertVariablePitchHelix(plan['reverse'], plan['clockwise'], defined, plan['start']))
             self.false_call('AddVariablePitchHelixFirstPitchAndDiameter', fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2]))
-            for revolutions, pitch, diameter in regions[1:]:
-                self.false_call('AddVariablePitchHelixSegment', fm.AddVariablePitchHelixSegment(revolutions, diameter, pitch))
-            candidate = fm.EndVariablePitchHelix()
-            feature = self.new_feature_after(before_name, 'EndVariablePitchHelix', 'helix|spiral', candidate)
+            for index, (revolutions, pitch, diameter) in enumerate(regions[1:], 1):
+                self.false_call('AddVariablePitchHelixSegment', fm.AddVariablePitchHelixSegment(heights[index] if by_height else revolutions, diameter, pitch))
+            candidate_feature = fm.EndVariablePitchHelix()
+            feature = self.new_feature_after(before_name, 'EndVariablePitchHelix', 'helix|spiral', candidate_feature)
         else:
             doc.InsertHelix(plan['reverse'], plan['clockwise'], plan['tapered'], plan['outward'], plan['defined'], plan['height'],
                             plan['pitch'], plan['revolutions'], plan['taper'], plan['start'])
@@ -1754,20 +1833,86 @@ class Builder:
             record_mitigation('variable-helix-call-returned-false', always=True)
             self.log('helix', name + ' returned False; continuing, the helix feature and its read-back decide')
 
+    def curve_start(self, feature):
+        """The start point and unit tangent (metres) of a helix or spiral, evaluated on the curve SolidWorks built: the feature's
+        IReferenceCurve, its first edge's ICurve at the start parameter (ICurve.GetEndParams, ICurve.Evaluate2 with one derivative)."""
+        reference = check(feature.GetSpecificFeature2(), 'the helix feature has no reference curve (GetSpecificFeature2 returned nothing)')
+        edge = check(reference.GetFirstSegment(), 'the helix has no first segment (IReferenceCurve.GetFirstSegment returned nothing)')
+        curve = check(edge.GetCurve(), 'the helix edge has no curve (IEdge.GetCurve returned nothing)')
+        ends = curve.GetEndParams(None, None, None, None)
+        start_parameter = float(ends[1]) if isinstance(ends, (tuple, list)) and len(ends) >= 3 else 0.0
+        values = tuple(float(v) for v in check(curve.Evaluate2(start_parameter, 1), 'ICurve.Evaluate2 returned nothing'))
+        if len(values) < 6:
+            raise RuntimeError('ICurve.Evaluate2 returned %d values at the start parameter, expected the point and its first derivative' % len(values))
+        length = math.sqrt(sum(v*v for v in values[3:6]))
+        if length < 1e-12:
+            raise RuntimeError('the helix has no tangent at its start parameter')
+        return values[:3], tuple(v/length for v in values[3:6])
+
     def plane_normal_to_curve(self, p):
-        """A reference plane perpendicular to the curve (mark 0) through its start point (mark 1)."""
+        """A reference plane perpendicular to the curve at its START, read from the curve (the recipe's start_point is only the
+        expectation: when SolidWorks starts the helix elsewhere, the plane and the profile circle follow SolidWorks)."""
         doc = self.doc
         curve = check(self.refs.get(p['curve']), 'curve ' + p['curve'] + ' was not built')
-        start = xyz(p['start_point'])
+        expected = xyz(p['start_point'])
+        start, tangent = self.curve_start(curve)
+        self.helix_start, self.helix_tangent = start, tangent
+        fmt = lambda values: ', '.join('%.9g' % (v/MM) for v in values)
+        self.log('helix start', 'curve start (mm) = %s; tangent = %s; the recipe expected %s%s' % (
+            fmt(start), ', '.join('%.6g' % v for v in tangent), fmt(expected),
+            '' if math.dist(start, expected) <= 1e-6 else '; SolidWorks starts the curve elsewhere, the plane and the profile circle use its start'))
+        candidate = probe_candidate if probe_candidate in PLANE_CANDIDATES else PLANE_CANDIDATES[0]
         doc.ClearSelection2(True)
         self.select_feature(curve, False, 0, 'helix (curve for the plane)', 'REFERENCECURVES')
-        self.select_start_point(start)
+        first = swRefPlaneReferenceConstraint_Perpendicular
+        second = swRefPlaneReferenceConstraint_Coincident
+        if candidate == 'origin-on-curve':
+            # The curve alone: OriginOnCurve | Perpendicular puts the plane normal to the curve at its start.
+            first, second = swRefPlaneReferenceConstraint_Perpendicular | swRefPlaneReferenceConstraint_OptionOriginOnCurve, 0
+            how = 'the helix only, constraint %d' % first
+        elif candidate == '3d-sketch-point':
+            how = self.select_sketch_point(start)
+        else:
+            how = 'start point selected as %s' % self.select_start_point(start)
+        self.log('plane', '%s: %s' % (candidate, how))
+        if probe_candidate in PLANE_CANDIDATES:
+            self.probe_note = '%s: %s' % (candidate, how)
         summary = selection_summary(doc)
         before_name = self.feature_name()
-        doc.FeatureManager.InsertRefPlane(swRefPlaneReferenceConstraint_Perpendicular, 0.0, swRefPlaneReferenceConstraint_Coincident, 0.0, 0, 0.0)
+        doc.FeatureManager.InsertRefPlane(first, 0.0, second, 0.0, 0, 0.0)
         feature = self.new_feature_after(before_name, 'InsertRefPlane', 'RefPlane', None, ' (perpendicular to the helix, coincident with its start; before the call)' + summary)
         self.refs[p['name']] = feature
         return feature
+
+    def select_sketch_point(self, point):
+        """A 3D sketch point at the helix start, selected as the plane's second reference."""
+        doc, sm = self.doc, self.doc.SketchManager
+        sm.Insert3DSketch(True)
+        check(create_entity(sm, 'CreatePoint', *point), 'sketch point creation failed')
+        sm.Insert3DSketch(True)
+        sketch = check(newest_feature(doc), 'the 3D sketch of the start point was not created')
+        before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        doc.Extension.SelectByID2('Point1@' + sketch.Name, 'EXTSKETCHPOINT', float(point[0]), float(point[1]), float(point[2]), True, 1, None, 0)
+        if doc.SelectionManager.GetSelectedObjectCount2(-1) != before + 1:
+            raise RuntimeError('the 3D sketch point of %s could not be selected' % sketch.Name + selection_summary(doc))
+        return 'start point selected as EXTSKETCHPOINT on the 3D sketch ' + sketch.Name
+
+    def verify_profile_plane(self):
+        """The sketch plane must contain the helix start and be perpendicular to the helix there (1e-6 m, 1e-4 rad), by the sketch's
+        own ModelToSketchTransform: the sketch z of the start is 0 and the sketch normal (column 3 of the rotation) is the tangent."""
+        if self.helix_start is None:
+            return
+        matrix = tuple(float(v) for v in self.doc.SketchManager.ActiveSketch.ModelToSketchTransform.ArrayData)
+        if not matrix_usable(matrix):
+            raise RuntimeError('the profile plane transform is unusable, so the plane could not be checked against the helix start')
+        local = matrix_point(matrix, self.helix_start)
+        normal = (matrix[2], matrix[5], matrix[8])
+        angle = math.acos(min(1.0, abs(sum(a*b for a, b in zip(normal, self.helix_tangent)))))
+        self.log('profile plane', 'helix start in the sketch (m) = %.9g, %.9g, %.9g; the plane normal is %.3g rad off the helix tangent' % (local + (angle,)))
+        if abs(local[2]) > 1e-6:
+            raise RuntimeError('the profile plane does not contain the helix start: its sketch z is %.9g m at the helix start' % local[2])
+        if angle > 1e-4:
+            raise RuntimeError('the profile plane is not perpendicular to the helix: its normal is %.3g rad off the helix tangent at the start' % angle)
 
     def profile_centre(self, c):
         """The circle centre in the tilted profile plane: it must lie in that plane (sketch z = 0); log where it is."""
@@ -1853,8 +1998,10 @@ class Builder:
                     if self.width_dimension is None:
                         self.width_dimension = width
             elif kind == 'circle':
-                c = self.point(ent['c']); r = ent['r']*MM
+                on_plane = bool(op.get('on_plane')) and self.helix_start is not None
+                c = self.point([v/MM for v in self.helix_start] if on_plane else ent['c']); r = ent['r']*MM
                 if op.get('on_plane'):
+                    self.verify_profile_plane()
                     c = self.profile_centre(c)
                 segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
                 if op.get('dims', True):
@@ -2241,12 +2388,17 @@ class Builder:
         settings = flange_settings(p, self.sheet)
         axis_index, sign = signed_axis(p.get('direction', '+Z'))
         angle, height = math.radians(p['angle']), p['height']*MM
+        profile_height, offset_height = height, height
+        flange_reference = ''
+        if many:
+            flange_reference = probe_candidate or CORNER_CANDIDATES[0]
+            profile_height, offset_height = multi_edge_lengths(flange_reference, height, self.sheet['thickness']*MM)
         profiles, ends = [], []
         for edge in edges:
             a, b = (tuple(float(v)*1000 for v in vertex.GetPoint()[:3]) for vertex in (edge.GetStartVertex(), edge.GetEndVertex()))
             span = flange_span(p, a, b)
             ends.append(span)
-            profiles.append(self.flange_profile(p, edge, a, b, span, angle, height, axis_index, sign))
+            profiles.append(self.flange_profile(p, edge, a, b, span, angle, profile_height, axis_index, sign))
         data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
         dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
         errors = data.AddEdges(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)))
@@ -2254,7 +2406,7 @@ class Builder:
             raise RuntimeError('IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e %s' % errors)
         data.BendAngle = angle
         data.OffsetType = swFlangeOffsetBlind
-        data.OffsetDistance = height
+        data.OffsetDistance = offset_height
         data.OffsetDimType = settings['dim']
         data.PositionType = settings['position']
         data.UsePositionOffset = False
@@ -2276,8 +2428,8 @@ class Builder:
             # IEdgeFlangeFeatureData.GapDistance: the gap between adjacent flanges at their corner.
             data.GapDistance = p['corner_gap']*MM
         call_inputs = ('OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s relief=%s span=%s edges=%d%s'
-                       % (height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'],
-                          ends[0] or 'full', len(edges), (' GapDistance(m)=%g' % (p['corner_gap']*MM)) if many else ''))
+                       % (offset_height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'],
+                          ends[0] or 'full', len(edges), (' GapDistance(m)=%g profile(m)=%g flange=%s' % (p['corner_gap']*MM, profile_height, flange_reference)) if many else ''))
         feature = check(fm.CreateFeature(data), 'CreateFeature(edge flange) returned no feature: ' + call_inputs)
         if feature.GetTypeName2() != 'EdgeFlange':
             raise RuntimeError('CreateFeature(edge flange) returned a %s feature' % feature.GetTypeName2())
@@ -2337,35 +2489,22 @@ class Builder:
         found = tuple(corners.value or ())
         if not found:
             raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: ' + call_inputs)
+        member = CORNER_SIZE_MEMBER.get(relief_type)
         for corner in found:
-            if relief_type != swCornerTearRelief:
+            if member:
                 corner.RatioToThickness = False
-                corner.SlotLength = size
-                corner.SlotWidth = size
-        # Round 9 probe candidates for the read-back (field, 34.4.0: GetCornerAtIndex with a Variant holder died with Err 13, type mismatch):
-        # the holder as an Object, the size read from the corner objects CollectAllCorners returned, or no read-back at all.
-        candidate = probe_candidate or CORNER_CANDIDATES[0]
-        call_inputs += ' readback=' + candidate
-        readers = []
-        if candidate == 'getcorner-as-object':
-            for index in range(len(found)):
-                holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
-                error = data.GetCornerAtIndex(index, holder)
-                if error != 0:
-                    raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
-                readers.append(holder.value)
-        elif candidate == 'collected-corners-readback':
-            readers = list(found)
-        for index, corner in enumerate(readers):
-            if relief_type != swCornerTearRelief and (abs(float(corner.SlotLength) - size) > 1e-9 or abs(float(corner.SlotWidth) - size) > 1e-9):
-                raise RuntimeError('corner %d kept SlotLength=%g SlotWidth=%g, not the requested %g m: %s'
-                                   % (index, float(corner.SlotLength), float(corner.SlotWidth), size, call_inputs))
+                setattr(corner, member, size)
+        # Round 10: the read-back is the size on the collected corner objects, and only the dimension the relief type keeps
+        # (field, 34.4.0: round SlotLength=0 SlotWidth=size, square SlotLength=size SlotWidth=0, tear no size).
+        for index, corner in enumerate(found):
+            if member and abs(float(getattr(corner, member)) - size) > 1e-9:
+                raise RuntimeError('corner %d kept %s=%g, not the requested %g m: %s' % (index, member, float(getattr(corner, member)), size, call_inputs))
         feature = check(fm.CreateFeature(data), 'CreateFeature(corner relief) returned no feature: ' + call_inputs)
         if self.folder is not None:
             log_line(self.folder, 'option', 'corner relief %s: type mapped to swCornerReliefType_e %d; corner_relief_size %g mm set as '
-                     'SlotLength and SlotWidth of each corner (%s); corner_gap %g mm set as IEdgeFlangeFeatureData.GapDistance'
-                     % (p['corner_relief'], relief_type, p['corner_relief_size'],
-                        'tear relief has no size' if relief_type == swCornerTearRelief else 'unverified meaning per relief type',
+                     '%s of each corner (%s); corner_gap %g mm set as IEdgeFlangeFeatureData.GapDistance'
+                     % (p['corner_relief'], relief_type, p['corner_relief_size'], member or 'nothing',
+                        'tear relief has no size' if relief_type == swCornerTearRelief else 'the one slot dimension this relief type keeps',
                         p['corner_gap']))
         return feature
 
@@ -2386,6 +2525,7 @@ class Builder:
                 point[axis_index] = top
         hem_axis, hem_sign = signed_axis(p['direction'])
         before = measured_extreme(doc, hem_axis, 1)
+        volume_before, com_before = measured_volume(doc), measured_center(doc)
         hem_type = swHemTypeOpen if p['gap'] > 0 else swHemTypeClosed
         # Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the edge at the other face of the
         # flange top (one sheet thickness away along the hem axis). The first approach is also the one used outside probe mode.
@@ -2405,16 +2545,17 @@ class Builder:
         check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
         if feature.GetTypeName2() != 'Hem':
             raise RuntimeError('InsertSheetMetalHem2 returned a %s feature' % feature.GetTypeName2())
-        # The side of the hem is information, not a verdict: a hem rolls over the edge, so the hem-axis + extreme rises by thickness
-        # plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse values), and that cannot tell the two folds apart.
-        # The one thing it does prove: a hem requested toward +axis that left that extreme alone did not fold toward it.
+        # Round 10 (field, SolidWorks 2026, S04a/S04f): the hem-axis + extreme rose by thickness plus gap for every candidate, and S04a
+        # (-Y) and S04f (+Y) saved the same bbox, volume and centre of mass, so that extreme cannot tell the sides apart and is only
+        # information. The verdict is the added material's centroid against the flange mid-plane (hem_side_verdict).
         after = measured_extreme(doc, hem_axis, 1)
-        grew = after > before + 1e-3
-        note = '%s+ extreme %.4f -> %.4f mm, recipe direction %s' % ('XYZ'[hem_axis], before, after, p['direction'])
+        volume_after, com_after = measured_volume(doc), measured_center(doc)
+        ok, detail = hem_side_verdict(hem_axis, hem_sign, before, float(self.sheet['thickness']), volume_before, volume_after, com_before, com_after)
+        note = '%s+ extreme %.4f -> %.4f mm, recipe direction %s; %s' % ('XYZ'[hem_axis], before, after, p['direction'], detail)
         if self.folder is not None:
-            log_line(self.folder, 'option', 'hem side (information): ' + note + '; ' + call_inputs)
-        if hem_sign > 0 and not grew:
-            raise RuntimeError('hem requested toward %s did not raise the %s+ extreme (%s): %s' % (p['direction'], 'XYZ'[hem_axis], note, call_inputs))
+            log_line(self.folder, 'option', 'hem side: ' + note + '; ' + call_inputs)
+        if not ok:
+            raise RuntimeError('hem folded to the wrong side of the flange (%s): %s' % (note, call_inputs))
         self.probe_note = note
         return feature
 
@@ -3559,6 +3700,10 @@ Private dimensionValue As Object
 ' the results.json "probes" array and "probe_kept" value of the recipe in progress, the note a candidate left, the files and the
 ' ShowFeatureErrorDialog state of the attempt in progress.
 Private probeCandidate As String
+' Round 10 (W01): the start point and unit tangent (metres) of the helix SolidWorks built, read from the curve itself.
+Private helixStartKnown As Boolean
+Private helixStart(2) As Double
+Private helixTangent(2) As Double
 Private probesJson As String
 Private probeKept As String
 Private probeNote As String
@@ -4013,6 +4158,7 @@ Private Function TryAttempt(ByVal index As Long, ByVal folder As String, ByVal s
     ' AttemptDesign with the error trapped: "" on success, else the step, line and description of the failure.
     Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
     On Error GoTo Failed
+    helixStartKnown = False
     AttemptDesign index, folder, saveResult
     Exit Function
 Failed:
@@ -5288,6 +5434,21 @@ Private Function MeasuredVolume() As Double
     MeasuredVolume = total * 1000000000#
 End Function
 
+Private Function MeasuredCenter() As Variant
+    ' mm, Array(x, y, z). Volume-weighted centre of mass of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the centre (m), 3 the volume.
+    Dim bodies As Variant, body As Variant, properties As Variant, total As Double, weighted(2) As Double, i As Long
+    bodies = SolidBodies()
+    For Each body In bodies
+        properties = body.GetMassProperties(1#)
+        total = total + CDbl(properties(LBound(properties) + 3))
+        For i = 0 To 2
+            weighted(i) = weighted(i) + CDbl(properties(LBound(properties) + i)) * CDbl(properties(LBound(properties) + 3))
+        Next i
+    Next body
+    If total <= 0 Then Err.Raise 5, , "No volume to take a centre of mass of"
+    MeasuredCenter = Array(weighted(0) / total * 1000#, weighted(1) / total * 1000#, weighted(2) / total * 1000#)
+End Function
+
 Private Function MeasuredExtreme(ByVal axisIndex As Long, ByVal side As Long) As Double
     ' mm. Exact extreme of all solid bodies along +/- a world axis.
     Dim bodies As Variant, body As Variant, direction(2) As Double
@@ -5643,7 +5804,7 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
         End If
     End If
     If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
-    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)), "")
+    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)) & " flange=" & probeCandidate, "")
     Set feature = doc.FeatureManager.CreateFeature(flangeData)
     If feature Is Nothing Then Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & callInputs
     If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
@@ -5654,17 +5815,39 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
 End Function
 
 Private Sub CheckCornerSize(ByVal cornerItem As Object, ByVal index As Long, ByVal reliefType As Long, ByVal sizeValue As Double)
-    If reliefType = swCornerTearRelief Then Exit Sub
-    If Abs(cornerItem.SlotLength - sizeValue) > 0.000000001 Or Abs(cornerItem.SlotWidth - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept SlotLength=" & NumberList(Array(cornerItem.SlotLength)) & " SlotWidth=" & NumberList(Array(cornerItem.SlotWidth)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
+    ' Round 10 (field, 34.4.0): a corner keeps only the one slot dimension its relief type uses (round SlotWidth, square SlotLength, tear none).
+    Dim kept As Double, memberName As String
+    If reliefType = swCornerCircularRelief Then
+        memberName = "SlotWidth"
+        kept = cornerItem.SlotWidth
+    ElseIf reliefType = swCornerSquareRelief Then
+        memberName = "SlotLength"
+        kept = cornerItem.SlotLength
+    Else
+        Exit Sub
+    End If
+    If Abs(kept - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept " & memberName & "=" & NumberList(Array(kept)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
 End Sub
+
+Private Function MultiEdgeLength(ByVal height As Double, ByVal thickness As Double, ByVal forOffset As Boolean) As Double
+    ' Round 10: the several-edge flange came out one thickness too tall (22 mm for 20). The probe candidates vary which of the profile sketch
+    ' height and IEdgeFlangeFeatureData.OffsetDistance is reduced by the sheet thickness.
+    Dim lengthMode As String
+    lengthMode = probeCandidate
+    If Len(lengthMode) = 0 Then lengthMode = "length-less-thickness"
+    MultiEdgeLength = height
+    If lengthMode = "length-less-thickness" Then MultiEdgeLength = height - thickness
+    If lengthMode = "profile-less-thickness" And Not forOffset Then MultiEdgeLength = height - thickness
+    If lengthMode = "offset-less-thickness" And forOffset Then MultiEdgeLength = height - thickness
+End Function
 
 Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue As Double, ByVal reliefName As String, ByVal gapValue As Double) As Object
     ' Two-bend Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) on
     ' the corners the multi-edge flange created. The type is mapped exactly; the size
     ' goes to ISMCornerReliefData.SlotLength/SlotWidth (their meaning per relief type
     ' is undocumented) and is read back so a size that did not stick fails.
-    Dim cornerData As Object, corners As Variant, holder As Object, cornerItem As Object, reliefError As Long, index As Long
-    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long, readback As String
+    Dim cornerData As Object, corners As Variant, cornerItem As Object, reliefError As Long, index As Long
+    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long
     callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
     doc.ClearSelection2 True
     Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
@@ -5699,32 +5882,19 @@ Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue A
         Set cornerItem = corners(index)
         If reliefType <> swCornerTearRelief Then
             cornerItem.RatioToThickness = False
-            cornerItem.SlotLength = sizeValue
-            cornerItem.SlotWidth = sizeValue
+            If reliefType = swCornerCircularRelief Then cornerItem.SlotWidth = sizeValue
+            If reliefType = swCornerSquareRelief Then cornerItem.SlotLength = sizeValue
         End If
     Next index
-    ' Round 9 probe candidates for the read-back (field, 34.4.0: GetCornerAtIndex with a Variant holder died with Err 13, type mismatch):
-    ' the holder declared As Object, the size read from the corner objects CollectAllCorners returned, or no read-back at all.
-    readback = probeCandidate
-    If Len(readback) = 0 Then readback = "getcorner-as-object"
-    callInputs = callInputs & " readback=" & readback
-    If readback = "getcorner-as-object" Then
-        For index = 0 To UBound(corners) - LBound(corners)
-            Set holder = Nothing
-            reliefError = cornerData.GetCornerAtIndex(index, holder)
-            If reliefError <> 0 Then Err.Raise 5, , "GetCornerAtIndex(" & CStr(index) & ") returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
-            Set cornerItem = holder
-            CheckCornerSize cornerItem, index, reliefType, sizeValue
-        Next index
-    ElseIf readback = "collected-corners-readback" Then
-        For index = LBound(corners) To UBound(corners)
-            Set cornerItem = corners(index)
-            CheckCornerSize cornerItem, index - LBound(corners), reliefType, sizeValue
-        Next index
-    End If
+    ' Round 10: the read-back is the size on the collected corner objects (GetCornerAtIndex returns swCornerReliefError_IndexNotAvailable there),
+    ' and only the one dimension the relief type keeps.
+    For index = LBound(corners) To UBound(corners)
+        Set cornerItem = corners(index)
+        CheckCornerSize cornerItem, index - LBound(corners), reliefType, sizeValue
+    Next index
     Set CornerReliefFeature = doc.FeatureManager.CreateFeature(cornerData)
     If CornerReliefFeature Is Nothing Then Err.Raise 5, , "CreateFeature(corner relief) returned no feature: " & callInputs
-    AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as SlotLength and SlotWidth of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "unverified meaning per relief type") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as " & IIf(reliefType = swCornerCircularRelief, "SlotWidth", IIf(reliefType = swCornerSquareRelief, "SlotLength", "nothing")) & " of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "the one slot dimension this relief type keeps") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
 End Function
 
 Private Function FlangeSpan(ByVal edge As Object, ByVal kind As String, ByVal corner As Variant, ByVal firstValue As Double, ByVal secondValue As Double) As Variant
@@ -5782,14 +5952,16 @@ End Function
 Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long, ByVal thickness As Double) As Object
     ' Point, lengths and thickness in metres. Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the
     ' edge at the other face of the flange top (one sheet thickness away along the hem axis). The first one is also the one used outside
-    ' probe mode. The side of the hem is information, not a verdict: a hem rolls over the edge, so the + extreme along the hem axis rises
-    ' by thickness plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse values). The one thing that does prove a wrong
-    ' fold: a hem requested toward + the axis that left that extreme alone.
+    ' probe mode. The + extreme along the hem axis rises by thickness plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse
+    ' values) and is information only. Round 10: the verdict is the added material's centroid (from the centre of mass and volume before
+    ' and after) against the flange mid-plane, which is one half sheet thickness below the + extreme.
     Dim feature As Object, reverseSide As Boolean, before As Double, after As Double, candidate As String, target(2) As Double, noteText As String
+    Dim comBefore As Variant, comAfter As Variant, volumeBefore As Double, volumeAfter As Double, added As Double, centroid As Double, middle As Double, delta As Double
     candidate = probeCandidate
     If Len(candidate) = 0 Then candidate = "reverse-false"
     reverseSide = (Right$(candidate, 12) = "reverse-true")
     before = MeasuredExtreme(hemAxis, 1)
+    volumeBefore = MeasuredVolume(): comBefore = MeasuredCenter()
     target(0) = x: target(1) = y: target(2) = z
     If Left$(candidate, 15) = "edge-other-face" Then
         If Abs(target(hemAxis) - before / 1000#) < 0.000000001 Then target(hemAxis) = target(hemAxis) - thickness Else target(hemAxis) = target(hemAxis) + thickness
@@ -5801,9 +5973,19 @@ Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Dou
     If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
     If feature.GetTypeName2() <> "Hem" Then Err.Raise 5, , "InsertSheetMetalHem2 returned a " & feature.GetTypeName2() & " feature"
     after = MeasuredExtreme(hemAxis, 1)
-    noteText = Mid$("XYZ", hemAxis + 1, 1) & "+ extreme " & Replace(Format$(before, "0.0000"), ",", ".") & " -> " & Replace(Format$(after, "0.0000"), ",", ".") & " mm, recipe side " & IIf(hemSide > 0, "+", "-")
-    AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side (information): " & noteText & "; " & callInputs
-    If hemSide > 0 And Not (after > before + 0.001) Then Err.Raise 5, , "Hem requested toward + the axis did not raise the " & Mid$("XYZ", hemAxis + 1, 1) & "+ extreme (" & noteText & "): " & callInputs
+    volumeAfter = MeasuredVolume(): comAfter = MeasuredCenter()
+    added = volumeAfter - volumeBefore
+    noteText = Mid$("XYZ", hemAxis + 1, 1) & "+ extreme " & Replace(Format$(before, "0.0000"), ",", ".") & " -> " & Replace(Format$(after, "0.0000"), ",", ".") & " mm, recipe side " & IIf(hemSide > 0, "+", "-") & "; COM " & NumberList(Array(comBefore(0), comBefore(1), comBefore(2))) & " -> " & NumberList(Array(comAfter(0), comAfter(1), comAfter(2))) & " mm, added volume " & NumberList(Array(added)) & " mm3"
+    If added < 0.001 Then
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side: " & noteText & "; " & callInputs
+        Err.Raise 5, , "The hem added no material (" & noteText & "): " & callInputs
+    End If
+    centroid = (volumeAfter * comAfter(hemAxis) - volumeBefore * comBefore(hemAxis)) / added
+    middle = before - thickness * 1000# / 2#
+    delta = centroid - middle
+    noteText = noteText & "; added material centroid " & Mid$("XYZ", hemAxis + 1, 1) & "=" & Replace(Format$(centroid, "0.0000"), ",", ".") & " vs flange mid-plane " & Replace(Format$(middle, "0.0000"), ",", ".")
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side: " & noteText & "; " & callInputs
+    If delta * hemSide <= 0.001 Then Err.Raise 5, , "Hem folded to the wrong side of the flange (" & noteText & "): " & callInputs
     probeNote = noteText
     Set HemFeature = feature
 End Function
@@ -6375,7 +6557,7 @@ Private Sub SelectFeature(ByVal target As Object, ByVal append As Boolean, ByVal
     Err.Raise 5, , label & " selection failed" & SelectionSummary()
 End Sub
 
-Private Sub SelectStartPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double)
+Private Function SelectStartPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double) As String
     ' The helix start as the second selection: SelectByID2 at its coordinates, by the first point type that selects.
     Dim kinds As Variant, i As Long, before As Long, grew As Long, returned As Boolean, tried As String
     kinds = Array("VERTEX", "POINT", "EXTSKETCHPOINT")
@@ -6389,11 +6571,12 @@ Private Sub SelectStartPoint(ByVal x As Double, ByVal y As Double, ByVal z As Do
                 RecordMitigation "start-point-select-type", True, True
                 fallbackSuccesses("start-point-select-type") = fallbackSuccesses("start-point-select-type") + 1
             End If
-            Exit Sub
+            SelectStartPoint = CStr(kinds(i))
+            Exit Function
         End If
     Next i
     Err.Raise 5, , "The helix start point could not be selected at (" & NumberList(Array(x * 1000#, y * 1000#, z * 1000#)) & ") mm (" & tried & ")" & SelectionSummary()
-End Sub
+End Function
 
 Private Function NewFeatureAfter(ByVal beforeName As String, ByVal apiName As String, ByVal wanted As String, ByVal candidate As Object, ByVal detail As String) As Object
     ' The feature an API call just created, or an explicit failure when it created none of the wanted kind.
@@ -6479,16 +6662,30 @@ Private Function BuildHelix(ByVal sketchFeature As Object, ByVal defined As Long
 End Function
 
 Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal startAngle As Double, ByVal regions As Variant, ByVal label As String) As Object
-    ' regions = Array(revolutions, pitch, diameter, ...) per region, metres. Defined by pitch and revolution; every later
-    ' region's Height argument carries its cumulative revolutions.
-    Dim beforeName As String, candidate As Object, made As Object, i As Long
+    ' regions = Array(revolutions, pitch, diameter, ...) per region, metres. Round 10 candidates: HeightAndPitch with each region's
+    ' cumulative height (the mean pitch of a region times its revolutions), or PitchAndRevolution with its revolutions; the sketch
+    ' selected by Select2 or by name.
+    Dim beforeName As String, candidate As Object, made As Object, i As Long, chosen As String, defined As Long, byHeight As Boolean
+    Dim total As Double, argument As Double
+    chosen = probeCandidate
+    If Not IsVariableCandidate(chosen) Then chosen = "height-pitch-cumulative-height"
+    byHeight = (Left$(chosen, 12) = "height-pitch")
+    If byHeight Then defined = swHelixDefinedBy_HeightAndPitch Else defined = swHelixDefinedBy_PitchAndRevolution
     doc.ClearSelection2 True
-    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+    If Right$(chosen, 14) = "sketch-by-name" Then
+        doc.Extension.SelectByID2 sketchFeature.Name, "SKETCH", 0#, 0#, 0#, False, 0, Nothing, 0
+        If doc.SelectionManager.GetSelectedObjectCount2(-1) <> 1 Then Err.Raise 5, , "The helix sketch " & sketchFeature.Name & " could not be selected by name" & SelectionSummary()
+    Else
+        SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+    End If
     beforeName = NewestName()
-    NoteFalseCall "InsertVariablePitchHelix", doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, swHelixDefinedBy_PitchAndRevolution, startAngle)
+    If IsVariableCandidate(probeCandidate) Then probeNote = chosen & ": Helixdef " & CStr(defined) & ", region argument " & IIf(byHeight, "cumulative height", "revolutions")
+    NoteFalseCall "InsertVariablePitchHelix", doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, defined, startAngle)
     NoteFalseCall "AddVariablePitchHelixFirstPitchAndDiameter", doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(regions(1), regions(2))
     For i = 1 To (UBound(regions) + 1) \ 3 - 1
-        NoteFalseCall "AddVariablePitchHelixSegment", doc.FeatureManager.AddVariablePitchHelixSegment(regions(3 * i), regions(3 * i + 2), regions(3 * i + 1))
+        total = total + (regions(3 * (i - 1) + 1) + regions(3 * i + 1)) / 2# * (regions(3 * i) - regions(3 * (i - 1)))
+        If byHeight Then argument = total Else argument = regions(3 * i)
+        NoteFalseCall "AddVariablePitchHelixSegment", doc.FeatureManager.AddVariablePitchHelixSegment(argument, regions(3 * i + 2), regions(3 * i + 1))
     Next i
     Set candidate = doc.FeatureManager.EndVariablePitchHelix()
     Set made = NewFeatureAfter(beforeName, "EndVariablePitchHelix", "helix|spiral", candidate, "")
@@ -6496,18 +6693,121 @@ Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse
     Set BuildVariableHelix = made
 End Function
 
+Private Function IsVariableCandidate(ByVal name As String) As Boolean
+    ' The probe candidates of the variable-pitch helix (the plane candidates share a recipe with it, W01h).
+    IsVariableCandidate = (name = "height-pitch-cumulative-height" Or name = "revolution-pitch-revolutions" Or name = "height-pitch-sketch-by-name" Or name = "revolution-pitch-sketch-by-name")
+End Function
+
+Private Sub CurveStart(ByVal curveFeature As Object)
+    ' The start point and unit tangent (metres) of a helix or spiral, evaluated on the curve SolidWorks built: the feature's
+    ' IReferenceCurve, its first edge's ICurve at the start parameter (ICurve.GetEndParams, ICurve.Evaluate2 with one derivative).
+    Dim reference As Object, firstEdge As Object, curveObject As Object, startParameter As Double, endParameter As Double
+    Dim closedFlag As Boolean, periodicFlag As Boolean, values As Variant, length As Double, i As Long, first As Long
+    Set reference = curveFeature.GetSpecificFeature2()
+    Require reference, "The helix feature has no reference curve (GetSpecificFeature2 returned nothing)"
+    Set firstEdge = reference.GetFirstSegment()
+    Require firstEdge, "The helix has no first segment (IReferenceCurve.GetFirstSegment returned nothing)"
+    Set curveObject = firstEdge.GetCurve()
+    Require curveObject, "The helix edge has no curve (IEdge.GetCurve returned nothing)"
+    curveObject.GetEndParams startParameter, endParameter, closedFlag, periodicFlag
+    values = curveObject.Evaluate2(startParameter, 1)
+    If Not IsArray(values) Then Err.Raise 5, , "ICurve.Evaluate2 returned nothing"
+    first = LBound(values)
+    If UBound(values) - first < 5 Then Err.Raise 5, , "ICurve.Evaluate2 returned " & CStr(UBound(values) - first + 1) & " values at the start parameter, expected the point and its first derivative"
+    For i = 0 To 2
+        helixStart(i) = CDbl(values(first + i))
+        helixTangent(i) = CDbl(values(first + 3 + i))
+    Next i
+    length = Sqr(helixTangent(0) ^ 2 + helixTangent(1) ^ 2 + helixTangent(2) ^ 2)
+    If length < 0.000000000001 Then Err.Raise 5, , "The helix has no tangent at its start parameter"
+    For i = 0 To 2
+        helixTangent(i) = helixTangent(i) / length
+    Next i
+    helixStartKnown = True
+End Sub
+
+Private Function SelectSketchPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double) As String
+    ' A 3D sketch point at the helix start, selected as the plane's second reference.
+    Dim sketchFeature As Object, before As Long, madePoint As Object
+    doc.SketchManager.Insert3DSketch True
+    callInputs = "coordinates(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z)
+    BeginEntity
+    Set madePoint = doc.SketchManager.CreatePoint(x, y, z)
+    EndEntity
+    Require madePoint, "Sketch point creation failed"
+    doc.SketchManager.Insert3DSketch True
+    Set sketchFeature = NewestFeature()
+    Require sketchFeature, "The 3D sketch of the start point was not created"
+    before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    doc.Extension.SelectByID2 "Point1@" & sketchFeature.Name, "EXTSKETCHPOINT", x, y, z, True, 1, Nothing, 0
+    If doc.SelectionManager.GetSelectedObjectCount2(-1) <> before + 1 Then Err.Raise 5, , "The 3D sketch point of " & sketchFeature.Name & " could not be selected" & SelectionSummary()
+    SelectSketchPoint = "start point selected as EXTSKETCHPOINT on the 3D sketch " & sketchFeature.Name
+End Function
+
 Private Function PlaneNormalToCurve(ByVal curveFeature As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Object
-    ' A reference plane perpendicular to the curve (mark 0) and coincident with its start point (mark 1).
-    Dim beforeName As String, made As Object, summary As String
+    ' A reference plane perpendicular to the curve at its START, read from the curve (the recipe's point is only the expectation: when
+    ' SolidWorks starts the helix elsewhere, the plane and the profile circle follow SolidWorks). Round 10 candidates: the start point
+    ' selected at the curve's evaluated start, the helix alone with OriginOnCurve, a 3D sketch point at the start.
+    Dim beforeName As String, made As Object, summary As String, chosen As String, first As Long, second As Long, how As String, note As String
+    CurveStart curveFeature
+    note = ""
+    If Sqr((helixStart(0) - x) ^ 2 + (helixStart(1) - y) ^ 2 + (helixStart(2) - z) ^ 2) > 0.000001 Then note = "; SolidWorks starts the curve elsewhere, the plane and the profile circle use its start"
+    AppendLog currentFolder, currentIdentity, "helix start", 0, 0, "curve start (mm) = " & NumberList(Array(helixStart(0) * 1000#, helixStart(1) * 1000#, helixStart(2) * 1000#)) & _
+        "; tangent = " & NumberList(Array(helixTangent(0), helixTangent(1), helixTangent(2))) & "; the recipe expected " & NumberList(Array(x * 1000#, y * 1000#, z * 1000#)) & note
+    chosen = probeCandidate
+    If chosen <> "origin-on-curve" And chosen <> "3d-sketch-point" Then chosen = "curve-start-vertex"
     doc.ClearSelection2 True
     SelectFeature curveFeature, False, 0, "Helix (curve for the plane)", "REFERENCECURVES"
-    SelectStartPoint x, y, z
+    first = swRefPlaneReferenceConstraint_Perpendicular
+    second = swRefPlaneReferenceConstraint_Coincident
+    If chosen = "origin-on-curve" Then
+        first = swRefPlaneReferenceConstraint_Perpendicular Or swRefPlaneReferenceConstraint_OptionOriginOnCurve
+        second = 0
+        how = "the helix only, constraint " & CStr(first)
+    ElseIf chosen = "3d-sketch-point" Then
+        how = SelectSketchPoint(helixStart(0), helixStart(1), helixStart(2))
+    Else
+        how = "start point selected as " & SelectStartPoint(helixStart(0), helixStart(1), helixStart(2))
+    End If
+    AppendLog currentFolder, currentIdentity, "plane", 0, 0, chosen & ": " & how
+    If chosen = probeCandidate Then probeNote = chosen & ": " & how
     summary = SelectionSummary()
     beforeName = NewestName()
-    Set made = doc.FeatureManager.InsertRefPlane(swRefPlaneReferenceConstraint_Perpendicular, 0#, swRefPlaneReferenceConstraint_Coincident, 0#, 0, 0#)
+    Set made = doc.FeatureManager.InsertRefPlane(first, 0#, second, 0#, 0, 0#)
     Set made = NewFeatureAfter(beforeName, "InsertRefPlane", "RefPlane", Nothing, " (perpendicular to the helix, coincident with its start; before the call)" & summary)
     Set PlaneNormalToCurve = made
 End Function
+
+Private Function ProfileStartLocal(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
+    ' The circle centre of a profile on the plane normal to a helix: the helix start SolidWorks built, not the recipe's expected point.
+    If helixStartKnown Then
+        ProfileStartLocal = LocalPoint(helixStart(0), helixStart(1), helixStart(2))
+    Else
+        ProfileStartLocal = LocalPoint(x, y, z)
+    End If
+End Function
+
+Private Sub VerifyProfilePlane()
+    ' The sketch plane must contain the helix start and be perpendicular to the helix there (1e-6 m, 1e-4 rad), by the sketch's own
+    ' ModelToSketchTransform: the sketch z of the start is 0 and the sketch normal (column 3 of the rotation) is the helix tangent.
+    Dim matrix As Variant, localValues As Variant, first As Long, dotValue As Double, angle As Double
+    If Not helixStartKnown Then Exit Sub
+    matrix = TransformValues(doc.SketchManager.ActiveSketch.ModelToSketchTransform)
+    If Not MatrixUsable(matrix) Then Err.Raise 5, , "The profile plane transform is unusable, so the plane could not be checked against the helix start"
+    localValues = MatrixPoint(matrix, helixStart(0), helixStart(1), helixStart(2))
+    first = LBound(matrix)
+    dotValue = Abs(CDbl(matrix(first + 2)) * helixTangent(0) + CDbl(matrix(first + 5)) * helixTangent(1) + CDbl(matrix(first + 8)) * helixTangent(2))
+    If dotValue > 1# Then dotValue = 1#
+    If dotValue < 0.000000000001 Then
+        angle = 1.5707963267949
+    Else
+        angle = Atn(Sqr(1# - dotValue * dotValue) / dotValue)
+    End If
+    AppendLog currentFolder, currentIdentity, "profile plane", 0, 0, "helix start in the sketch (m) = " & NumberList(Array(CDbl(localValues(0)), CDbl(localValues(1)), CDbl(localValues(2)))) & _
+        "; the plane normal is " & NumberList(Array(angle)) & " rad off the helix tangent"
+    If Abs(CDbl(localValues(2))) > 0.000001 Then Err.Raise 5, , "The profile plane does not contain the helix start: its sketch z is " & NumberList(Array(CDbl(localValues(2)))) & " m at the helix start"
+    If angle > 0.0001 Then Err.Raise 5, , "The profile plane is not perpendicular to the helix: its normal is " & NumberList(Array(angle)) & " rad off the helix tangent at the start"
+End Sub
 
 Private Sub StartSketchOnFeature(ByVal planeFeature As Object)
     ' A sketch on a plane that is not a principal plane (the plane normal to a helix).
@@ -6603,11 +6903,12 @@ def _vb_sheetmetal(op, previous, helpers):
             for i, edge in enumerate(p['edges']):
                 lines += ['    Set segment = ' + _vb_geom(edge),
                           '    Set flangeEdges(%d) = segment' % i,
-                          '    Set flangeSketches(%d) = FlangeProfile(segment, %s, %s, %d, %d, Empty, Empty)'
-                          % (i, _vb(math.radians(p['angle'])), _vb(p['height']*mm), axis_index, sign)]
-            args = [len(p['edges']), math.radians(p['angle']), p['height']*mm, settings['dim'], settings['position'],
-                    settings['radius']*mm, mode, relief_type, width*mm, depth*mm, p['corner_gap']*mm]
-            lines.append('    Set feature = FlangeFeature(' + ', '.join(map(_vb, args)) + ')')
+                          '    Set flangeSketches(%d) = FlangeProfile(segment, %s, MultiEdgeLength(%s, %s, False), %d, %d, Empty, Empty)'
+                          % (i, _vb(math.radians(p['angle'])), _vb(p['height']*mm), _vb(thickness*mm), axis_index, sign)]
+            args = [len(p['edges']), math.radians(p['angle'])]
+            rest = [settings['dim'], settings['position'], settings['radius']*mm, mode, relief_type, width*mm, depth*mm, p['corner_gap']*mm]
+            lines.append('    Set feature = FlangeFeature(' + ', '.join(map(_vb, args)) + ', MultiEdgeLength(' + _vb(p['height']*mm) + ', '
+                         + _vb(thickness*mm) + ', True), ' + ', '.join(map(_vb, rest)) + ')')
             lines.append('    Set feature = CornerReliefFeature(%d, %s, %s, %s)' % (
                 helpers['CORNER_RELIEF'][p['corner_relief']], _vb(p['corner_relief_size']*mm), _vb(p['corner_relief']), _vb(p['corner_gap']*mm)))
             return lines
@@ -6696,7 +6997,8 @@ def _vb_ops(ops, helpers):
                 elif typ == 'circle':
                     local('c', 'p')
                     if op.get('on_plane'):
-                        lines.append('    ProfileCentre p')
+                        lines[-1] = lines[-1].replace('= LocalPoint(', '= ProfileStartLocal(')
+                        lines += ['    VerifyProfilePlane', '    ProfileCentre p']
                     lines.append('    Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), ' + _vb(ent['r']*.001) + ')')
                     if op.get('dims', True):
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.002) + ', p(0) + 0.01, p(1) + 0.01, p(2)')

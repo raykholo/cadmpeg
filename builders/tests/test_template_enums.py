@@ -86,7 +86,9 @@ class TemplateTests(unittest.TestCase):
                   'swHelixDefinedBy_HeightAndPitch': ('swHelixDefinedBy_e', 'swHelixDefinedBy_HeightAndPitch'),
                   'swHelixDefinedBy_Spiral': ('swHelixDefinedBy_e', 'swHelixDefinedBy_Spiral'),
                   'swRefPlaneReferenceConstraint_Perpendicular': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_Perpendicular'),
-                  'swRefPlaneReferenceConstraint_Coincident': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_Coincident')}
+                  'swRefPlaneReferenceConstraint_Coincident': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_Coincident'),
+                  # Round 10
+                  'swRefPlaneReferenceConstraint_OptionOriginOnCurve': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_OptionOriginOnCurve')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)
@@ -161,7 +163,7 @@ class TemplateTests(unittest.TestCase):
         message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
         self.assertTrue(row['error'].endswith(message), row['error'])
         self.assertTrue(row['error'].startswith('T: '))
-        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.22.7' / 'results.json').read_text())
+        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.22.8' / 'results.json').read_text())
         self.assertEqual(saved, rows)
         self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
 

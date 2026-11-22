@@ -39,6 +39,9 @@ class Round4Base(unittest.TestCase):
     def build(self, ids, revision='26.5.0', geometry=None, setup=None, **flags):
         self.scope['DESIGNS'] = [d for d in self.designs if d['id'] in ids]
         app = sw.Application(revision)
+        # Round 10: the mock builds a several-edge flange one thickness too tall (the 34.4.0 field result) unless told otherwise;
+        # the older tests are about the framework and the calls, so they run with the exact flange. test_solidworks_round10_corner.py does not.
+        flags.setdefault('multi_edge_flange_exact', True)
         for name, value in flags.items():
             setattr(app, name, value)
         sw.prepare_topology(self.scope, app)
@@ -190,7 +193,7 @@ class SheetMetalScriptedTests(Round4Base):
         self.assertEqual(self.calls(app, 'DeleteSelection2'), [])
         for design_id in ('S04a', 'S04f'):
             self.assertNotIn('hem-reverse-retry', rows[design_id]['mitigations'])
-        self.assertEqual(rows['S04f']['probe_kept'], 'reverse-true')
+        self.assertEqual(rows['S04f']['probe_kept'], 'reverse-false')  # Round 10: the +Y side is Reverse False on the recipe edge (field)
 
     def test_hem_uses_the_measured_flange_top(self):
         def add_top_edge(app):
