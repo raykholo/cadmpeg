@@ -633,9 +633,18 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/builders/{app}/{file}", get(builder_file))
         .route("/builders/{app}/{file}/", get(builder_subfolder_guide))
         .route("/builders/{app}/{file}/{leaf}", get(builder_subfolder_file))
-        .route("/favicon.ico", get(|| async { icon("image/x-icon", FAVICON_ICO) }))
-        .route("/favicon.svg", get(|| async { icon("image/svg+xml", FAVICON_SVG) }))
-        .route("/favicon-32.png", get(|| async { icon("image/png", FAVICON_32) }))
+        .route(
+            "/favicon.ico",
+            get(|| async { icon("image/x-icon", FAVICON_ICO) }),
+        )
+        .route(
+            "/favicon.svg",
+            get(|| async { icon("image/svg+xml", FAVICON_SVG) }),
+        )
+        .route(
+            "/favicon-32.png",
+            get(|| async { icon("image/png", FAVICON_32) }),
+        )
         .route(
             "/apple-touch-icon.png",
             get(|| async { icon("image/png", APPLE_TOUCH_ICON) }),
@@ -20366,7 +20375,9 @@ esac
             let r = owner_call(&st, path, None).await;
             assert_eq!(r.status(), StatusCode::OK, "{path}");
             assert_eq!(r.headers()[header::CONTENT_TYPE], kind, "{path}");
-            let body = axum::body::to_bytes(r.into_body(), 2_000_000).await.unwrap();
+            let body = axum::body::to_bytes(r.into_body(), 2_000_000)
+                .await
+                .unwrap();
             assert!(body.len() > 100, "{path}");
             if path == "/favicon.ico" {
                 assert_eq!(&body[..4], &[0, 0, 1, 0]);
