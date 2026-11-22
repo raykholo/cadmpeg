@@ -53,7 +53,7 @@ def booklet_rows(app):
     parser = Booklet()
     parser.feed((ROOT/'recipes.html').read_text())
     for section, rid, rev, text, twins in parser.rows:
-        include = section == app
+        include = section == app or (section == 'cam' and app == 'fusion')
         if app in ('solidworks', 'solidedge', 'onshape') and section == 'inventor':
             include = rid[0] in 'PSA' and 'Inventor only' not in text
         if section == 'drawings':
