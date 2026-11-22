@@ -1,0 +1,734 @@
+{
+ "A01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01e": {
+  "scripted": false,
+  "why_not": "FreeCAD assemblies cannot suppress a component"
+ },
+ "A02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A08a": {
+  "scripted": false,
+  "why_not": "FreeCAD assemblies have no model states"
+ },
+ "A08b": {
+  "scripted": false,
+  "why_not": "FreeCAD assemblies have no model states"
+ },
+ "A09a": {
+  "scripted": false,
+  "why_not": "FreeCAD assemblies have no view representations"
+ },
+ "A09b": {
+  "scripted": false,
+  "why_not": "FreeCAD assemblies have no view representations"
+ },
+ "A10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01a": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D01b": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D01c": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D01d": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D01e": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D01f": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D01g": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D01h": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D02a": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D03a": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D03b": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D03c": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D05a": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D07a": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D08a": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D08b": {
+  "scripted": false,
+  "why_not": "drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless"
+ },
+ "D09a": {
+  "scripted": false,
+  "why_not": "app specific operation external_design is not in the capability table"
+ },
+ "D09b": {
+  "scripted": false,
+  "why_not": "app specific operation external_design is not in the capability table"
+ },
+ "E01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03a": {
+  "scripted": false,
+  "why_not": "PartDesign has no Split Solid feature (no body split by a plane that keeps both bodies)"
+ },
+ "E03b": {
+  "scripted": false,
+  "why_not": "PartDesign has no Split Solid feature (no body split by a plane that keeps both bodies)"
+ },
+ "E03c": {
+  "scripted": false,
+  "why_not": "PartDesign has no Split Solid feature (no body split by a plane that keeps both bodies)"
+ },
+ "E03d": {
+  "scripted": false,
+  "why_not": "PartDesign has no Split Solid feature (no body split by a plane that keeps both bodies)"
+ },
+ "E03e": {
+  "scripted": false,
+  "why_not": "surface bodies are not made by PartDesign Pad"
+ },
+ "P01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P09b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P15b": {
+  "scripted": false,
+  "why_not": "appearance target {'face': {'contains': [0, 0, 10], 'normal': '+Z'}}"
+ },
+ "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S01a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S01b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S02a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S02b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S02c": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S02d": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S02e": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S02f": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S02g": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S02h": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S02i": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S03a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S03b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S03c": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S03d": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S03e": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S03f": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S04a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S04b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S04c": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S04d": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S04e": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S04f": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S04g": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S05a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S06a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S06b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S06c": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S06d": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S07a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S07b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S07c": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S08a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S08b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S09a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S09b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S10a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S11a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S11b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S12a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S13a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S13b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S13c": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S13d": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S14a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S15a": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "S15b": {
+  "scripted": false,
+  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+ },
+ "X01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X15b": {
+  "scripted": true,
+  "why_not": ""
+ }
+}
