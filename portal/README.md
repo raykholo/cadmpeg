@@ -408,6 +408,22 @@ fixture-portal refile-as-fixtures 334-348 --flow solidworks-2026 --builder 2026.
 Each pair named by a built recipe is recorded the same way (keeping its own consent) and marked
 `refiled`, so it no longer counts as a submission: not in the owner queue, the checkers, the
 leaderboard, or progress. Pairs not named by a built recipe stay as they are; it's logged.
+A `.zip` that holds several CAD designs (any route: Discord, web, bulk) is split on arrival into one
+pair per design: same owner, consent, note and source, the STEP of the same name attached, each
+naming the zip's pair in `parent_pair_id`. The zip's own pair keeps the original, ends as `unknown`
+with the reason, and leaves every list and count (`expanded`). Every design counts against the daily
+cap and the 5 GB limit. A zip with one design stays one pair; one with no design, or one that cannot be
+opened, ends as `unknown` with a plain reason. The checker list also marks any `new` pair it would
+leave out (a note nobody attached within a week, a zip nobody split after an hour, a drawing without
+its reason), so none waits unseen. A zip pair stored before this (or one that failed) is split with
+
+```sh
+fixture-portal expand-zip-pair 316 [317 | 316-320] [--dry-run]
+```
+
+`--dry-run` says what it would do and changes nothing; a pair already split is refused. Run it once
+per zip pair, with the portal's data directory (the same environment as the other admin commands).
+
 `previews` makes previews for stored pairs that have none, from the thumbnail their file carries (run once after deploying previews; new pairs get theirs automatically). `mark-test-pair ID` marks one of our own test pairs (status fail, reason and note "Internal test upload, not a submission."), so its Discord card is refreshed as not a submission. `delete-upload ID` removes one upload and its file (the upload number is in the admin page's file
 link).
 

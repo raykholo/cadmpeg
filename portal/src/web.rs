@@ -17528,6 +17528,354 @@ esac
         assert_eq!(super::builder::base_name("run/.hidden"), None);
     }
 
+    async fn zip_upload(st: &Arc<AppState>, zip: Vec<u8>, fields: &[(&str, &str)]) -> Response {
+        let mut body = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"designs.zip\"\r\n\r\n".to_vec();
+        body.extend(zip);
+        body.extend(b"\r\n");
+        for (name, content) in fields {
+            body.extend(format!("--pairs-boundary\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{content}\r\n").into_bytes());
+        }
+        body.extend(b"--pairs-boundary--\r\n");
+        pair_call(
+            st,
+            "POST",
+            "/api/bot/pairs",
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            axum::body::Body::from(body),
+        )
+        .await
+    }
+    fn f3d(n: &str) -> Vec<u8> {
+        format!(r#"{{"format":"f3d","version":"2026","n":"{n}"}}"#).into_bytes()
+    }
+    fn step_of(n: &str) -> Vec<u8> {
+        format!(r#"{{"format":"step","n":"{n}"}}"#).into_bytes()
+    }
+    fn pair_cell<T: rusqlite::types::FromSql>(st: &AppState, sql: &str, id: i64) -> T {
+        st.conn()
+            .unwrap()
+            .query_row(sql, [id], |r| r.get(0))
+            .unwrap()
+    }
+    fn listed(body: &serde_json::Value) -> Vec<i64> {
+        let mut ids: Vec<i64> = body["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["id"].as_i64().unwrap())
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+    const DISCORD: [(&str, &str); 3] = [
+        ("discord_user_id", "423456789012345678"),
+        ("consent", "cc0"),
+        ("note", "a folder of my designs"),
+    ];
+
+    #[tokio::test]
+    async fn zip_of_several_designs_becomes_one_pair_per_design() {
+        let st = pair_state();
+        let (a, b, c) = (f3d("a"), f3d("b"), f3d("c"));
+        let step = step_of("a");
+        let zip = bundle_zip(&[
+            ("mine/a.f3d", &a),
+            ("mine/a.step", &step),
+            ("mine/b.f3d", &b),
+            ("other/c.f3d", &c),
+            ("mine/notes.txt", b"hello"),
+        ]);
+        let r = zip_upload(&st, zip, &DISCORD).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let reply = pair_json(r).await;
+        let parent = reply["id"].as_i64().unwrap();
+        let kids: Vec<i64> = reply["split_into"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap())
+            .collect();
+        assert_eq!(kids.len(), 3);
+        // The zip's own pair is finished, linked to, and out of every list and count.
+        assert_eq!(reply["status"], "unknown");
+        assert_eq!(
+            pair_cell::<i64>(&st, "SELECT expanded FROM pairs WHERE id=?1", parent),
+            3
+        );
+        assert!(
+            pair_cell::<String>(&st, "SELECT reason FROM pairs WHERE id=?1", parent)
+                .contains("split into 3 design pairs")
+        );
+        let mut steps = 0;
+        for kid in &kids {
+            assert_eq!(
+                pair_cell::<i64>(&st, "SELECT parent_pair_id FROM pairs WHERE id=?1", *kid),
+                parent
+            );
+            assert_eq!(
+                pair_cell::<String>(&st, "SELECT consent FROM pairs WHERE id=?1", *kid),
+                "cc0"
+            );
+            assert_eq!(
+                pair_cell::<String>(&st, "SELECT note FROM pairs WHERE id=?1", *kid),
+                "a folder of my designs"
+            );
+            assert_eq!(
+                pair_cell::<String>(&st, "SELECT discord_user_id FROM pairs WHERE id=?1", *kid),
+                "423456789012345678"
+            );
+            assert_eq!(
+                pair_cell::<String>(&st, "SELECT source FROM pairs WHERE id=?1", *kid),
+                "discord"
+            );
+            assert_eq!(
+                pair_cell::<String>(&st, "SELECT program FROM pairs WHERE id=?1", *kid),
+                "Fusion"
+            );
+            let dir = st.data_dir.join("pairs").join(kid.to_string());
+            assert!(dir.join("native.f3d").is_file());
+            if dir.join("step.step").is_file() {
+                steps += 1;
+            }
+        }
+        // Only the design with a STEP of the same name got it.
+        assert_eq!(steps, 1);
+        let body =
+            pair_json(bot_call(&st, "/api/check/pairs", Some("check-secret"), None).await).await;
+        let mut expect = kids.clone();
+        expect.sort_unstable();
+        assert_eq!(listed(&body), expect);
+        // Sending the same zip again splits nothing twice.
+        let zip = bundle_zip(&[("a.f3d", &a), ("b.f3d", &b)]);
+        let r = zip_upload(&st, zip, &DISCORD).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let again = pair_json(r).await;
+        assert_eq!(again["status"], "unknown");
+        assert!(again["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("already submitted"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn zip_split_counts_every_design_against_the_daily_cap() {
+        let st = pair_state();
+        // A new contributor may send 10 pairs a day; 11 designs in one zip is too many.
+        let files: Vec<(String, Vec<u8>)> = (0..11)
+            .map(|i| (format!("d{i}.f3d"), f3d(&format!("cap{i}"))))
+            .collect();
+        let refs: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.as_slice()))
+            .collect();
+        let r = zip_upload(&st, bundle_zip(&refs), &DISCORD).await;
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM pairs", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        let r = zip_upload(&st, bundle_zip(&refs[..8]), &DISCORD).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        // 8 used: two more fit, three do not.
+        let more: Vec<(String, Vec<u8>)> = (0..3)
+            .map(|i| (format!("e{i}.f3d"), f3d(&format!("more{i}"))))
+            .collect();
+        let refs: Vec<(&str, &[u8])> = more
+            .iter()
+            .map(|(n, d)| (n.as_str(), d.as_slice()))
+            .collect();
+        let r = zip_upload(&st, bundle_zip(&refs), &DISCORD).await;
+        assert_eq!(r.status(), StatusCode::TOO_MANY_REQUESTS);
+        let r = zip_upload(&st, bundle_zip(&refs[..2]), &DISCORD).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn zip_with_one_design_is_unchanged_and_one_without_ends_with_a_reason() {
+        let st = pair_state();
+        let one = f3d("solo");
+        let r = zip_upload(
+            &st,
+            bundle_zip(&[("solo.f3d", &one), ("readme.txt", b"hi")]),
+            &DISCORD,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let reply = pair_json(r).await;
+        assert_eq!(reply["status"], "new");
+        assert!(reply.get("split_into").is_none());
+        let id = reply["id"].as_i64().unwrap();
+        assert!(
+            pair_cell::<Option<i64>>(&st, "SELECT expanded FROM pairs WHERE id=?1", id).is_none()
+        );
+        assert_eq!(
+            pair_cell::<i64>(
+                &st,
+                "SELECT COUNT(*) FROM pairs WHERE parent_pair_id=?1",
+                id
+            ),
+            0
+        );
+        // Nothing but documents and pictures: finished at once, with the reason.
+        let r = zip_upload(
+            &st,
+            bundle_zip(&[("readme.txt", b"hi"), ("pic.png", b"png")]),
+            &DISCORD,
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let reply = pair_json(r).await;
+        assert_eq!(reply["status"], "unknown");
+        let reason = pair_cell::<String>(
+            &st,
+            "SELECT reason FROM pairs WHERE id=?1",
+            reply["id"].as_i64().unwrap(),
+        );
+        assert!(reason.contains("no CAD design"), "{reason}");
+        // A zip that cannot be opened is finished the same way.
+        let mut broken = bundle_zip(&[("a.f3d", &f3d("x")), ("b.f3d", &f3d("y"))]);
+        broken.truncate(broken.len() - 30);
+        let r = zip_upload(&st, broken, &DISCORD).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let reply = pair_json(r).await;
+        assert_eq!(reply["status"], "unknown");
+        let reason = pair_cell::<String>(
+            &st,
+            "SELECT reason FROM pairs WHERE id=?1",
+            reply["id"].as_i64().unwrap(),
+        );
+        assert!(reason.contains("not split"), "{reason}");
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn checker_list_marks_a_new_pair_it_would_leave_out() {
+        let st = pair_state();
+        let day = 86400;
+        let now = db::now();
+        let seed = |id: i64, ext: &str, created: i64| {
+            st.conn().unwrap().execute(
+                "INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,consent,status,note,created,updated) VALUES(?1,'423456789012345678','discord','unknown format',?2,?3,6,'private','new','',?4,?4)",
+                rusqlite::params![id, ext, format!("h{id}"), created],
+            ).unwrap();
+        };
+        seed(1, "txt", now - 8 * day); // a note nobody took in
+        seed(2, "txt", now - 60); // a fresh note: may still attach to a design
+        seed(3, "zip", now - 2 * 3600); // a zip nothing split
+        seed(4, "zip", now - 60); // a fresh zip: the checker may still take it
+        seed(5, "ipt", now - day); // an ordinary design
+        st.conn().unwrap().execute("INSERT INTO pair_files(pair_id,role,seq,name,ext,sha256,size) VALUES(5,'sheet',0,'s.dxf','dxf','x',1)", []).unwrap();
+        let body =
+            pair_json(bot_call(&st, "/api/check/pairs", Some("check-secret"), None).await).await;
+        assert_eq!(listed(&body), vec![4]);
+        let state = |id: i64| {
+            st.conn()
+                .unwrap()
+                .query_row(
+                    "SELECT status,COALESCE(reason,'') FROM pairs WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                )
+                .unwrap()
+        };
+        assert_eq!(state(1).0, "unknown");
+        assert!(state(1).1.contains("note or supplementary file"));
+        assert_eq!(state(2).0, "new");
+        assert_eq!(state(3).0, "unknown");
+        assert!(state(3).1.contains("expand-zip-pair"));
+        assert_eq!(state(4).0, "new");
+        // A drawing is checked by hand: it stays new, but says why.
+        assert_eq!(state(5), ("new".into(), "drawing, checked by hand".into()));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn expand_zip_pair_splits_a_stored_zip_pair() {
+        let st = pair_state();
+        let (a, b) = (f3d("ra"), f3d("rb"));
+        let zip = bundle_zip(&[("ra.f3d", &a), ("rb.f3d", &b), ("ra.step", &step_of("ra"))]);
+        let seed = |id: i64, zip: &[u8]| {
+            let dir = st.data_dir.join("pairs").join(id.to_string());
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("native.zip"), zip).unwrap();
+            st.conn().unwrap().execute(
+                "INSERT INTO pairs(id,discord_user_id,source,program,native_ext,native_sha256,native_size,consent,status,note,created,updated) VALUES(?1,'423456789012345678','discord','unknown','zip',?2,?3,'cc0','new','from discord',?1,?1)",
+                rusqlite::params![id, format!("zip{id}"), zip.len() as i64],
+            ).unwrap();
+        };
+        seed(316, &zip);
+        seed(317, &bundle_zip(&[("only.f3d", &f3d("only"))]));
+        seed(318, &bundle_zip(&[("readme.txt", b"nothing")]));
+        let c = |id| crate::pairs::expand_existing(&st, id, false);
+        // A dry run changes nothing.
+        let line = crate::pairs::expand_existing(&st, 316, true).unwrap();
+        assert_eq!(line, "pair #316: would be split into 2 design pairs");
+        assert_eq!(
+            pair_cell::<i64>(&st, "SELECT COUNT(*) FROM pairs WHERE id>=?1", 319),
+            0
+        );
+        let line = c(316).unwrap();
+        assert!(
+            line.starts_with("pair #316: split into 2 design pairs"),
+            "{line}"
+        );
+        assert_eq!(
+            pair_cell::<String>(&st, "SELECT status FROM pairs WHERE id=?1", 316),
+            "unknown"
+        );
+        let kids: Vec<i64> = st
+            .conn()
+            .unwrap()
+            .prepare("SELECT id FROM pairs WHERE parent_pair_id=316 ORDER BY id")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(kids.len(), 2);
+        for kid in &kids {
+            assert_eq!(
+                pair_cell::<String>(&st, "SELECT consent FROM pairs WHERE id=?1", *kid),
+                "cc0"
+            );
+            assert_eq!(
+                pair_cell::<String>(&st, "SELECT note FROM pairs WHERE id=?1", *kid),
+                "from discord"
+            );
+            assert_eq!(
+                pair_cell::<String>(&st, "SELECT status FROM pairs WHERE id=?1", *kid),
+                "new"
+            );
+        }
+        let body =
+            pair_json(bot_call(&st, "/api/check/pairs", Some("check-secret"), None).await).await;
+        assert!(listed(&body)
+            .iter()
+            .all(|id| kids.contains(id) || *id >= 317));
+        assert!(!listed(&body).contains(&316));
+        assert!(c(316).unwrap_err().contains("already split"));
+        assert!(c(317).unwrap().contains("holds one design, left as it is"));
+        assert!(c(318).unwrap().contains("ended as unknown"));
+        assert_eq!(
+            pair_cell::<String>(&st, "SELECT status FROM pairs WHERE id=?1", 318),
+            "unknown"
+        );
+        assert!(c(9999).unwrap_err().contains("does not exist"));
+        seed(400, b"not a zip");
+        st.conn()
+            .unwrap()
+            .execute("UPDATE pairs SET native_ext='ipt' WHERE id=400", [])
+            .unwrap();
+        assert!(c(400).unwrap_err().contains("not a zip"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn refile_moves_builder_pairs_into_fixtures_and_out_of_every_submission_count() {
         let st = pair_state();

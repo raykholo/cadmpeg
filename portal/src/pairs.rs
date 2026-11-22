@@ -6,7 +6,9 @@ mod links;
 mod owner;
 mod send_page;
 pub(crate) mod thumbnails;
+mod zipsplit;
 pub(crate) use owner::gate as owner_gate;
+pub(crate) use zipsplit::expand_existing;
 
 use crate::{
     check, db,
@@ -325,7 +327,7 @@ pub(crate) fn design_sql(alias: &str) -> String {
         .map(|ext| format!("'{ext}'"))
         .collect::<Vec<_>>()
         .join(",");
-    format!("{alias}.note_of IS NULL AND {alias}.refiled IS NULL AND lower({alias}.native_ext) NOT IN ({extensions})")
+    format!("{alias}.note_of IS NULL AND {alias}.refiled IS NULL AND {alias}.expanded IS NULL AND lower({alias}.native_ext) NOT IN ({extensions})")
 }
 
 /// A design submission: not a note on another pair, not a non-design file, and not Fixture
@@ -333,6 +335,7 @@ pub(crate) fn design_sql(alias: &str) -> String {
 fn is_design_pair(p: &Value) -> bool {
     p["note_of"].is_null()
         && p["refiled"].is_null()
+        && p["expanded"].is_null()
         && !not_a_design(p["native_ext"].as_str().unwrap_or(""))
 }
 
@@ -1081,7 +1084,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0),note_of,(SELECT COUNT(*) FROM pair_notes WHERE pair_id=pairs.id),updated,refiled FROM pairs ORDER BY id DESC").map_err(sql)?;
+        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0),note_of,(SELECT COUNT(*) FROM pair_notes WHERE pair_id=pairs.id),updated,refiled,parent_pair_id,expanded FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| { let mut v = json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
@@ -1094,6 +1097,8 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         v["notes"] = json!(r.get::<_,i64>(44)?);
         v["updated"] = json!(r.get::<_,i64>(45)?);
         v["refiled"] = json!(r.get::<_,Option<String>>(46)?);
+        v["parent_pair_id"] = json!(r.get::<_,Option<i64>>(47)?);
+        v["expanded"] = json!(r.get::<_,Option<i64>>(48)?);
         v["report_id"] = json!(r.get::<_,Option<String>>(41)?);
         v["report_group"] = json!(r.get::<_,Option<i64>>(42)?);
         // Only a pair a tool step stopped carries these; older rows and ordinary results do not.
@@ -1167,7 +1172,13 @@ fn public(st: &AppState, p: &Value) -> Value {
     if let Some(kind) = p.get("duplicate") {
         v["duplicate"] = kind.clone();
     }
-    for key in ["step_problem", "step_note", "stopped_step", "stopped_why"] {
+    for key in [
+        "step_problem",
+        "step_note",
+        "stopped_step",
+        "stopped_why",
+        "split_into",
+    ] {
         if let Some(value) = p.get(key) {
             v[key] = value.clone();
         }
@@ -1355,6 +1366,16 @@ async fn save_checked_input(
     } else {
         None
     };
+    // A zip of several designs becomes one pair per design; see `zipsplit`.
+    let split = if existing.is_none() && native.ext == "zip" {
+        let work = st.clone();
+        let path = native.path.clone();
+        tokio::task::spawn_blocking(move || zipsplit::plan(&work, &path, bundles::MAX_UNPACKED))
+            .await
+            .map_err(|_| bad("Try again later."))?
+    } else {
+        zipsplit::Plan::Whole
+    };
     if existing.as_ref().is_none_or(|p| p["step_sha256"].is_null()) {
         if input.step_dropped {
             *problem = Some(("too_large", STEP_TOO_LARGE.into()));
@@ -1416,11 +1437,17 @@ async fn save_checked_input(
     }
     let (program, version) = identity.ok_or_else(|| bad("Try again later."))?;
     if link.is_none() && !input.operator {
-        let created: Vec<i64> = all
+        // A split zip counts as the designs it holds, not as the pair that keeps the zip.
+        let mut created: Vec<i64> = all
             .iter()
             .filter(own)
+            .filter(|p| p["expanded"].is_null())
             .filter_map(|p| p["created"].as_i64())
             .collect();
+        created.extend(std::iter::repeat_n(
+            db::now(),
+            split.designs().saturating_sub(1),
+        ));
         let accepted = all
             .iter()
             .filter(own)
@@ -1439,7 +1466,8 @@ async fn save_checked_input(
     };
     let size = native.size
         + input.step.as_ref().map(|s| s.size).unwrap_or(0)
-        + extras().map(|f| f.size).sum::<i64>();
+        + extras().map(|f| f.size).sum::<i64>()
+        + split.bytes();
     if let Some(id) = volunteer {
         if db::bytes_for(&tx, id)? + size > MAX_BYTES_PER_VOLUNTEER {
             return Err(bad("Your stored files would exceed the 5 GB limit."));
@@ -1508,8 +1536,22 @@ async fn save_checked_input(
         add_file(&tx, id, "pdf", 0, &f.name, f)?;
     }
     let mut kept = companions::store(st, &tx, &row(&tx, id)?, &input.companions)?;
+    let mut children_dirs = Vec::new();
+    let children = match &split {
+        zipsplit::Plan::Many { .. } => {
+            zipsplit::add_children(st, &tx, id, &split, &mut children_dirs)?
+        }
+        zipsplit::Plan::Unusable(why) => {
+            zipsplit::terminal(&tx, id, why)?;
+            vec![]
+        }
+        zipsplit::Plan::Whole => vec![],
+    };
     attach_supplementary(&tx, id)?;
-    let result = row(&tx, id)?;
+    let mut result = row(&tx, id)?;
+    if !children.is_empty() {
+        result["split_into"] = json!(children.iter().map(|c| c.0).collect::<Vec<_>>());
+    }
     if let Some(fetch_id) = fetch_id {
         tx.execute("UPDATE fetches SET owns_pair=1 WHERE id=?1", [fetch_id])
             .map_err(sql)?;
@@ -1525,7 +1567,13 @@ async fn save_checked_input(
     dest.0.clear();
     drop(input.temp);
     drop(c);
+    for guard in &mut children_dirs {
+        guard.0.clear();
+    }
     thumbnails::schedule(st.data_dir.clone(), id, native.ext.clone());
+    for (child, ext) in children {
+        thumbnails::schedule(st.data_dir.clone(), child, ext);
+    }
     Ok((result, true))
 }
 fn add_file(
@@ -2245,6 +2293,10 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
         "new" | "checked" | "pass" | "partial" | "fail" | "unknown" | "large" | "public"
     ) {
         return Err(bad("Choose a valid status."));
+    }
+    // No `new` pair waits unseen because the list leaves it out; see `zipsplit::mark_unlisted`.
+    if status == "new" {
+        zipsplit::mark_unlisted(&*st.conn()?, db::now())?;
     }
     let pairs: Vec<_> = rows(&*st.conn()?)?
         .iter()

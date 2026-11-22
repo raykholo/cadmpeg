@@ -493,6 +493,10 @@ pub fn open(path: &Path) -> Res<Connection> {
         // Set when the pair was really Fixture Builder output and was moved into the recipe
         // intake (`refile-as-fixtures`): what it became. A refiled pair is no submission.
         ("refiled", "TEXT"),
+        // A zip that held several designs: the pair that keeps the original zip is `expanded`
+        // (how many pairs it became), and each of those names it in `parent_pair_id`.
+        ("parent_pair_id", "INTEGER REFERENCES pairs(id)"),
+        ("expanded", "INTEGER"),
     ] {
         let has = c
             .prepare(&format!(
