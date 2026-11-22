@@ -86,7 +86,9 @@ class TemplateTests(unittest.TestCase):
                   'swHelixDefinedBy_HeightAndPitch': ('swHelixDefinedBy_e', 'swHelixDefinedBy_HeightAndPitch'),
                   'swHelixDefinedBy_Spiral': ('swHelixDefinedBy_e', 'swHelixDefinedBy_Spiral'),
                   'swRefPlaneReferenceConstraint_Perpendicular': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_Perpendicular'),
-                  'swRefPlaneReferenceConstraint_Coincident': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_Coincident')}
+                  'swRefPlaneReferenceConstraint_Coincident': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_Coincident'),
+                  # Round 10
+                  'swRefPlaneReferenceConstraint_OptionOriginOnCurve': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_OptionOriginOnCurve')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)

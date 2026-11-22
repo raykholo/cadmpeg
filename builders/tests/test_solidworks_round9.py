@@ -34,6 +34,10 @@ def near(test, actual, expected):
 
 class Round9Base(Round4Base):
     def build_one(self, design_id, revision='34.4.0', **flags):
+        # Round 10 gave W01 probe candidates; these round-9 tests exercise the default (first) route, one attempt per recipe.
+        original = self.scope['probe_candidates']
+        self.scope['probe_candidates'] = lambda design: [] if design['id'].startswith('W01') else original(design)
+        self.addCleanup(self.scope.__setitem__, 'probe_candidates', original)
         rows, app, entries = self.build([design_id], revision, **flags)
         return rows[design_id], app, entries
 
@@ -131,9 +135,10 @@ class HelixCallTests(Round9Base):
         self.assertEqual(names, ['InsertVariablePitchHelix', 'AddVariablePitchHelixFirstPitchAndDiameter',
                                  'AddVariablePitchHelixSegment', 'EndVariablePitchHelix'])
         calls = {c[0]: c[1:] for c in app.calls if c[0] in names}
-        self.assertEqual(calls['InsertVariablePitchHelix'], (False, True, 0, 0.0))
+        # Round 10: the first candidate is HeightAndPitch with the region's cumulative height (5 + 8) / 2 mm x 4 revolutions.
+        self.assertEqual(calls['InsertVariablePitchHelix'], (False, True, 2, 0.0))
         near(self, calls['AddVariablePitchHelixFirstPitchAndDiameter'], (0.005, 0.02))
-        near(self, calls['AddVariablePitchHelixSegment'], (4.0, 0.02, 0.008))
+        near(self, calls['AddVariablePitchHelixSegment'], (0.026, 0.02, 0.008))
         self.assertLess(self.index_of(app, 'Select2', 'Sketch', False, 0, start=self.index_of(app, 'CreateCircleByRadius')),
                         self.index_of(app, 'InsertVariablePitchHelix'))
 
@@ -152,7 +157,8 @@ class HelixCallTests(Round9Base):
         self.assertEqual({k: v for k, v in sw.ENUMS['swRefPlaneReferenceConstraints_e'].items()},
                          {'swRefPlaneReferenceConstraint_Parallel': 1, 'swRefPlaneReferenceConstraint_Perpendicular': 2,
                           'swRefPlaneReferenceConstraint_Coincident': 4, 'swRefPlaneReferenceConstraint_Distance': 8,
-                          'swRefPlaneReferenceConstraint_Angle': 16, 'swRefPlaneReferenceConstraint_Tangent': 32})
+                          'swRefPlaneReferenceConstraint_Angle': 16, 'swRefPlaneReferenceConstraint_Tangent': 32,
+                          'swRefPlaneReferenceConstraint_OptionOriginOnCurve': 512})
 
     def test_the_mock_rejects_a_helixdef_that_is_not_in_the_enum(self):
         app = sw.Application('34.4.0')
@@ -318,7 +324,7 @@ class FailureTests(Round9Base):
         self.assertEqual(row['status'], 'failed')
         for kind in ('VERTEX', 'POINT', 'EXTSKETCHPOINT'):
             self.assertIn(kind + ' returned False, selected 0', row['error'])
-        self.assertIn('could not be selected at (10, 0, 0) mm', row['error'])
+        self.assertIn('could not be selected at (10, 0, 0) mm', row['error'].replace('-0)', '0)'))
         self.assertEqual([c for c in app.calls if c[0] == 'InsertRefPlane'], [])
 
     def test_a_missing_sketch_is_refused_at_the_helix(self):
@@ -461,11 +467,11 @@ class SignatureAndVbaTests(Round9Base):
     def test_the_vba_helpers_make_the_documented_calls(self):
         macro = re.sub(r'(?m)^\d+ ', '', self.artifacts['builders/dist/solidworks/FixtureBuilder.bas'])
         for text in ('doc.InsertHelix reverse, clockwise, tapered, outward, defined, height, pitch, revolutions, taper, startAngle',
-                     'doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, swHelixDefinedBy_PitchAndRevolution, startAngle)',
+                     'doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, defined, startAngle)',
                      'doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(regions(1), regions(2))',
-                     'doc.FeatureManager.AddVariablePitchHelixSegment(regions(3 * i), regions(3 * i + 2), regions(3 * i + 1))',
+                     'doc.FeatureManager.AddVariablePitchHelixSegment(argument, regions(3 * i + 2), regions(3 * i + 1))',
                      'Set candidate = doc.FeatureManager.EndVariablePitchHelix()',
-                     'doc.FeatureManager.InsertRefPlane(swRefPlaneReferenceConstraint_Perpendicular, 0#, swRefPlaneReferenceConstraint_Coincident, 0#, 0, 0#)',
+                     'doc.FeatureManager.InsertRefPlane(first, 0#, second, 0#, 0, 0#)',
                      'doc.SketchAddConstraints "sgATPIERCE"', 'Set helixData = helix.GetDefinition()', 'Set centrePoint = circleSegment.GetCenterPoint2()',
                      'kinds = Array("VERTEX", "POINT", "EXTSKETCHPOINT")'):
             self.assertIn(text, macro)

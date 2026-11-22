@@ -128,7 +128,7 @@ METHODS = {
         # UseReliefRatio, ReliefRatio, ReliefWidth, ReliefDepth (16).
         'InsertSheetMetalHem2': 'IIBDDDDDOBIIBDDD',
     },
-    'IFeature': {'GetTypeName2': '', 'GetNextFeature': '', 'Select2': 'BI',
+    'IFeature': {'GetTypeName2': '', 'GetNextFeature': '', 'Select2': 'BI', 'GetSpecificFeature2': '',
                  'GetDefinition': '', 'IsSuppressed2': 'IO',
                  # Round 5: IFeature.ModifyDefinition(Data, TopDoc, Component) -> Boolean;
                  # IFeature.GetFirstDisplayDimension -> IDisplayDimension (an extrusion's depth).
@@ -170,7 +170,9 @@ METHODS = {
     # Round 6: IFace2.GetSurface() -> ISurface.
     'IFace2': {'GetClosestPointOn': 'DDD', 'GetSurface': ''},
     'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': '', 'GetTwoAdjacentFaces2': ''},
-    'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI', 'IsLine': '', 'IsCircle': ''},
+    'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI', 'IsLine': '', 'IsCircle': '', 'GetEndParams': 'OOOO'},
+    # Round 10: IFeature.GetSpecificFeature2 of a helix is its IReferenceCurve; GetFirstSegment is its first edge.
+    'IReferenceCurve': {'GetFirstSegment': ''},
 }
 PROPERTIES = {
     'ISldWorks': {'Visible': ('', 'B')},
