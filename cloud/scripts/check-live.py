@@ -52,6 +52,38 @@ def snapshot(b):
     pg.close()
     return data
 
+def picture_boxes(pg, path):
+    """Load the page like a person would (scroll to the end so lazy pictures load), then fail on any picture
+    box that is empty: no <img>, an image that did not load, or a "Picture coming" / "No preview" placeholder."""
+    out = []
+    pg.set_default_timeout(30000)
+    pg.goto(BASE + path, wait_until='load')
+    height = pg.evaluate('document.body.scrollHeight')
+    for y in range(0, height + 900, 600):
+        pg.evaluate(f'window.scrollTo(0, {y})')
+        pg.wait_for_timeout(60)
+    try:
+        pg.wait_for_function("() => [...document.images].every(i => i.complete)", timeout=30000)
+    except Exception:
+        pass  # images still loading after 30 s are reported below as not loaded
+    empty = pg.evaluate("""() => [...document.querySelectorAll('article')].flatMap(a => {
+        const name = (a.querySelector('h3')?.innerText || '?').trim();
+        const boxes = [...a.querySelectorAll('.pic, .shots figure')];
+        if (!boxes.length) return [`${name}: no picture box`];
+        return boxes.flatMap(box => {
+          const img = box.querySelector('img');
+          if (!img) return [`${name}: empty picture box (${box.innerText.trim() || 'blank'})`];
+          if (!(img.complete && img.naturalWidth > 0)) return [`${name}: picture did not load (${img.getAttribute('src')})`];
+          return [];
+        });
+      })""")
+    out += [f'{path}: {e}' for e in empty]
+    text = pg.inner_text('body')
+    for bad in ('No preview', 'Picture coming', 'not measured'):
+        if bad in text:
+            out.append(f'{path}: says "{bad}"')
+    return out
+
 def compare(b, before):
     fails = []
     after = snapshot(b)['home']
@@ -63,16 +95,8 @@ def compare(b, before):
             if now in (None, 'missing'):
                 fails.append(f'{title}: {name} was {value}, now {"gone" if now == "missing" else "not measured"}')
     pg = b.new_page(viewport={'width': 1440, 'height': 900})
-    pg.goto(BASE + '/gallery', wait_until='networkidle')
-    text = pg.inner_text('body')
-    for bad in ('No preview', 'Picture coming', 'not measured'):
-        if bad in text:
-            fails.append(f'gallery: says "{bad}"')
-    nopic = pg.evaluate('''() => [...document.querySelectorAll('article')].filter(a => !a.querySelector('img')).map(a => a.innerText.split('\\n')[1] || '?')''')
-    fails += [f'gallery: card without a picture: {t}' for t in nopic]
-    broken = pg.evaluate('''async () => { const imgs=[...document.querySelectorAll('article img')]; imgs.forEach(i=>i.loading='eager');
-        await Promise.all(imgs.map(i=>i.decode().catch(()=>{}))); return imgs.filter(i=>!(i.complete && i.naturalWidth>0)).map(i=>i.alt); }''')
-    fails += [f'gallery: picture does not load: {a}' for a in broken]
+    for path in ('/', '/gallery'):
+        fails += picture_boxes(pg, path)
     pg.goto(BASE + '/scoreboard/', wait_until='networkidle')
     clip = pg.evaluate('''() => { const t=document.querySelector('table'); if(!t) return 'no table';
         const box=t.parentElement; const style=getComputedStyle(box);

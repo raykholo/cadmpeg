@@ -29,10 +29,10 @@ export function showcaseItems(cards, designs = {}, demo = []) {
       const pics = designPictures(designs, reg, model);
       const isRail300 = reg.key === "railcore" && model.name === "300ZL";
       let sc = pics.sc ?? renderPath(model.render) ?? (isRail300 ? demoRail?.thumb : null) ?? null;
-      // FSK kit models stay without their own public picture until their contributor agrees; they show the
-      // RailCore 300ZL picture, labelled as such.
+      // A RailCore model whose own render is not made yet shows the RailCore 300ZL picture, labelled as such,
+      // never an empty box.
       let pictureNote = null;
-      if (!sc && reg.key === "railcore" && /FSK/.test(model.name)) {
+      if (!sc && reg.key === "railcore" && model.name !== "300ZL") {
         const base = s.models.find((m) => m.name === "300ZL");
         sc = base ? designPictures(designs, reg, base).sc ?? demoRail?.thumb ?? null : null;
         if (sc) pictureNote = "Picture: RailCore 300ZL";
@@ -169,7 +169,7 @@ export function renderShowcase(cards, program = "", designs = {}, demo = []) {
   const items = visible.map((i) => {
     const pics = i.sc && i.original ? `<div class="shots two">${shot(i.original, `${i.title}: the original`, `Original (${i.program}'s saved geometry)`)}${shot(i.sc, `${i.title}: Dutchman, rebuilt from history`, "Dutchman (rebuilt from history)")}</div>`
       : `<div class="shots">${shot(i.sc || i.original, `${i.title}${i.sc ? ": in SolidCraft after Dutchman" : ": the original"}`, i.pictureNote ?? (i.sc ? null : "Original · SolidCraft picture coming"))}</div>`;
-    return `<article class="card wide">${pics}<div class="body"><p class="program">${esc(i.program)}</p>${title(i)}${pill(i.status)}${i.what ? `<p class="what">${esc(i.what)}</p>` : ""}<ul class="measures">${i.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>${i.checked ? `<p class="checked">${esc(i.checked)}</p>` : ""}${extras(i)}${creditLine(i.credit)}${i.notice ? `<p class="credit">${esc(i.notice)}</p>` : ""}${links(i)}</div></article>`;
+    return `<article class="card wide${i.sc && i.original ? " pairwide" : ""}">${pics}<div class="body"><p class="program">${esc(i.program)}</p>${title(i)}${pill(i.status)}${i.what ? `<p class="what">${esc(i.what)}</p>` : ""}<ul class="measures">${i.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>${i.checked ? `<p class="checked">${esc(i.checked)}</p>` : ""}${extras(i)}${creditLine(i.credit)}${i.notice ? `<p class="credit">${esc(i.notice)}</p>` : ""}${links(i)}</div></article>`;
   }).join("");
   const body = `<h1 id="top">Gallery</h1><p class="lead">What Dutchman can do, in pictures: real public designs converted to SolidCraft. Click a picture to enlarge it. The numbers for every design are on <a href="/">Designs</a>.</p>${key(counts)}${filters("/gallery", all, program)}${visible.length ? `<div class="grid wide">${items}</div>` : `<p class="empty">No pictures${program ? ` from ${esc(program)}` : ""} yet.</p>`}${boxes.join("")}`;
   return page(body, "gallery");
@@ -186,7 +186,7 @@ h1{font-size:clamp(28px,4vw,40px);line-height:1.15;margin:8px 0 8px}h2{font-size
 .key{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:16px 0}.key summary{font-weight:700;cursor:pointer}.keycols{display:grid;grid-template-columns:1fr 1fr;gap:8px 32px}.key ul{list-style:none;padding:0;margin:8px 0}.key li{padding:4px 0}.count{color:var(--muted);font-size:14px}
 .pill{display:inline-block;align-self:flex-start;font-weight:650;font-size:14px;line-height:1.3;padding:2px 10px;border-radius:999px;border:1.5px solid currentColor;margin-right:6px}.pill.full{color:var(--full)}.pill.partial{color:var(--partial)}.pill.geometry{color:var(--geometry)}.pill.placed{color:var(--placed)}.pill.failing{color:var(--failing)}.pill.pending{color:var(--pending)}.pill.none{color:var(--muted);border-color:transparent}
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin:20px 0}.filters a{border:1px solid var(--line);border-radius:999px;padding:6px 14px;text-decoration:none;font-size:15px}.filters a[aria-current]{background:var(--accent);color:var(--bg);border-color:var(--accent)}.filters span{margin-left:6px}
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}.grid.wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}.card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}.grid.wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}.grid.wide .pairwide{grid-column:1/-1}.card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
 .pic{aspect-ratio:16/10;background:var(--soft);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center}.pic img{width:100%;height:100%;object-fit:contain;display:block}.pic.none span{color:var(--muted)}
 .body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:6px;flex:1}.program{text-transform:uppercase;letter-spacing:.08em;font-size:12px;font-weight:700;color:var(--muted);margin:0}.card h3{font-size:20px;line-height:1.3;margin:0 0 4px}.card h3 a{color:inherit}.card h3 a:hover{color:var(--accent)}.what{margin:4px 0;color:var(--muted)}
 .measures,.results{list-style:none;padding:0;margin:6px 0}.measures li,.results li{padding:3px 0}.results .pill{font-size:12px;padding:1px 8px}.known{margin:2px 0;font-size:14px}.checked,.credit{color:var(--muted);font-size:14px;margin:2px 0}.links{display:flex;flex-wrap:wrap;gap:16px;margin:auto 0 0;padding-top:8px;font-weight:600}

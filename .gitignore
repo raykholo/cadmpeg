@@ -5,3 +5,4 @@ portal/data/
 
 # Downloaded compile-gate tools and generated parser cache
 .cache/builders-compile/
+.wrangler/

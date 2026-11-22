@@ -128,7 +128,7 @@ export function recipeCards(score = {}, designs = {}) {
     for (const p of listed) if (!rows.some((r) => r.program === p)) lines.push({ word: "none", program: p, text: `${p}: no result yet` });
     const best = rows.map((r) => rowWord(r.status)).sort((a, b) => rank[b] - rank[a])[0] ?? "pending";
     const pub = rows.filter((r) => !r.private);
-    const own = ours && Object.prototype.hasOwnProperty.call(ours, recipe) && typeof ours[recipe]?.sc === "string" && /^[A-Za-z0-9._-]+\.png$/.test(ours[recipe].sc) ? `/scoreboard/designs/recipes/${ours[recipe].sc}` : null;
+    const own = ours && Object.prototype.hasOwnProperty.call(ours, recipe) && ours[recipe]?.sc === `${recipe}.png` ? `/scoreboard/designs/recipes/${ours[recipe].sc}` : null;
     const picture = own ?? pub.map((r) => renderPath(r.thumb)).find(Boolean) ?? pub.map((r) => renderPath(r.render)).find(Boolean) ?? null;
     const name = typeof meta.get(recipe)?.name === "string" ? meta.get(recipe).name.slice(0, 200) : null;
     return { fixture: true, recipe, title: `Recipe ${recipe}`, what: name, family: typeof meta.get(recipe)?.family === "string" ? meta.get(recipe).family : recipe.replace(/[a-z]+$/, ""), rows, lines, programs: [...new Set([...rows.map((r) => r.program), ...listed])],

@@ -190,3 +190,19 @@ test('300ZL pair is labelled by source, a known difference links under the card,
   idx.projects.railcore.models['300ZL'].known_difference.url = 'https://evil.example/x';
   assert.doesNotMatch(renderShowcase(cards, '', idx, []), /Known difference/);
 });
+test('round 2: RailCore models without a render show the labelled 300ZL picture, pairs span the gallery row, recipe pictures must be named for their recipe', async () => {
+  const { renderShowcase, renderHome } = await import('../src/pages.js');
+  const { recipeCards } = await import('../src/showcase.js');
+  const s = projectSnapshot(); s.models = [{ ...s.models[0], name: '300ZL' }, { ...structuredClone(s.models[0]), name: 'ZL v1' }];
+  const idx = { projects: { railcore: { models: { '300ZL': { sc: 'railcore/300ZL.png', original: 'railcore/300ZL.original.png' } } } } };
+  const cards = [{ reg: { kind: 'project', key: 'railcore', title: 'RailCore' }, history: [s] }];
+  const home = renderHome(cards, '', {}, idx, []);
+  assert.doesNotMatch(home, /Picture coming/);
+  assert.match(home, /Picture: RailCore 300ZL/);
+  assert.match(renderShowcase(cards, '', idx, []), /class="card wide pairwide"/);
+  const score = { recipes: [{ id: 'P01a', name: 'rectangle', programs: [] }, { id: 'P02a', name: 'ring', programs: [] }] };
+  const designs = { projects: { recipes: { models: { P01a: { sc: 'P01a.png' }, P02a: { sc: 'P01a.png' } } } } };
+  const [p1, p2] = recipeCards(score, designs);
+  assert.equal(p1.picture, '/scoreboard/designs/recipes/P01a.png');
+  assert.equal(p2.picture, null);
+});
