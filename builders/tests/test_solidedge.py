@@ -326,7 +326,7 @@ class SolidEdgeTests(unittest.TestCase):
                 app=Application();row=run([dict(self.by_id[i],expect={}) for i in (['P01a','P02a'] if rid[0]=='A' else [])+[rid]],app,output)[-1]
                 self.assertEqual(row['status'],'ok',row);self.assertEqual(sorted(row['readback']),sorted(kinds))
                 self.assertEqual(app.opened,app.closed)
-                path=lambda suffix:str(Path(output)/next(Path(output).iterdir()).name/(rid+suffix))
+                path=lambda suffix:str(Path(output)/next(f for f in sorted(Path(output).iterdir()) if f.is_dir()).name/(rid+suffix))
                 self.assertIn(('Documents.Open',path(self.by_id[rid]['suffix'])),app.calls)
                 self.assertTrue(any(c[0]=='Documents.OpenWithTemplate' and c[1]==path('.step') and 'metric '+('assembly.asm' if rid[0]=='A' else 'part.par') in c[2] for c in app.calls))
         for kind,change,text in (('native',lambda m:dict(m,volume=m['volume']*1.01),'native volume'),('STEP',lambda m:dict(m,bbox=[[m['bbox'][0][0]+.5]+m['bbox'][0][1:],m['bbox'][1]]),'STEP bbox'),('native',lambda m:dict(m,faces=m['faces']+1),'native faces')):
