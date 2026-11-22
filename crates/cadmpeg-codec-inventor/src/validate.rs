@@ -1402,6 +1402,10 @@ fn validate_features(
                 property.identity.type_id.as_str(),
                 &property.kind,
             )
+            || !crate::feature::shell::property_kind_matches_class(
+                property.identity.type_id.as_str(),
+                &property.kind,
+            )
             || !crate::feature::motion::property_is_valid(property, |reference| {
                 raw.get(&(
                     property.identity.segment_token.as_str(),

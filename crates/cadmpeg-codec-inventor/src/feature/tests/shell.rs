@@ -313,3 +313,153 @@ fn shell_charges_both_the_feature_and_its_result() {
         Some(Ok(_))
     ));
 }
+
+/// The eleven-slot Shell with its four controls given as `(type value, value)`.
+fn controlled_shell(
+    controls: [(i16, u16); 4],
+) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
+    let families = [
+        PmDcFeatureEnumFamily::ShellControl0,
+        PmDcFeatureEnumFamily::ThickenControl13,
+        PmDcFeatureEnumFamily::ThickenControl14,
+        PmDcFeatureEnumFamily::ShellControl10,
+    ];
+    let mut properties = vec![
+        test_property(
+            1,
+            PmDcFeaturePropertyKind::References {
+                family: PmDcFeatureReferenceFamily::FaceCollection,
+                items: reference_list(&[20]),
+            },
+        ),
+        test_property(
+            2,
+            PmDcFeaturePropertyKind::References {
+                family: PmDcFeatureReferenceFamily::SelectionList,
+                items: reference_list(&[]),
+            },
+        ),
+        test_property(
+            3,
+            PmDcFeaturePropertyKind::References {
+                family: PmDcFeatureReferenceFamily::ObjectCollection,
+                items: reference_list(&[5]),
+            },
+        ),
+        test_property(
+            4,
+            PmDcFeaturePropertyKind::SurfaceBody { body: reference(0) },
+        ),
+    ];
+    for (offset, ((type_value, value), family)) in controls.into_iter().zip(families).enumerate() {
+        properties.push(test_property(
+            11 + u32::try_from(offset).expect("small offset"),
+            PmDcFeaturePropertyKind::Enumeration {
+                family,
+                type_value,
+                value,
+            },
+        ));
+    }
+    let raw = [raw_parameter(10)];
+    let neutral = [neutral_parameter(
+        &raw[0],
+        ParameterValue::Length(Length::new(1.5).expect("finite test thickness")),
+    )];
+    let source = test_feature(
+        100,
+        11,
+        &[
+            (0, 11),
+            (1, 1),
+            (2, 2),
+            (3, 10),
+            (7, 12),
+            (8, 13),
+            (9, 3),
+            (10, 14),
+        ],
+    );
+    let index = test_projection_index(&properties, &raw, &neutral, &[], &[], &[], &[], &[]);
+    let label = test_label(100, 7, SHELL_CLASS_ID, &[]);
+    let arena = DecodeArena::new();
+    let policy = DecodePolicy::service();
+    let (ctx, _) =
+        DecodeContext::from_root_bytes(&[], &arena, &policy).expect("test decode context");
+    project_shell(&ctx, &source, &label, &index)
+}
+
+#[test]
+fn eleven_slot_shell_with_default_controls_projects_the_inward_wall() {
+    let (feature, _) = controlled_shell([(2, 0), (3, 3), (1, 0), (1, 0)])
+        .expect("Shell candidate")
+        .expect("Shell projection");
+    let FeatureDefinition::Operation(FeatureOperation::Shell {
+        outward,
+        thickness,
+        mode,
+        join,
+        ..
+    }) = feature.evaluation.definition()
+    else {
+        panic!("shell definition")
+    };
+    assert_eq!(*outward, Some(false));
+    assert_eq!(
+        thickness.map(cadmpeg_ir::scalar::PositiveLength::get),
+        Some(1.5)
+    );
+    assert!(mode.is_none() && join.is_none());
+}
+
+#[test]
+fn eleven_slot_shell_keeps_any_other_control_value_native() {
+    for controls in [
+        [(2, 1), (3, 3), (1, 0), (1, 0)],
+        [(2, 0), (3, 2), (1, 0), (1, 0)],
+        [(2, 0), (3, 3), (1, 1), (1, 0)],
+        [(2, 0), (3, 3), (1, 0), (1, 2)],
+        [(1, 0), (3, 3), (1, 0), (1, 0)],
+    ] {
+        assert!(controlled_shell(controls).is_none(), "{controls:?}");
+    }
+}
+
+#[test]
+fn shell_control_classes_parse_as_their_own_enumeration_families() {
+    for (type_id, family) in [
+        (
+            crate::feature::shell::CONTROL_0_TYPE,
+            PmDcFeatureEnumFamily::ShellControl0,
+        ),
+        (
+            crate::feature::shell::CONTROL_10_TYPE,
+            PmDcFeatureEnumFamily::ShellControl10,
+        ),
+    ] {
+        let mut bytes = content_at(1, 28, &[-1, 3104]);
+        bytes.extend_from_slice(&[2, 0, 0, 0]);
+        let parser = feature_property_parser(type_id).expect("Shell control parser");
+        let parsed = parse(&bytes, |ctx, view| {
+            parser(ctx, view, 28).expect("Shell control")
+        });
+        assert!(matches!(
+            parsed.kind,
+            PmDcFeaturePropertyKind::Enumeration { family: actual, type_value: 2, value: 0 }
+                if actual == family
+        ));
+        let id = crate::pmdc::type_id_string(type_id);
+        assert!(crate::feature::shell::property_kind_matches_class(
+            &id,
+            &parsed.kind
+        ));
+        assert!(!crate::feature::shell::property_kind_matches_class(
+            &id,
+            &PmDcFeaturePropertyKind::Enumeration {
+                family: PmDcFeatureEnumFamily::Auxiliary,
+                type_value: 2,
+                value: 0,
+            }
+        ));
+    }
+}

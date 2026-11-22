@@ -816,6 +816,8 @@ Slot 0 contains one selection wrapper. Its face collection contains one or more 
 
 Feature-label class identifier `12963cb8d1118a2860008bb801f31bb0` identifies a Shell operation. Slot 1 identifies the removed-face collection. An empty collection removes no face. Collection members are non-null and distinct by record index. Slot 2 identifies a selection list. Slot 3 identifies the wall-thickness length parameter, with units as defined in section 11. Slot 4 stores a reference. Slot 9 identifies the result object collection, whose members identify the output bodies.
 
+A Shell with eleven slots stores a null reference in slot 4 and two construction controls in slots 0 and 10, each an enumeration property with a class of its own. Slot 0 has class `e469a1b3d111382960008cb801f31bb0` and type 2. Slot 10 has class `07897674524b33e884a56dbecbf7675c` and type 1. Slots 7 and 8 store the control-13 and control-14 enumerations of the Thicken operation. The wall grows inward from the removed faces when slot 0 has value 0, slot 7 has type/value `(3, 3)`, slot 8 has type/value `(1, 0)`, and slot 10 has value 0.
+
 A result object collection contains one or more distinct surface-body references in the same PmDc segment. This ordered surface-body list is the feature's native result-body identity.
 
 Feature-label class identifiers `dea6a68f4c4b529188ca31b5630198c8`, `e99f832b7a4295a1d9763383bea17cce`, and `e6da3f26924b5dab8e1bc5a93fead7de` identify Move, MoveBody, and Rotate respectively. The class identifier, not the display name, identifies the operation.

@@ -62,6 +62,7 @@ pub(crate) mod profile;
 pub(crate) mod revolve;
 pub(crate) mod sheet_metal;
 pub(crate) mod split;
+pub(crate) mod shell;
 pub(crate) mod tagging;
 pub(crate) mod thicken;
 pub(crate) mod thread;
@@ -377,6 +378,8 @@ pub(crate) enum PmDcFeatureEnumFamily {
     Motion,
     ThickenControl13,
     ThickenControl14,
+    ShellControl0,
+    ShellControl10,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1149,7 +1152,8 @@ fn feature_property_parser(type_id: [u8; 16]) -> Option<PropertyParser> {
         _ => sheet_metal::property_parser(type_id)
             .or_else(|| split::property_parser(type_id))
             .or_else(|| motion::parser(type_id))
-            .or_else(|| thicken::property_parser(type_id)),
+            .or_else(|| thicken::property_parser(type_id))
+            .or_else(|| shell::property_parser(type_id)),
     }
 }
 
@@ -4333,9 +4337,16 @@ fn project_shell(
     index: &ProjectionIndex<'_>,
 ) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
     let slots = source.properties.references();
-    if slots.len() != 10 || slots.get(4)?.index() != 0 {
+    if slots.get(4)?.index() != 0 {
         return None;
     }
+    // The ten-slot form states no side; the eleven-slot form states the inward
+    // wall through its controls, and keeps any other control value native.
+    let outward = match slots.len() {
+        10 => None,
+        shell::CONTROLLED_SLOTS if shell::inward_controls(source, index) => Some(false),
+        _ => return None,
+    };
     let faces = slot_property(source, 1, index)?;
     let PmDcFeaturePropertyKind::References {
         family: PmDcFeatureReferenceFamily::FaceCollection,
@@ -4386,7 +4397,7 @@ fn project_shell(
                     bodies: None,
                     removed_faces,
                     thickness: Some(thickness),
-                    outward: None,
+                    outward,
                     mode: None,
                     join: None,
                     resolve_intersections: None,
@@ -4801,7 +4812,9 @@ fn enum16(
         | PmDcFeatureEnumFamily::Motion => 2,
         PmDcFeatureEnumFamily::Auxiliary
         | PmDcFeatureEnumFamily::ThickenControl13
-        | PmDcFeatureEnumFamily::ThickenControl14 => return None,
+        | PmDcFeatureEnumFamily::ThickenControl14
+        | PmDcFeatureEnumFamily::ShellControl0
+        | PmDcFeatureEnumFamily::ShellControl10 => return None,
     };
     match property.kind {
         PmDcFeaturePropertyKind::Enumeration {
