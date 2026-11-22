@@ -631,6 +631,8 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/builders/{app}", get(builder_guide))
         .route("/builders/{app}/", get(builder_guide))
         .route("/builders/{app}/{file}", get(builder_file))
+        .route("/builders/{app}/{file}/", get(builder_subfolder_guide))
+        .route("/builders/{app}/{file}/{leaf}", get(builder_subfolder_file))
         .route(
             "/og.png",
             get(|| async {
@@ -747,6 +749,15 @@ const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 5] = [
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
     ("onshape", "Onshape", "Onshape (REST API)", "Build native Onshape Part Studio fixtures in a new private document, with your own API keys.", &["build_onshape.py"]),
 ];
+
+/// Folders inside a builder with their own guide and downloads: (app, folder, title, files). They live in the repository
+/// at builders/<app>/<folder>/ (hand-written, not generated) and deploy.sh syncs them beside the builders/dist scripts.
+const BUILDER_SUBFOLDERS: [(&str, &str, &str, &[&str]); 1] = [(
+    "solidedge",
+    "repro",
+    "Solid Edge repro pairs for cadmpeg",
+    &["build_repro.ps1"],
+)];
 
 fn builder_root(st: &AppState) -> Result<PathBuf, AppError> {
     Ok(st
@@ -1004,6 +1015,15 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
             [(header::LOCATION, format!("/builders/{app}/"))],
         )));
     }
+    if BUILDER_SUBFOLDERS
+        .iter()
+        .any(|entry| entry.0 == app && entry.1 == file)
+    {
+        return Ok(builder_public((
+            StatusCode::MOVED_PERMANENTLY,
+            [(header::LOCATION, format!("/builders/{app}/{file}/"))],
+        )));
+    }
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if !matches!(
         app.as_str(),
@@ -1029,13 +1049,17 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
         .join(&app)
         .join(&file);
     let bytes = std::fs::read(path).map_err(|_| not_found())?;
+    Ok(builder_download(bytes, &file, ext))
+}
+
+fn builder_download(bytes: Vec<u8>, file: &str, ext: &str) -> Response {
     let content_type = match ext {
         "json" => "application/json",
         "zip" => "application/zip",
         _ => "text/plain; charset=utf-8",
     };
     let disposition = format!("attachment; filename=\"{file}\"");
-    Ok((
+    (
         [
             (header::CONTENT_TYPE, content_type.to_string()),
             (header::CACHE_CONTROL, "no-cache".to_string()),
@@ -1044,7 +1068,60 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
         ],
         bytes,
     )
-        .into_response())
+        .into_response()
+}
+
+/// The guide of a builder folder: its download buttons and README.md, e.g. /builders/solidedge/repro/.
+async fn builder_subfolder_guide(
+    State(st): St,
+    Path((app, folder)): Path<(String, String)>,
+) -> R {
+    let (_, _, title, files) = BUILDER_SUBFOLDERS
+        .iter()
+        .find(|entry| entry.0 == app && entry.1 == folder)
+        .ok_or_else(not_found)?;
+    let markdown = std::fs::read_to_string(
+        builder_root(&st)?
+            .join(&app)
+            .join(&folder)
+            .join("README.md"),
+    )
+    .map_err(|_| not_found())?;
+    let mut body = String::from(
+        r#"<p><a href="/builders/">← All Fixture Builders</a></p><nav class="downloads" aria-label="Downloads">"#,
+    );
+    for file in *files {
+        body.push_str(&format!(
+            r#"<a class="btn" href="/builders/{app}/{folder}/{file}" download="{file}">Download {file}</a>"#
+        ));
+    }
+    body.push_str("</nav>");
+    body.push_str(&builder_markdown(&markdown));
+    Ok(builder_page(title, &body))
+}
+
+/// A script in a builder folder, served as a download. Only the files named in BUILDER_SUBFOLDERS; the README is the guide page.
+async fn builder_subfolder_file(
+    State(st): St,
+    Path((app, folder, file)): Path<(String, String, String)>,
+) -> R {
+    let (_, _, _, files) = BUILDER_SUBFOLDERS
+        .iter()
+        .find(|entry| entry.0 == app && entry.1 == folder)
+        .ok_or_else(not_found)?;
+    if file == "README.md" {
+        return Ok(builder_public((
+            StatusCode::MOVED_PERMANENTLY,
+            [(header::LOCATION, format!("/builders/{app}/{folder}/"))],
+        )));
+    }
+    if !files.contains(&file.as_str()) {
+        return Err(not_found());
+    }
+    let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    let bytes = std::fs::read(builder_root(&st)?.join(&app).join(&folder).join(&file))
+        .map_err(|_| not_found())?;
+    Ok(builder_download(bytes, &file, ext))
 }
 
 async fn reference_drawing(State(st): St, Path(file): Path<String>) -> R {
@@ -17858,6 +17935,114 @@ esac
                 "{path}"
             );
         }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn builder_folders_serve_their_guide_and_script_and_nothing_else() {
+        let mut st = pair_state();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.booklet_path = state.data_dir.join("recipes.html");
+        let folder = state.data_dir.join("builders/solidedge/repro");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(st.data_dir.join("recipes.html"), "booklet").unwrap();
+        std::fs::write(
+            folder.join("README.md"),
+            "# Repro pairs\n\nPlease use a licensed copy.\n\n1. Run `build_repro.ps1 -Issue 1871`.",
+        )
+        .unwrap();
+        std::fs::write(folder.join("build_repro.ps1"), "param([string]$Issue)").unwrap();
+        std::fs::write(folder.join("other.ps1"), "not listed").unwrap();
+        // The guide page: download button, README text, no-cache, nosniff.
+        let response = owner_call(&st, "/builders/solidedge/repro/", None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+        assert_eq!(
+            response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff"
+        );
+        let body = String::from_utf8(
+            axum::body::to_bytes(response.into_body(), 100_000)
+                .await
+                .unwrap()
+                .to_vec(),
+        )
+        .unwrap();
+        for text in [
+            "<h1>Repro pairs</h1>",
+            "Please use a licensed copy.",
+            "<code>build_repro.ps1 -Issue 1871</code>",
+            "href=\"/builders/solidedge/repro/build_repro.ps1\" download=\"build_repro.ps1\">Download build_repro.ps1",
+        ] {
+            assert!(body.contains(text), "{text}");
+        }
+        // The script is a download.
+        let response = owner_call(&st, "/builders/solidedge/repro/build_repro.ps1", None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/plain; charset=utf-8"
+        );
+        assert_eq!(
+            response.headers()[header::CONTENT_DISPOSITION],
+            "attachment; filename=\"build_repro.ps1\""
+        );
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+        assert_eq!(
+            axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap()
+                .as_ref(),
+            b"param([string]$Issue)"
+        );
+        // The README and the bare folder name redirect to the guide.
+        for (path, to) in [
+            (
+                "/builders/solidedge/repro/README.md",
+                "/builders/solidedge/repro/",
+            ),
+            ("/builders/solidedge/repro", "/builders/solidedge/repro/"),
+        ] {
+            let response = owner_call(&st, path, None).await;
+            assert_eq!(response.status(), StatusCode::MOVED_PERMANENTLY, "{path}");
+            assert_eq!(response.headers()[header::LOCATION], to);
+        }
+        // The builder's own downloads keep working beside it.
+        std::fs::write(
+            st.data_dir.join("builders/solidedge/build_solidedge.ps1"),
+            "fixture builder script",
+        )
+        .unwrap();
+        assert_eq!(
+            owner_call(&st, "/builders/solidedge/build_solidedge.ps1", None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        // Nothing else in the folder, no other folder and no traversal.
+        for path in [
+            "/builders/solidedge/repro/other.ps1",
+            "/builders/solidedge/repro/missing.ps1",
+            "/builders/solidedge/repro/.hidden",
+            "/builders/solidedge/repro/%2e%2e%2fREADME.md",
+            "/builders/solidedge/repro/..%2f..%2frecipes.html",
+            "/builders/solidedge/other/",
+            "/builders/solidedge/other/build_repro.ps1",
+            "/builders/inventor/repro/",
+            "/builders/inventor/repro/build_repro.ps1",
+            "/builders/other/repro/build_repro.ps1",
+        ] {
+            assert_eq!(
+                owner_call(&st, path, None).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
+        assert!(include_str!("../deploy/stack/Caddyfile").contains("/builders /builders/*"));
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 

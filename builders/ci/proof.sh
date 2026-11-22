@@ -25,6 +25,11 @@ vb = Path('builders/dist/inventor/build_inventor.vb').read_text()
 se = Path('builders/dist/solidedge/build_solidedge.ps1').read_text()
 (out/'se-broken.ps1').write_text(se.replace('End Module', 'Sub Broken(\nEnd Sub\nEnd Module'))
 (out/'se-vb14.ps1').write_text(se.replace('End Module', 'Public Function NewSyntax() As String\nReturn $"VB14"\nEnd Function\nEnd Module'))
+# The Solid Edge repro generator carries a VB module and a C# 5 helper; each gets a control.
+rp = Path('builders/solidedge/repro/build_repro.ps1').read_text()
+(out/'repro-broken-vb.ps1').write_text(rp.replace('End Module', 'Sub Broken(\nEnd Sub\nEnd Module', 1))
+(out/'repro-broken-cs.ps1').write_text(rp.replace('public static class StepNeutral', 'public static class Broken { void M( }\npublic static class StepNeutral', 1))
+(out/'repro-cs6.ps1').write_text(rp.replace('public static class StepNeutral', 'public static class Newer { static string F = $"c#6"; }\npublic static class StepNeutral', 1))
 PY
 expect_failure() {
   local label=$1
@@ -49,4 +54,11 @@ expect_failure 'Solid Edge malformed procedure' bash builders/ci/grammar.sh buil
 grep -q 'error BC' "$work/failure.log"
 expect_failure 'Solid Edge VB14 syntax under VB10' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb "$work/se-vb14.ps1"
 grep -q 'error BC' "$work/failure.log"
+repro_args=(builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb builders/dist/solidedge/build_solidedge.ps1)
+expect_failure 'Solid Edge repro malformed VB procedure' bash builders/ci/grammar.sh "${repro_args[@]}" "$work/repro-broken-vb.ps1"
+grep -q 'error BC' "$work/failure.log"
+expect_failure 'Solid Edge repro malformed C# class' bash builders/ci/grammar.sh "${repro_args[@]}" "$work/repro-broken-cs.ps1"
+grep -q 'error CS' "$work/failure.log"
+expect_failure 'Solid Edge repro C# 6 syntax under C# 5' bash builders/ci/grammar.sh "${repro_args[@]}" "$work/repro-cs6.ps1"
+grep -q 'error CS' "$work/failure.log"
 echo 'PASS all compile gates and negative controls'

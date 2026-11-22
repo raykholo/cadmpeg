@@ -43,6 +43,10 @@ install_content() {
 	# Fixture Builder scripts (generated, committed) are public downloads beside the drawings.
 	ssh "$host" "mkdir -p '$dst/builders'"
 	rsync -a --delete "$repo/builders/dist/" "$host:$dst/builders/"
+	# Hand-written builder folders (the Solid Edge repro-pair generator and its README) are served beside them; the sync
+	# above deletes anything not in dist, so this one comes after it.
+	ssh "$host" "mkdir -p '$dst/builders/solidedge/repro'"
+	rsync -a --delete "$repo/builders/solidedge/repro/" "$host:$dst/builders/solidedge/repro/"
 	# shellcheck disable=SC2086 # one PDF name per word
 	(cd "$repo" && scp -q recipes.html expect.json $pdfs "$host:$dst/content.new/")
 	# shellcheck disable=SC2086
