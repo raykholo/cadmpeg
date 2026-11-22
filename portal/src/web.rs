@@ -16790,6 +16790,260 @@ esac
         .await
     }
 
+    fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        use std::io::Write;
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (name, bytes) in entries {
+            w.start_file(*name, opts).unwrap();
+            w.write_all(bytes).unwrap();
+        }
+        w.finish().unwrap().into_inner()
+    }
+
+    async fn portal_builder_post(
+        st: &Arc<AppState>,
+        token: &str,
+        zip: Option<&[u8]>,
+        fields: &[(&str, &str)],
+    ) -> Response {
+        let mut body = Vec::new();
+        for (k, v) in fields {
+            body.extend_from_slice(
+                format!("--pb\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n")
+                    .as_bytes(),
+            );
+        }
+        if let Some(z) = zip {
+            body.extend_from_slice(
+                b"--pb\r\nContent-Disposition: form-data; name=\"bundle\"; filename=\"run.zip\"\r\nContent-Type: application/zip\r\n\r\n",
+            );
+            body.extend_from_slice(z);
+            body.extend_from_slice(b"\r\n");
+        }
+        body.extend_from_slice(b"--pb--\r\n");
+        pair_call(
+            st,
+            "POST",
+            &format!("/v/{token}/builder"),
+            None,
+            "multipart/form-data; boundary=pb",
+            axum::body::Body::from(body),
+        )
+        .await
+    }
+
+    fn portal_results() -> String {
+        let mut rows: Vec<serde_json::Value> = serde_json::from_str(&builder_results(&[
+            ("P01a", "ok"),
+            ("P02a", "failed"),
+            ("P03a", "not_scripted"),
+            ("P04a", "skipped_built"),
+            ("P05a", "skipped_built"),
+        ]))
+        .unwrap();
+        rows[0]["probes"] = serde_json::json!([{"name": "mass", "ok": true, "error": ""}, "junk"]);
+        rows[0]["probe_kept"] = serde_json::json!("mass");
+        rows[0]["something_new"] = serde_json::json!({"x": 1});
+        rows[3]["built_in"] = serde_json::json!("SolidWorks-2026-4-0");
+        serde_json::Value::Array(rows).to_string()
+    }
+
+    #[tokio::test]
+    async fn portal_builder_upload_records_a_run_and_is_idempotent() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "launcher-helper", None, "solidworks-2026");
+        let token = v.token.clone();
+        let results = portal_results();
+        let zip = zip_of(&[
+            ("results.json", results.as_bytes()),
+            ("FixtureBuilder.log", BUILDER_LOG.as_bytes()),
+            ("SolidWorks-2026-4-0/P01a.SLDPRT", b"sw part a"),
+            ("SolidWorks-2026-4-0\\P01a.step", b"ISO-10303-21; a"),
+            ("notes.txt", b"not a recipe file"),
+        ]);
+        let r = portal_builder_post(&st, &token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["counts"]["built"], 1);
+        assert_eq!(j["counts"]["failed"], 1);
+        assert_eq!(j["counts"]["not_scripted"], 1);
+        assert_eq!(j["counts"]["skipped_built"], 2);
+        assert_eq!(j["builder"], "2026.11.21.2");
+        assert_eq!(j["app_version"], "34.4.0");
+        assert_eq!(j["consent"], "private");
+        assert_eq!(j["already_recorded"], false);
+        assert_eq!(j["uploads"].as_array().unwrap().len(), 1);
+        assert_eq!(j["uploads"][0]["recipe"], "P01a");
+        assert_eq!(j["left_out"], serde_json::json!(["notes.txt"]));
+        let c = st.conn().unwrap();
+        let (via, skipped): (String, i64) = c
+            .query_row("SELECT via,skipped_built FROM builder_batches", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((via.as_str(), skipped), ("portal", 2));
+        let built_in: Option<String> = c
+            .query_row(
+                "SELECT built_in FROM builder_results WHERE recipe='P04a'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(built_in.as_deref(), Some("SolidWorks-2026-4-0"));
+        let (probes, kept): (String, String) = c
+            .query_row(
+                "SELECT probes,probe_kept FROM builder_results WHERE recipe='P01a'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(kept, "mass");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&probes).unwrap(),
+            serde_json::json!([{"name": "mass", "ok": true, "error": ""}])
+        );
+        let uploads = db::uploads_for(&c, v.id).unwrap();
+        assert_eq!(uploads.len(), 1);
+        assert_eq!(uploads[0].consent, "private");
+        drop(c);
+        // The same results.json again: the existing batch, 200, nothing new.
+        let r = portal_builder_post(&st, &token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let again = pair_json(r).await;
+        assert_eq!(again["batch_id"], j["batch_id"]);
+        assert_eq!(again["already_recorded"], true);
+        assert_eq!(again["counts"], j["counts"]);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 1);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 1);
+    }
+
+    #[tokio::test]
+    async fn portal_builder_upload_cc0_is_explicit_and_bot_intake_takes_extra_keys() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "cc0-helper", None, "solidworks-2026");
+        let zip = zip_of(&[
+            (
+                "results.json",
+                builder_results(&[("P01a", "ok")]).as_bytes(),
+            ),
+            ("P01a.SLDPRT", b"sw part a"),
+            ("P01a.step", b"ISO-10303-21; a"),
+        ]);
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[("consent", "maybe")]).await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(pair_json(r).await["error"], "bad_consent");
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[("consent", "cc0")]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["consent"], "cc0");
+        let u = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+        assert_eq!(u[0].consent, "cc0");
+        // The relay intake accepts probes, skipped_built and unknown keys the same way.
+        let results = portal_results();
+        let files = [
+            ("results", "results.json", results.as_str()),
+            ("file", "P01a.SLDPRT", "sw part a2"),
+        ];
+        let fields = [("discord_user_id", "123456789012345678")];
+        let r = builder_post(&st, Some("bot-secret"), &files, &fields).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["skipped_built"], 2);
+        assert_eq!(j["failed"], 1);
+    }
+
+    #[tokio::test]
+    async fn portal_builder_upload_refuses_bad_token_zips_and_results() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "strict-helper", None, "solidworks-2026");
+        let good = builder_results(&[("P01a", "ok")]);
+        let ok_zip = zip_of(&[("results.json", good.as_bytes()), ("P01a.SLDPRT", b"x")]);
+        for token in ["short", &"z".repeat(64)] {
+            let r = portal_builder_post(&st, token, Some(&ok_zip), &[]).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND);
+            let j = pair_json(r).await;
+            assert_eq!(
+                (j["status"].as_u64(), j["error"].as_str()),
+                (Some(404), Some("not_found"))
+            );
+        }
+        let cases: Vec<(&str, Option<Vec<u8>>, &str)> = vec![
+            ("no zip", None, "bad_zip"),
+            ("not a zip", Some(b"hello, not a zip".to_vec()), "bad_zip"),
+            (
+                "truncated zip",
+                Some(ok_zip[..ok_zip.len() / 2].to_vec()),
+                "bad_zip",
+            ),
+            (
+                "zip-slip",
+                Some(zip_of(&[
+                    ("results.json", good.as_bytes()),
+                    ("../../evil.SLDPRT", b"x"),
+                ])),
+                "unsafe_path",
+            ),
+            (
+                "absolute path",
+                Some(zip_of(&[("results.json", good.as_bytes()), ("/etc/P01a.x", b"x")])),
+                "unsafe_path",
+            ),
+            (
+                "program inside",
+                Some(zip_of(&[("results.json", good.as_bytes()), ("setup.exe", b"MZ")])),
+                "blocked_file",
+            ),
+            ("no results.json", Some(zip_of(&[("P01a.SLDPRT", b"x")])), "bad_results"),
+            (
+                "results not a list",
+                Some(zip_of(&[("results.json", b"{\"a\":1}")])),
+                "bad_results",
+            ),
+            (
+                "bad status",
+                Some(zip_of(&[(
+                    "results.json",
+                    br#"[{"id":"P01a","status":"maybe","app":"SolidWorks","version":"2026"}]"#,
+                )])),
+                "bad_results",
+            ),
+            (
+                "bad built_in",
+                Some(zip_of(&[(
+                    "results.json",
+                    br#"[{"id":"P01a","status":"skipped_built","built_in":"../x","app":"SolidWorks","version":"2026"}]"#,
+                )])),
+                "bad_results",
+            ),
+            (
+                "same name twice",
+                Some(zip_of(&[
+                    ("results.json", good.as_bytes()),
+                    ("a/P01a.SLDPRT", b"x"),
+                    ("b/P01a.SLDPRT", b"y"),
+                ])),
+                "duplicate_name",
+            ),
+        ];
+        for (what, zip, code) in cases {
+            let r = portal_builder_post(&st, &v.token, zip.as_deref(), &[]).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{what}");
+            let j = pair_json(r).await;
+            assert_eq!(j["error"], code, "{what}");
+            assert!(j["message"].as_str().unwrap().len() > 5, "{what}");
+            assert!(j["fix_url"].as_str().unwrap().starts_with('/'), "{what}");
+        }
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 0);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 0);
+        // Nothing is left behind in the staging area.
+        let left = std::fs::read_dir(st.data_dir.join("builder"))
+            .map(|d| d.count())
+            .unwrap_or(0);
+        assert_eq!(left, 0);
+    }
+
     fn count(st: &AppState, sql: &str) -> i64 {
         st.conn().unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
     }
