@@ -1,4 +1,5 @@
-import { fixtureCards, renderPath, designPictures } from "./scoreboard.js";
+import { renderPath, designPictures } from "./scoreboard.js";
+import { modelMeasures, modelStatus, projectCredit, STATUS_WORDS } from "./showcase.js";
 import { changes, label, placements, placementDone, galleryStatus, projectShape } from "./progress.js";
 export const esc = (x) =>
   String(x ?? "").replace(
@@ -120,7 +121,7 @@ function publicProject(s) {
   if (!s) return `<p>Waiting for the first measurement.</p>`;
   return s.models.map((m) => {
     const v = m.variants.main;
-    return `<section><h3>${esc(m.name)}</h3><ol>${countedLine("Editable history", v.rebuilt, v.total)}<li>${esc(projectShape(m).text)}</li>${"placed" in v ? countedLine("Placements", v.placed, v.placements) : ""}${"parts_with_history" in v ? countedLine("Parts with history", v.parts_with_history, v.parts_total) : ""}</ol><p>${esc(v.mapped)} mapped; ${esc(v.rebuilt)} rebuilt</p>${m.variants.stacked ? `<p>With open fixes: ${esc(m.variants.stacked.mapped)}/${esc(m.variants.stacked.total)}</p>` : ""}${v.note ? `<p>${esc(v.note)}</p>` : ""}</section>`;
+    return `<section><h3>${esc(m.name)}</h3><ul>${modelMeasures(m).map(([k, x]) => `<li>${esc(k)}: ${esc(x)}</li>`).join("")}</ul><p>${esc(v.rebuilt)} of ${esc(v.total)} features rebuild after conversion.</p>${m.variants.stacked ? `<p>With open fixes: ${esc(m.variants.stacked.mapped)} of ${esc(m.variants.stacked.total)} features editable</p>` : ""}${v.note ? `<p>${esc(v.note)}</p>` : ""}</section>`;
   }).join("");
 }
 // Project registrations are built-in public feeds; pair owners explicitly opt in.
@@ -139,11 +140,10 @@ export function galleryCards(cards, designs = {}) {
         const title = reg.kind === "pair" ? reg.public_title : `${reg.title}${model ? ` · ${model.name}` : ""}`;
         const url = `/d/${reg.kind}/${encodeURIComponent(reg.key)}${model ? `/${encodeURIComponent(model.name)}` : ""}`;
         const pictures = designPictures(designs, reg, model);
-        return { reg, history, snapshot, model, program, title, url, render: renderPath(model?.render) ?? pictures.sc, original: pictures.original, credit: pictures.credit, creditUrl: pictures.creditUrl, ...galleryStatus(reg.kind, snapshot, model) };
+        return { reg, history, snapshot, model, program, title, url, render: renderPath(model?.render) ?? pictures.sc, original: pictures.original, credit: reg.kind === "project" && model ? projectCredit(reg.key, model.name)?.text ?? pictures.credit : pictures.credit, creditUrl: reg.kind === "project" && model ? projectCredit(reg.key, model.name)?.link ?? pictures.creditUrl : pictures.creditUrl, ...(reg.kind === "project" && model ? { status: modelStatus(model), statusText: STATUS_WORDS[modelStatus(model)], n: model.variants?.main?.mapped ?? 0, total: model.variants?.main?.total ?? 0 } : galleryStatus(reg.kind, snapshot, model)) };
       });
     });
 }
-const programs = ["Fusion", "Inventor", "SolidWorks", "Solid Edge", "FreeCAD", "Onshape"];
 function sourceProgram(reg, s) {
   // Use file type internally; never render a pair's private filename.
   const ext = reg.file_name?.split(".").at(-1)?.toLowerCase();
@@ -171,36 +171,9 @@ function credit(c) {
   return `<p class="credit">${c.creditUrl && text.includes(linkText) ? text.replace(linkText, `<a rel="noreferrer" href="${esc(c.creditUrl)}">${esc(linkText)}</a>`) : text}</p>`;
 }
 const tile = (c, big = false) => c.render && c.original ? pairTile(c, big) : c.render ? `<div class="picture"><img src="${esc(c.render)}" alt="${esc(c.title)}" loading="lazy"></div>` : `<div class="picture" aria-label="No preview available"><span>${esc(c.program)}</span><small>No preview available</small></div>`;
-export function renderPublic(cards, program = "", score = {}, designs = {}) {
-  const all = [...galleryCards(cards, designs), ...fixtureCards(score)];
-  const visible = program ? all.filter((c) => c.program === program) : all;
-  const counts = Object.fromEntries([...new Set(["full", "shape", "partial", "geometry", "unmeasured", "failing", "pending", ...all.map((c) => c.status)])].map((status) => [status, all.filter((c) => c.status === status).length]));
-  const names = [...programs, ...new Set(all.map((c) => c.program).filter((p) => !programs.includes(p)))].filter((p) => all.some((c) => c.program === p));
-  let body = `<h1>Designs in Dutchman</h1><p class="lead">Conversion progress, one design at a time.</p><div class="summary" aria-label="All public designs by status">${[["full", "Full history"], ["shape", "Shape verified, history partial"], ...(counts.partial ? [["partial", "Partial history"]] : []), ["geometry", "Geometry only"], ["unmeasured", "Shape not measured"], ["failing", "Failing"], ...(counts.pending ? [["pending", "Not checked yet"]] : []), ...Object.keys(counts).filter((k) => k.startsWith("fixture:")).map((k) => [k, k === "fixture:mixed" ? "Mixed fixture results" : `Fixtures: ${k.slice(8)}`])].map(([key, name]) => `<div data-status="${key}"><strong>${counts[key]}</strong><span>${name}</span></div>`).join("")}</div><nav class="filters" aria-label="Filter by source program">${["", ...names].map((p) => `<a href="${p ? `?program=${encodeURIComponent(p)}` : "?"}"${p === program ? ' aria-current="page"' : ""}>${esc(p || "All")} <span>${p ? all.filter((c) => c.program === p).length : all.length}</span></a>`).join("")}</nav><h2 class="results">${esc(program || "All programs")} · ${visible.length} ${visible.length === 1 ? "design" : "designs"}</h2><div class="gallery">`;
-  body += visible.map((c) => `<article class="design"><a class="card-link" href="${esc(c.url)}">${tile(c)}<div class="card-body"><p class="program">${esc(c.program)}</p><h2>${esc(c.title)}</h2><p class="status ${c.status}">${esc(c.statusText)}</p>${projectLines(c)}${c.fixture ? "" : c.total ? bar(c.n, c.total) : ""}${checked(c)}<span class="view">View progress →</span></div></a>${shared(c)}${credit(c)}</article>`).join("");
-  body += `</div>${!visible.length ? `<p class="empty">No public designs${program ? ` from ${esc(program)}` : ""} yet.</p>` : ""}<footer><p>This page shows Dutchman's conversion progress on designs people chose to share. Built-in project feeds are also public. Every design is private unless its owner turns sharing on.</p><p>To share yours, open your private progress page using the link on Dutchy's card or from /progress in Discord, and turn on "Show on the public tracker".</p></footer>`;
-  return galleryDocument(body.replace('<div class="gallery">', `${score.unavailable ? '<p class="checked">Fixture results are temporarily unavailable.</p>' : ""}<div class="gallery">`));
-}
-// The picture gallery: every card that has a picture, as thumbnails. A click opens the
-// picture full size in an overlay (CSS :target, so it works without JavaScript).
-export function renderGallery(cards, program = "", score = {}, designs = {}) {
-  const all = [...galleryCards(cards, designs), ...fixtureCards(score)].filter((c) => c.render);
-  const visible = program ? all.filter((c) => c.program === program) : all;
-  const names = [...programs, ...new Set(all.map((c) => c.program).filter((p) => !programs.includes(p)))].filter((p) => all.some((c) => c.program === p));
-  const shots = [];
-  const figure = (c, src, caption, full = src) => {
-    const id = `g${shots.length + 1}`;
-    shots.push(`<div class="lightbox" id="${id}" role="dialog" aria-label="${esc(c.title)}: ${esc(caption)}"><a class="close" href="#gallery" aria-label="Close">×</a><img src="${esc(full)}" alt="${esc(c.title)}: ${esc(caption)}" loading="lazy"><p>${esc(c.title)} · ${esc(caption)}</p></div>`);
-    return `<a href="#${id}" class="thumb"><img src="${esc(src)}" alt="${esc(c.title)}: ${esc(caption)}" loading="lazy"><span>${esc(caption)}</span></a>`;
-  };
-  const items = visible.map((c) => `<article class="shot"><div class="thumbs${c.original ? " two" : ""}">${c.original ? figure(c, c.original, "Original") : ""}${figure(c, c.render, c.original ? "SolidCraft (Dutchman)" : c.fixture ? "Dutchman result" : "SolidCraft (Dutchman)", c.full || c.render)}</div><p><a href="${esc(c.url)}">${esc(c.title)}</a> <small>${esc(c.statusText)}</small></p>${credit(c)}</article>`).join("");
-  const body = `<h1 id="gallery">Gallery</h1><p class="lead">Pictures of public designs: the original next to Dutchman's result in SolidCraft. Click a picture to enlarge it.</p><nav class="filters" aria-label="Filter by source program">${["", ...names].map((p) => `<a href="/gallery${p ? `?program=${encodeURIComponent(p)}` : ""}"${p === program ? ' aria-current="page"' : ""}>${esc(p || "All")} <span>${p ? all.filter((c) => c.program === p).length : all.length}</span></a>`).join("")}</nav><div class="shots">${items}</div>${visible.length ? "" : `<p class="empty">No pictures${program ? ` from ${esc(program)}` : ""} yet.</p>`}${shots.join("")}`;
-  return galleryDocument(body, false, "gallery");
-}
 function projectLines(c) {
   if (!c.model) return "";
-  const v = c.model.variants.main;
-  return `<p class="metrics">${esc(projectShape(c.model).text)}<br>Editable history: features kept ${v.rebuilt} of ${v.total}</p>`;
+  return `<ul class="metrics">${modelMeasures(c.model).map(([k, v]) => `<li>${esc(k)}: ${esc(v)}</li>`).join("")}</ul>`;
 }
 function fixtureFix(fix) {
   const url = typeof fix === "string" ? fix : fix?.url;

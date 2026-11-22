@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { validateSnapshot } from '../src/validation.js';
 import { project } from '../test-support/fixtures.mjs';
 import { galleryStatus } from '../src/progress.js';
-import { galleryCards, renderPublic, renderDetail } from '../src/render.js';
+import { galleryCards, renderDetail } from '../src/render.js';
+import { renderHome, renderFixtures } from '../src/pages.js';
 import { fixtureCards, publicScoreboard, renderPath } from '../src/scoreboard.js';
 import { tracker } from '../test-support/tracker.mjs';
 
@@ -41,33 +42,38 @@ test('project render and version fallback, with all project slugs', () => {
   const s=project(); s.variants.main.commit='123456789abcdef';
   const cards=['voron','orbiter','tripteron','salad-fork','public-50'].map(key=>({reg:{...reg,key,title:key},history:[s]}));
   assert.equal(galleryCards(cards).length,5);
-  assert.match(renderPublic(cards),/Dutchman build 12345678/);
-  assert.doesNotMatch(renderPublic(cards),/<img|not recorded/);
+  assert.match(renderHome(cards),/Dutchman build 12345678/);
+  assert.doesNotMatch(renderHome(cards),/<img|not recorded/);
   s.dutchman={version:'test-version',commit:'abcdefgh'}; s.models[0].render='designs/Voron/Model.png';
-  const html=renderPublic(cards);
+  const html=renderHome(cards);
   assert.match(html,/src="\/scoreboard\/designs\/Voron\/Model.png"/);
   assert.match(html,/Dutchman test-version/);
-  assert.doesNotMatch(html,/No preview available/);
+  assert.doesNotMatch(html,/Picture coming/);
 });
 test('fixture family cards use only public rows, best render and exact status counts', () => {
   const score=feed(), cards=fixtureCards(score);
   assert.equal(cards.length,4);
   assert.equal(cards[0].render,'/scoreboard/img/test-b.png');
   assert.equal(cards[0].statusText,'1 × 🟡 geometry only · 1 × ✅');
-  const html=renderPublic([], '', score);
-  for (const program of ['Fusion','Inventor','SolidWorks','Solid%20Edge']) assert.ok(html.includes(`?program=${program}`));
-  assert.match(html,/Dutchman test-version/); assert.match(html,/20 Nov/);
-  assert.doesNotMatch(html,/PRIVATE|score.json|<script/);
+  const html=renderFixtures(score, {});
+  for (const program of ['Fusion','Inventor','SolidWorks','Solid%20Edge']) assert.ok(html.includes(`href="/fixtures?program=${program}"`));
+  assert.match(html,/Dutchman test-version/); assert.match(html,/Checked 20 Nov/);
+  assert.match(html,/<h3>Recipe A01a<\/h3>/); assert.match(html,/<h3>Recipe A01b<\/h3>/);
+  assert.match(html,/src="\/scoreboard\/img\/test-a\.png"/);
+  assert.match(html,/<span class="pill geometry">Geometry only<\/span> SolidWorks: Geometry only, 0 of 4 features editable/);
+  assert.match(html,/<span class="pill full">Full history<\/span> SolidWorks: Full history, 4 of 4 features editable, shape matches/);
+  assert.doesNotMatch(html,/PRIVATE|score.json|<script|Test blocker|issues\/1/);
   const detail=renderDetail(cards[0]);
   for(const text of ['A01a','A01b','Test blocker','wrong bodies: 0','https://github.com/example/example/issues/1']) assert.ok(detail.includes(text));
-  const filtered=renderPublic([], 'Inventor', score);
-  assert.match(filtered,/<h2>A01 · Inventor/); assert.doesNotMatch(filtered,/<h2>A01 · SolidWorks/);
+  const filtered=renderFixtures(score, {}, 'Inventor');
+  assert.match(filtered,/href="\/fixtures\?program=Inventor" aria-current="page"/);
+  assert.match(filtered,/<h3>Recipe A01a<\/h3>/); assert.doesNotMatch(filtered,/<h3>Recipe A01b<\/h3>/);
   const noBestRender=feed(); delete noBestRender.rows[1].render;
   assert.equal(fixtureCards(noBestRender)[0].render,'/scoreboard/img/test-a.png');
   assert.equal(renderPath('img/../secret.png'),null);
   assert.equal(renderPath('https://example.com/test.png'),null);
   delete score.dutchman; delete score.generated_at;
-  assert.doesNotMatch(renderPublic([], '', score),/undefined|Invalid Date|not recorded/);
+  assert.doesNotMatch(renderFixtures(score, {}),/undefined|Invalid Date|not recorded|Checked|Dutchman build/);
 });
 test('Worker gets public scoreboard via existing origin with short cache, routes fixture details and all projects', async t => {
   const original=globalThis.fetch;
@@ -78,8 +84,12 @@ test('Worker gets public scoreboard via existing origin with short cache, routes
   await api('register',{kind:'project',slug:'voron',title:'Voron',discord_user_id:'test'});
   await api('snapshot',{kind:'project',slug:'voron',snapshot:project()},'push');
   const html=await (await fetch('/')).text();
-  assert.match(html,/Voron/); assert.match(html,/A01 · SolidWorks/);
-  assert.doesNotMatch(html,/PRIVATE|synthetic-confidential|synthetic-private/);
+  assert.match(html,/Voron/); assert.match(html,/Fixture recipes/);
+  const fixtures=await fetch('/fixtures');
+  assert.equal(fixtures.status,200);
+  const fixtureHtml=await fixtures.text();
+  assert.match(fixtureHtml,/Recipe A01a/); assert.match(fixtureHtml,/SolidWorks: Geometry only/);
+  assert.doesNotMatch(html+fixtureHtml,/PRIVATE|synthetic-confidential|synthetic-private/);
   assert.equal(calls[0].url,'https://fixtures.tailb5574c.ts.net/scoreboard/score.json');
   assert.equal(calls[0].init.cf.cacheTtl,60);
   assert.equal(calls[0].init.headers.get('X-Forwarded-Host'),'progress.dutchmancad.xyz');
@@ -88,7 +98,8 @@ test('Worker gets public scoreboard via existing origin with short cache, routes
   assert.equal((await fetch('/d/fixture/SolidWorks/PRIVATE')).status,404);
   globalThis.fetch=async()=>new Response('missing',{status:404});
   assert.equal((await publicScoreboard()).unavailable,true);
-  assert.match(await (await fetch('/')).text(),/Fixture results are temporarily unavailable/);
+  assert.match(await (await fetch('/fixtures')).text(),/Fixture results are temporarily unavailable/);
+  assert.equal((await fetch('/')).status,200);
   globalThis.fetch=async()=>{throw Error('offline');};
   assert.equal((await publicScoreboard()).unavailable,true);
   globalThis.fetch=async()=>new Response('invalid json');
@@ -110,6 +121,29 @@ test('Worker serves /gallery with the designs index pictures, on the progress ho
   assert.match(html,/class="lightbox"/);
   assert.doesNotMatch(html,/PRIVATE|synthetic-confidential|synthetic-private/);
   assert.match(await (await fetch('/')).text(),/voron\/Synthetic\.png/);
+  assert.match(await (await fetch('/gallery?program=Fusion')).text(),/href="\/gallery\?program=Fusion" aria-current="page"/);
   globalThis.fetch=async()=>{throw Error('offline');};
   assert.equal((await fetch('/gallery')).status,200);
+  assert.equal((await fetch('/fixtures')).status,200);
+});
+test('Worker serves /, /gallery and /fixtures with the public demo list, and survives a broken demo list', async t => {
+  const original=globalThis.fetch;
+  t.after(()=>{globalThis.fetch=original;});
+  const demo=[{id:'sample',title:'Sample part',thumb:'demo/thumbs/sample.png',design:'sample.sc',source_app:'Fusion',stats:'3 parts placed'},{id:'BAD ID',title:'Dropped entry',thumb:'demo/thumbs/x.png'}];
+  let demoResponse=()=>Response.json(demo);
+  globalThis.fetch=async (url)=>String(url)==='https://dutchman-cad.github.io/demo/gallery.json' ? demoResponse()
+    : String(url).endsWith('/scoreboard/designs/index.json') ? Response.json({}) : Response.json(feed());
+  const {DB,fetch}=await tracker(); t.after(()=>DB.close());
+  for (const path of ['/','/gallery','/fixtures']) {
+    const response=await fetch(path);
+    assert.equal(response.status,200);
+    const html=await response.text();
+    assert.doesNotMatch(html,/Dropped entry|PRIVATE/);
+    if (path!=='/fixtures') assert.match(html,/Sample part/);
+  }
+  assert.match(await (await fetch('/gallery')).text(),/dutchman-cad\.github\.io\/demo\/thumbs\/sample\.png/);
+  demoResponse=()=>new Response('nope',{status:500});
+  for (const path of ['/','/gallery','/fixtures']) assert.equal((await fetch(path)).status,200);
+  demoResponse=()=>{throw Error('offline');};
+  for (const path of ['/','/gallery','/fixtures']) assert.equal((await fetch(path)).status,200);
 });

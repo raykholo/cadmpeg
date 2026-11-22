@@ -2,7 +2,9 @@ import { publicScoreboard, publicDesigns, fixtureCards } from "./scoreboard.js";
 import proxy from "../worker.js";
 import { bounded, iso, validateSnapshot, validateLinks, publicSettings } from "./validation.js";
 import { card, crossings } from "./progress.js";
-import { render, renderPublic, renderDetail, renderGallery, galleryCards } from "./render.js";
+import { render, renderDetail, galleryCards } from "./render.js";
+import { renderHome, renderShowcase, renderFixtures } from "./pages.js";
+import { publicDemo } from "./showcase.js";
 // Progress pages live on their own host; the volunteer portal is fixtures.* (the name we announce; Ray 11-21).
 // portal.* was its name for a while, so its GET links are moved permanently to the same path on the right host.
 const PROGRESS_HOST = "progress.dutchmancad.xyz";
@@ -13,7 +15,7 @@ const BASE = `https://${PROGRESS_HOST}`;
 function moved(u, method) {
   if (method !== "GET" && method !== "HEAD") return null;
   if (u.hostname === PROGRESS_HOST &&
-      (["/", "/tracker", "/gallery", "/scoreboard"].includes(u.pathname) || u.pathname.startsWith("/scoreboard/") || u.pathname.startsWith("/d/"))) return null;
+      (["/", "/tracker", "/gallery", "/fixtures", "/scoreboard"].includes(u.pathname) || u.pathname.startsWith("/scoreboard/") || u.pathname.startsWith("/d/"))) return null;
   const progress = u.pathname.startsWith("/s/") || u.pathname.startsWith("/d/");
   if (u.pathname.startsWith("/api/")) return null;
   const want = progress ? PROGRESS_HOST : PORTAL_HOST;
@@ -107,7 +109,7 @@ export default {
       path = u.pathname;
     const to = moved(u, req.method);
     if (to) return Response.redirect(to, 301);
-    if (u.hostname === PROGRESS_HOST && (["/", "/tracker", "/gallery"].includes(path) || path.startsWith("/d/")) &&
+    if (u.hostname === PROGRESS_HOST && (["/", "/tracker", "/gallery", "/fixtures"].includes(path) || path.startsWith("/d/")) &&
         (req.method === "GET" || req.method === "HEAD")) {
       const regs = await rows(env.DB.prepare(
         "SELECT kind,key,title,public,public_title,show_name,public_name,has_step,file_name FROM registrations WHERE public=1 OR kind='project' ORDER BY kind,key,created,token",
@@ -128,7 +130,7 @@ export default {
       }).map((reg) => ({ reg, history: recent.get(`${reg.kind}:${reg.key}`) ?? [] }));
       cards.sort((a, b) => (Date.parse(b.history.at(-1)?.measured_at) || 0) -
         (Date.parse(a.history.at(-1)?.measured_at) || 0));
-      const [score, designs] = await Promise.all([publicScoreboard(), publicDesigns()]);
+      const [score, designs, demo] = await Promise.all([publicScoreboard(), publicDesigns(), publicDemo()]);
       let html;
       if (path.startsWith("/d/")) {
         const item = [...galleryCards(cards, designs), ...fixtureCards(score)].find((c) => c.url === path);
@@ -137,8 +139,9 @@ export default {
         });
         const links = Object.fromEntries((await rows(env.DB.prepare("SELECT * FROM loss_links"))).map((l) => [l.code, l]));
         html = renderDetail(item, links);
-      } else if (path === "/gallery") html = renderGallery(cards, u.searchParams.get("program") ?? "", score, designs);
-      else html = renderPublic(cards, u.searchParams.get("program") ?? "", score, designs);
+      } else if (path === "/gallery") html = renderShowcase(cards, u.searchParams.get("program") ?? "", designs, demo);
+      else if (path === "/fixtures") html = renderFixtures(score, designs, u.searchParams.get("program") ?? "");
+      else html = renderHome(cards, u.searchParams.get("program") ?? "", score, designs, demo);
       return new Response(req.method === "HEAD" ? null : html, {
         headers: { "Cache-Control": "no-store", "Content-Type": "text/html; charset=utf-8" },
       });

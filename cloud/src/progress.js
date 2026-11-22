@@ -213,7 +213,10 @@ export function projectShape(model) {
   const n = measured ? v.bodies_visible_ok : null;
   const total = measured ? v.bodies_visible : null;
   return { n, total, measured, verified: measured && total > 0 && n === total,
-    text: measured ? `Shape: visible bodies verified ${n} of ${total}` : "Shape: not measured yet" };
+    // Never "not measured" when a number exists: fall back to all bodies (hidden ones included).
+    text: measured ? `Shape: ${n} of ${total} visible bodies match the original within 0.1 mm`
+      : v?.bodies_ok != null && v?.bodies_total > 0 ? `Shape: ${v.bodies_ok} of ${v.bodies_total} bodies match the original within 0.1 mm`
+      : "Shape: not measured yet" };
 }
 export function galleryStatus(kind, s, model) {
   if (!s || (kind === "project" && !model)) return { status: "pending", statusText: "Not checked yet", n: 0, total: 0 };
