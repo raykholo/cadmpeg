@@ -107,6 +107,50 @@ class LauncherTests(unittest.TestCase):
         self.assertIn("'^20[01]$'", self.launcher)
         self.assertIn('/builder', self.launcher)
 
+    def sub_body(self, name):
+        m = re.search(r'Public Sub %s\(\)(.*?)\nEnd Sub' % name, self.launcher, re.S)
+        return m.group(1)
+
+    def test_main_never_asks_about_upload(self):
+        body = self.sub_body('main')
+        self.assertNotIn('InputBox', body)
+        self.assertNotIn('MsgBox(', body)
+        self.assertNotIn('ChooseUpload', body)
+        self.assertNotIn('AskUpload', body)
+        self.assertNotIn('vbYesNo', body)
+
+    def test_upload_consent_defaults_to_no(self):
+        self.assertNotIn('"UploadConsent", "")', self.launcher)
+        self.assertIn('"UploadConsent", "no") = "yes"', self.launcher)
+        self.assertIn('"UploadConsent", "no") & _', self.launcher)
+
+    def test_settings_can_enable_disable_and_clear(self):
+        self.assertIn('ChooseUpload', self.sub_body('settings'))
+        m = re.search(r'Private Sub ChooseUpload\(\)(.*?)\nEnd Sub', self.launcher, re.S)
+        body = m.group(1)
+        self.assertIn('vbYesNo', body)
+        self.assertIn('private portal link, which stays on this computer', body)
+        self.assertIn('"UploadConsent", "yes"', body)
+        self.assertIn('"UploadConsent", "no"', body)
+        self.assertIn('"UploadLink", ""', body)  # clearing the stored link
+        self.assertIn('"UploadLink", link', body)
+
+    def test_manual_upload_explains_opt_in(self):
+        body = self.sub_body('upload')
+        self.assertIn('Len(LoadLink()) = 0', body)
+        self.assertIn('run settings', body)
+
+    def test_end_of_run_without_consent_is_friendly(self):
+        m = re.search(r'Private Sub FinishRun\(\)(.*?)\nEnd Sub', self.launcher, re.S)
+        body = m.group(1)
+        self.assertIn('"UploadConsent", "no") = "yes" And Len(LoadLink()) > 0', body)
+        else_part = body.split('Else', 1)[1]
+        self.assertIn('zipPath', else_part)
+        self.assertIn('Post it in the thread as usual', else_part)
+        self.assertIn('vbInformation', else_part)
+        for bad in ('vbExclamation', 'fail', 'error', 'fallback', 'did not work', 'could not'):
+            self.assertNotIn(bad, else_part.lower() if bad.islower() else else_part)
+
 
 if __name__ == '__main__':
     unittest.main()
