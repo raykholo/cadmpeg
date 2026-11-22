@@ -12,7 +12,7 @@ bash builders/ci/run.sh proof
 
 `run.sh` builds/caches the pinned tool image. `BUILDERS_CI_CACHE` defaults to
 `$TMPDIR/fixture-compile-cache`; set it to reuse a different download/compiler
-cache. Input files are optional: `grammar.sh [macro.bas [rule.vb [solidedge.ps1]]]` and
+cache. Input files are optional: `grammar.sh [macro.bas [rule.vb [solidedge.ps1 [repro.ps1]]]]` and
 `libreoffice.sh [macro.bas]`. Paths must be visible in the container; the checkout,
 TMPDIR, and cache are mounted at their original absolute paths. The checkout is
 read-only. Each direct script is also a one-command gate on a machine with the
@@ -105,3 +105,8 @@ ITypeLibImporterNotifySink and importer enums, plus the JSON serializer, have
 compile-only signature stubs on .NET 8. All stubs throw if invoked; no conversion
 or COM execution is claimed. No CAD methods execute. The proof suite rejects both a malformed
 Solid Edge procedure and VB14 string interpolation under this VB10 gate.
+
+The Solid Edge repro-pair generator (`builders/solidedge/repro/build_repro.ps1`) goes through the same gate as a
+fourth input. Besides its VB module, it carries a C# helper in a second here-string (`$privacy = @'`), which the
+gate compiles with `LanguageVersion.CSharp5`, the compiler of Windows PowerShell 5.1. The proof suite rejects a
+malformed VB procedure, a malformed C# class and C# 6 syntax in that script.

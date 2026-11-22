@@ -32,4 +32,6 @@ check /builders/ 200 "SolidWorks"
 check /builders/solidworks/ 200 "Download"
 check /builders/inventor/README.md 301
 check /builders/solidworks/FixtureBuilder.bas 200 "Sub "
+check /builders/solidedge/repro/ 200 "Please use a licensed copy."
+check /builders/solidedge/repro/build_repro.ps1 200 "param("
 exit $fail

@@ -1,9 +1,11 @@
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.VisualBasic;
 
 var path = Path.GetFullPath(args[0]);
 var solidEdge = path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
 var input = File.ReadAllText(path);
+var original = input;
 if (solidEdge) {
     // PowerShell single-quoted here-string: consume only the embedded VB module.
     var marker = "$source = @'\n";
@@ -79,7 +81,7 @@ End Namespace
 """;
 var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
     .Select(p => MetadataReference.CreateFromFile(p));
-var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(LanguageVersion.VisualBasic10), path: path + (solidEdge ? " (VB10 Framework host stubs)" : " (iLogic stub wrapper)"));
+var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(Microsoft.CodeAnalysis.VisualBasic.LanguageVersion.VisualBasic10), path: path + (solidEdge ? " (VB10 Framework host stubs)" : " (iLogic stub wrapper)"));
 var compilation = VisualBasicCompilation.Create("FixtureRule", new[] { tree }, refs,
     new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.Off));
 using var output = new MemoryStream();
@@ -87,4 +89,19 @@ var result = compilation.Emit(output);
 foreach (var d in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)) Console.Error.WriteLine(d);
 if (!result.Success) return 1;
 Console.WriteLine("PASS Roslyn VB.NET compile: " + path);
+// A script may also carry a C# here-string ($privacy = @' ... '@) that Windows PowerShell 5.1 compiles with its C# 5 compiler.
+var csMarker = "$privacy = @'\n";
+var csBegin = original.IndexOf(csMarker, StringComparison.Ordinal);
+if (solidEdge && csBegin >= 0) {
+    var csEnd = original.IndexOf("\n'@", csBegin + csMarker.Length, StringComparison.Ordinal);
+    if (csEnd < 0) throw new Exception("Unterminated embedded C# module");
+    var csSource = original.Substring(csBegin + csMarker.Length, csEnd - csBegin - csMarker.Length);
+    var csTree = CSharpSyntaxTree.ParseText(csSource, new CSharpParseOptions(Microsoft.CodeAnalysis.CSharp.LanguageVersion.CSharp5), path: path + " (C# 5)");
+    var csCompilation = CSharpCompilation.Create("FixtureHelper", new[] { csTree }, refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    using var csOutput = new MemoryStream();
+    var csResult = csCompilation.Emit(csOutput);
+    foreach (var d in csResult.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)) Console.Error.WriteLine(d);
+    if (!csResult.Success) return 1;
+    Console.WriteLine("PASS Roslyn C# 5 compile: " + path);
+}
 return 0;
