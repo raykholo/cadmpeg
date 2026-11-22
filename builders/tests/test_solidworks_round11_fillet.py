@@ -13,8 +13,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 from builders.tests.test_solidworks_round4 import Round4Base
 from builders.tests.test_solidworks_vba_lint import bare_references
 
-NAMES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'constant-then-modify', 'constant-then-modify-access',
-         'featuredata-no-access']
+NAMES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'featuredata-no-access']
 FIELD = dict(variable_fillet_calls_return_nothing=True, fillet_items_need_access=True, fillet_access_selections_disconnects=True)
 
 
@@ -47,24 +46,22 @@ class FieldFailure(Base):
         self.assertFalse(probes['fillet3-no-uniform-flag']['ok'])
         self.assertFalse(probes['featurefillet-newer-api']['ok'])
         self.assertIn('returned no feature', probes['featurefillet-newer-api']['error'])
-        self.assertFalse(probes['constant-then-modify-access']['ok'])
-        self.assertIn('AccessSelections on the constant fillet failed', probes['constant-then-modify-access']['error'])
         self.assertFalse(probes['featuredata-no-access']['ok'])
         self.assertIn('reports -1 fillet items', probes['featuredata-no-access']['error'])
 
-    def test_the_edit_of_a_constant_fillet_survives_the_field_failure_and_is_kept(self):
+    def test_the_crashing_edit_candidates_are_gone(self):
+        # Field run r119 (builder .9): constant-then-modify died at ModifyDefinition and then crashed SolidWorks.
         row, probes, app = self.probes(**FIELD)
-        self.assertTrue(probes['constant-then-modify']['ok'], probes['constant-then-modify'])
-        self.assertIn('Type after modify=1', probes['constant-then-modify']['note'])
-        self.assertEqual(row['status'], 'ok')
-        self.assertEqual(row['probe_kept'], 'constant-then-modify')
-        self.assertIn(('ModifyDefinition', 'FeatureFillet3', 'SimpleFilletFeatureData2'), [c[:3] for c in app.calls])
+        for name in ('constant-then-modify', 'constant-then-modify-access'):
+            self.assertNotIn(name, probes)
+            self.assertNotIn(name, self.scope['VARIABLE_FILLET_CANDIDATES'])
+            self.assertNotIn('"%s"' % name, self.artifacts['builders/dist/solidworks/FixtureBuilder.bas'])
+        self.assertEqual(self.scope['VARIABLE_FILLET_CANDIDATES'], NAMES)
+        self.assertNotIn('ModifyDefinition', [c[0] for c in app.calls if c[1:2] == ('FeatureFillet3',)])
 
     def test_p04e_is_probed_too_and_the_old_skip_does_not_stop_the_new_candidates(self):
         rows, app, entries = self.build(['P04d', 'P04e'], '34.4.0', **FIELD)
-        self.assertEqual(rows['P04e']['status'], 'ok')
         self.assertIn('not repeated', {p['name']: p for p in rows['P04e']['probes']}['legacy-routes']['error'])
-        self.assertTrue({p['name']: p for p in rows['P04e']['probes']}['constant-then-modify']['ok'])
 
 
 class EachCandidate(Base):
@@ -82,24 +79,6 @@ class EachCandidate(Base):
         self.assertEqual((call[1], call[3]), (193, 1))
         self.assertEqual(len(call), 8)
 
-    def test_constant_then_modify_with_access_sets_both_end_radii_and_releases(self):
-        row, probes, app = self.probes(fillet_items_need_access=True)
-        self.assertTrue(probes['constant-then-modify-access']['ok'], probes['constant-then-modify-access'])
-        self.assertEqual(sorted(c[2] for c in app.calls if c[0] == 'SetRadius')[:2], [0.001, 0.003])
-        self.assertIn(('ReleaseSelectionAccess', 'Fillet'), [c[:2] for c in app.calls])
-        self.assertIn('radii set start,end=(0.001, 0.003)', probes['constant-then-modify-access']['note'])
-
-    def test_p04e_swaps_the_radii(self):
-        row, probes, app = self.probes('P04e', fillet_items_need_access=True)
-        self.assertIn('radii set start,end=(0.003, 0.001)', probes['constant-then-modify-access']['note'])
-
-    def test_a_refused_modify_fails_the_edit_candidates_only(self):
-        row, probes, app = self.probes(fillet_edit_to_variable_fails=True)
-        for name in ('constant-then-modify', 'constant-then-modify-access'):
-            self.assertFalse(probes[name]['ok'])
-            self.assertIn('ModifyDefinition returned False', probes[name]['error'])
-        self.assertTrue(probes['featuredata-no-access']['ok'])
-
     def test_feature_data_without_access_passes_when_the_count_is_readable(self):
         row, probes, app = self.probes()
         self.assertTrue(probes['featuredata-no-access']['ok'])
@@ -114,9 +93,9 @@ class Macro(Base):
         for name in NAMES:
             self.assertIn('"%s"' % name, macro)
         for text in ('Private Function VariableFilletCandidate', 'doc.FeatureManager.FeatureFillet(options, startRadius, 1, 0, radii, Empty, Empty)',
-                     'feature.ModifyDefinition(filletData, doc, Nothing)', 'filletData.IsMultipleRadius = True', 'Private Sub AssignFilletRadii'):
+                     'filletData.IsMultipleRadius = True', 'Private Sub AssignFilletRadii'):
             self.assertIn(text, macro)
-        count = re.search(r'Case (\d+): CandidateCount = 6', macro)
+        count = re.search(r'Case (\d+): CandidateCount = 4', macro)
         self.assertIsNotNone(count)
 
 
