@@ -159,7 +159,8 @@ class ConfigurationTests(Round4Base):
         rows, app, entries = self.build(STATES, '34.4.0')
         for design_id in ('A08a', 'A08b'):
             self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
-            self.assertEqual(rows[design_id]['mitigations'], {})
+            # Round 8: an already-active configuration is not asked for again; the guard is counted, nothing else.
+            self.assertEqual(rows[design_id]['mitigations'], {'showconfiguration-already-active': {'count': 1 if design_id == 'A08a' else 2}})
         adds = self.calls(app, 'AddConfiguration')
         self.assertEqual(adds, [('AddConfiguration', 'second', '', '', 0, '', '')] * 2)
         names = [c[0] for c in app.calls]

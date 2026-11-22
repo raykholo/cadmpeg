@@ -27,8 +27,11 @@ swFlangeDimTypeInnerVirtualSharp = 2
 swFlangeOffsetBlind = 1
 swHemTypeOpen = 0
 swHemTypeClosed = 1
-swHemPositionTypeInside = 1
-swBreakCornerTypeFillet = 1
+swHemPositionTypeInside = 0
+swBreakCornerTypeFillet = 0
+swCornerReliefError_InvalidBody = 2
+swMateDISTANCE = 5
+swAddMateError_ErrorUknown = 0
 swSuppressionChangeOk = 2
 swThisConfiguration = 1
 swAddMateError_NoError = 1
@@ -68,11 +71,12 @@ TOL = 1e-07
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
-BUILDER_VERSION = '2026.11.22.5'
+BUILDER_VERSION = '2026.11.22.6'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
 mitigations = {}
+variable_fillet_dead = ''
 
 def record_mitigation(name, primary_failed=False, always=False):
     if sw_major < 34 and (not always):
@@ -995,17 +999,22 @@ def drawing_axis(matrix):
     """The model axis a drawing view looks along (0, 1, 2), from IView.ModelToViewTransform.ArrayData.
 
     Row-vector convention (as every transform here): view = (model x R) * scale + t, so the view's z
-    axis is column 2 of R. The z row must name the same axis; for the standard views (single-axis
-    rotations) it does under either reading of the matrix, which is why only the axis is used."""
+    axis is column 2 of R. Round 8 (field, 34.4.0): the view projected beside the Top view has the rows
+    (0,0,1), (-1,0,0), (0,-1,0), so its z column names X and its z row names Y; the old "column and row
+    must agree" test failed a perfectly good Right view. The rotation must be a signed axis permutation
+    (every row and every column holds exactly one +-1 and zeros, within 1e-9); anything else (a tilted or
+    oblique view) fails. The convention is confirmed by the same field data: the view's origin offset
+    (0.16, 0.15, 0) m is the model box centre run through the rows as row vectors, at the sheet position
+    the view was placed at."""
     if not matrix_usable(matrix):
         raise RuntimeError('the drawing view transform is not a rotation: ' + repr(tuple(matrix)))
-    column = (matrix[2], matrix[5], matrix[8])
-    row = (matrix[6], matrix[7], matrix[8])
-    a = max(range(3), key=lambda i: abs(column[i]))
-    b = max(range(3), key=lambda i: abs(row[i]))
-    if abs(abs(column[a]) - 1) > 1e-06 or abs(abs(row[b]) - 1) > 1e-06 or a != b:
-        raise RuntimeError('the drawing view is not an axis-aligned view: z column %s, z row %s' % (column, row))
-    return a
+    rotation = tuple((float(v) for v in matrix[0:9]))
+    for line in (rotation[0:3], rotation[3:6], rotation[6:9], rotation[0::3], rotation[1::3], rotation[2::3]):
+        ones = [v for v in line if abs(abs(v) - 1) <= 1e-09]
+        zeros = [v for v in line if abs(v) <= 1e-09]
+        if len(ones) != 1 or len(zeros) != 2:
+            raise RuntimeError('the drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: %s' % (rotation,))
+    return next((i for i in range(3) if abs(rotation[3 * i + 2]) > 0.5))
 
 def view_to_model(matrix, point):
     """Undo IView.ModelToViewTransform for a point (row-vector convention, orthonormal rotation)."""
@@ -1115,6 +1124,30 @@ def drawing_dimension_values(drawing):
         set_step('GetNextView')
         view = view.GetNextView()
     return found
+
+def activate_configuration(model, name, what):
+    """IModelDoc2.ShowConfiguration2 with the active configuration checked first.
+
+    Round 8 (field, 34.4.0, A08a/A08b): ShowConfiguration2 returned False for the configuration that was already active
+    (the new configuration right after AddConfiguration, and the one a reopened file starts in), though switching to
+    another configuration returned True each time. So an already-active configuration is not asked for again, and a
+    False return counts only when the active configuration is not the wanted one afterwards."""
+    set_step('ConfigurationManager')
+    manager = model.ConfigurationManager
+    set_step('Name')
+    if str(manager.ActiveConfiguration.Name) == name:
+        record_mitigation('showconfiguration-already-active', always=True)
+        return
+    set_step('ShowConfiguration2')
+    shown = model.ShowConfiguration2(name)
+    set_step('Name')
+    now = str(manager.ActiveConfiguration.Name)
+    if now == name:
+        if not shown:
+            record_mitigation('showconfiguration-false-but-active', primary_failed=True, always=True)
+            mitigations['showconfiguration-false-but-active']['fallback_ok'] += 1
+        return
+    raise RuntimeError('cannot activate %s %r: ShowConfiguration2 returned %s and the active configuration is %r' % (what, name, bool(shown), now))
 
 class Builder:
 
@@ -1453,8 +1486,13 @@ class Builder:
             record_mitigation('fillet-variable-access-selections', primary_failed=True, always=True)
             first_count = count
             call_inputs += '; FilletItemsCount=%s right after Edges' % (count,)
-            set_step('AccessSelections')
-            accessed = bool(data.AccessSelections(doc, None))
+            global variable_fillet_dead
+            try:
+                set_step('AccessSelections')
+                accessed = bool(data.AccessSelections(doc, None))
+            except Exception as exc:
+                variable_fillet_dead = 'ISimpleFilletFeatureData2.AccessSelections failed with "%s" after FilletItemsCount was %s right after Edges, FeatureFillet3 returned no feature in both shapes, and the feature data has no other way to reach its fillet items (%s)' % (' '.join(safe_error(exc).split()), first_count, call_inputs)
+                raise RuntimeError('variable fillet cannot be built on this SolidWorks revision: ' + variable_fillet_dead)
             call_inputs += '; AccessSelections returned %s' % (accessed,)
             set_step('Edges')
             data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
@@ -1824,6 +1862,32 @@ class Builder:
         corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
         set_step('CollectAllCorners')
         error = data.CollectAllCorners(relief_type, corners)
+        if error == swCornerReliefError_InvalidBody:
+            record_mitigation('corner-relief-body-scope', primary_failed=True, always=True)
+            set_step('GetBodies2')
+            bodies = list(api_interface(doc, 'PartDoc').GetBodies2(swSolidBody, False) or ())
+            call_inputs += '; CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody); solid bodies in the part: %d' % len(bodies)
+            if len(bodies) != 1:
+                raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody) and the part has %d solid bodies, so there is no one body to pass to SetBodyScope: %s' % (len(bodies), call_inputs))
+            set_step('GetBodyScope')
+            scope_before = data.GetBodyScope()
+            set_step('SetBodyScope')
+            scope_error = data.SetBodyScope(bodies[0])
+            call_inputs += '; GetBodyScope before=%s; SetBodyScope(the solid body) returned %s' % ('Nothing' if scope_before is None else 'a body', scope_error)
+            if scope_error != 0:
+                raise RuntimeError('ICornerReliefFeatureData.SetBodyScope returned swCornerReliefError_e %s: %s' % (scope_error, call_inputs))
+            corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+            set_step('CollectAllCorners')
+            error = data.CollectAllCorners(relief_type, corners)
+            if error == swCornerReliefError_InvalidBody:
+                call_inputs += '; CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more'
+                set_step('Initialize')
+                check(data.Initialize(swCornerReliefBendType_TwoBend), 'ICornerReliefFeatureData.Initialize(TwoBend) returned False after SetBodyScope: ' + call_inputs)
+                corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+                set_step('CollectAllCorners')
+                error = data.CollectAllCorners(relief_type, corners)
+            if error == 0:
+                mitigations['corner-relief-body-scope']['fallback_ok'] += 1
         if error != 0:
             raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e %s: %s' % (error, call_inputs))
         found = tuple(corners.value or ())
@@ -1872,20 +1936,23 @@ class Builder:
         before = measured_extreme(doc, hem_axis, 1)
         hem_type = swHemTypeOpen if p['gap'] > 0 else swHemTypeClosed
         reverse = False
+        measured_after = []
         for attempt in range(2):
             edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
             set_step('ClearSelection2')
             doc.ClearSelection2(True)
             select(doc, edge, False, 0)
-            call_inputs = 'Type=%d Position=Inside Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s' % (hem_type, reverse, p['length'] * MM, p['gap'] * MM, point)
+            call_inputs = 'Type=%d Position=Inside(%d) Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s' % (hem_type, swHemPositionTypeInside, reverse, p['length'] * MM, p['gap'] * MM, point)
             set_step('InsertSheetMetalHem2')
             feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length'] * MM, p['gap'] * MM, 0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
             check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
-            grew = measured_extreme(doc, hem_axis, 1) > before + 0.001
+            after = measured_extreme(doc, hem_axis, 1)
+            measured_after.append('Reverse=%s: %.4f mm' % (reverse, after))
+            grew = after > before + 0.001
             if grew == (hem_sign > 0):
                 break
             if attempt:
-                raise RuntimeError('hem folded away from %s with both Reverse values (%s)' % (p['direction'], call_inputs))
+                raise RuntimeError('hem folded away from %s with both Reverse values (%s); the %s extreme of the body was %.4f mm before the hem and, after it, %s (a hem toward %s must %s it by more than 0.001 mm)' % (p['direction'], call_inputs, 'XYZ'[hem_axis] + '+', before, ', '.join(measured_after), p['direction'], 'raise' if hem_sign > 0 else 'leave'))
             record_mitigation('hem-reverse-retry', primary_failed=True, always=True)
             set_step('ClearSelection2')
             doc.ClearSelection2(True)
@@ -2191,8 +2258,7 @@ class Builder:
         active = str(manager.ActiveConfiguration.Name)
         if active != p['name']:
             record_mitigation('configuration-activate-after-add', primary_failed=True, always=True)
-            set_step('ShowConfiguration2')
-            check(doc.ShowConfiguration2(p['name']), 'cannot activate the new configuration %r (active: %r)' % (p['name'], active))
+            activate_configuration(doc, p['name'], 'the new configuration')
             mitigations['configuration-activate-after-add']['fallback_ok'] += 1
         instances = {}
         for label, component in self.components.items():
@@ -2201,8 +2267,7 @@ class Builder:
         for target in p['suppress']:
             self.suppress_in_active_configuration(target, p['name'])
         wanted = master if p.get('active', 'master') == 'master' else p['name']
-        set_step('ShowConfiguration2')
-        check(doc.ShowConfiguration2(wanted), 'cannot activate configuration %r (configurations: %s)' % (wanted, ', '.join(existing + [p['name']])))
+        activate_configuration(doc, wanted, 'configuration (configurations: %s)' % ', '.join(existing + [p['name']]))
         set_step('Name')
         if str(manager.ActiveConfiguration.Name) != wanted:
             set_step('Name')
@@ -2266,8 +2331,7 @@ class Builder:
         if active != entry['active']:
             raise RuntimeError('saved file has configuration %r active, expected %r' % (active, entry['active']))
         for config in names:
-            set_step('ShowConfiguration2')
-            check(model.ShowConfiguration2(config), 'cannot activate saved configuration %r' % config)
+            activate_configuration(model, config, 'saved configuration')
             parts = self.saved_components(model)
             for label, instance in entry['components'].items():
                 component = check(parts.get(instance), 'saved component %s (%s) not found in configuration %r' % (label, instance, config))
@@ -2275,8 +2339,7 @@ class Builder:
                 set_step('IsSuppressed')
                 if bool(component.IsSuppressed()) != expected:
                     raise RuntimeError('saved configuration %r: component %s suppressed=%s, expected %s' % (config, label, not expected, expected))
-        set_step('ShowConfiguration2')
-        check(model.ShowConfiguration2(active), 'cannot reactivate saved configuration %r' % active)
+        activate_configuration(model, active, 'saved configuration (reactivating)')
         return 'configurations=%s active=%s suppressed-in-%s=%s' % ('/'.join(names), active, entry['name'], '/'.join(entry['targets']))
 
     def read_back_display_state(self, model, entry):
@@ -2337,10 +2400,26 @@ class Builder:
             for i, key in enumerate(('a', 'b')):
                 select(self.doc, self.component_entity(constraint[key]), i > 0, 1)
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            arguments = mate_arguments(constraint, concentric)
             set_step('AddMate5')
-            feature = assembly.AddMate5(*mate_arguments(constraint, concentric), errors)
+            feature = assembly.AddMate5(*arguments, errors)
+            retried = ''
+            if errors.value == swAddMateError_ErrorUknown and arguments[0] == swMateDISTANCE:
+                record_mitigation('distance-mate-no-limits', primary_failed=True, always=True)
+                set_step('GetSelectedObjectCount2')
+                kept = self.doc.SelectionManager.GetSelectedObjectCount2(-1)
+                if kept != 2:
+                    raise RuntimeError('SolidWorks AddMate5 error 0 (distance mate) and the failed call left %d objects selected, not 2; no retry with limits 0: arguments %s' % (kept, ', '.join((repr(v) for v in arguments))))
+                first_arguments = arguments
+                arguments = arguments[:4] + (0.0, 0.0) + arguments[6:]
+                errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                set_step('AddMate5')
+                feature = assembly.AddMate5(*arguments, errors)
+                retried = '; the same call with DistUpper = DistLower = 0 was tried after error 0 for %s' % (', '.join((repr(v) for v in first_arguments)),)
+                if errors.value == swAddMateError_NoError:
+                    mitigations['distance-mate-no-limits']['fallback_ok'] += 1
             if errors.value != swAddMateError_NoError:
-                raise RuntimeError('SolidWorks AddMate5 error %s (%s mate, concentric=%s; arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = %s; a=%s; b=%s%s)' % (errors.value, constraint['type'], concentric, ', '.join((repr(v) for v in mate_arguments(constraint, concentric))), json.dumps(constraint['a'], sort_keys=True), json.dumps(constraint['b'], sort_keys=True), selection_summary(self.doc)))
+                raise RuntimeError('SolidWorks AddMate5 error %s (%s mate, concentric=%s; arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = %s; a=%s; b=%s%s%s)' % (errors.value, constraint['type'], concentric, ', '.join((repr(v) for v in arguments)), json.dumps(constraint['a'], sort_keys=True), json.dumps(constraint['b'], sort_keys=True), selection_summary(self.doc), retried))
             check(feature, 'mate API returned no mate')
         return feature
 
@@ -2533,6 +2612,8 @@ class Builder:
                     set_step('FeatureCircularPattern4')
                     feature = fm.FeatureCircularPattern4(op['count'], math.radians(op.get('angle', 360)), False, '', False, True, False)
             elif kind == 'fillet_variable':
+                if variable_fillet_dead:
+                    raise RuntimeError('variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): ' + variable_fillet_dead)
                 edge = resolve(doc, op['edge'])
                 radii = endpoint_radii(edge, op)
                 select(doc, edge, False, 1)

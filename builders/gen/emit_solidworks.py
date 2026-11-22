@@ -35,7 +35,16 @@ SW_CONSTANTS = {
     'swFlangePositionTypeMaterialInside': 1, 'swFlangePositionTypeMaterialOutside': 2,
     'swFlangeDimTypeOuterVirtualSharp': 1, 'swFlangeDimTypeInnerVirtualSharp': 2,
     'swFlangeOffsetBlind': 1, 'swHemTypeOpen': 0, 'swHemTypeClosed': 1,
-    'swHemPositionTypeInside': 1, 'swBreakCornerTypeFillet': 1,
+    # Round 8 (field, 34.4.0): both were read as 1 from the documentation and are 0 in the interop. 1 is swHemPositionTypeOutside
+    # and swBreakCornerTypeChamfer, which built outside hems (S04a/b/g folded the wrong way, S04f +500 mm3) and chamfered
+    # corners (S07a-c: triangles of r*r/2 instead of the quarter-circle spandrel). swconst 25.5.0 and 32.1.0:
+    # swHemPositionTypes_e Inside 0 Outside 1; swBreakCornerTypes_e Fillet 0 Chamfer 1.
+    'swHemPositionTypeInside': 0, 'swBreakCornerTypeFillet': 0,
+    # swCornerReliefError_e (both interops): None 0, InvalidFaces 1, InvalidBody 2, InvalidCornerType 3, InvalidReliefType 4,
+    # IndexNotAvailable 5, GenericFailure 6.
+    'swCornerReliefError_InvalidBody': 2,
+    # Round 8: swMateType_e Distance 5; swAddMateError_e ErrorUknown 0 (sic, as spelled in the interop).
+    'swMateDISTANCE': 5, 'swAddMateError_ErrorUknown': 0,
     'swSuppressionChangeOk': 2, 'swThisConfiguration': 1, 'swAddMateError_NoError': 1,
     # Round 5. Values read from the SolidWorks.Interop.swconst 32.1.0 enum metadata.
     # swFeatureNameID_e: swFmFillet 1, swFmBaseFlange 34, swFmCornerRelief 120 (2022+);
@@ -147,8 +156,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.5'
-LAST_PUBLISHED = '2026.11.22.5'
+BUILDER_VERSION = '2026.11.22.6'
+LAST_PUBLISHED = '2026.11.22.6'
 
 
 def next_version(last_published=None, today=None):
@@ -180,6 +189,8 @@ sw_major = 26
 api_inputs = ''
 call_inputs = ''
 mitigations = {}
+# Round 8: set when the variable fillet's last route died at AccessSelections (kept for the rest of the run, not per recipe).
+variable_fillet_dead = ''
 
 
 def record_mitigation(name, primary_failed=False, always=False):
@@ -1174,17 +1185,23 @@ def drawing_axis(matrix):
     """The model axis a drawing view looks along (0, 1, 2), from IView.ModelToViewTransform.ArrayData.
 
     Row-vector convention (as every transform here): view = (model x R) * scale + t, so the view's z
-    axis is column 2 of R. The z row must name the same axis; for the standard views (single-axis
-    rotations) it does under either reading of the matrix, which is why only the axis is used."""
+    axis is column 2 of R. Round 8 (field, 34.4.0): the view projected beside the Top view has the rows
+    (0,0,1), (-1,0,0), (0,-1,0), so its z column names X and its z row names Y; the old "column and row
+    must agree" test failed a perfectly good Right view. The rotation must be a signed axis permutation
+    (every row and every column holds exactly one +-1 and zeros, within 1e-9); anything else (a tilted or
+    oblique view) fails. The convention is confirmed by the same field data: the view's origin offset
+    (0.16, 0.15, 0) m is the model box centre run through the rows as row vectors, at the sheet position
+    the view was placed at."""
     if not matrix_usable(matrix):
         raise RuntimeError('the drawing view transform is not a rotation: ' + repr(tuple(matrix)))
-    column = (matrix[2], matrix[5], matrix[8])
-    row = (matrix[6], matrix[7], matrix[8])
-    a = max(range(3), key=lambda i: abs(column[i]))
-    b = max(range(3), key=lambda i: abs(row[i]))
-    if abs(abs(column[a]) - 1) > 1e-6 or abs(abs(row[b]) - 1) > 1e-6 or a != b:
-        raise RuntimeError('the drawing view is not an axis-aligned view: z column %s, z row %s' % (column, row))
-    return a
+    rotation = tuple(float(v) for v in matrix[0:9])
+    for line in (rotation[0:3], rotation[3:6], rotation[6:9],
+                 rotation[0::3], rotation[1::3], rotation[2::3]):
+        ones = [v for v in line if abs(abs(v) - 1) <= 1e-9]
+        zeros = [v for v in line if abs(v) <= 1e-9]
+        if len(ones) != 1 or len(zeros) != 2:
+            raise RuntimeError('the drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: %s' % (rotation,))
+    return next(i for i in range(3) if abs(rotation[3 * i + 2]) > 0.5)
 
 
 def view_to_model(matrix, point):
@@ -1288,6 +1305,27 @@ def drawing_dimension_values(drawing):
             display = display.GetNext3()
         view = view.GetNextView()
     return found
+
+
+def activate_configuration(model, name, what):
+    """IModelDoc2.ShowConfiguration2 with the active configuration checked first.
+
+    Round 8 (field, 34.4.0, A08a/A08b): ShowConfiguration2 returned False for the configuration that was already active
+    (the new configuration right after AddConfiguration, and the one a reopened file starts in), though switching to
+    another configuration returned True each time. So an already-active configuration is not asked for again, and a
+    False return counts only when the active configuration is not the wanted one afterwards."""
+    manager = model.ConfigurationManager
+    if str(manager.ActiveConfiguration.Name) == name:
+        record_mitigation('showconfiguration-already-active', always=True)
+        return
+    shown = model.ShowConfiguration2(name)
+    now = str(manager.ActiveConfiguration.Name)
+    if now == name:
+        if not shown:
+            record_mitigation('showconfiguration-false-but-active', primary_failed=True, always=True)
+            mitigations['showconfiguration-false-but-active']['fallback_ok'] += 1
+        return
+    raise RuntimeError('cannot activate %s %r: ShowConfiguration2 returned %s and the active configuration is %r' % (what, name, bool(shown), now))
 
 
 class Builder:
@@ -1588,7 +1626,17 @@ class Builder:
             record_mitigation('fillet-variable-access-selections', primary_failed=True, always=True)
             first_count = count
             call_inputs += '; FilletItemsCount=%s right after Edges' % (count,)
-            accessed = bool(data.AccessSelections(doc, None))
+            global variable_fillet_dead
+            try:
+                accessed = bool(data.AccessSelections(doc, None))
+            except Exception as exc:
+                # Round 8 (field, 34.4.0, P04d/e): "Automation error: the object invoked has disconnected from its clients".
+                # The feature data object is gone after it, no member can read the fillet items of new data without it, and
+                # the other two routes returned no feature: nothing is left to try, so the recipe fails here, with that reason.
+                variable_fillet_dead = ('ISimpleFilletFeatureData2.AccessSelections failed with "%s" after FilletItemsCount was %s right after Edges, '
+                                        'FeatureFillet3 returned no feature in both shapes, and the feature data has no other way to reach its '
+                                        'fillet items (%s)' % (' '.join(safe_error(exc).split()), first_count, call_inputs))
+                raise RuntimeError('variable fillet cannot be built on this SolidWorks revision: ' + variable_fillet_dead)
             call_inputs += '; AccessSelections returned %s' % (accessed,)
             data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
             count = data.FilletItemsCount
@@ -1915,6 +1963,30 @@ class Builder:
         check(data.Initialize(swCornerReliefBendType_TwoBend), 'ICornerReliefFeatureData.Initialize(TwoBend) returned False: ' + call_inputs)
         corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
         error = data.CollectAllCorners(relief_type, corners)
+        if error == swCornerReliefError_InvalidBody:
+            # Round 8 (field, 34.4.0, S03a-f/S05a): swCornerReliefError_e 2 is InvalidBody. The feature data has no body to
+            # look for corners in until ICornerReliefFeatureData.SetBodyScope names the sheet-metal body; scope it to the
+            # part's one solid body and collect again, then once more after Initialize again if it is still InvalidBody.
+            record_mitigation('corner-relief-body-scope', primary_failed=True, always=True)
+            bodies = list(api_interface(doc, 'PartDoc').GetBodies2(swSolidBody, False) or ())
+            call_inputs += '; CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody); solid bodies in the part: %d' % len(bodies)
+            if len(bodies) != 1:
+                raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody) and the part has %d solid '
+                                   'bodies, so there is no one body to pass to SetBodyScope: %s' % (len(bodies), call_inputs))
+            scope_before = data.GetBodyScope()
+            scope_error = data.SetBodyScope(bodies[0])
+            call_inputs += '; GetBodyScope before=%s; SetBodyScope(the solid body) returned %s' % ('Nothing' if scope_before is None else 'a body', scope_error)
+            if scope_error != 0:
+                raise RuntimeError('ICornerReliefFeatureData.SetBodyScope returned swCornerReliefError_e %s: %s' % (scope_error, call_inputs))
+            corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+            error = data.CollectAllCorners(relief_type, corners)
+            if error == swCornerReliefError_InvalidBody:
+                call_inputs += '; CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more'
+                check(data.Initialize(swCornerReliefBendType_TwoBend), 'ICornerReliefFeatureData.Initialize(TwoBend) returned False after SetBodyScope: ' + call_inputs)
+                corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+                error = data.CollectAllCorners(relief_type, corners)
+            if error == 0:
+                mitigations['corner-relief-body-scope']['fallback_ok'] += 1
         if error != 0:
             raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e %s: %s' % (error, call_inputs))
         found = tuple(corners.value or ())
@@ -1962,19 +2034,25 @@ class Builder:
         before = measured_extreme(doc, hem_axis, 1)
         hem_type = swHemTypeOpen if p['gap'] > 0 else swHemTypeClosed
         reverse = False
+        measured_after = []
         for attempt in range(2):
             edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
             doc.ClearSelection2(True)
             select(doc, edge, False, 0)
-            call_inputs = 'Type=%d Position=Inside Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s' % (hem_type, reverse, p['length']*MM, p['gap']*MM, point)
+            call_inputs = 'Type=%d Position=Inside(%d) Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s' % (hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM, point)
             feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM,
                 0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
             check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
-            grew = measured_extreme(doc, hem_axis, 1) > before + 1e-3
+            after = measured_extreme(doc, hem_axis, 1)
+            measured_after.append('Reverse=%s: %.4f mm' % (reverse, after))
+            grew = after > before + 1e-3
             if grew == (hem_sign > 0):
                 break
             if attempt:
-                raise RuntimeError('hem folded away from %s with both Reverse values (%s)' % (p['direction'], call_inputs))
+                raise RuntimeError('hem folded away from %s with both Reverse values (%s); the %s extreme of the body was %.4f mm before the hem '
+                                   'and, after it, %s (a hem toward %s must %s it by more than 0.001 mm)' % (
+                    p['direction'], call_inputs, 'XYZ'[hem_axis] + '+', before, ', '.join(measured_after), p['direction'],
+                    'raise' if hem_sign > 0 else 'leave'))
             record_mitigation('hem-reverse-retry', primary_failed=True, always=True)
             doc.ClearSelection2(True)
             check(feature.Select2(False, 0), 'wrong-side hem selection failed')
@@ -2232,7 +2310,7 @@ class Builder:
         active = str(manager.ActiveConfiguration.Name)
         if active != p['name']:
             record_mitigation('configuration-activate-after-add', primary_failed=True, always=True)
-            check(doc.ShowConfiguration2(p['name']), 'cannot activate the new configuration %r (active: %r)' % (p['name'], active))
+            activate_configuration(doc, p['name'], 'the new configuration')
             mitigations['configuration-activate-after-add']['fallback_ok'] += 1
         instances = {}
         for label, component in self.components.items():
@@ -2240,7 +2318,7 @@ class Builder:
         for target in p['suppress']:
             self.suppress_in_active_configuration(target, p['name'])
         wanted = master if p.get('active', 'master') == 'master' else p['name']
-        check(doc.ShowConfiguration2(wanted), 'cannot activate configuration %r (configurations: %s)' % (wanted, ', '.join(existing + [p['name']])))
+        activate_configuration(doc, wanted, 'configuration (configurations: %s)' % ', '.join(existing + [p['name']]))
         if str(manager.ActiveConfiguration.Name) != wanted:
             raise RuntimeError('active configuration is %r, expected %r' % (manager.ActiveConfiguration.Name, wanted))
         self.state_checks.append(dict(kind='configuration', master=master, name=p['name'], targets=list(p['suppress']),
@@ -2291,14 +2369,14 @@ class Builder:
         if active != entry['active']:
             raise RuntimeError('saved file has configuration %r active, expected %r' % (active, entry['active']))
         for config in names:
-            check(model.ShowConfiguration2(config), 'cannot activate saved configuration %r' % config)
+            activate_configuration(model, config, 'saved configuration')
             parts = self.saved_components(model)
             for label, instance in entry['components'].items():
                 component = check(parts.get(instance), 'saved component %s (%s) not found in configuration %r' % (label, instance, config))
                 expected = config == entry['name'] and label in entry['targets']
                 if bool(component.IsSuppressed()) != expected:
                     raise RuntimeError('saved configuration %r: component %s suppressed=%s, expected %s' % (config, label, not expected, expected))
-        check(model.ShowConfiguration2(active), 'cannot reactivate saved configuration %r' % active)
+        activate_configuration(model, active, 'saved configuration (reactivating)')
         return 'configurations=%s active=%s suppressed-in-%s=%s' % ('/'.join(names), active, entry['name'], '/'.join(entry['targets']))
 
     def read_back_display_state(self, model, entry):
@@ -2353,13 +2431,31 @@ class Builder:
             for i, key in enumerate(('a', 'b')):
                 select(self.doc, self.component_entity(constraint[key]), i > 0, 1)
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            feature = assembly.AddMate5(*mate_arguments(constraint, concentric), errors)
+            arguments = mate_arguments(constraint, concentric)
+            feature = assembly.AddMate5(*arguments, errors)
+            retried = ''
+            if errors.value == swAddMateError_ErrorUknown and arguments[0] == swMateDISTANCE:
+                # Round 8 (field, 34.4.0, A05b): a distance mate with DistUpper = DistLower = the distance came back as
+                # swAddMateError_ErrorUknown (0). Those two arguments are the limits of a limit-distance mate; for a plain
+                # distance mate they are 0. Once more with the limits 0, the same selections, alignment and flip.
+                record_mitigation('distance-mate-no-limits', primary_failed=True, always=True)
+                kept = self.doc.SelectionManager.GetSelectedObjectCount2(-1)
+                if kept != 2:
+                    raise RuntimeError('SolidWorks AddMate5 error 0 (distance mate) and the failed call left %d objects selected, not 2; no retry '
+                                       'with limits 0: arguments %s' % (kept, ', '.join(repr(v) for v in arguments)))
+                first_arguments = arguments
+                arguments = arguments[:4] + (0.0, 0.0) + arguments[6:]
+                errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                feature = assembly.AddMate5(*arguments, errors)
+                retried = '; the same call with DistUpper = DistLower = 0 was tried after error 0 for %s' % (', '.join(repr(v) for v in first_arguments),)
+                if errors.value == swAddMateError_NoError:
+                    mitigations['distance-mate-no-limits']['fallback_ok'] += 1
             # swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown).
             if errors.value != swAddMateError_NoError:
                 raise RuntimeError('SolidWorks AddMate5 error %s (%s mate, concentric=%s; arguments (Type, Align, Flip, Dist, DistUpper, DistLower, '
-                                   'GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = %s; a=%s; b=%s%s)' % (
-                    errors.value, constraint['type'], concentric, ', '.join(repr(v) for v in mate_arguments(constraint, concentric)),
-                    json.dumps(constraint['a'], sort_keys=True), json.dumps(constraint['b'], sort_keys=True), selection_summary(self.doc)))
+                                   'GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = %s; a=%s; b=%s%s%s)' % (
+                    errors.value, constraint['type'], concentric, ', '.join(repr(v) for v in arguments),
+                    json.dumps(constraint['a'], sort_keys=True), json.dumps(constraint['b'], sort_keys=True), selection_summary(self.doc), retried))
             check(feature, 'mate API returned no mate')
         return feature
 
@@ -2527,6 +2623,9 @@ class Builder:
                     feature = fm.FeatureCircularPattern4(op['count'], math.radians(op.get('angle', 360)),
                         False, '', False, True, False)
             elif kind == 'fillet_variable':
+                if variable_fillet_dead:
+                    raise RuntimeError('variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet '
+                                       'of this run and are not repeated): ' + variable_fillet_dead)
                 edge = resolve(doc, op['edge'])
                 radii = endpoint_radii(edge, op)
                 select(doc, edge, False, 1)
@@ -2928,6 +3027,7 @@ Private callInputs As String
 Private entityModeSaved As Boolean
 Private oldAddToDB As Boolean
 Private mitigations As Object
+Private variableFilletDead As String
 Private primaryFailures As Object
 Private fallbackSuccesses As Object
 Private sketchPlane As String
@@ -3592,10 +3692,23 @@ Failed:
 End Function
 
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal width As Long) As Object
-    Dim errors As Long
+    Dim errors As Long, kept As Long, retried As String
     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
+    If errors = swAddMateError_ErrorUknown And kind = swMateDISTANCE Then
+        ' Round 8 (field, 34.4.0, A05b): a distance mate with DistUpper = DistLower = the distance came back as
+        ' swAddMateError_ErrorUknown (0). Those two arguments are the limits of a limit-distance mate; for a plain
+        ' distance mate they are 0. Once more with the limits 0, the same selections, alignment and flip.
+        RecordMitigation "distance-mate-no-limits", True, True
+        kept = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        If kept <> 2 Then Err.Raise 5, , "SolidWorks AddMate5 error 0 (distance mate) and the failed call left " & CStr(kept) & " objects selected, not 2; no retry with limits 0: arguments " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
+        retried = "; the same call with DistUpper = DistLower = 0 was tried after error 0 for " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
+        upper = 0#
+        lower = 0#
+        Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
+        If errors = swAddMateError_NoError Then fallbackSuccesses("distance-mate-no-limits") = fallbackSuccesses("distance-mate-no-limits") + 1
+    End If
     ' swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown); round 4 failed every mate on 1.
-    If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), width)) & "; " & callInputs & SelectionSummary() & ")"
+    If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), width)) & "; " & callInputs & SelectionSummary() & retried & ")"
     Require CreateMate, "Mate API returned no mate"
 End Function
 
@@ -3716,6 +3829,29 @@ Private Function ComponentInstances() As Object
     Set ComponentInstances = map
 End Function
 
+Private Sub ActivateConfiguration(ByVal model As Object, ByVal configName As String, ByVal what As String)
+    ' ShowConfiguration2 with the active configuration checked first. Round 8 (field, 34.4.0, A08a/A08b): it returned
+    ' False for the configuration that was already active (the new one right after AddConfiguration, and the one a
+    ' reopened file starts in), though switching to another configuration returned True each time. So an
+    ' already-active configuration is not asked for again, and a False return counts only when the active
+    ' configuration is not the wanted one afterwards.
+    Dim shown As Boolean, nowActive As String
+    If model.ConfigurationManager.ActiveConfiguration.Name = configName Then
+        RecordMitigation "showconfiguration-already-active", False, True
+        Exit Sub
+    End If
+    shown = model.ShowConfiguration2(configName)
+    nowActive = model.ConfigurationManager.ActiveConfiguration.Name
+    If nowActive = configName Then
+        If Not shown Then
+            RecordMitigation "showconfiguration-false-but-active", True, True
+            fallbackSuccesses("showconfiguration-false-but-active") = fallbackSuccesses("showconfiguration-false-but-active") + 1
+        End If
+        Exit Sub
+    End If
+    Err.Raise 5, , "Cannot activate " & what & " " & configName & ": ShowConfiguration2 returned " & CStr(shown) & " and the active configuration is " & nowActive
+End Sub
+
 Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As Variant, ByVal requestedActive As String)
     ' A second configuration with some components suppressed in it.
     Dim configManager As Object, config As Object, existing As Variant, item As Variant, names As String
@@ -3740,7 +3876,7 @@ Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As V
     Set config = configManager.ActiveConfiguration
     If config.Name <> configName Then
         RecordMitigation "configuration-activate-after-add", True, True
-        If Not doc.ShowConfiguration2(configName) Then Err.Raise 5, , "Cannot activate the new configuration " & configName & " (active: " & config.Name & ")"
+        ActivateConfiguration doc, configName, "the new configuration"
         fallbackSuccesses("configuration-activate-after-add") = fallbackSuccesses("configuration-activate-after-add") + 1
     End If
     For Each item In targets
@@ -3769,7 +3905,7 @@ Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As V
     Next item
     wanted = master
     If requestedActive <> "master" Then wanted = configName
-    If Not doc.ShowConfiguration2(wanted) Then Err.Raise 5, , "Cannot activate configuration " & wanted & " (configurations: " & names & ", " & configName & ")"
+    ActivateConfiguration doc, wanted, "configuration (configurations: " & names & ", " & configName & ")"
     Set config = configManager.ActiveConfiguration
     If config.Name <> wanted Then Err.Raise 5, , "Active configuration is " & config.Name & ", expected " & wanted
     Set entry = CreateObject("Scripting.Dictionary")
@@ -3858,7 +3994,7 @@ Private Function ReadBackConfiguration(ByVal model As Object, ByVal entry As Obj
     If active <> CStr(entry("active")) Then Err.Raise 5, , "Saved file has configuration " & active & " active, expected " & CStr(entry("active"))
     Set instanceMap = entry("components")
     For Each item In existing
-        If Not model.ShowConfiguration2(CStr(item)) Then Err.Raise 5, , "Cannot activate saved configuration " & CStr(item)
+        ActivateConfiguration model, CStr(item), "saved configuration"
         Set parts = SavedComponents(model)
         For Each label In instanceMap.Keys
             If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found in configuration " & CStr(item)
@@ -3867,7 +4003,7 @@ Private Function ReadBackConfiguration(ByVal model As Object, ByVal entry As Obj
             If CBool(component.IsSuppressed()) <> expected Then Err.Raise 5, , "Saved configuration " & CStr(item) & ": component " & CStr(label) & " suppressed=" & CStr(Not expected) & ", expected " & CStr(expected)
         Next label
     Next item
-    If Not model.ShowConfiguration2(active) Then Err.Raise 5, , "Cannot reactivate saved configuration " & active
+    ActivateConfiguration model, active, "saved configuration (reactivating)"
     ReadBackConfiguration = "configurations=" & names & " active=" & active & " suppressed-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/")
 End Function
 
@@ -4631,12 +4767,35 @@ Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue A
     ' goes to ISMCornerReliefData.SlotLength/SlotWidth (their meaning per relief type
     ' is undocumented) and is read back so a size that did not stick fails.
     Dim cornerData As Object, corners As Variant, holder As Variant, cornerItem As Object, reliefError As Long, index As Long
+    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long
     callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
     doc.ClearSelection2 True
     Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
     If cornerData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmCornerRelief) returned nothing"
     If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False: " & callInputs
     reliefError = cornerData.CollectAllCorners(reliefType, corners)
+    If reliefError = swCornerReliefError_InvalidBody Then
+        ' Round 8 (field, 34.4.0, S03a-f/S05a): swCornerReliefError_e 2 is InvalidBody. The feature data has no body to
+        ' look for corners in until SetBodyScope names the sheet-metal body; scope it to the part's one solid body and
+        ' collect again, then once more after Initialize again if it is still InvalidBody.
+        RecordMitigation "corner-relief-body-scope", True, True
+        bodyList = SolidBodies()
+        callInputs = callInputs & "; CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody); solid bodies in the part: " & CStr(UBound(bodyList) - LBound(bodyList) + 1)
+        If UBound(bodyList) <> LBound(bodyList) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody) and the part has " & CStr(UBound(bodyList) - LBound(bodyList) + 1) & " solid bodies, so there is no one body to pass to SetBodyScope: " & callInputs
+        Set scopeBefore = cornerData.GetBodyScope()
+        scopeError = cornerData.SetBodyScope(bodyList(LBound(bodyList)))
+        callInputs = callInputs & "; GetBodyScope before=" & IIf(scopeBefore Is Nothing, "Nothing", "a body") & "; SetBodyScope(the solid body) returned " & CStr(scopeError)
+        If scopeError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.SetBodyScope returned swCornerReliefError_e " & CStr(scopeError) & ": " & callInputs
+        corners = Empty
+        reliefError = cornerData.CollectAllCorners(reliefType, corners)
+        If reliefError = swCornerReliefError_InvalidBody Then
+            callInputs = callInputs & "; CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more"
+            If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False after SetBodyScope: " & callInputs
+            corners = Empty
+            reliefError = cornerData.CollectAllCorners(reliefType, corners)
+        End If
+        If reliefError = 0 Then fallbackSuccesses("corner-relief-body-scope") = fallbackSuccesses("corner-relief-body-scope") + 1
+    End If
     If reliefError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
     If Not IsArray(corners) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: " & callInputs
     For index = LBound(corners) To UBound(corners)
@@ -4715,17 +4874,20 @@ End Function
 Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long) As Object
     ' Point and lengths in metres. A hem folded away from the requested side is
     ' deleted once and rebuilt with Reverse; the side is measured, not assumed.
-    Dim feature As Object, attempt As Long, reverseSide As Boolean, before As Double, grew As Boolean
+    Dim feature As Object, attempt As Long, reverseSide As Boolean, before As Double, grew As Boolean, after As Double, measuredText As String
     before = MeasuredExtreme(hemAxis, 1)
     For attempt = 0 To 1
         doc.ClearSelection2 True
         Pick Geom("edge", x, y, z, dx, dy, dz), False, 0
-        callInputs = "Type=" & CStr(hemType) & " Position=Inside Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap))
+        callInputs = "Type=" & CStr(hemType) & " Position=Inside(" & CStr(swHemPositionTypeInside) & ") Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap))
         Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
         If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
-        grew = MeasuredExtreme(hemAxis, 1) > before + 0.001
+        after = MeasuredExtreme(hemAxis, 1)
+        If Len(measuredText) > 0 Then measuredText = measuredText & ", "
+        measuredText = measuredText & "Reverse=" & CStr(reverseSide) & ": " & Replace(Format$(after, "0.0000"), ",", ".") & " mm"
+        grew = after > before + 0.001
         If grew = (hemSide > 0) Then Exit For
-        If attempt = 1 Then Err.Raise 5, , "Hem folded away from the requested side with both Reverse values (" & callInputs & ")"
+        If attempt = 1 Then Err.Raise 5, , "Hem folded away from the requested side with both Reverse values (" & callInputs & "); the " & Mid$("XYZ", hemAxis + 1, 1) & "+ extreme of the body was " & Replace(Format$(before, "0.0000"), ",", ".") & " mm before the hem and, after it, " & measuredText & " (a hem toward the requested side must " & IIf(hemSide > 0, "raise", "leave") & " it by more than 0.001 mm)"
         RecordMitigation "hem-reverse-retry", True, True
         doc.ClearSelection2 True
         If Not feature.Select2(False, 0) Then Err.Raise 5, , "Wrong-side hem selection failed"
@@ -4751,26 +4913,31 @@ Private Function DrawingDocument(ByVal model As Object) As SldWorks.DrawingDoc
 End Function
 
 Private Function ViewDrop(ByVal view As Object) As Long
-    ' The model axis a drawing view looks along: the z column of its model-to-view rotation
-    ' (row-vector convention), cross-checked against the z row. Only the axis is used.
-    Dim matrix As Variant, i As Long, first As Long, columnAxis As Long, rowAxis As Long, columnBest As Double, rowBest As Double
+    ' The model axis a drawing view looks along: the z column of its model-to-view rotation (row-vector
+    ' convention). Round 8 (field, 34.4.0): the view beside the Top view has the rows (0,0,1), (-1,0,0),
+    ' (0,-1,0), so its z column names X and its z row Y; the rotation only has to be a signed axis
+    ' permutation (one +-1 and two zeros in every row and column, within 1e-9). A tilted view fails.
+    Dim matrix As Variant, i As Long, j As Long, first As Long, ones As Long, zeros As Long, value As Double
     matrix = view.ModelToViewTransform.ArrayData
     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
     first = LBound(matrix)
-    columnBest = -1#
-    rowBest = -1#
-    For i = 0 To 2
-        If Abs(CDbl(matrix(first + 3 * i + 2))) > columnBest Then
-            columnBest = Abs(CDbl(matrix(first + 3 * i + 2)))
-            columnAxis = i
-        End If
-        If Abs(CDbl(matrix(first + 6 + i))) > rowBest Then
-            rowBest = Abs(CDbl(matrix(first + 6 + i)))
-            rowAxis = i
-        End If
+    For i = 0 To 5
+        ones = 0
+        zeros = 0
+        For j = 0 To 2
+            If i < 3 Then
+                value = CDbl(matrix(first + 3 * i + j))
+            Else
+                value = CDbl(matrix(first + 3 * j + (i - 3)))
+            End If
+            If Abs(Abs(value) - 1#) <= 0.000000001 Then ones = ones + 1
+            If Abs(value) <= 0.000000001 Then zeros = zeros + 1
+        Next j
+        If ones <> 1 Or zeros <> 2 Then Err.Raise 5, , "The drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: " & NumberList(matrix)
     Next i
-    If Abs(columnBest - 1#) > 0.000001 Or Abs(rowBest - 1#) > 0.000001 Or columnAxis <> rowAxis Then Err.Raise 5, , "The drawing view is not an axis-aligned view: " & NumberList(matrix)
-    ViewDrop = columnAxis
+    For i = 0 To 2
+        If Abs(CDbl(matrix(first + 3 * i + 2))) > 0.5 Then ViewDrop = i
+    Next i
 End Function
 
 Private Function ViewToModel(ByVal matrix As Variant, ByVal point As Variant) As Variant
@@ -5196,7 +5363,7 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
     ' item. The item-to-vertex mapping is checked, never assumed.
     Dim filletData As Object, edgeArray(0) As Object, edgeList As Variant, count As Long, index As Long
     Dim filletItem As Object, point As Variant, ends(1) As Object, endRadius(1) As Double, matched As Long, k As Long
-    Dim assigned(1) As Boolean, failure As String, firstCount As Long, accessed As Boolean
+    Dim assigned(1) As Boolean, failure As String, firstCount As Long, accessed As Boolean, failureNumber As Long
     RecordMitigation "fillet-variable-featuredata", True, True
     endRadius(0) = radii(LBound(radii)): endRadius(1) = radii(LBound(radii) + 1)
     callInputs = callInputs & "; doc-example retry (options 195, arrays 0) also returned no feature; featuredata: Type=VariableRadius edge radii(m) start,end=" & NumberList(Array(endRadius(0), endRadius(1)))
@@ -5214,7 +5381,19 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
         RecordMitigation "fillet-variable-access-selections", True, True
         firstCount = count
         callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " right after Edges"
+        On Error Resume Next
         accessed = filletData.AccessSelections(doc, Nothing)
+        failureNumber = Err.Number
+        failure = Err.Description
+        Err.Clear
+        On Error GoTo 0
+        If failureNumber <> 0 Then
+            ' Round 8 (field, 34.4.0, P04d/e): "Automation error: the object invoked has disconnected from its clients".
+            ' The feature data object is gone after it, no member can read the fillet items of new data without it,
+            ' and the other two routes returned no feature: nothing is left to try, so the recipe fails here, with that reason.
+            variableFilletDead = "ISimpleFilletFeatureData2.AccessSelections failed with """ & Replace(Replace(failure, vbCr, " "), vbLf, " ") & """ after FilletItemsCount was " & CStr(firstCount) & " right after Edges, FeatureFillet3 returned no feature in both shapes, and the feature data has no other way to reach its fillet items (" & callInputs & ")"
+            Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision: " & variableFilletDead
+        End If
         callInputs = callInputs & "; AccessSelections returned " & CStr(accessed)
         filletData.Edges = edgeList
         count = filletData.FilletItemsCount
@@ -5528,6 +5707,7 @@ def _vb_ops(ops, helpers):
             start, end = op['r_start'], op['r_end']
             arrays = ['Array(' + ', '.join(_vb(x*.001) for x in p['at']) + ')' for p in (start,end)]
             lines.append('    radii = EndpointRadii(segment, ' + arrays[0] + ', ' + _vb(start['r']*.001) + ', ' + arrays[1] + ', ' + _vb(end['r']*.001) + ')')
+            lines.append('    If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead')
             lines.append('    Pick segment, False, 1')
             options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
             lines.append('    Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')

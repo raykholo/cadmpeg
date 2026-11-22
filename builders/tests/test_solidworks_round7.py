@@ -84,12 +84,12 @@ class ScopeTests(Round4Base):
         self.assertNotIn(('CreateDefinition', 0), app.calls)
 
     def test_version_is_the_one_being_published(self):
-        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.22.5')
+        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.22.6')
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(emitter.BUILDER_VERSION, emitter.LAST_PUBLISHED)
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.22.5')
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.22.6')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.5"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.6"', macro)
 
 
 class DrawingBuildTests(Round4Base):
@@ -367,8 +367,10 @@ class GeometryHelperTests(Round4Base):
             columns = sw.VIEW_COLUMNS[name]
             matrix = tuple(float(columns[j][i]) for i in range(3) for j in range(3)) + (0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
             self.assertEqual(axis(matrix), expected, name)
+        # Round 8: a tilt about the view axis is no longer accepted (only signed axis permutations are).
         tilted = (math.cos(.5), math.sin(.5), 0.0, -math.sin(.5), math.cos(.5), 0.0, 0.0, 0.0, 1.0, 0, 0, 0, 1.0, 0, 0, 0)
-        self.assertEqual(axis(tilted), 2)
+        with self.assertRaisesRegex(RuntimeError, 'not an axis-aligned view'):
+            axis(tilted)
         oblique = (1.0, 0, 0, 0, math.cos(.5), -math.sin(.5), 0, math.sin(.5), math.cos(.5), 0, 0, 0, 1.0, 0, 0, 0)
         with self.assertRaisesRegex(RuntimeError, 'not an axis-aligned view'):
             axis(oblique)
@@ -493,7 +495,7 @@ class MacroTests(Round4Base):
         self.assertIn('identity & ".dxf"', run)
 
 
-VERSION = '2026.11.22.5'
+VERSION = '2026.11.22.6'
 FOLDER = 'FixtureBuilder-SolidWorks-' + VERSION
 DOCS = Path(__file__).resolve().parents[1] / 'docs' / 'solidworks.md'
 
