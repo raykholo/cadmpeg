@@ -77,7 +77,8 @@ METHODS = {
     'IConfigurationManager': {'AddConfiguration': 'SSSISS'},
     # IConfiguration.GetDisplayStates() -> array of names; CreateDisplayState / ApplyDisplayState(Name) -> Boolean.
     'IConfiguration': {'GetDisplayStates': '', 'CreateDisplayState': 'S', 'ApplyDisplayState': 'S'},
-    'ISurface': {'IsCylinder': ''},
+    # Round 9: ISurface.IsPlane() -> Boolean; IEdge.GetTwoAdjacentFaces2() -> array of the two IFace2 beside the edge.
+    'ISurface': {'IsCylinder': '', 'IsPlane': ''},
     # Round 7. IDrawingDoc.GetCurrentSheet() -> ISheet; CreateDrawViewFromModelView3(ModelName, ViewName, LocX,
     # LocY, LocZ) -> IView; CreateUnfoldedViewAt3(X, Y, Z, NotAligned) -> IView (the projected view of the
     # selected view); ActivateView(ViewName) -> Boolean; GetFirstView() -> IView (the sheet's own view first).
@@ -168,7 +169,7 @@ METHODS = {
     'ICustomBendAllowance': {},
     # Round 6: IFace2.GetSurface() -> ISurface.
     'IFace2': {'GetClosestPointOn': 'DDD', 'GetSurface': ''},
-    'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': ''},
+    'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': '', 'GetTwoAdjacentFaces2': ''},
     'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI', 'IsLine': '', 'IsCircle': ''},
 }
 PROPERTIES = {

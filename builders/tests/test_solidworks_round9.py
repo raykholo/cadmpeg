@@ -63,10 +63,10 @@ class ScopeTests(Round9Base):
             self.scope['preflight'](design)
             self.assertIn('Case %d: Unsupported = ""' % self.designs.index(design), macro)
 
-    def test_the_version_is_the_next_one_and_last_published_is_unchanged(self):
+    def test_the_version_is_the_one_being_published(self):
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(emitter.BUILDER_VERSION, '2026.11.22.7')
-        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.22.6')
+        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.22.7')
 
     def test_every_variant_builds_on_2026_and_on_the_2018_floor(self):
         for revision in ('34.4.0', '26.5.0'):

@@ -1059,7 +1059,7 @@ class FeatureManager:
         feature.kind = 'Hem'
         doc = self.app.currentdoc
         # Hem side double: Reverse=False folds toward -Y, Reverse=True grows +Y.
-        if args[2]:
+        if args[2] or self.app.hem_grows_both_ways:
             doc.grow = {1: args[4]*1000 + 4}
         # Round 8 field defect (34.4.0): a hem with Position Outside (1), which is what 1 means in swHemPositionTypes_e, grew
         # +Y with both Reverse values (S04a/b/g) and carried 500 mm3 more material (S04f).
@@ -1617,10 +1617,34 @@ class Edge(Feature):
     def GetCurve(self):
         return Curve(self.app, self.point, self.tangent)
 
+    def GetTwoAdjacentFaces2(self):
+        # A circular edge between a cylinder wall and the planar end face whose normal is the circle's axis (round 9, A05b).
+        self.app.record('GetTwoAdjacentFaces2')
+        axis = self.GetCurve().CircleParams[3:6]
+        wall = Face(self.app, self.point, tuple(self.point[:2]) + (0,), cylinder=((0.0, 0.0, 0.0), tuple(axis), math.hypot(*self.point[:2])))
+        end = Face(self.app, self.point, tuple(axis))
+        return (wall, end)
+
 
 class Curve:
     def __init__(self, app, point, tangent):
         self.app, self.point, self.tangent = app, point, tangent
+
+    @property
+    def CircleParams(self):
+        if '_circle' in self.__dict__:
+            return self.__dict__['_circle']
+        # ICurve.CircleParams: centre xyz, axis xyz, radius. The mock circle is about the axis through the origin that is
+        # perpendicular to both the tangent and the radial direction of the edge point.
+        radial = (self.point[0], self.point[1], 0.0)
+        axis = (radial[1]*self.tangent[2] - radial[2]*self.tangent[1], radial[2]*self.tangent[0] - radial[0]*self.tangent[2],
+                radial[0]*self.tangent[1] - radial[1]*self.tangent[0])
+        size = math.sqrt(sum(v*v for v in axis)) or 1.0
+        return (0.0, 0.0, self.point[2], axis[0]/size, axis[1]/size, axis[2]/size, math.hypot(radial[0], radial[1]))
+
+    @CircleParams.setter
+    def CircleParams(self, value):
+        self.__dict__['_circle'] = value
 
     def Evaluate2(self, parameter, derivatives):
         return tuple(self.point) + tuple(self.tangent)
@@ -1635,6 +1659,10 @@ class Surface:
     def IsCylinder(self):
         self.app.record('IsCylinder')
         return self.cylinder is not None
+
+    def IsPlane(self):
+        self.app.record('IsPlane')
+        return self.cylinder is None
 
 
 class Face(Feature):
@@ -1675,7 +1703,8 @@ class Body:
 
     def GetMassProperties(self, density):
         self.app.record('GetMassProperties', density)
-        volume = (self.geometry()['volume'] + getattr(self.app.currentdoc, 'volume_extra', 0.0)) * 1e-9
+        volume = (self.geometry()['volume'] + getattr(self.app.currentdoc, 'volume_extra', 0.0)
+                  + self.app.candidate_volume_extra.get(self.app.current_candidate(), 0.0)) * 1e-9
         return (0.0, 0.0, 0.0, volume, 0.0, volume*density) + (0.0,)*6
 
     def GetExtremePoint(self, x, y, z, outx, outy, outz):
@@ -2030,6 +2059,12 @@ class Application:
         self.variable_height_shown = None
         self.pierced = False
         self.drawing_models = {}
+        # Round 9 (probe mode): see record(). candidate_volume_extra maps a candidate to mm3 added to every mass-property read while it
+        # runs; hem_grows_both_ways: a hem raises the hem-axis + extreme by thickness plus gap whichever Reverse value is used (field S04a/b/g).
+        self.candidate_failures = {}
+        self.candidate_volume_extra = {}
+        self.current_candidate = lambda: ''
+        self.hem_grows_both_ways = False
         self.selected_view = None
         self.dxf_version_at_save = None
         self.preferences = {78: 203, 306: 3, 0: 7}
@@ -2050,6 +2085,11 @@ class Application:
         if name == 'SetUserPreferenceIntegerValue' and args[0] == 78 and args[1] not in (203, 214, 242):
             raise ValueError('unknown STEP application protocol')
         self.calls.append((name,) + args)
+        # Round 9 probe mode: per-candidate failure injection. candidate_failures maps a candidate name to {call name: error text};
+        # the call raises while that candidate runs (current_candidate is bound to the builder's probe_candidate by prepare_topology).
+        failing = self.candidate_failures.get(self.current_candidate(), {})
+        if name in failing:
+            raise RuntimeError(failing[name])
 
     def RevisionNumber(self):
         self.record('RevisionNumber')
@@ -2193,6 +2233,19 @@ def prepare_topology(scope, app):
                 for face in faces:
                     if face.point == p and face.Normal == n:
                         face.cylinder = ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), .0025)
+    # Round 9 (probe mode): the edge at the other face of a flange top that a hem may be picked on, one sheet thickness from the recipe's.
+    for design in scope['DESIGNS']:
+        sheet = next((o['app'] for o in design['ops'] if o['kind'] == 'sheetmetal' and o.get('action') == 'base_flange'), None)
+        for op in design['ops']:
+            if op['kind'] == 'sheetmetal' and op.get('action') == 'hem' and sheet:
+                query = op['app']['edge']['edge']
+                hem_axis = {'X': 0, 'Y': 1, 'Z': 2}[op['app']['direction'][-1]]
+                other = list(query['through'])
+                other[hem_axis] -= sheet['thickness']
+                p, n = scope['xyz'](other), scope['axis'](query['dir'])
+                if not any(e.point == p and e.tangent == n for e in edges):
+                    edges.append(Edge(app, p, n))
+    app.current_candidate = lambda: scope.get('probe_candidate', '')
     app.bodies = [Body(edges, faces)]
     app.geometry = lambda: geometry.get(scope.get('current_identity'))
     # Round 7: the wire model of every model a drawing is of, from that recipe's own ops.

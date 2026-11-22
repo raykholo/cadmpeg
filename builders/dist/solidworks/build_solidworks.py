@@ -83,6 +83,31 @@ api_inputs = ''
 call_inputs = ''
 mitigations = {}
 variable_fillet_dead = ''
+probe_candidate = ''
+PROBE_MAX_CANDIDATES = 6
+PROBE_SECONDS = 120
+HEM_CANDIDATES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-false', 'edge-other-face-reverse-true']
+CORNER_CANDIDATES = ['getcorner-as-object', 'collected-corners-readback', 'no-readback']
+MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
+
+def probe_entry(name, ok, error='', note=''):
+    """One results.json probes entry, inside the portal's limits: name 60, error 300 characters (note 300 too)."""
+    entry = dict(name=str(name)[:60], ok=bool(ok), error=str(error)[:300])
+    if note:
+        entry['note'] = str(note)[:300]
+    return entry
+
+def probe_candidates(design):
+    """Names of the candidate approaches of this recipe, in the order they are tried; [] for an ordinary recipe."""
+    for op in design['ops']:
+        if op['kind'] == 'sheetmetal' and op.get('action') == 'hem':
+            return HEM_CANDIDATES[:PROBE_MAX_CANDIDATES]
+        if op['kind'] == 'sheetmetal' and op.get('action') == 'flange' and (len(op.get('app', {}).get('edges', ())) > 1):
+            return CORNER_CANDIDATES[:PROBE_MAX_CANDIDATES]
+        constraint = op.get('constraint') or {}
+        if op['kind'] == 'assembly' and constraint.get('type') == 'insert' and constraint.get('offset', 0) and ('edge' in constraint['a']) and ('edge' in constraint['b']):
+            return MATE_CANDIDATES[:PROBE_MAX_CANDIDATES]
+    return []
 
 def record_mitigation(name, primary_failed=False, always=False):
     if sw_major < 34 and (not always):
@@ -1274,6 +1299,7 @@ class Builder:
         self.profile_plane = None
         self.sheet = None
         self.flange_axis = None
+        self.probe_note = ''
         self.parameters = {}
         self.driven = []
         self.width_dimension = None
@@ -2215,13 +2241,20 @@ class Builder:
                 corner.SlotLength = size
                 set_step('SlotWidth')
                 corner.SlotWidth = size
-        for index in range(len(found)):
-            holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
-            set_step('GetCornerAtIndex')
-            error = data.GetCornerAtIndex(index, holder)
-            if error != 0:
-                raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
-            corner = holder.value
+        candidate = probe_candidate or CORNER_CANDIDATES[0]
+        call_inputs += ' readback=' + candidate
+        readers = []
+        if candidate == 'getcorner-as-object':
+            for index in range(len(found)):
+                holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+                set_step('GetCornerAtIndex')
+                error = data.GetCornerAtIndex(index, holder)
+                if error != 0:
+                    raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
+                readers.append(holder.value)
+        elif candidate == 'collected-corners-readback':
+            readers = list(found)
+        for index, corner in enumerate(readers):
             set_step('SlotLength')
             if relief_type != swCornerTearRelief and (abs(float(corner.SlotLength) - size) > 1e-09 or abs(float(corner.SlotWidth) - size) > 1e-09):
                 set_step('SlotLength')
@@ -2249,38 +2282,32 @@ class Builder:
         hem_axis, hem_sign = signed_axis(p['direction'])
         before = measured_extreme(doc, hem_axis, 1)
         hem_type = swHemTypeOpen if p['gap'] > 0 else swHemTypeClosed
-        reverse = False
-        measured_after = []
-        for attempt in range(2):
-            edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
-            set_step('ClearSelection2')
-            doc.ClearSelection2(True)
-            select(doc, edge, False, 0)
-            call_inputs = 'Type=%d Position=Inside(%d) Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s' % (hem_type, swHemPositionTypeInside, reverse, p['length'] * MM, p['gap'] * MM, point)
-            set_step('InsertSheetMetalHem2')
-            feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length'] * MM, p['gap'] * MM, 0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
-            check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
-            after = measured_extreme(doc, hem_axis, 1)
-            measured_after.append('Reverse=%s: %.4f mm' % (reverse, after))
-            grew = after > before + 0.001
-            if grew == (hem_sign > 0):
-                break
-            if attempt:
-                raise RuntimeError('hem folded away from %s with both Reverse values (%s); the %s extreme of the body was %.4f mm before the hem and, after it, %s (a hem toward %s must %s it by more than 0.001 mm)' % (p['direction'], call_inputs, 'XYZ'[hem_axis] + '+', before, ', '.join(measured_after), p['direction'], 'raise' if hem_sign > 0 else 'leave'))
-            record_mitigation('hem-reverse-retry', primary_failed=True, always=True)
-            set_step('ClearSelection2')
-            doc.ClearSelection2(True)
-            set_step('Select2')
-            check(feature.Select2(False, 0), 'wrong-side hem selection failed')
-            set_step('DeleteSelection2')
-            check(doc.Extension.DeleteSelection2(0), 'DeleteSelection2 could not remove the hem folded the wrong way')
-            reverse = True
-        if reverse:
-            mitigations['hem-reverse-retry']['fallback_ok'] += 1
+        candidate = probe_candidate or HEM_CANDIDATES[0]
+        reverse = candidate.endswith('reverse-true')
+        if candidate.startswith('edge-other-face'):
+            thickness = float(self.sheet['thickness'])
+            top = measured_extreme(doc, hem_axis, 1)
+            point[hem_axis] = point[hem_axis] - thickness if abs(point[hem_axis] - top) < 1e-06 else point[hem_axis] + thickness
+        edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
+        set_step('ClearSelection2')
+        doc.ClearSelection2(True)
+        select(doc, edge, False, 0)
+        call_inputs = 'Type=%d Position=Inside(%d) Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s candidate=%s' % (hem_type, swHemPositionTypeInside, reverse, p['length'] * MM, p['gap'] * MM, point, candidate)
+        set_step('InsertSheetMetalHem2')
+        feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length'] * MM, p['gap'] * MM, 0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
+        check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
         set_step('GetTypeName2')
         if feature.GetTypeName2() != 'Hem':
             set_step('GetTypeName2')
             raise RuntimeError('InsertSheetMetalHem2 returned a %s feature' % feature.GetTypeName2())
+        after = measured_extreme(doc, hem_axis, 1)
+        grew = after > before + 0.001
+        note = '%s+ extreme %.4f -> %.4f mm, recipe direction %s' % ('XYZ'[hem_axis], before, after, p['direction'])
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'hem side (information): ' + note + '; ' + call_inputs)
+        if hem_sign > 0 and (not grew):
+            raise RuntimeError('hem requested toward %s did not raise the %s+ extreme (%s): %s' % (p['direction'], 'XYZ'[hem_axis], note, call_inputs))
+        self.probe_note = note
         return feature
 
     def drawing_view(self, drawing, path, orientation, label, source=None):
@@ -2513,6 +2540,26 @@ class Builder:
         set_step('GetCorrespondingEntity')
         return check(component.GetCorrespondingEntity(entity), 'component entity mapping failed')
 
+    def component_face(self, query):
+        """The planar face, bounded by the circular edge `query`, whose normal is parallel to the circle's axis, mapped into the assembly."""
+        component = self.components[query['component']]
+        set_step('GetModelDoc2')
+        model = check(component.GetModelDoc2(), 'component model is not loaded')
+        edge = resolve(model, {k: v for k, v in query.items() if k != 'component'})
+        set_step('CircleParams')
+        direction = tuple((float(v) for v in edge.GetCurve().CircleParams[3:6]))
+        length = math.sqrt(sum((v * v for v in direction)))
+        set_step('GetTwoAdjacentFaces2')
+        for face in edge.GetTwoAdjacentFaces2() or ():
+            set_step('Normal')
+            normal = face.Normal
+            size = math.sqrt(sum((v * v for v in normal)))
+            set_step('IsPlane')
+            if face.GetSurface().IsPlane() and length and size and (abs(sum((a * b for a, b in zip(direction, normal)))) / (length * size) >= 1 - 1e-06):
+                set_step('GetCorrespondingEntity')
+                return check(component.GetCorrespondingEntity(face), 'component face mapping failed')
+        raise RuntimeError('no planar face with a normal along the circle axis %s is bounded by the edge %s' % (direction, json.dumps(query, sort_keys=True)))
+
     def add_tangent_mate(self, constraint):
         """A tangent mate between a cylinder (a) and a plane (b) on the recipe's side.
 
@@ -2711,10 +2758,14 @@ class Builder:
         for concentric in [True, False] if constraint['type'] == 'insert' else [False]:
             set_step('ClearSelection2')
             self.doc.ClearSelection2(True)
-            for i, key in enumerate(('a', 'b')):
-                select(self.doc, self.component_entity(constraint[key]), i > 0, 1)
-            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             arguments = mate_arguments(constraint, concentric)
+            candidate = probe_candidate if probe_candidate in MATE_CANDIDATES and (not concentric) and (arguments[0] == swMateDISTANCE) else ''
+            if candidate:
+                arguments = (arguments[0], 2 if 'align2' in candidate else 1, candidate.endswith('flip')) + arguments[3:]
+            for i, key in enumerate(('a', 'b')):
+                entity = self.component_face(constraint[key]) if candidate.startswith('face') else self.component_entity(constraint[key])
+                select(self.doc, entity, i > 0, 1)
+            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             set_step('AddMate5')
             feature = assembly.AddMate5(*arguments, errors)
             retried = ''
@@ -3098,6 +3149,31 @@ def log_error(folder, exc):
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
+def release_documents(app, folder, row, results, doc, old_feature_errors, early, builder):
+    """Close, unsaved, every document a recipe attempt left open; a close that fails turns the row into a failure."""
+
+    def failed(exc):
+        log_error(folder, exc)
+        row.update(status='failed', error=diagnostic_error(exc), files=[])
+        write_results(folder, results)
+    if doc is not None:
+        try:
+            try:
+                if old_feature_errors is not None:
+                    set_step('ShowFeatureErrorDialog')
+                    doc.ShowFeatureErrorDialog = old_feature_errors
+            finally:
+                set_step('CloseDoc')
+                app.CloseDoc(doc.GetTitle())
+        except Exception as exc:
+            failed(exc)
+    for title in list(early) + list(builder.loaded if builder is not None else ()):
+        try:
+            set_step('CloseDoc')
+            app.CloseDoc(title)
+        except Exception as exc:
+            failed(exc)
+
 def run(app, output, run_mode='left', previous=None):
     set_step('GetUserPreferenceToggle')
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
@@ -3194,7 +3270,7 @@ def resolve_skips(designs, built):
     return (skip, rebuilt)
 
 def run_quiet(app, output, run_mode='left', previous=None):
-    global current_identity, sw_major, api_inputs, call_inputs, mitigations
+    global current_identity, sw_major, api_inputs, call_inputs, mitigations, probe_candidate
     api_inputs = call_inputs = ''
     set_step('RevisionNumber')
     revision = str(app.RevisionNumber())
@@ -3271,43 +3347,88 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
                     set_step('GetTitle')
                     early.append(check(model, 'the drawing model could not be opened').GetTitle())
-                set_step('NewDocument')
-                doc = app.NewDocument(template, 0, 0.0, 0.0)
-                if doc is None:
-                    raise TemplateError('Template could not be opened. Paths tried: ' + template)
-                if is_drawing:
-                    log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
-                set_step('ShowFeatureErrorDialog')
-                old_feature_errors = doc.ShowFeatureErrorDialog
-                set_step('ShowFeatureErrorDialog')
-                doc.ShowFeatureErrorDialog = False
-                builder = Builder(app, doc, folder)
-                for op in design['ops']:
-                    builder.apply(op)
-                if not is_drawing:
-                    set_step('EditRebuild3')
-                    check(doc.EditRebuild3(), 'rebuild failed')
-                builder.verify_equations()
-                if not is_assembly and (not is_drawing) and design.get('expect'):
-                    set_step('expect check')
-                    log_line(folder, 'expect check', verify_expect(doc, design['expect']))
-                native = design['id'] + ('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt')
-                step_file = design['id'] + ('.dxf' if is_drawing else '.step')
-                privacy(doc)
-                save(doc, folder / native)
-                if is_drawing:
-                    set_step('dxf export')
-                    builder.export_drawing(folder / step_file)
-                else:
-                    privacy(doc)
-                    save(doc, folder / step_file)
-                if builder.state_checks:
-                    set_step('saved-file check')
-                    closing, doc = (doc, None)
-                    set_step('CloseDoc')
-                    app.CloseDoc(closing.GetTitle())
-                    log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
-                row.update(status='ok', files=[native, step_file])
+                names = probe_candidates(design)
+                probing = bool(names)
+                if probing:
+                    row['probes'], row['probe_kept'] = ([], None)
+                outcomes = row.get('probes')
+                full_errors = []
+                for number, candidate in enumerate(names or [''], 1):
+                    if probing and row['probe_kept'] is not None and (time.perf_counter() - start > PROBE_SECONDS):
+                        reason = 'skipped: the recipe had already used %d s (limit %d s for probes after the first success)' % (time.perf_counter() - start, PROBE_SECONDS)
+                        outcomes.append(probe_entry(candidate, False, reason))
+                        log_line(folder, 'probe', 'probe %s candidate %d %s: %s' % (design['id'], number, candidate, reason))
+                        continue
+                    probe_candidate = candidate
+                    if probing and number > 1:
+                        mitigations.clear()
+                    try:
+                        set_step('NewDocument')
+                        doc = app.NewDocument(template, 0, 0.0, 0.0)
+                        if doc is None:
+                            raise TemplateError('Template could not be opened. Paths tried: ' + template)
+                        if is_drawing:
+                            log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
+                        set_step('ShowFeatureErrorDialog')
+                        old_feature_errors = doc.ShowFeatureErrorDialog
+                        set_step('ShowFeatureErrorDialog')
+                        doc.ShowFeatureErrorDialog = False
+                        builder = Builder(app, doc, folder)
+                        for op in design['ops']:
+                            builder.apply(op)
+                        if not is_drawing:
+                            set_step('EditRebuild3')
+                            check(doc.EditRebuild3(), 'rebuild failed')
+                        builder.verify_equations()
+                        if not is_assembly and (not is_drawing) and design.get('expect'):
+                            set_step('expect check')
+                            log_line(folder, 'expect check', verify_expect(doc, design['expect']))
+                        if not probing or row['probe_kept'] is None:
+                            native = design['id'] + ('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt')
+                            step_file = design['id'] + ('.dxf' if is_drawing else '.step')
+                            privacy(doc)
+                            save(doc, folder / native)
+                            if is_drawing:
+                                set_step('dxf export')
+                                builder.export_drawing(folder / step_file)
+                            else:
+                                privacy(doc)
+                                save(doc, folder / step_file)
+                            if builder.state_checks:
+                                set_step('saved-file check')
+                                closing, doc = (doc, None)
+                                set_step('CloseDoc')
+                                app.CloseDoc(closing.GetTitle())
+                                log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
+                            row.update(status='ok', files=[native, step_file])
+                            if probing:
+                                row['probe_kept'] = candidate[:60]
+                                kept_mitigations = json.loads(json.dumps(mitigations))
+                        if probing:
+                            outcomes.append(probe_entry(candidate, True, '', builder.probe_note))
+                            log_line(folder, 'probe', 'probe %s candidate %d %s: ok' % (design['id'], number, candidate))
+                    except NotScripted:
+                        raise
+                    except Exception as exc:
+                        if not probing:
+                            raise
+                        log_error(folder, exc)
+                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc)))
+                        full_errors.append('%s: %s' % (candidate, diagnostic_error(exc)))
+                        log_line(folder, 'probe', 'probe %s candidate %d %s: failed %s' % (design['id'], number, candidate, diagnostic_error(exc)))
+                        for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
+                            if row['probe_kept'] is None:
+                                (folder / (design['id'] + extension)).unlink(missing_ok=True)
+                    finally:
+                        probe_candidate = ''
+                        if probing:
+                            release_documents(app, folder, row, results, doc, old_feature_errors, [], builder)
+                            doc = builder = old_feature_errors = None
+                if probing and row['probe_kept'] is not None:
+                    mitigations.clear()
+                    mitigations.update(kept_mitigations)
+                if probing and row['probe_kept'] is None:
+                    raise RuntimeError('every candidate failed: ' + ' | '.join(full_errors))
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
@@ -3317,36 +3438,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 results.append(row)
                 write_results(folder, results)
-                if doc is not None:
-                    try:
-                        try:
-                            if old_feature_errors is not None:
-                                set_step('ShowFeatureErrorDialog')
-                                doc.ShowFeatureErrorDialog = old_feature_errors
-                        finally:
-                            set_step('CloseDoc')
-                            app.CloseDoc(doc.GetTitle())
-                    except Exception as exc:
-                        log_error(folder, exc)
-                        row.update(status='failed', error=diagnostic_error(exc), files=[])
-                        write_results(folder, results)
-                for title in early:
-                    try:
-                        set_step('CloseDoc')
-                        app.CloseDoc(title)
-                    except Exception as exc:
-                        log_error(folder, exc)
-                        row.update(status='failed', error=diagnostic_error(exc), files=[])
-                        write_results(folder, results)
-                if builder is not None:
-                    for title in builder.loaded:
-                        try:
-                            set_step('CloseDoc')
-                            app.CloseDoc(title)
-                        except Exception as exc:
-                            log_error(folder, exc)
-                            row.update(status='failed', error=diagnostic_error(exc), files=[])
-                            write_results(folder, results)
+                release_documents(app, folder, row, results, doc, old_feature_errors, early, builder)
                 if row['status'] != 'ok':
                     for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
                         try:
