@@ -1199,6 +1199,75 @@ def stamp():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# Running a subset (small batches on a machine with little memory). Both are optional and read from the environment:
+#   FIXTURE_RECIPES        recipe ids (separated by spaces, commas or lines; '#' starts a comment), or the path of a text file
+#                          holding them. Only those recipes run, in the builder's own order. An unknown id stops the run first.
+#   FIXTURE_SHARED_FOLDER  1: write into the output folder itself instead of a new folder, so several runs share one folder.
+#                          results.json accumulates; a recipe already built (status ok, its files present) is not run again
+#                          and gets a skipped_built row with built_in naming the folder.
+def recipe_ids(text):
+    ids = []
+    for line in str(text).splitlines():
+        for token in re.split(r"[\s,]+", line.split("#", 1)[0]):
+            if token and token not in ids:
+                ids.append(token)
+    return ids
+
+
+def recipe_filter_from_env(env=None):
+    value = str((os.environ if env is None else env).get("FIXTURE_RECIPES", "")).strip()
+    if not value:
+        return None
+    try:
+        if Path(value).is_file():
+            value = Path(value).read_text(encoding="utf-8-sig")
+    except OSError:
+        pass
+    return recipe_ids(value)
+
+
+def shared_folder_from_env(env=None):
+    return str((os.environ if env is None else env).get("FIXTURE_SHARED_FOLDER", "")).strip() == "1"
+
+
+def select_designs(designs, only):
+    if only is None:
+        return list(designs)
+    known = {design["id"] for design in designs}
+    unknown = [name for name in only if name not in known]
+    if unknown:
+        raise ValueError("Unknown recipe identifier(s): " + ", ".join(unknown))
+    wanted = set(only)
+    return [design for design in designs if design["id"] in wanted]
+
+
+def load_prior_results(root):
+    path = root / "results.json"
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    return [row for row in rows if isinstance(row, dict) and "id" in row] if isinstance(rows, list) else []
+
+
+def is_built(root, row):
+    return row.get("status") == "ok" and bool(row.get("files")) and all((root / name).is_file() for name in row["files"])
+
+
+def merge_results(prior, rows):
+    merged = list(prior)
+    for row in rows:
+        at = next((i for i, old in enumerate(merged) if old["id"] == row["id"]), None)
+        if row["status"] == "skipped_built":
+            if at is None:
+                merged.append(row)
+        elif at is None:
+            merged.append(row)
+        else:
+            merged[at] = row
+    return merged
+
+
 def activate_master_lod(doc, major):
     """Assemblies on 2016-2021 (Level of Detail era): make the Master Level of Detail the active one so a save
     never asks for a user-named Level of Detail. 2022 and newer use Model States instead; skip them."""
@@ -1212,7 +1281,7 @@ def activate_master_lod(doc, major):
 
 
 def run(app, output, designs=None):
-    """Run every recipe with Inventor's own dialogs switched off (SilentOperation), then put the old value back."""
+    """Run every recipe (or the FIXTURE_RECIPES subset) with Inventor's own dialogs switched off (SilentOperation), then put the old value back."""
     previous = None
     changed = False
     try:
@@ -1232,16 +1301,35 @@ def run(app, output, designs=None):
                 pass
 
 
-def run_recipes(app, output, designs=None):
+def run_recipes(app, output, designs=None, only=None, shared=None):
+    only = recipe_filter_from_env() if only is None else only
+    shared = shared_folder_from_env() if shared is None else shared
+    selected = select_designs(DESIGNS if designs is None else designs, only)
     version = str(app.SoftwareVersion.DisplayVersion)
     build = str(app.SoftwareVersion.BuildIdentifier)
     major = int(app.SoftwareVersion.Major)
     folder_name = "Inventor-" + safe_token(version) + "-" + safe_token(build)
-    root = new_output_folder(output, SCRIPT_NAME + "-Inventor-" + BUILDER_VERSION)
+    if shared:
+        root = Path(output)
+        root.mkdir(parents=True, exist_ok=True)
+    else:
+        root = new_output_folder(output, SCRIPT_NAME + "-Inventor-" + BUILDER_VERSION)
     log_path = root / "run.log"
-    log_path.write_text(str(root) + "\n", encoding="utf-8")  # first line: the full output folder
+    if not (shared and log_path.is_file()):
+        log_path.write_text(str(root) + "\n", encoding="utf-8")  # first line: the full output folder
+    prior = load_prior_results(root) if shared else []
+    built = {row["id"] for row in prior if is_built(root, row)}
+    if only is not None or shared:
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(stamp() + " run mode: %d recipes selected%s\n" % (len(selected), ", shared folder" if shared else ""))
     results = []
-    for design in DESIGNS if designs is None else designs:
+    for design in selected:
+        if design["id"] in built:
+            results.append(dict(id=design["id"], status="skipped_built", error="", built_in=root.name, files=[], app="Inventor",
+                                version=version, build=build, seconds=0, output_folder=root.name))
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(stamp() + " " + design["id"] + " skipped_built: built in " + root.name + "\n")
+            continue
         started = time.monotonic()
         with log_path.open("a", encoding="utf-8") as log:
             log.write(stamp() + " START " + design["id"] + "\n")  # heartbeat: an outside watcher sees where a run stopped
@@ -1298,10 +1386,13 @@ def run_recipes(app, output, designs=None):
         results.append(row)
         with log_path.open("a", encoding="utf-8") as log:
             log.write(stamp() + " " + row["id"] + " " + row["status"] + (": " + row["error"] if row["error"] else "") + "\n")
-    (root / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
-    with zipfile.ZipFile(root / (folder_name + ".zip"), "x", zipfile.ZIP_DEFLATED) as archive:
+        if shared:  # a batch that dies half way still leaves every finished recipe in results.json
+            (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
+    final = merge_results(prior, results) if shared else results
+    (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
+    with zipfile.ZipFile(root / (folder_name + ".zip"), "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(root.iterdir()):
-            if path.is_file() and (path.name == "results.json" or any(path.name in row["files"] for row in results)):
+            if path.is_file() and (path.name == "results.json" or any(path.name in row["files"] for row in final)):
                 archive.write(path, folder_name + "/" + path.name)
     with log_path.open("a", encoding="utf-8") as log:
         log.write("Fixture Builder output folder: " + str(root) + "\n")
@@ -1418,13 +1509,40 @@ Sub RunRecipes(major As Integer, output As String)
     Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
     Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
     Dim folderName As String = "Inventor-" & Token(version) & "-" & Token(build)
-    Dim root As String = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)
+    ' Optional subset and shared folder (environment: FIXTURE_RECIPES, FIXTURE_SHARED_FOLDER): see RecipeFilter.
+    Dim only As List(Of String) = RecipeFilter()
+    designs = SelectDesigns(designs, only)
+    Dim sharedFolder As Boolean = (CStr(Environment.GetEnvironmentVariable("FIXTURE_SHARED_FOLDER")).Trim() = "1")
+    Dim root As String
+    If sharedFolder Then
+        Directory.CreateDirectory(output)
+        root = output
+    Else
+        root = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)
+    End If
     Dim logPath As String = Path.Combine(root, "run.log")
-    File.WriteAllText(logPath, root & vbCrLf, New System.Text.UTF8Encoding(False))
+    If Not (sharedFolder AndAlso File.Exists(logPath)) Then
+        File.WriteAllText(logPath, root & vbCrLf, New System.Text.UTF8Encoding(False))
+    End If
     outputRoot = root
+    Dim prior As List(Of Object) = If(sharedFolder, LoadPriorResults(root, serializer), New List(Of Object)())
+    Dim built As New Dictionary(Of String, Boolean)()
+    For Each old As Object In prior
+        If IsBuilt(root, old) Then
+            built(CStr(old("id"))) = True
+        End If
+    Next
+    If only IsNot Nothing OrElse sharedFolder Then
+        File.AppendAllText(logPath, Stamp() & " run mode: " & CStr(CType(designs, System.Collections.ICollection).Count) & " recipes selected" & If(sharedFolder, ", shared folder", "") & vbCrLf)
+    End If
     Dim results As New List(Of Object)()
     Dim archiveFiles As New List(Of String)()
     For Each design As Object In designs
+        If built.ContainsKey(CStr(design("id"))) Then
+            results.Add(New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "skipped_built"}, {"error", ""}, {"built_in", Path.GetFileName(root)}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"seconds", 0}, {"output_folder", Path.GetFileName(root)}})
+            File.AppendAllText(logPath, Stamp() & " " & CStr(design("id")) & " skipped_built: built in " & Path.GetFileName(root) & vbCrLf)
+            Continue For
+        End If
         Dim watch As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
         recipeWatch = watch
         File.AppendAllText(logPath, Stamp() & " START " & CStr(design("id")) & vbCrLf)
@@ -1519,18 +1637,144 @@ Sub RunRecipes(major As Integer, output As String)
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
         File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
+        If sharedFolder Then
+            ' a batch that dies half way still leaves every finished recipe in results.json
+            File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(MergeResults(prior, results)), New System.Text.UTF8Encoding(False))
+        End If
     Next
-    File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(results), New System.Text.UTF8Encoding(False))
+    Dim finalRows As List(Of Object) = If(sharedFolder, MergeResults(prior, results), results)
+    If sharedFolder Then
+        archiveFiles.Clear()
+        For Each finalRow As Object In finalRows
+            If CStr(finalRow("status")) = "ok" Then
+                For Each fileName As Object In CType(finalRow("files"), System.Collections.IEnumerable)
+                    archiveFiles.Add(CStr(fileName))
+                Next
+            End If
+        Next
+    End If
+    File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
-    Using archive As ZipArchive = ZipFile.Open(zipPath, ZipArchiveMode.Create)
-        For Each fileName As String In archiveFiles
-            ZipFileExtensions.CreateEntryFromFile(archive, Path.Combine(root, fileName), folderName & "/" & fileName, CompressionLevel.Optimal)
-        Next
+    Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
+        Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
+            For Each fileName As String In archiveFiles
+                ZipFileExtensions.CreateEntryFromFile(archive, Path.Combine(root, fileName), folderName & "/" & fileName, CompressionLevel.Optimal)
+            Next
+        End Using
     End Using
     File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
     MsgBox("Fixture Builder output folder:" & vbCrLf & root & vbCrLf & "Send the zip inside it.", MsgBoxStyle.Information, "Inventor fixtures")
 End Sub
+
+Function RecipeFilter() As List(Of String)
+    ' FIXTURE_RECIPES: recipe ids separated by spaces, commas or lines ('#' starts a comment), or the path of a text file
+    ' holding them. Nothing set: every recipe runs.
+    Dim value As String = Environment.GetEnvironmentVariable("FIXTURE_RECIPES")
+    If value Is Nothing OrElse value.Trim() = "" Then
+        Return Nothing
+    End If
+    value = value.Trim()
+    Try
+        If File.Exists(value) Then
+            value = File.ReadAllText(value)
+        End If
+    Catch ex As Exception
+    End Try
+    Dim ids As New List(Of String)()
+    For Each line As String In value.Split(New Char() {ChrW(10), ChrW(13)}, StringSplitOptions.RemoveEmptyEntries)
+        Dim body As String = line
+        If body.IndexOf("#"c) >= 0 Then
+            body = body.Substring(0, body.IndexOf("#"c))
+        End If
+        For Each token As String In body.Split(New Char() {" "c, ","c, ChrW(9)}, StringSplitOptions.RemoveEmptyEntries)
+            If Not ids.Contains(token) Then
+                ids.Add(token)
+            End If
+        Next
+    Next
+    Return ids
+End Function
+
+Function SelectDesigns(designs As Object, only As List(Of String)) As Object
+    ' Only the listed recipes, in the builder's own order; an unknown id stops the run before anything is built.
+    If only Is Nothing Then
+        Return designs
+    End If
+    Dim picked As New List(Of Object)()
+    Dim known As New List(Of String)()
+    For Each design As Object In designs
+        known.Add(CStr(design("id")))
+        If only.Contains(CStr(design("id"))) Then
+            picked.Add(design)
+        End If
+    Next
+    Dim unknown As New List(Of String)()
+    For Each name As String In only
+        If Not known.Contains(name) Then
+            unknown.Add(name)
+        End If
+    Next
+    If unknown.Count > 0 Then
+        Throw New Exception("Unknown recipe identifier(s): " & String.Join(", ", unknown.ToArray()))
+    End If
+    Return picked.ToArray()
+End Function
+
+Function LoadPriorResults(root As String, serializer As JavaScriptSerializer) As List(Of Object)
+    Dim rows As New List(Of Object)()
+    Dim resultsPath As String = System.IO.Path.Combine(root, "results.json")
+    Try
+        If File.Exists(resultsPath) Then
+            For Each row As Object In CType(serializer.DeserializeObject(File.ReadAllText(resultsPath)), System.Collections.IEnumerable)
+                If TypeOf row Is Dictionary(Of String, Object) AndAlso CType(row, Dictionary(Of String, Object)).ContainsKey("id") Then
+                    rows.Add(row)
+                End If
+            Next
+        End If
+    Catch ex As Exception
+        rows.Clear()
+    End Try
+    Return rows
+End Function
+
+Function IsBuilt(root As String, row As Object) As Boolean
+    ' Built: status ok and every file it names is in the folder.
+    Dim found As Integer = 0
+    If CStr(row("status")) <> "ok" Then
+        Return False
+    End If
+    For Each fileName As Object In CType(row("files"), System.Collections.IEnumerable)
+        If Not File.Exists(System.IO.Path.Combine(root, CStr(fileName))) Then
+            Return False
+        End If
+        found += 1
+    Next
+    Return found > 0
+End Function
+
+Function MergeResults(prior As List(Of Object), rows As List(Of Object)) As List(Of Object)
+    ' Earlier rows stay; a recipe run again replaces its row; skipped_built never replaces the ok row it points at.
+    Dim merged As New List(Of Object)(prior)
+    For Each row As Object In rows
+        Dim at As Integer = -1
+        For i As Integer = 0 To merged.Count - 1
+            If CStr(merged(i)("id")) = CStr(row("id")) Then
+                at = i
+            End If
+        Next
+        If CStr(row("status")) = "skipped_built" Then
+            If at < 0 Then
+                merged.Add(row)
+            End If
+        ElseIf at < 0 Then
+            merged.Add(row)
+        Else
+            merged(at) = row
+        End If
+    Next
+    Return merged
+End Function
 
 Function NewOutputFolder(parent As String, baseName As String) As String
     ' Never reuse an existing folder: take the first of base, base-2, base-3, ... that does not exist.

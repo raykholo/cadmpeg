@@ -186,13 +186,40 @@ Sub RunRecipes(major As Integer, output As String)
     Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
     Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
     Dim folderName As String = "Inventor-" & Token(version) & "-" & Token(build)
-    Dim root As String = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)
+    ' Optional subset and shared folder (environment: FIXTURE_RECIPES, FIXTURE_SHARED_FOLDER): see RecipeFilter.
+    Dim only As List(Of String) = RecipeFilter()
+    designs = SelectDesigns(designs, only)
+    Dim sharedFolder As Boolean = (CStr(Environment.GetEnvironmentVariable("FIXTURE_SHARED_FOLDER")).Trim() = "1")
+    Dim root As String
+    If sharedFolder Then
+        Directory.CreateDirectory(output)
+        root = output
+    Else
+        root = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)
+    End If
     Dim logPath As String = Path.Combine(root, "run.log")
-    File.WriteAllText(logPath, root & vbCrLf, New System.Text.UTF8Encoding(False))
+    If Not (sharedFolder AndAlso File.Exists(logPath)) Then
+        File.WriteAllText(logPath, root & vbCrLf, New System.Text.UTF8Encoding(False))
+    End If
     outputRoot = root
+    Dim prior As List(Of Object) = If(sharedFolder, LoadPriorResults(root, serializer), New List(Of Object)())
+    Dim built As New Dictionary(Of String, Boolean)()
+    For Each old As Object In prior
+        If IsBuilt(root, old) Then
+            built(CStr(old("id"))) = True
+        End If
+    Next
+    If only IsNot Nothing OrElse sharedFolder Then
+        File.AppendAllText(logPath, Stamp() & " run mode: " & CStr(CType(designs, System.Collections.ICollection).Count) & " recipes selected" & If(sharedFolder, ", shared folder", "") & vbCrLf)
+    End If
     Dim results As New List(Of Object)()
     Dim archiveFiles As New List(Of String)()
     For Each design As Object In designs
+        If built.ContainsKey(CStr(design("id"))) Then
+            results.Add(New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "skipped_built"}, {"error", ""}, {"built_in", Path.GetFileName(root)}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"seconds", 0}, {"output_folder", Path.GetFileName(root)}})
+            File.AppendAllText(logPath, Stamp() & " " & CStr(design("id")) & " skipped_built: built in " & Path.GetFileName(root) & vbCrLf)
+            Continue For
+        End If
         Dim watch As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
         recipeWatch = watch
         File.AppendAllText(logPath, Stamp() & " START " & CStr(design("id")) & vbCrLf)
@@ -287,18 +314,144 @@ Sub RunRecipes(major As Integer, output As String)
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
         File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
+        If sharedFolder Then
+            ' a batch that dies half way still leaves every finished recipe in results.json
+            File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(MergeResults(prior, results)), New System.Text.UTF8Encoding(False))
+        End If
     Next
-    File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(results), New System.Text.UTF8Encoding(False))
+    Dim finalRows As List(Of Object) = If(sharedFolder, MergeResults(prior, results), results)
+    If sharedFolder Then
+        archiveFiles.Clear()
+        For Each finalRow As Object In finalRows
+            If CStr(finalRow("status")) = "ok" Then
+                For Each fileName As Object In CType(finalRow("files"), System.Collections.IEnumerable)
+                    archiveFiles.Add(CStr(fileName))
+                Next
+            End If
+        Next
+    End If
+    File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
-    Using archive As ZipArchive = ZipFile.Open(zipPath, ZipArchiveMode.Create)
-        For Each fileName As String In archiveFiles
-            ZipFileExtensions.CreateEntryFromFile(archive, Path.Combine(root, fileName), folderName & "/" & fileName, CompressionLevel.Optimal)
-        Next
+    Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
+        Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
+            For Each fileName As String In archiveFiles
+                ZipFileExtensions.CreateEntryFromFile(archive, Path.Combine(root, fileName), folderName & "/" & fileName, CompressionLevel.Optimal)
+            Next
+        End Using
     End Using
     File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
     MsgBox("Fixture Builder output folder:" & vbCrLf & root & vbCrLf & "Send the zip inside it.", MsgBoxStyle.Information, "Inventor fixtures")
 End Sub
+
+Function RecipeFilter() As List(Of String)
+    ' FIXTURE_RECIPES: recipe ids separated by spaces, commas or lines ('#' starts a comment), or the path of a text file
+    ' holding them. Nothing set: every recipe runs.
+    Dim value As String = Environment.GetEnvironmentVariable("FIXTURE_RECIPES")
+    If value Is Nothing OrElse value.Trim() = "" Then
+        Return Nothing
+    End If
+    value = value.Trim()
+    Try
+        If File.Exists(value) Then
+            value = File.ReadAllText(value)
+        End If
+    Catch ex As Exception
+    End Try
+    Dim ids As New List(Of String)()
+    For Each line As String In value.Split(New Char() {ChrW(10), ChrW(13)}, StringSplitOptions.RemoveEmptyEntries)
+        Dim body As String = line
+        If body.IndexOf("#"c) >= 0 Then
+            body = body.Substring(0, body.IndexOf("#"c))
+        End If
+        For Each token As String In body.Split(New Char() {" "c, ","c, ChrW(9)}, StringSplitOptions.RemoveEmptyEntries)
+            If Not ids.Contains(token) Then
+                ids.Add(token)
+            End If
+        Next
+    Next
+    Return ids
+End Function
+
+Function SelectDesigns(designs As Object, only As List(Of String)) As Object
+    ' Only the listed recipes, in the builder's own order; an unknown id stops the run before anything is built.
+    If only Is Nothing Then
+        Return designs
+    End If
+    Dim picked As New List(Of Object)()
+    Dim known As New List(Of String)()
+    For Each design As Object In designs
+        known.Add(CStr(design("id")))
+        If only.Contains(CStr(design("id"))) Then
+            picked.Add(design)
+        End If
+    Next
+    Dim unknown As New List(Of String)()
+    For Each name As String In only
+        If Not known.Contains(name) Then
+            unknown.Add(name)
+        End If
+    Next
+    If unknown.Count > 0 Then
+        Throw New Exception("Unknown recipe identifier(s): " & String.Join(", ", unknown.ToArray()))
+    End If
+    Return picked.ToArray()
+End Function
+
+Function LoadPriorResults(root As String, serializer As JavaScriptSerializer) As List(Of Object)
+    Dim rows As New List(Of Object)()
+    Dim resultsPath As String = System.IO.Path.Combine(root, "results.json")
+    Try
+        If File.Exists(resultsPath) Then
+            For Each row As Object In CType(serializer.DeserializeObject(File.ReadAllText(resultsPath)), System.Collections.IEnumerable)
+                If TypeOf row Is Dictionary(Of String, Object) AndAlso CType(row, Dictionary(Of String, Object)).ContainsKey("id") Then
+                    rows.Add(row)
+                End If
+            Next
+        End If
+    Catch ex As Exception
+        rows.Clear()
+    End Try
+    Return rows
+End Function
+
+Function IsBuilt(root As String, row As Object) As Boolean
+    ' Built: status ok and every file it names is in the folder.
+    Dim found As Integer = 0
+    If CStr(row("status")) <> "ok" Then
+        Return False
+    End If
+    For Each fileName As Object In CType(row("files"), System.Collections.IEnumerable)
+        If Not File.Exists(System.IO.Path.Combine(root, CStr(fileName))) Then
+            Return False
+        End If
+        found += 1
+    Next
+    Return found > 0
+End Function
+
+Function MergeResults(prior As List(Of Object), rows As List(Of Object)) As List(Of Object)
+    ' Earlier rows stay; a recipe run again replaces its row; skipped_built never replaces the ok row it points at.
+    Dim merged As New List(Of Object)(prior)
+    For Each row As Object In rows
+        Dim at As Integer = -1
+        For i As Integer = 0 To merged.Count - 1
+            If CStr(merged(i)("id")) = CStr(row("id")) Then
+                at = i
+            End If
+        Next
+        If CStr(row("status")) = "skipped_built" Then
+            If at < 0 Then
+                merged.Add(row)
+            End If
+        ElseIf at < 0 Then
+            merged.Add(row)
+        Else
+            merged(at) = row
+        End If
+    Next
+    Return merged
+End Function
 
 Function NewOutputFolder(parent As String, baseName As String) As String
     ' Never reuse an existing folder: take the first of base, base-2, base-3, ... that does not exist.

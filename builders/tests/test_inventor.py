@@ -266,6 +266,66 @@ class InventorContractTests(unittest.TestCase):
                 self.assertEqual((folder/'keep.txt').read_text(), 'mine %d' % number)
             self.assertEqual(sorted(p.name for p in Path(directory).iterdir()), [base, base + '-2', base + '-3'])
 
+    def test_recipe_subset_and_shared_folder_batches(self):
+        module = generated(SAMPLE)
+        by_id = {d['id']: d for d in module.DESIGNS}
+        ok_ids = [i for i in by_id if i not in ('P92a', 'P92b', 'P92c')][:2]
+        self.assertEqual(len(ok_ids), 2)
+        self.assertEqual(module.recipe_ids('A, B  # c\nC\n\nA'), ['A', 'B', 'C'])
+        self.assertIsNone(module.recipe_filter_from_env({}))
+        self.assertEqual(module.recipe_filter_from_env({'FIXTURE_RECIPES': 'P90 P91'}), ['P90', 'P91'])
+        self.assertTrue(module.shared_folder_from_env({'FIXTURE_SHARED_FOLDER': '1'}))
+        self.assertFalse(module.shared_folder_from_env({}))
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            listing = Path(directory)/'recipes.txt'
+            listing.write_text('# batch 1\n' + ok_ids[0] + '\n')
+            self.assertEqual(module.recipe_filter_from_env({'FIXTURE_RECIPES': str(listing)}), [ok_ids[0]])
+            with self.assertRaisesRegex(ValueError, 'Unknown recipe identifier.*NOPE'):
+                module.run_recipes(mock.Application(by_id[ok_ids[0]], major=22), directory, None, ['NOPE'], True)
+            self.assertEqual(list(Path(directory).iterdir()), [listing])  # refused before building or creating anything
+            shared = Path(directory)/'out'
+            def batch(ids):
+                app = mock.Application(by_id[ids[0]], major=22)
+                return module.run_recipes(app, str(shared), None, ids, True)
+            first = batch([ok_ids[0]])
+            self.assertEqual([r['status'] for r in first], ['ok'])
+            self.assertEqual(sorted(p.name for p in Path(directory).iterdir() if p.is_dir()), ['out'])  # no nested run folder
+            second = batch(ok_ids)  # the first recipe is already built here: skipped, the second is built
+            self.assertEqual([(r['id'], r['status']) for r in second], [(ok_ids[0], 'skipped_built'), (ok_ids[1], 'ok')])
+            self.assertEqual(second[0]['built_in'], 'out')
+            self.assertEqual(second[0]['files'], [])
+            merged = json.loads((shared/'results.json').read_text())
+            self.assertEqual([(r['id'], r['status']) for r in merged], [(i, 'ok') for i in ok_ids])
+            for name in merged[0]['files'] + merged[1]['files']:
+                self.assertTrue((shared/name).is_file())
+            log = (shared/'run.log').read_text().splitlines()
+            self.assertEqual(log[0], str(shared))
+            self.assertEqual(sum(1 for line in log if line == str(shared)), 1)
+            self.assertTrue(any('skipped_built: built in out' in line for line in log))
+            with zipfile.ZipFile(next(shared.glob('*.zip'))) as archive:
+                names = {n.split('/', 1)[1] for n in archive.namelist()}
+            self.assertEqual(names, {'results.json'} | {f for r in merged for f in r['files']})
+            (shared/merged[0]['files'][0]).unlink()  # a recorded file that is gone is rebuilt
+            third = batch([ok_ids[0]])
+            self.assertEqual([r['status'] for r in third], ['ok'])
+            # not_scripted rows survive across batches too, and a failed row is retried, not skipped
+            fourth = batch(['P92a'])
+            self.assertEqual([r['status'] for r in fourth], ['not_scripted'])
+            self.assertEqual([r['id'] for r in json.loads((shared/'results.json').read_text())], ok_ids + ['P92a'])
+        # without the shared option a subset still gets its own new folder
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            rows = module.run_recipes(mock.Application(by_id[ok_ids[0]], major=22), directory, None, [ok_ids[0]], False)
+            self.assertEqual(rows[0]['output_folder'], 'build_inventor-Inventor-' + module.BUILDER_VERSION)
+
+    def test_ilogic_rule_reads_the_same_subset_and_shared_folder_options(self):
+        vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
+        for text in ('"FIXTURE_RECIPES"', '"FIXTURE_SHARED_FOLDER"', 'Function RecipeFilter()', 'Function SelectDesigns(',
+                     'Unknown recipe identifier(s): ', '"skipped_built"', '{"built_in", Path.GetFileName(root)}',
+                     'Function MergeResults(', 'Function IsBuilt(', 'FileMode.Create, FileMode.CreateNew'):
+            self.assertIn(text, vb)
+        self.assertNotIn('File.Delete', vb)
+        self.assertNotIn('Directory.Delete', vb)
+
     def test_ilogic_rule_uses_new_folders_and_deletes_nothing(self):
         vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
         self.assertIn('NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)', vb)

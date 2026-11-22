@@ -1083,6 +1083,75 @@ def stamp():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+# Running a subset (small batches on a machine with little memory). Both are optional and read from the environment:
+#   FIXTURE_RECIPES        recipe ids (separated by spaces, commas or lines; '#' starts a comment), or the path of a text file
+#                          holding them. Only those recipes run, in the builder's own order. An unknown id stops the run first.
+#   FIXTURE_SHARED_FOLDER  1: write into the output folder itself instead of a new folder, so several runs share one folder.
+#                          results.json accumulates; a recipe already built (status ok, its files present) is not run again
+#                          and gets a skipped_built row with built_in naming the folder.
+def recipe_ids(text):
+    ids = []
+    for line in str(text).splitlines():
+        for token in re.split(r"[\s,]+", line.split("#", 1)[0]):
+            if token and token not in ids:
+                ids.append(token)
+    return ids
+
+
+def recipe_filter_from_env(env=None):
+    value = str((os.environ if env is None else env).get("FIXTURE_RECIPES", "")).strip()
+    if not value:
+        return None
+    try:
+        if Path(value).is_file():
+            value = Path(value).read_text(encoding="utf-8-sig")
+    except OSError:
+        pass
+    return recipe_ids(value)
+
+
+def shared_folder_from_env(env=None):
+    return str((os.environ if env is None else env).get("FIXTURE_SHARED_FOLDER", "")).strip() == "1"
+
+
+def select_designs(designs, only):
+    if only is None:
+        return list(designs)
+    known = {design["id"] for design in designs}
+    unknown = [name for name in only if name not in known]
+    if unknown:
+        raise ValueError("Unknown recipe identifier(s): " + ", ".join(unknown))
+    wanted = set(only)
+    return [design for design in designs if design["id"] in wanted]
+
+
+def load_prior_results(root):
+    path = root / "results.json"
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    return [row for row in rows if isinstance(row, dict) and "id" in row] if isinstance(rows, list) else []
+
+
+def is_built(root, row):
+    return row.get("status") == "ok" and bool(row.get("files")) and all((root / name).is_file() for name in row["files"])
+
+
+def merge_results(prior, rows):
+    merged = list(prior)
+    for row in rows:
+        at = next((i for i, old in enumerate(merged) if old["id"] == row["id"]), None)
+        if row["status"] == "skipped_built":
+            if at is None:
+                merged.append(row)
+        elif at is None:
+            merged.append(row)
+        else:
+            merged[at] = row
+    return merged
+
+
 def activate_master_lod(doc, major):
     """Assemblies on 2016-2021 (Level of Detail era): make the Master Level of Detail the active one so a save
     never asks for a user-named Level of Detail. 2022 and newer use Model States instead; skip them."""
@@ -1096,7 +1165,7 @@ def activate_master_lod(doc, major):
 
 
 def run(app, output, designs=None):
-    """Run every recipe with Inventor's own dialogs switched off (SilentOperation), then put the old value back."""
+    """Run every recipe (or the FIXTURE_RECIPES subset) with Inventor's own dialogs switched off (SilentOperation), then put the old value back."""
     previous = None
     changed = False
     try:
@@ -1116,16 +1185,35 @@ def run(app, output, designs=None):
                 pass
 
 
-def run_recipes(app, output, designs=None):
+def run_recipes(app, output, designs=None, only=None, shared=None):
+    only = recipe_filter_from_env() if only is None else only
+    shared = shared_folder_from_env() if shared is None else shared
+    selected = select_designs(DESIGNS if designs is None else designs, only)
     version = str(app.SoftwareVersion.DisplayVersion)
     build = str(app.SoftwareVersion.BuildIdentifier)
     major = int(app.SoftwareVersion.Major)
     folder_name = "Inventor-" + safe_token(version) + "-" + safe_token(build)
-    root = new_output_folder(output, SCRIPT_NAME + "-Inventor-" + BUILDER_VERSION)
+    if shared:
+        root = Path(output)
+        root.mkdir(parents=True, exist_ok=True)
+    else:
+        root = new_output_folder(output, SCRIPT_NAME + "-Inventor-" + BUILDER_VERSION)
     log_path = root / "run.log"
-    log_path.write_text(str(root) + "\n", encoding="utf-8")  # first line: the full output folder
+    if not (shared and log_path.is_file()):
+        log_path.write_text(str(root) + "\n", encoding="utf-8")  # first line: the full output folder
+    prior = load_prior_results(root) if shared else []
+    built = {row["id"] for row in prior if is_built(root, row)}
+    if only is not None or shared:
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(stamp() + " run mode: %d recipes selected%s\n" % (len(selected), ", shared folder" if shared else ""))
     results = []
-    for design in DESIGNS if designs is None else designs:
+    for design in selected:
+        if design["id"] in built:
+            results.append(dict(id=design["id"], status="skipped_built", error="", built_in=root.name, files=[], app="Inventor",
+                                version=version, build=build, seconds=0, output_folder=root.name))
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(stamp() + " " + design["id"] + " skipped_built: built in " + root.name + "\n")
+            continue
         started = time.monotonic()
         with log_path.open("a", encoding="utf-8") as log:
             log.write(stamp() + " START " + design["id"] + "\n")  # heartbeat: an outside watcher sees where a run stopped
@@ -1182,10 +1270,13 @@ def run_recipes(app, output, designs=None):
         results.append(row)
         with log_path.open("a", encoding="utf-8") as log:
             log.write(stamp() + " " + row["id"] + " " + row["status"] + (": " + row["error"] if row["error"] else "") + "\n")
-    (root / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
-    with zipfile.ZipFile(root / (folder_name + ".zip"), "x", zipfile.ZIP_DEFLATED) as archive:
+        if shared:  # a batch that dies half way still leaves every finished recipe in results.json
+            (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
+    final = merge_results(prior, results) if shared else results
+    (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
+    with zipfile.ZipFile(root / (folder_name + ".zip"), "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(root.iterdir()):
-            if path.is_file() and (path.name == "results.json" or any(path.name in row["files"] for row in results)):
+            if path.is_file() and (path.name == "results.json" or any(path.name in row["files"] for row in final)):
                 archive.write(path, folder_name + "/" + path.name)
     with log_path.open("a", encoding="utf-8") as log:
         log.write("Fixture Builder output folder: " + str(root) + "\n")
