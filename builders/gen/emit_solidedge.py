@@ -15,7 +15,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.21.1'
+BUILDER_VERSION = '2026.11.22.1'
 LAST_PUBLISHED = '2026.11.21.1'
 
 
@@ -330,9 +330,21 @@ def plan(design):
                 # upper X edge projects up with igLeft; reverse uses igRight.
                 if a['direction'] not in ('+Z','-Z'):
                     raise ValueError('Unsupported flange direction '+a['direction'])
-                flange_side=enum('igLeft' if a['direction']=='+Z' else 'igRight')
+                # Real Solid Edge 2026 (z87, 2026-11-22): a single-edge Flanges.Add in ordered mode makes a failed
+                # feature with no geometry. MultiEdgeFlanges.Add works for one edge, partial width included; its
+                # FlangeSide value 2 rises +Z (1 the other way). Radius and neutral factor come from the document
+                # sheet rules set above. Arguments: count, edges, side, length, thickness side, radius, dimension
+                # side, bend relief type, five unused, angle, extent, width, eight unused.
+                flange_side=2 if a['direction']=='+Z' else 1
+                relief_type=missing
+                if a.get('bend_relief','default') in ('round','square'):
+                    relief_type=enum('seFlangeBendReliefRound' if a['bend_relief']=='round' else 'seFlangeBendReliefSquare','FlangeFeatureConstants')
+                extent=enum('igFlangeFullEdge') if a.get('width_type') not in ('width','offset') else enum('igFlangeCenterOfEdge')
+                if a.get('width_type')=='width':width_arg=a['width']/1000
+                elif a.get('width_type')=='offset':width_arg=helper('span','OffsetWidth',edge,a['offset1']/1000,a['offset2']/1000)
+                else:width_arg=missing
                 helper('diagnostic','FlangeDiagnostic','@model',a['direction'],edge,flange_side,a['height']/1000,sheet_settings['bend_radius']/1000,sheet_settings['k_factor'],math.radians(a['angle']))
-                feature=call(fresh('flange'),'model.Flanges','Add',edge,flange_side,a['height']/1000,enum('igOutside') if a.get('bend_position','default')!='default' else missing,sheet_settings['bend_radius']/1000,enum('igLeft') if a.get('height_datum','default')!='default' else missing,missing,missing,missing,missing,sheet_settings['k_factor'],missing,math.radians(a['angle']),enum('igFlangeStartFromEndEdge' if a.get('width_type')=='width' else 'igFlangeFromBothEndsOfEdge' if a.get('width_type')=='offset' else 'igFlangeFullEdge'),enum('igNone'),0.0)
+                feature=call(fresh('flange'),'model.MultiEdgeFlanges','Add',1,array('Object',[edge]),flange_side,a['height']/1000,enum('igOutside') if a.get('bend_position','default')!='default' else missing,missing,enum('igLeft') if a.get('height_datum','default')!='default' else missing,relief_type,*([missing]*7),math.radians(a['angle']),extent,width_arg,*([missing]*8))
                 if a.get('width_type')=='width':
                     call('','helpers','PartialFlange','@doc','@model',a['offset']/1000,a['width']/1000,-1.0)
                 elif a.get('width_type')=='offset':
@@ -484,6 +496,8 @@ def module_source(spec):
                 statement=dest+' = TrySectionShapes('+receiver+', '+vb_literal(member)+', New Object() {'+', '.join(rendered)+'})'
             elif receiver=='model.Flanges' and member=='Add':
                 statement=dest+' = InvokeFlange('+receiver+', New Object() {'+', '.join(rendered)+'})'
+            elif receiver=='model.MultiEdgeFlanges' and member=='Add':
+                statement=dest+' = InvokeMultiEdgeFlange('+receiver+', New Object() {'+', '.join(rendered)+'})'
             else:statement=(dest+' = ' if dest else '')+target+('['+member+']' if member=='End' else member)+'('+', '.join(rendered)+')'
             lines.append('                '+statement)
             if action=='validate':lines.append('                If CInt('+dest+') <> 0 Then Throw New Exception("Profile.End returned " & CStr('+dest+'))')
@@ -918,6 +932,19 @@ Public Module SolidEdgeFixtureBuilder
         Next
         Return args
     End Function
+    Private Function InvokeMultiEdgeFlange(ByVal flanges As Object, ByVal values As Object()) As Object
+        Dim method As System.Reflection.MethodInfo = ApiType("MultiEdgeFlanges").GetMethod("Add")
+        If method Is Nothing Then Throw New Exception("Installed MultiEdgeFlanges.Add signature missing")
+        Return method.Invoke(flanges, BindFlangeArguments(method, values))
+    End Function
+    Private Function OffsetWidth(ByVal edge As Object, ByVal firstOffset As Double, ByVal secondOffset As Double) As Double
+        Dim start(2), finish(2) As Double
+        edge.StartVertex.GetPointData(start)
+        edge.EndVertex.GetPointData(finish)
+        Dim span As Double = Math.Sqrt((finish(0) - start(0)) ^ 2 + (finish(1) - start(1)) ^ 2 + (finish(2) - start(2)) ^ 2)
+        If span - firstOffset - secondOffset <= 0 Then Throw New Exception("Flange offsets leave no width on an edge of " & CStr(span) & " m")
+        Return span - firstOffset - secondOffset
+    End Function
     Private Function InvokeFlange(ByVal flanges As Object, ByVal values As Object()) As Object
         Dim method As System.Reflection.MethodInfo = ApiType("Flanges").GetMethod("Add")
         Return method.Invoke(flanges, BindFlangeArguments(method, values))
@@ -1076,7 +1103,7 @@ Public Module SolidEdgeFixtureBuilder
         Dim after As Double = BodyVolume(doc)
         Dim tolerance As Double = Math.Max(0.000000000000001, Math.Abs(before) * 0.000000001)
         If Math.Abs(after - before) <= tolerance OrElse (effect = "add" AndAlso after <= before + tolerance) Then Throw New Exception(label & ": feature changed nothing or did not add material; volume before=" & CStr(before) & " after=" & CStr(after) & " m^3")
-        If label = "model.Flanges.Add" Then
+        If label = "model.MultiEdgeFlanges.Add" OrElse label = "model.Flanges.Add" Then
             Dim low(2), high(2) As Double
             doc.Models.Item(1).Body.GetRange(low, high)
             If (flangeDirection = "+Z" AndAlso high(2) <= flangeBeforeHigh(2) + 0.0000001) OrElse (flangeDirection = "-Z" AndAlso low(2) >= flangeBeforeLow(2) - 0.0000001) Then Throw New Exception(label & ": flange did not grow in requested direction " & flangeDirection)
@@ -1090,16 +1117,10 @@ Public Module SolidEdgeFixtureBuilder
         model.Body.GetRange(flangeBeforeLow, flangeBeforeHigh)
         edge.StartVertex.GetPointData(start)
         edge.EndVertex.GetPointData(finish)
-        flangeDiagnosticText = "Flanges.Add endpoints(m)=(" & String.Join(",", Array.ConvertAll(Of Double, String)(start, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & ") -> (" & String.Join(",", Array.ConvertAll(Of Double, String)(finish, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & "); args=[pLocatedEdge=chosen edge, FlangeSide=" & CStr(side) & ", FlangeLength(m)=" & CStr(height) & ", ThicknessSide=Missing, InsideRadius(m)=" & CStr(radius) & ", DimSide=Missing, BRType=Missing, BRWidth=Missing, BRLength=Missing, CRType=Missing, NeutralFactor=" & CStr(neutral) & ", BnParamType=Missing, BendAngle(rad)=" & CStr(angle) & ", FlangeType=igFlangeFullEdge, OffsetType=igNone, OffsetValue=0]"
-        Dim method As System.Reflection.MethodInfo = ApiType("Flanges").GetMethod("Add")
-        If method Is Nothing Then Throw New Exception("Installed Flanges.Add signature missing")
-        Dim parameters As System.Reflection.ParameterInfo() = method.GetParameters()
-        Dim expected As String() = {"pLocatedEdge", "FlangeSide", "FlangeLength", "ThicknessSide", "InsideRadius", "DimSide", "BRType", "BRWidth", "BRLength", "CRType", "NeutralFactor", "BnParamType", "BendAngle", "FlangeType", "OffsetType", "OffsetValue"}
-        If parameters.Length < expected.Length Then Throw New Exception("Installed Flanges.Add signature too short")
-        For i As Integer = 0 To expected.Length - 1
-            If parameters(i).Name <> expected(i) Then Throw New Exception("Installed Flanges.Add parameter " & CStr(i + 1) & " is " & parameters(i).Name & "; expected " & expected(i))
-        Next
-        If parameters(1).ParameterType.Name <> "FeaturePropertyConstants" OrElse parameters(2).ParameterType IsNot GetType(Double) Then Throw New Exception("Installed Flanges.Add side/length types differ from audited signature")
+        flangeDiagnosticText = "MultiEdgeFlanges.Add endpoints(m)=(" & String.Join(",", Array.ConvertAll(Of Double, String)(start, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & ") -> (" & String.Join(",", Array.ConvertAll(Of Double, String)(finish, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & "); side=" & CStr(side) & ", length(m)=" & CStr(height) & ", radius and neutral factor taken from the document rules (" & CStr(radius) & ", " & CStr(neutral) & "), angle(rad)=" & CStr(angle) & ", one edge"
+        Dim method As System.Reflection.MethodInfo = ApiType("MultiEdgeFlanges").GetMethod("Add")
+        If method Is Nothing Then Throw New Exception("Installed MultiEdgeFlanges.Add signature missing")
+        If method.GetParameters().Length <> 26 Then Throw New Exception("Installed MultiEdgeFlanges.Add has " & CStr(method.GetParameters().Length) & " parameters; expected 26")
         If height <= 0 Then Throw New Exception("FlangeLength must be positive metres")
         Return Nothing
     End Function
@@ -1377,15 +1398,14 @@ Public Module SolidEdgeFixtureBuilder
         Dim originalLow(2),originalHigh(2) As Double:model.Body.GetExactRange(originalLow,originalHigh)
         If settings.ContainsKey("bend_radius") Then radius=CDbl(settings("bend_radius"))/1000
         For Each selector As Object In settings("edges")
-            stepName="multi-edge Flanges.Add"
+            stepName="multi-edge MultiEdgeFlanges.Add"
             Dim geometry As Object=selector("edge"),point As Object=geometry("through")
             Dim edge As Object=EdgeAt(model,CDbl(point(0))/1000,CDbl(point(1))/1000,CDbl(point(2))/1000,"XYZ".IndexOf(CStr(geometry("dir"))))
             Dim before As Double=BodyVolume(doc),m As Object=System.Reflection.Missing.Value
-            Dim feature As Object=InvokeFlange(model.Flanges,New Object(){edge,If(CStr(settings("direction"))="+Z",1,2),CDbl(settings("height"))/1000,m,radius,m,m,m,m,m,neutral,m,CDbl(settings("angle"))*Math.PI/180,134,44,0.0})
-            If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Multi-edge flange Status=" & feature.Status)
+            Dim feature As Object=InvokeMultiEdgeFlange(model.MultiEdgeFlanges,New Object(){1,New Object(){edge},If(CStr(settings("direction"))="+Z",2,1),CDbl(settings("height"))/1000,m,m,m,m,m,m,m,m,m,m,m,CDbl(settings("angle"))*Math.PI/180,134,m,m,m,m,m,m,m,m,m})
             CheckFeature(doc,feature,before,"add","multi flange edge",False)
-            Dim x1,y1,z1,x2,y2,z2 As Double
-            feature.Range(x1,y1,z1,x2,y2,z2)
+            Dim grownLow(2),grownHigh(2) As Double:model.Body.GetExactRange(grownLow,grownHigh)
+            Dim z1 As Double=grownLow(2),z2 As Double=grownHigh(2)
             If CStr(settings("direction"))="+Z" AndAlso (z2<=originalHigh(2)+0.0000001 OrElse z1<originalLow(2)-0.0000001) Then Throw New Exception("Multi-edge flange direction differs from +Z")
             Dim relief As String=If(settings.ContainsKey("bend_relief"),CStr(settings("bend_relief")),"default")
             Dim width As Double=-1
