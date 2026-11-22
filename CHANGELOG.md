@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.73 — 2026-11-22
+- The common recipes now have tool tables for more programs. Fusion and Onshape each get "The common recipes" table for the P, S, A, X, and E recipes (not the ones marked Inventor only), besides their own F and O recipes. Solid Edge's table now covers the X and E recipes too, so it makes P, S, A, X, and E. No recipe changes.
+
 ## v1.72 — 2026-11-22
 - New SolidWorks-only recipe W01: a Ø2 tube swept along a helix (a to e), a spiral (f), a tapered helix (g), and a variable-pitch helix (h), under a new Curves heading in the SolidWorks section. The Ø2 circle goes on a plane perpendicular to the curve at its start point. SolidCraft can't take f, g, and h directly yet, and the recipe says so. Expected values are worked out from the curve lengths; g and h are checked by hand.
 
