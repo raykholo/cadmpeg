@@ -40,8 +40,9 @@ Pair cards start private. Open your private progress page from Dutchy's card,
 choose a public title, turn on **Show on the public tracker**, and save. Titles
 are required for sharing and limited to 60 characters. File names, STEP names,
 private links, tokens, Discord identifiers, and feature details never appear on
-public pair cards. The cards show conversion steps, an editable history
-percentage and bar, and the top blocker family when measured.
+public pair cards. The gallery shows one card per shared design, with source program, rebuilt history
+status, and the latest checked version or build and date. Public detail pages show
+conversion steps, placement counts, and blocker families with existing issue links.
 
 **Show my name** starts off. Turning it on displays only the display name typed
 in the form, limited to 40 characters. No Discord name is looked up. Text is
@@ -50,12 +51,38 @@ link authorizes its own HTML form, which posts to `/s/<token>/public`, requires
 the progress host's Origin or Referer, and redirects back with HTTP 303.
 Turning sharing off removes that card on the next public page load.
 
-Project cards, including RailCore, are always public and appear once per
-project, with each model's history, bodies, placements, and note. All cards
+Project registrations, including RailCore, remain public. Each model has its own
+gallery card and detail page, retaining history, bodies, placements, notes, feature
+details, and open fixes. Full history requires every counted feature to rebuild;
+mapped counts remain separate in the detail view. Unmeasured designs are shown
+as not checked yet, without inventing a conversion result. All cards
 share one ordering: newest latest-snapshot measurement first, with unmeasured
 cards last. The public page uses two database queries and `Cache-Control:
 no-store`. Private pages keep their privacy headers and existing progress
-content. Other progress-host paths keep their redirects to the portal.
+content. The gallery accepts `?program=Fusion` (and the other present programs) without
+JavaScript. Summary counts cover all public designs; filters change the visible
+cards. `/d/pair/<key>` and `/d/project/<key>/<model>` serve public details and
+return 404 after sharing is revoked. `/scoreboard/` remains the existing proxy.
+Unknown source programs are labeled as unrecorded. Source programs come
+from unambiguous file extensions or the Fusion RailCore feed schema. Project pictures use each model's optional `render` path under
+`/scoreboard/designs/<project>/<model>.png`; missing pictures use neutral program
+tiles. Every `kind="project"` registration gets a card per model, including
+single-model projects. Public fixture families use `thumb` from score.json
+(`img/thumb/<name>.png`), falling back to `render`. Fixture check metadata comes
+from top-level `generated_at` and `dutchman.version` or the first eight characters
+of `dutchman.commit`.
+
+Project status never fails because history is partial or because legacy
+`bodies_ok < bodies_total` (those counts include hidden bodies). Failing requires
+no conversion result, zero converted bodies, a positive optional `failed_features`
+count, or `bodies_visible_ok < bodies_visible` when measured. Failure takes
+precedence over full history. Otherwise the buckets are Full history (nonzero
+`rebuilt == total`), Shape verified, history partial (all visible bodies match),
+Geometry only (zero rebuilt features), and Shape not measured (partial history
+without visible-body measurements). The shape line shows only visible-body
+measurements; absent fields read "Shape: not measured yet". Missing snapshots
+remain "Not checked yet".
+Other progress-host paths keep their redirects to the portal.
 
 Migration `0002_public_tracker.sql` adds `public`, `public_title`, `show_name`,
 `public_name`, and `public_since` to registrations. The two switches default to
@@ -68,13 +95,38 @@ Node 22 with `node:sqlite` is required. No dependencies or Rust builds are neede
 
 ```sh
 cd <checkout>/cloud
-node --test
+node --test test/*.test.mjs
 ```
 
 The tests use synthetic snapshots and an in-memory SQLite implementation of the
 D1 methods used by the Worker. Production data is not checked into this tree.
 
+For local host-aware preview, use `wrangler dev --local --local-upstream
+progress.dutchmancad.xyz --persist-to <private-local-dir>`. Without the upstream
+option, Wrangler infers the first configured route (fixtures.*).
+
 ## Deploy
+
+Pictures come from two places: a model's optional `render` field in the project
+snapshot, and the publisher's picture index at `/scoreboard/designs/index.json`
+(`{projects: {<key>: {credit, credit_url, models: {<model name>: {sc, original}}}},
+pairs: {<key>: {sc, original}}}`, paths relative to `/scoreboard/designs/`). The
+fixtures lead's scoreboard publisher writes that index and the PNGs; the Worker
+reads it with a 60 s cache, so new pictures appear without a deploy. A card with
+both pictures shows the original next to the SolidCraft result; `/gallery` shows
+every picture as a thumbnail that enlarges on click (CSS `:target`, no JavaScript).
+Pair pictures are only looked up for registrations whose owner turned sharing on.
+
+To list project cards still without a picture:
+
+```sh
+node cloud/scripts/check-gallery-ready.mjs /private/path/live-project-snapshots.json [designs-index.json]
+```
+
+Input is either one producer snapshot (`models` at the top level), or an array of
+`{kind: "project", key, title, snapshot}` objects. `-` reads JSON from stdin. It
+exits nonzero and lists every project/model card with no picture. It checks
+paths, not asset availability.
 
 Run these commands on aurora, which holds the API token and both progress secrets. The
 API token file must authorize this Worker, its custom domain, and D1. The command

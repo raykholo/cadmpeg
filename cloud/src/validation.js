@@ -174,7 +174,13 @@ export function validateSnapshot(kind, s) {
       "solidcraft",
       "variants",
       "models",
-    ]);
+      "dutchman",
+    ], ["dutchman"]);
+    if ("dutchman" in s) {
+      obj(s.dutchman, "dutchman", ["version", "commit"]);
+      str(s.dutchman.version, "dutchman.version", true);
+      str(s.dutchman.commit, "dutchman.commit", true);
+    }
     choice(s.schema, "schema", ["dutchman.railcore-progress/1"]);
     obj(s.variants, "variants", ["main", "stacked"], ["stacked"]);
     obj(s.variants.main, "variants.main", ["commit", "cadmpeg"]);
@@ -197,14 +203,18 @@ export function validateSnapshot(kind, s) {
     const names = new Set();
     s.models.forEach((m, i) => {
       const p = `models[${i}]`;
-      obj(m, p, ["name", "variants"]);
+      obj(m, p, ["name", "variants", "render"], ["render"]);
+      if ("render" in m) {
+        str(m.render, `${p}.render`, true);
+        if (!/^designs\/[A-Za-z0-9._ -]+\/[A-Za-z0-9._ -]+\.png$/.test(m.render)) throw Error(`${p}.render: invalid render path`);
+      }
       str(m.name, `${p}.name`, true);
       if (names.has(m.name)) throw Error(`${p}.name: duplicated`);
       names.add(m.name);
       obj(m.variants, `${p}.variants`, ["main", "stacked"], ["stacked"]);
       for (const [k, v] of Object.entries(m.variants)) {
         const q = `${p}.variants.${k}`;
-        const extra = ["placed", "placements", "parts_with_history", "parts_total", "headline", "note"];
+        const extra = ["placed", "placements", "parts_with_history", "parts_total", "headline", "note", "bodies_visible_ok", "bodies_visible", "failed_features"];
         obj(
           v,
           q,
@@ -212,9 +222,10 @@ export function validateSnapshot(kind, s) {
           extra,
         );
         counts(v, q, ["mapped", "total", "rebuilt"]);
+        if ("failed_features" in v) num(v.failed_features, `${q}.failed_features`);
         // Optional, from the convert lead's report: placements, parts that carry a timeline, which
         // number the card leads with, and a plain note. Each pair comes together or not at all.
-        for (const [a, b] of [["placed", "placements"], ["parts_with_history", "parts_total"]]) {
+        for (const [a, b] of [["placed", "placements"], ["parts_with_history", "parts_total"], ["bodies_visible_ok", "bodies_visible"]]) {
           if ((a in v) !== (b in v)) throw Error(`${q}.${a in v ? b : a}: required with ${a in v ? a : b}`);
           if (a in v) counts(v, q, [a, b], b);
         }

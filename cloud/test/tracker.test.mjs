@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
-import { render, renderPublic } from "../src/render.js";
+import { render, renderPublic, renderDetail, galleryCards } from "../src/render.js";
+import { galleryStatus } from "../src/progress.js";
 import { pair, project, registration } from "../test-support/fixtures.mjs";
 import { tracker } from "../test-support/tracker.mjs";
 function assertIntro(html) {
@@ -10,6 +11,9 @@ function assertIntro(html) {
   assert.match(html, /open your private progress page using the link on Dutchy's card or from \/progress in Discord, and turn on "Show on the public tracker"/);
 }
 async function setup(t) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json({ rows: [] });
+  t.after(() => { globalThis.fetch = originalFetch; });
   const fixture = await tracker();
   t.after(() => fixture.DB.close());
   return fixture;
@@ -25,10 +29,11 @@ test("pairs start private, projects stay public, and the empty state explains sh
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   const html = await response.text();
   assertIntro(html);
-  assert.match(html, /No one has shared a design yet/);
+  assert.match(html, /All programs/);
   assert.match(html, /RailCore/);
-  assert.match(html, /Placements: 8\/10/);
-  assert.match(html, /Some parts still need editable history/);
+  const detail = await (await fetch("/d/project/railcore/Synthetic")).text();
+  assert.match(detail, /Placements: 8\/10/);
+  assert.match(detail, /Some parts still need editable history/);
   assert.doesNotMatch(html, /synthetic-private|synthetic-confidential|Shared assembly/);
   const page = await fetch(`/s/${owner.token}`);
   assert.equal(page.status, 200);
@@ -49,14 +54,15 @@ test("sharing exposes the chosen title, progress, and an optional escaped name",
   assert.ok((await DB.prepare("SELECT public_since FROM registrations WHERE token=?").bind(owner.token).first()).public_since);
   let html = await (await fetch("/")).text();
   assert.match(html, /Shared &lt;assembly&gt;/);
-  assert.match(html, /Editable history: 36%/);
+  assert.match(html, /Partial: 70 of 197 features/);
   assertIntro(html);
+  html = await (await fetch("/d/pair/297")).text();
   assert.match(html, /🔄 7 of 12 parts confirmed in place, 2 assumed, 3 not placed yet/);
   assert.match(html, /What's left: Split body/);
   assert.match(html, /⏳ shape not checked yet/);
   assert.match(html, /⏳ not in a released Dutchman yet/);
   assert.doesNotMatch(html, /not_checked/);
-  assert.match(html, /Measured 18 Nov, 5:30 PM ET/);
+  assert.match(html, /Checked <time[^>]+>18 Nov, 5:30 PM ET/);
   for (const secret of [owner.token, "synthetic-confidential-file", "synthetic-private-reference", "synthetic-private-viewer", "synthetic-private-feature", "Sample", "/s/"])
     assert.ok(!html.includes(secret));
   await settings({ public: "on", show_name: "on" });
@@ -66,7 +72,7 @@ test("sharing exposes the chosen title, progress, and an optional escaped name",
   await settings({ public: "off" });
   html = await (await fetch("/")).text();
   assert.doesNotMatch(html, /Shared assembly|Shared by/);
-  assert.match(html, /No one has shared a design yet/);
+  assert.match(html, /All programs/);
   assert.equal((await DB.prepare("SELECT public_since FROM registrations WHERE token=?").bind(owner.token).first()).public_since, null);
 });
 test("form origin, required title, lengths, and control characters are checked", async (t) => {
@@ -100,9 +106,9 @@ test("cards share measurement sorting, projects are unique, and queries are batc
   html = await response.text();
   assert.equal(queries, 2);
   assert.ok(html.indexOf("RailCore") < html.indexOf("Shared assembly"));
-  assert.equal((html.match(/<h2>RailCore<\/h2>/g) ?? []).length, 1);
+  assert.equal((html.match(/<h2>RailCore · Synthetic<\/h2>/g) ?? []).length, 1);
   assert.match(html, /<title>Dutchman progress<\/title>/);
-  assert.match(html, /padding:20px 16px/);
+  assert.match(html, /grid-template-columns/);
   assert.match(html, /prefers-color-scheme:dark/);
   assert.equal(await (await fetch("/tracker")).text(), html);
 });
@@ -122,8 +128,8 @@ test("portal root keeps its proxy behavior, and the legacy root still redirects"
 test("pair checklists use Dutchy's shape, placement, and release wording", () => {
   const s = pair();
   s.steps.placements = { placed: 9, total: 12, assumed: 2 };
-  const reg = { ...registration, public_title: "Shared design" };
-  const html = () => renderPublic([{ reg, history: [s] }]);
+  const reg = { ...registration, key: "297", public: 1, public_title: "Shared design" };
+  const html = () => renderDetail(galleryCards([{ reg, history: [s] }])[0]);
   for (const [status, text] of [
     ["verified", "✅ shape matches STEP"],
     ["partial", "🔄 shape: checked in part, no difference found yet"],
@@ -150,9 +156,9 @@ test("pair checklists use Dutchy's shape, placement, and release wording", () =>
   assert.match(html(), /🟡 shape check against your STEP: after it opens/);
   reg.has_step = false;
   assert.match(html(), /📎 shape check: send your STEP export to compare/);
-  assert.match(renderPublic([{ reg, history: [] }]), /⏳ editable history: not checked yet/);
+  assert.match(renderDetail(galleryCards([{ reg, history: [] }])[0]), /⏳ editable history: not checked yet/);
 });
-test("each project model has a checklist and a labeled bar for every counted line", () => {
+test("each project model separates unmeasured shape from counted history and placements", () => {
   const s = project();
   Object.assign(s.models[0].variants.main, {
     bodies_ok: 9, bodies_total: 10, placed: 8, placements: 10,
@@ -162,31 +168,120 @@ test("each project model has a checklist and a labeled bar for every counted lin
   second.name = "Second <model>";
   Object.assign(second.variants.main, { mapped: 100, bodies_ok: 10, placed: 0 });
   s.models.push(second);
-  const html = renderPublic([{ reg: { kind: "project", title: "RailCore" }, history: [s] }]);
-  const sections = [...html.matchAll(/<section>(.*?)<\/section>/g)].map((match) => match[1]);
+  const html = galleryCards([{ reg: { kind: "project", key: "railcore", title: "RailCore" }, history: [s] }]).map((c) => renderDetail(c)).join("");
+  const sections = [...html.matchAll(/<section><h3>(.*?)<\/section>/g)].map((match) => `<h3>${match[1]}`);
   assert.equal(sections.length, 2);
   assert.match(sections[0], /<h3>Synthetic<\/h3><ol>/);
   assert.match(sections[1], /<h3>Second &lt;model&gt;<\/h3><ol>/);
   for (const section of sections) {
-    assert.equal((section.match(/<progress /g) ?? []).length, 4);
-    for (const name of ["Editable history", "Bodies within 0.1 mm", "Placements", "Parts with history"])
+    assert.equal((section.match(/<progress /g) ?? []).length, 3);
+    for (const name of ["Editable history", "Placements", "Parts with history"])
       assert.ok(section.includes(`aria-label="${name}"`));
-    assert.equal((section.match(/<li>[✅🔄🟡]+ /gu) ?? []).length, 4);
+    assert.equal((section.match(/<li>[✅🔄🟡]+ /gu) ?? []).length, 3);
+    assert.match(section, /Shape: not measured yet/);
   }
-  assert.match(sections[0], /🔄 Editable history: 74\/100/);
-  assert.match(sections[1], /✅ Editable history: 100\/100/);
+  assert.match(sections[0], /🔄 Editable history: 50\/100/);
+  assert.match(sections[1], /🔄 Editable history: 50\/100/);
   assert.match(sections[1], /🟡 Placements: 0\/10/);
 });
 test("timestamps use Eastern time, including daylight saving, and preserve unparseable values", () => {
   const s = pair();
-  const reg = { ...registration, public_title: "Shared design" };
+  const reg = { ...registration, key: "297", public: 1, public_title: "Shared design" };
   s.measured_at = "2026-07-18T21:30:00Z";
-  assert.match(renderPublic([{ reg, history: [s] }]), /Measured 18 Jul, 5:30 PM ET/);
+  assert.match(renderPublic([{ reg, history: [s] }]), /Checked <time[^>]+>18 Jul, 5:30 PM ET/);
   s.measured_at = "unknown <time>";
-  assert.match(renderPublic([{ reg, history: [s] }]), /Measured unknown &lt;time&gt;/);
+  assert.match(renderPublic([{ reg, history: [s] }]), /Checked <time[^>]+>unknown &lt;time&gt;/);
   s.measured_at = "2026-11-18T22:30:00Z";
   const html = render(reg, [s], {});
   assert.match(html, /Received 17 Nov, 7:00 PM ET/);
   assert.match(html, /18 Nov, 5:30 PM ET:/);
   assert.doesNotMatch(html, /2026-11-18T/);
+});
+
+test("gallery counts each model once, filters without scripts, and includes only present programs", () => {
+  const fusion = { reg: { kind: "project", key: "railcore", title: "RailCore" }, history: [project()] };
+  const inventor = { reg: { kind: "pair", key: "1", public: 1, public_title: "Shared plate", file_name: "secret.ipt" }, history: [pair()] };
+  const html = renderPublic([fusion, fusion, inventor], "Inventor");
+  assert.match(html, /data-status="partial"><strong>1<\/strong>/);
+  assert.match(html, /data-status="full"><strong>0<\/strong>/);
+  assert.match(html, /href="\?program=Fusion"/);
+  assert.match(html, /href="\?program=Inventor" aria-current="page"/);
+  assert.match(html, /Shared plate/);
+  assert.doesNotMatch(html, /RailCore|secret|program=FreeCAD|<script/);
+  assert.match(renderPublic([fusion], "SolidWorks"), /No public designs from SolidWorks yet/);
+});
+test("status rules use latest measured conversion, never treat zero of zero as full", () => {
+  const s = pair();
+  assert.equal(galleryStatus("pair", s).statusText, "Partial: 70 of 197 features");
+  s.steps.history.rebuilt = 197;
+  assert.equal(galleryStatus("pair", s).statusText, "Full history");
+  s.steps.converts.mode = "geometry_only";
+  assert.equal(galleryStatus("pair", s).statusText, "Geometry only");
+  s.steps.converts.mode = "failed";
+  assert.equal(galleryStatus("pair", s).statusText, "Failing");
+  s.steps.converts.mode = "full_history"; s.steps.opens.ok = false;
+  assert.equal(galleryStatus("pair", s).statusText, "Failing");
+  s.steps.opens.ok = true; s.steps.history = { rebuilt: 0, total: 0, mapped: 0 };
+  assert.equal(galleryStatus("pair", s).statusText, "Geometry only");
+  assert.equal(galleryStatus("pair", null).statusText, "Not checked yet");
+  const p = project(100), model = p.models[0];
+  assert.equal(galleryStatus("project", p, model).statusText, "Shape not measured");
+  model.variants.main.rebuilt = 100;
+  assert.equal(galleryStatus("project", p, model).statusText, "Full history");
+  model.variants.main.mapped = 0; model.variants.main.rebuilt = 0;
+  assert.equal(galleryStatus("project", p, model).statusText, "Geometry only");
+  model.variants.main.features = []; model.variants.main.placed = 0;
+  assert.equal(galleryStatus("project", p, model).statusText, "Failing");
+});
+test("public detail uses loss links and keeps pair feature details private; revocation covers every route", async (t) => {
+  const { DB, fetch, settings, owner } = await setup(t);
+  await DB.prepare("INSERT INTO loss_links(code,title,url) VALUES (?,?,?)").bind("split_body", "Splitting a body needs support", "https://github.com/dutchman-cad/dutchman/issues/1").run();
+  for (const route of ["/d/pair/297", "/d/pair/unknown", "/d/project/railcore/Unknown"]) assert.equal((await fetch(route)).status, 404);
+  await settings({ public: "on", show_name: "on" });
+  let response = await fetch("/d/pair/297");
+  assert.equal(response.status, 200);
+  let html = await response.text();
+  assert.match(html, /What converts/); assert.match(html, /What still needs work/);
+  assert.match(html, /Splitting a body needs support/);
+  assert.match(html, /https:\/\/github.com\/dutchman-cad\/dutchman\/issues\/1/);
+  assert.match(html, /Shared by &lt;Sample/);
+  for (const secret of [owner.token, "synthetic-private", "synthetic-confidential"]) assert.ok(!html.includes(secret));
+  assert.equal((await fetch("/d/pair/297", { method: "HEAD" })).status, 200);
+  await settings({ public: "off" });
+  for (const route of ["/", "/tracker?program=Fusion", "/?program=Inventor", "/d/pair/297"]) {
+    response = await fetch(route); html = await response.text();
+    assert.doesNotMatch(html, /Shared assembly|Sample|synthetic-private|synthetic-confidential/);
+    if (route.startsWith("/d/")) assert.equal(response.status, 404);
+  }
+});
+test("RailCore model details preserve counts, notes, fixes, features and measurement build", () => {
+  const s = project();
+  s.models[0].variants.main.note = "Bodies are still being checked.";
+  const c = galleryCards([{ reg: {kind: "project", key: "railcore", title: "RailCore"}, history: [s] }])[0];
+  const html = renderDetail(c);
+  for (const text of ["Bodies are still being checked.", "Editable history: 50/100", "50 rebuilt", "With open fixes: 80/100", "Feature 1", "Open fixes", "pull/690", "Dutchman build abc"]) assert.ok(html.includes(text), text);
+  assert.match(html, /No linked fix yet/);
+});
+
+test("summary reports measured statuses and pending separately, and latest snapshot wins", () => {
+  const make = (key, s) => ({ reg: { kind: "pair", key, public: 1, public_title: `Public ${key}`, file_name: "hidden.f3d" }, history: s ? [pair(), s] : [] });
+  const full = pair(); full.steps.history.rebuilt = full.steps.history.total; full.steps.converts.mode = "full_history";
+  const geometry = pair(); geometry.steps.converts.mode = "geometry_only";
+  const fail = pair(); fail.steps.converts.ok = false;
+  const html = renderPublic([make("1", full), make("2", geometry), make("3", fail), make("4", pair()), make("5", null)]);
+  for (const status of ["full", "partial", "geometry", "failing", "pending"]) assert.ok(html.includes(`data-status="${status}"><strong>1</strong>`));
+  assert.match(html, /Full history/); assert.match(html, /Not checked yet/);
+  assert.doesNotMatch(html, /hidden\.f3d/);
+});
+test("program tabs follow source formats and private input is excluded before filtering", () => {
+  const formats = { Fusion: "f3z", Inventor: "ipt", SolidWorks: "sldprt", "Solid Edge": "par", FreeCAD: "FCStd", Onshape: "onshape-bundle" };
+  const cards = Object.entries(formats).map(([program, ext], i) => ({ reg: { kind: "pair", key: String(i), public: 1, public_title: `Public ${program}`, file_name: `hidden.${ext}` }, history: [pair()] }));
+  cards.push({ reg: { kind: "pair", key: "private", public: 0, public_title: "PRIVATE TITLE", show_name: 1, public_name: "PRIVATE NAME", file_name: "PRIVATE.f3z" }, history: [pair()] });
+  for (const program of Object.keys(formats)) {
+    const html = renderPublic(cards, program);
+    assert.match(html, new RegExp(`Public ${program}`));
+    for (const other of Object.keys(formats).filter((p) => p !== program)) assert.ok(!html.includes(`Public ${other}`));
+    assert.ok(!html.includes("PRIVATE"));
+  }
+  assert.ok(!renderPublic(cards).includes("PRIVATE"));
 });

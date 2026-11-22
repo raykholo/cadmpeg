@@ -200,3 +200,39 @@ export function card(reg, history) {
       : { received: true },
   };
 }
+
+// Shape checks use only visible-body measurements; legacy counts include hidden bodies.
+// Failure takes precedence over history: no conversion result, zero converted bodies,
+// failed_features > 0 (when reported), or a measured visible-body mismatch.
+// Partial/missing history and bodies_ok < bodies_total never imply failure.
+// Successful buckets, in order: Full history (nonzero rebuilt == total), Shape verified,
+// history partial, Geometry only (zero rebuilt), then Shape not measured.
+export function projectShape(model) {
+  const v = model?.variants?.main;
+  const measured = v?.bodies_visible_ok != null && v?.bodies_visible != null;
+  const n = measured ? v.bodies_visible_ok : null;
+  const total = measured ? v.bodies_visible : null;
+  return { n, total, measured, verified: measured && total > 0 && n === total,
+    text: measured ? `Shape: visible bodies verified ${n} of ${total}` : "Shape: not measured yet" };
+}
+export function galleryStatus(kind, s, model) {
+  if (!s || (kind === "project" && !model)) return { status: "pending", statusText: "Not checked yet", n: 0, total: 0 };
+  const v = model?.variants?.main;
+  if (kind === "project") {
+    const n = v?.rebuilt ?? 0, total = v?.total ?? 0;
+    const shape = projectShape(model);
+    const noResult = !v || (v.bodies_total == null && !shape.measured && !n && !v.placed && !v.features?.length);
+    const failed = noResult || v.bodies_total === 0 || v.failed_features > 0 || (shape.measured && shape.n < shape.total);
+    const status = failed ? "failing" : total > 0 && n === total ? "full" : shape.verified ? "shape" : n === 0 ? "geometry" : "unmeasured";
+    return { status, statusText: { full: "Full history", shape: "Shape verified, history partial", geometry: "Geometry only", unmeasured: "Shape not measured", failing: "Failing" }[status], n, total };
+  }
+  const n = s.steps.history.rebuilt;
+  const total = s.steps.history.total;
+  let status;
+  if (kind === "pair" && (!s.steps.opens.ok || !s.steps.converts.ok || s.steps.converts.mode === "failed")) status = "failing";
+  else if (kind === "pair" && s.steps.converts.mode === "geometry_only") status = "geometry";
+  else if (total > 0 && n === total) status = "full";
+  else if (kind === "pair" && n > 0) status = "partial";
+  else status = "geometry";
+  return { status, statusText: status === "partial" ? `Partial: ${n} of ${total} features` : { full: "Full history", shape: "Shape verified, history partial", geometry: "Geometry only", failing: "Failing" }[status], n, total };
+}
