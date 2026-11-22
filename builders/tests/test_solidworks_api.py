@@ -632,6 +632,10 @@ class Sw2026Round3Tests(unittest.TestCase):
 
     def build(self, ids, revision='34.4.0', **flags):
         self.scope['DESIGNS'] = [d for d in self.designs if d['id'] in ids]
+        # Round 11: P04d/e have probe candidates; these round-3 tests are about the first (legacy) route alone.
+        original = self.scope['probe_candidates']
+        self.scope['probe_candidates'] = lambda design: [] if any(o['kind'] == 'fillet_variable' for o in design['ops']) else original(design)
+        self.addCleanup(self.scope.__setitem__, 'probe_candidates', original)
         app = sw.Application(revision)
         for name, value in flags.items():
             setattr(app, name, value)

@@ -218,6 +218,12 @@ CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-
 PLANE_CANDIDATES = ['curve-start-vertex', 'origin-on-curve', '3d-sketch-point']
 VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions', 'height-pitch-sketch-by-name',
                              'revolution-pitch-sketch-by-name']
+# Round 11 (P04d/e): every variable-fillet route of the rounds 3-8 ended at ISimpleFilletFeatureData2.AccessSelections ("the object invoked has
+# disconnected from its client") on SolidWorks 2026. The first candidate is that old route sequence (the control); the others avoid it:
+# FeatureFillet3 without the UniformRadius flag, the newer IFeatureManager.FeatureFillet, a constant fillet edited into a variable one
+# (IFeature.GetDefinition / ModifyDefinition, with and without AccessSelections), and feature data built without AccessSelections.
+VARIABLE_FILLET_CANDIDATES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'constant-then-modify',
+                              'constant-then-modify-access', 'featuredata-no-access']
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
 
@@ -236,6 +242,8 @@ def probe_candidates(design):
             return VARIABLE_HELIX_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'app_specific' and op.get('op') == 'plane_normal_to_curve':
             return PLANE_CANDIDATES[:PROBE_MAX_CANDIDATES]
+        if op['kind'] == 'fillet_variable':
+            return VARIABLE_FILLET_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'sheetmetal' and op.get('action') == 'hem':
             return HEM_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'sheetmetal' and op.get('action') == 'flange' and len(op.get('app', {}).get('edges', ())) > 1:
@@ -2159,6 +2167,90 @@ class Builder:
             call_inputs += '; CreateFeature(ISimpleFilletFeatureData2) returned no feature'
         return feature
 
+    def variable_fillet_candidate(self, name, edge, radii, op):
+        """Round 11 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES). None of them calls AccessSelections before a failure
+        can be told from the others: a candidate that dies there fails with the exception text, which results.json keeps."""
+        global call_inputs
+        import pythoncom
+        from win32com.client import VARIANT
+        doc, fm = self.doc, self.doc.FeatureManager
+        values = tuple(float(v) for v in radii.value)
+        straight = 4 if op.get('transition') == 'straight' else 0
+        call_inputs = 'candidate=%s radii(m) start,end=%s' % (name, values)
+        edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
+        if name in ('fillet3-no-uniform-flag', 'featurefillet-newer-api'):
+            # Options Propagate|AttachEdges|KeepFeatures (193): UniformRadius (2, set by the doc example route) is for constant radii.
+            options = 1 | 64 | 128 | straight
+            select(doc, edge, False, 1)
+            call_inputs += ' options=%d R1(m)=%g' % (options, values[0])
+            if name == 'fillet3-no-uniform-flag':
+                feature = fm.FeatureFillet3(options, values[0], 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
+            else:
+                feature = fm.FeatureFillet(options, values[0], 1, 0, radii, None, None)
+            self.probe_note = '%s: options %d, Ftyp VariableRadius, %s' % (name, options, 'a feature' if feature is not None else 'no feature')
+            return feature
+        if name == 'featuredata-no-access':
+            data = check(fm.CreateDefinition(swFmFillet), 'CreateDefinition(swFmFillet) returned nothing: ' + call_inputs)
+            check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: ' + call_inputs)
+            data.IsMultipleRadius = True
+            data.DefaultRadius = values[0]
+            data.Edges = edges
+            count = data.FilletItemsCount
+            call_inputs += '; FilletItemsCount=%s after Edges, no AccessSelections' % (count,)
+            if count != 2:
+                raise RuntimeError('variable fillet feature data reports %s fillet items for one edge without AccessSelections; two end-vertex items expected (%s)' % (count, call_inputs))
+            self.assign_fillet_radii(data, edge, values)
+            feature = fm.CreateFeature(data)
+            self.probe_note = 'featuredata-no-access: ' + call_inputs
+            return feature
+        # constant-then-modify[-access]: a constant fillet (the call that works on this revision), edited into a variable radius one.
+        accessed_first = name.endswith('-access')
+        select(doc, edge, False, 1)
+        feature = check(fm.FeatureFillet3(195, values[0], 0, 0, 0, 0, 0, None, None, None, None, None, None, None),
+                        'the constant fillet that the edit starts from returned no feature' + selection_summary(doc))
+        data = check(feature.GetDefinition(), 'IFeature.GetDefinition of the constant fillet returned nothing: ' + call_inputs)
+        accessed = False
+        if accessed_first:
+            try:
+                accessed = bool(data.AccessSelections(doc, None))
+            except Exception as exc:
+                raise RuntimeError('ISimpleFilletFeatureData2.AccessSelections on the constant fillet failed with "%s" (%s)' % (' '.join(safe_error(exc).split()), call_inputs))
+            call_inputs += '; AccessSelections returned %s' % (accessed,)
+        check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) on the constant fillet returned False: ' + call_inputs)
+        data.IsMultipleRadius = True
+        data.DefaultRadius = values[0]
+        count = data.FilletItemsCount
+        call_inputs += '; FilletItemsCount=%s after Initialize(VariableRadius)' % (count,)
+        if count == 2:
+            self.assign_fillet_radii(data, edge, values)
+        else:
+            call_inputs += ' (vertex radii not set: two end-vertex items expected)'
+        modified = feature.ModifyDefinition(data, doc, None)
+        if accessed:
+            data.ReleaseSelectionAccess()
+        check(modified, 'IFeature.ModifyDefinition returned False: ' + call_inputs)
+        after = feature.GetDefinition()
+        self.probe_note = '%s: %s; Type after modify=%s' % (name, call_inputs, getattr(after, 'Type', '?') if after is not None else 'no definition')
+        return feature
+
+    def assign_fillet_radii(self, data, edge, values):
+        """SetRadius on the two end-vertex fillet items of data (read-back kept in call_inputs); the item to vertex mapping is checked."""
+        global call_inputs
+        ends = [(edge.GetStartVertex(), values[0]), (edge.GetEndVertex(), values[1])]
+        assigned = set()
+        for index in range(data.FilletItemsCount):
+            item = check(data.GetFilletItemAtIndex(index), 'GetFilletItemAtIndex(%d) returned nothing' % index)
+            try:
+                point = tuple(float(v) for v in item.GetPoint()[:3])
+            except Exception as exc:
+                raise RuntimeError('fillet item %d is not a vertex (GetPoint failed: %s); cannot assign its radius (%s)' % (index, type(exc).__name__, call_inputs))
+            match = [i for i, (vertex, _) in enumerate(ends) if math.dist(point, tuple(float(v) for v in vertex.GetPoint()[:3])) <= TOL]
+            if len(match) != 1 or match[0] in assigned:
+                raise RuntimeError('fillet item %d at %s matches no unassigned edge end (%s)' % (index, point, call_inputs))
+            assigned.add(match[0])
+            data.SetRadius(item, ends[match[0]][1])
+        call_inputs += '; radii set start,end=%s' % (tuple(values),)
+
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
         recipe on revision 34.4.0 (round 4). Three attempts, each failure kept:
@@ -3138,18 +3230,21 @@ class Builder:
                     feature = fm.FeatureCircularPattern4(op['count'], math.radians(op.get('angle', 360)),
                         False, '', False, True, False)
             elif kind == 'fillet_variable':
-                if variable_fillet_dead:
-                    raise RuntimeError('variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet '
-                                       'of this run and are not repeated): ' + variable_fillet_dead)
                 edge = resolve(doc, op['edge'])
                 radii = endpoint_radii(edge, op)
-                select(doc, edge, False, 1)
-                options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
-                feature = fm.FeatureFillet3(options, 0, 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
-                if feature is None:
-                    feature = self.variable_fillet_documented(edge, radii, op)
-                if feature is None:
-                    feature = self.variable_fillet_featuredata(edge, radii, op)
+                if probe_candidate in VARIABLE_FILLET_CANDIDATES[1:]:
+                    feature = self.variable_fillet_candidate(probe_candidate, edge, radii, op)
+                else:
+                    if variable_fillet_dead:
+                        raise RuntimeError('variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet '
+                                           'of this run and are not repeated): ' + variable_fillet_dead)
+                    select(doc, edge, False, 1)
+                    options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
+                    feature = fm.FeatureFillet3(options, 0, 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
+                    if feature is None:
+                        feature = self.variable_fillet_documented(edge, radii, op)
+                    if feature is None:
+                        feature = self.variable_fillet_featuredata(edge, radii, op)
             elif kind == 'app_specific':
                 params = op['params']
                 if op['op'] == 'parameter':
@@ -6524,6 +6619,112 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
     End If
 End Function
 
+Private Function VariableFilletCandidate(ByVal edge As Object, ByVal radii As Variant, ByVal straight As Long) As Object
+    ' Round 11 probe candidates for P04d/e (the VARIABLE_FILLET_CANDIDATES of the Python twin). Every route of the rounds 3-8 died at
+    ' ISimpleFilletFeatureData2.AccessSelections on SolidWorks 2026; these avoid it, or call it on the feature's own data.
+    Dim filletData As Object, feature As Object, afterData As Object, edgeArray(0) As Object, edgeList As Variant
+    Dim options As Long, count As Long, accessed As Boolean, modified As Boolean, chosen As String, failure As String, failureNumber As Long
+    Dim startRadius As Double, endRadius As Double, typeText As String
+    chosen = probeCandidate
+    startRadius = radii(LBound(radii)): endRadius = radii(LBound(radii) + 1)
+    callInputs = "candidate=" & chosen & " radii(m) start,end=" & NumberList(Array(startRadius, endRadius))
+    Set edgeArray(0) = edge
+    edgeList = edgeArray
+    If chosen = "fillet3-no-uniform-flag" Or chosen = "featurefillet-newer-api" Then
+        ' Options Propagate|AttachEdges|KeepFeatures (193): UniformRadius (2, in the doc example route) is for constant radii.
+        options = 1 Or 64 Or 128 Or straight
+        Pick edge, False, 1
+        callInputs = callInputs & " options=" & CStr(options) & " R1(m)=" & NumberList(Array(startRadius))
+        If chosen = "fillet3-no-uniform-flag" Then
+            Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
+        Else
+            Set feature = doc.FeatureManager.FeatureFillet(options, startRadius, 1, 0, radii, Empty, Empty)
+        End If
+        probeNote = chosen & ": options " & CStr(options) & ", Ftyp VariableRadius, " & IIf(feature Is Nothing, "no feature", "a feature")
+        Set VariableFilletCandidate = feature
+        Exit Function
+    End If
+    If chosen = "featuredata-no-access" Then
+        Set filletData = doc.FeatureManager.CreateDefinition(swFmFillet)
+        If filletData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmFillet) returned nothing: " & callInputs
+        If Not filletData.Initialize(swFeatureFilletType_VariableRadius) Then Err.Raise 5, , "ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: " & callInputs
+        filletData.IsMultipleRadius = True
+        filletData.DefaultRadius = startRadius
+        filletData.Edges = edgeList
+        count = filletData.FilletItemsCount
+        callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " after Edges, no AccessSelections"
+        If count <> 2 Then Err.Raise 5, , "Variable fillet feature data reports " & CStr(count) & " fillet items for one edge without AccessSelections; two end-vertex items expected (" & callInputs & ")"
+        AssignFilletRadii filletData, edge, startRadius, endRadius
+        Set feature = doc.FeatureManager.CreateFeature(filletData)
+        probeNote = "featuredata-no-access: " & callInputs
+        Set VariableFilletCandidate = feature
+        Exit Function
+    End If
+    ' constant-then-modify[-access]: the constant fillet that works on this revision, edited into a variable radius one.
+    Pick edge, False, 1
+    Set feature = doc.FeatureManager.FeatureFillet3(195, startRadius, 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)
+    If feature Is Nothing Then Err.Raise 5, , "The constant fillet that the edit starts from returned no feature" & SelectionSummary()
+    Set filletData = feature.GetDefinition()
+    If filletData Is Nothing Then Err.Raise 5, , "IFeature.GetDefinition of the constant fillet returned nothing: " & callInputs
+    If Right$(chosen, 7) = "-access" Then
+        On Error Resume Next
+        accessed = filletData.AccessSelections(doc, Nothing)
+        failureNumber = Err.Number
+        failure = Err.Description
+        Err.Clear
+        On Error GoTo 0
+        If failureNumber <> 0 Then Err.Raise 5, , "ISimpleFilletFeatureData2.AccessSelections on the constant fillet failed with """ & Replace(Replace(failure, vbCr, " "), vbLf, " ") & """ (" & callInputs & ")"
+        callInputs = callInputs & "; AccessSelections returned " & CStr(accessed)
+    End If
+    If Not filletData.Initialize(swFeatureFilletType_VariableRadius) Then Err.Raise 5, , "ISimpleFilletFeatureData2.Initialize(VariableRadius) on the constant fillet returned False: " & callInputs
+    filletData.IsMultipleRadius = True
+    filletData.DefaultRadius = startRadius
+    count = filletData.FilletItemsCount
+    callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " after Initialize(VariableRadius)"
+    If count = 2 Then
+        AssignFilletRadii filletData, edge, startRadius, endRadius
+    Else
+        callInputs = callInputs & " (vertex radii not set: two end-vertex items expected)"
+    End If
+    modified = feature.ModifyDefinition(filletData, doc, Nothing)
+    If accessed Then filletData.ReleaseSelectionAccess
+    If Not modified Then Err.Raise 5, , "IFeature.ModifyDefinition returned False: " & callInputs
+    Set afterData = feature.GetDefinition()
+    typeText = "no definition"
+    If Not afterData Is Nothing Then typeText = CStr(afterData.Type)
+    probeNote = chosen & ": " & callInputs & "; Type after modify=" & typeText
+    Set VariableFilletCandidate = feature
+End Function
+
+Private Sub AssignFilletRadii(ByVal filletData As Object, ByVal edge As Object, ByVal startRadius As Double, ByVal endRadius As Double)
+    ' SetRadius on the two end-vertex fillet items; the item to vertex mapping is checked, never assumed.
+    Dim filletItem As Object, point As Variant, ends(1) As Object, endRadii(1) As Double, matched As Long, k As Long, index As Long
+    Dim assigned(1) As Boolean, failure As String
+    Set ends(0) = edge.GetStartVertex()
+    Set ends(1) = edge.GetEndVertex()
+    endRadii(0) = startRadius: endRadii(1) = endRadius
+    For index = 0 To filletData.FilletItemsCount - 1
+        Set filletItem = filletData.GetFilletItemAtIndex(index)
+        If filletItem Is Nothing Then Err.Raise 5, , "GetFilletItemAtIndex(" & CStr(index) & ") returned nothing"
+        On Error Resume Next
+        point = filletItem.GetPoint()
+        failure = Err.Description
+        If Err.Number <> 0 Then point = Empty
+        Err.Clear
+        On Error GoTo 0
+        If Not IsArray(point) Then Err.Raise 5, , "Fillet item " & CStr(index) & " is not a vertex (GetPoint failed: " & failure & "); cannot assign its radius (" & callInputs & ")"
+        matched = -1
+        For k = 0 To 1
+            If PointDistance(point, ends(k).GetPoint()) <= 0.0000001 Then matched = k
+        Next k
+        If matched < 0 Then Err.Raise 5, , "Fillet item " & CStr(index) & " matches no edge end (" & callInputs & ")"
+        If assigned(matched) Then Err.Raise 5, , "Fillet item " & CStr(index) & " repeats an edge end (" & callInputs & ")"
+        assigned(matched) = True
+        filletData.SetRadius filletItem, endRadii(matched)
+    Next index
+    callInputs = callInputs & "; radii set start,end=" & NumberList(Array(startRadius, endRadius))
+End Sub
+
 Private Function YesNo(ByVal value As Boolean) As String
     If value Then
         YesNo = "True"
@@ -7147,12 +7348,16 @@ def _vb_ops(ops, helpers):
             start, end = op['r_start'], op['r_end']
             arrays = ['Array(' + ', '.join(_vb(x*.001) for x in p['at']) + ')' for p in (start,end)]
             lines.append('    radii = EndpointRadii(segment, ' + arrays[0] + ', ' + _vb(start['r']*.001) + ', ' + arrays[1] + ', ' + _vb(end['r']*.001) + ')')
-            lines.append('    If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead')
-            lines.append('    Pick segment, False, 1')
             options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
-            lines.append('    Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')
-            lines.append('    If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, ' + str(options) + ')')
-            lines.append('    If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, ' + str(options) + ')')
+            lines.append('    If Len(probeCandidate) = 0 Or probeCandidate = "legacy-routes" Then')
+            lines.append('        If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead')
+            lines.append('        Pick segment, False, 1')
+            lines.append('        Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')
+            lines.append('        If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, ' + str(options) + ')')
+            lines.append('        If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, ' + str(options) + ')')
+            lines.append('    Else')
+            lines.append('        Set feature = VariableFilletCandidate(segment, radii, ' + str(4 if op.get('transition') == 'straight' else 0) + ')')
+            lines.append('    End If')
         elif kind == 'app_specific' and op['op'] in ('configuration', 'display_state'):
             params = op['params']
             if op['op'] == 'configuration':
