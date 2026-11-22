@@ -80,6 +80,9 @@ def _designs(specs):
             continue
         for design in core.iter_recipes(spec):
             if design['id'][0] in FAMILIES and design['id'] not in seen:
+                if app == 'fusion':
+                    # The Fusion spec's scripted flag and reason describe Fusion's API, not FreeCAD's.
+                    design['scripted'], design['why_not'] = True, ''
                 seen[design['id']] = design
     return [seen[k] for k in sorted(seen, key=lambda i: (FAMILIES.index(i[0]), i))]
 

@@ -227,6 +227,31 @@ class FusionTests(unittest.TestCase):
         self.assertEqual(rows[0]['status'], 'not_scripted')
         self.assertFalse(log)
 
+    def test_refused_ops_are_never_scripted_by_default(self):
+        # A recipe without a scripted flag whose ops the emitter refuses must not count as scripted.
+        spec = {'recipes': [dict(id='F99a', ops=[{'type': 'drawing'}]),
+                            dict(id='F99b', ops=[{'type': 'sheetmetal'}])]}
+        outputs = emitter.emit(spec)
+        ns = {}
+        exec(compile(outputs['builders/dist/fusion/fixture_job.py'], 'job', 'exec'), ns)
+        self.assertTrue(all(not r['scripted'] and r['why_not'] for r in ns['RECIPES']), ns['RECIPES'])
+        self.assertIn('cloud-saved design', ns['RECIPES'][0]['why_not'])
+        _, run, log, _, _ = self.execute(spec)
+        self.assertEqual([r['status'] for r in run], ['not_scripted', 'not_scripted'])
+        self.assertFalse(log)
+
+    def test_drawing_recipes_are_not_scripted_in_the_spec(self):
+        spec = json.loads(SPEC.read_text())
+        drawings = [r for r in spec['recipes'] if r['id'].startswith('D')]
+        self.assertEqual(sorted(r['id'] for r in drawings), ['D01', 'D02', 'D03', 'D08', 'D09'])
+        for r in drawings:
+            self.assertFalse(r['scripted'], r['id'])
+        self.assertIn('no section-view call', next(r for r in drawings if r['id'] == 'D03')['why_not'])
+        for r in drawings:
+            if r['id'] != 'D03':
+                self.assertIn('cloud-saved design', r['why_not'])
+        self.assertNotIn('does not create drawing documents', json.dumps(spec))
+
     def test_selector_zero_and_multiple_are_errors(self):
         outputs = emitter.emit({'recipes': []})
         ns = {'__name__': 'test'}

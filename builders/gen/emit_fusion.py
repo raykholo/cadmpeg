@@ -5,6 +5,7 @@ identity, or workstation dependencies. No Autodesk samples are incorporated.
 """
 import copy
 import json
+import math
 import re
 try:
     from . import core, version_guard
@@ -20,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.1'
+BUILDER_VERSION = '2026.11.22.2'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -112,6 +113,9 @@ def _rows(spec, common=True):
             reason = 'Not yet assessed for Fusion'
         if reason:
             row.update(scripted=False, why_not=reason, ops=[])
+    for row in rows:
+        if not row.get('scripted', True):
+            row['ops'] = []  # a recipe Fusion does not make carries no ops, only its reason
     return rows
 
 
@@ -163,9 +167,28 @@ def _recipes(spec):
     return rows
 
 
+def _refusal(ops):
+    """The NotScripted message the generated runtime would raise for these ops, or None."""
+    scope = {'json': json, 'math': math, 're': re, 'COMMON_SOURCE': COMMON_SOURCE,
+             'COMMON_ACTIONS': tuple(sorted(COMMON_ACTIONS)), 'APPEARANCES': APPEARANCES}
+    exec(RUNTIME_FOOTER.split("\ndef clean_step", 1)[0], scope)
+    try:
+        scope['translate'](copy.deepcopy(ops))
+    except scope['NotScripted'] as exc:
+        return str(exc)
+    return None
+
+
 def emit(spec, common=True):
     version_guard.check_version_date(BUILDER_VERSION, LAST_PUBLISHED)
     rows = _rows(spec, common)
+    # A recipe the target emitter refuses is never scripted, whatever the spec default says.
+    for row in rows:
+        if row.get("scripted", True):
+            refusal = _refusal(row["ops"])
+            if refusal:
+                row["scripted"] = False
+                row["why_not"] = refusal
     if len({row["id"] for row in rows}) != len(rows):
         raise ValueError("Duplicate Fusion recipe ID")
     for row in rows:
@@ -1076,7 +1099,7 @@ def translate(ops):
             if kind == 'sheetmetal':
                 reject('Native sheet-metal ' + str(op.get('action')) + ' requires native creation/rule APIs still in October 2026 preview; distributed runner uses released APIs only')
             if kind == 'drawing':
-                reject('Fusion public API does not create drawing documents/views or local drawing archives')
+                reject('Fusion can make drawings only from a cloud-saved design (adsk.drawing); the builder does not save to the cloud yet')
             if kind == 'app_specific':
                 reject('Native Fusion ' + str(op.get('op')) + ' feature/history semantics are not implemented')
             reject('Fusion operation not implemented: ' + str(kind))
