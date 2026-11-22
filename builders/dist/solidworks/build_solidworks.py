@@ -3098,7 +3098,7 @@ def log_error(folder, exc):
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
-def run(app, output):
+def run(app, output, run_mode='left', previous=None):
     set_step('GetUserPreferenceToggle')
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
@@ -3119,7 +3119,7 @@ def run(app, output):
                 try:
                     set_step('SetUserPreferenceIntegerValue')
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
-                    return run_quiet(app, output)
+                    return run_quiet(app, output, run_mode, previous)
                 finally:
                     set_step('SetUserPreferenceIntegerValue')
                     app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
@@ -3150,8 +3150,50 @@ def log_setup(folder, revision):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; output folder %s' % (revision, folder)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
+OUTPUT_PREFIX = 'FixtureBuilder-SolidWorks-'
 
-def run_quiet(app, output):
+def load_built(parent, exclude, version, build, previous=None):
+    if previous is None:
+        previous = sorted((p / 'results.json' for p in pathlib.Path(parent).iterdir() if p.is_dir() and p.name.startswith(OUTPUT_PREFIX) and (p.name != exclude)))
+    built = {}
+    for path in previous:
+        try:
+            rows = json.loads(pathlib.Path(path).read_text(encoding='utf-8-sig'))
+        except (OSError, ValueError):
+            continue
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and row.get('status') == 'ok' and (row.get('build') == build) and (row.get('version') == version) and row.get('id'):
+                built[row['id']] = pathlib.Path(path).parent.name
+    return built
+
+def design_dependencies(design):
+    if not design.get('scripted', True):
+        return []
+    found = []
+    for op in design['ops']:
+        if op['kind'] == 'drawing':
+            found.append(op['model'])
+        if op['kind'] == 'assembly' and 'insert' in op and ('recipe' in op['insert']):
+            found.append(op['insert']['recipe'])
+    return found
+
+def resolve_skips(designs, built):
+    skip = {d['id']: built[d['id']] for d in designs if d['id'] in built}
+    rebuilt = []
+    changed = True
+    while changed:
+        changed = False
+        for design in designs:
+            if design['id'] in skip:
+                continue
+            for dependency in design_dependencies(design):
+                if dependency in skip:
+                    del skip[dependency]
+                    rebuilt.append(dependency)
+                    changed = True
+    return (skip, rebuilt)
+
+def run_quiet(app, output, run_mode='left', previous=None):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations
     api_inputs = call_inputs = ''
     set_step('RevisionNumber')
@@ -3165,12 +3207,30 @@ def run_quiet(app, output):
     log_setup(folder, revision)
     results = []
     write_results(folder, results)
+    skip = {}
+    if run_mode == 'left':
+        built = load_built(folder.parent, folder.name, version, build, previous)
+        skip, rebuilt = resolve_skips(DESIGNS, built)
+        if not built:
+            log_line(folder, 'run mode', 'run mode: left (no previous results found; building everything)')
+        else:
+            log_line(folder, 'run mode', 'run mode: left (%d skipped as already built on %s)' % (len(skip), build))
+        for dependency in rebuilt:
+            log_line(folder, 'run mode', dependency + ' was built before but is rebuilt: a recipe in this run needs it')
+    else:
+        log_line(folder, 'run mode', 'run mode: full')
     set_step('GetUserPreferenceIntegerValue')
     old_step = app.GetUserPreferenceIntegerValue(78)
     try:
         set_step('SetUserPreferenceIntegerValue')
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
         for design in DESIGNS:
+            if design['id'] in skip:
+                current_identity = design['id']
+                results.append(dict(id=design['id'], status='skipped_built', error='', built_in=skip[design['id']], files=[], app='SolidWorks', version=version, build=build, seconds=0, mitigations={}))
+                write_results(folder, results)
+                log_line(folder, 'skipped', 'built in ' + skip[design['id']])
+                continue
             api_inputs = call_inputs = ''
             mitigations = {}
             current_identity = design['id']
@@ -3298,6 +3358,11 @@ def run_quiet(app, output):
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
                 log_mitigations(folder)
+        counts = {}
+        for r in results:
+            counts[r['status']] = counts.get(r['status'], 0) + 1
+        current_identity = 'setup'
+        log_line(folder, 'summary', 'summary: ' + ' '.join(('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built'))))
         archive = folder.parent / (folder.name + '.zip')
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             names = ['results.json'] + [n for r in results for n in r['files']]

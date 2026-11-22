@@ -3105,7 +3105,7 @@ def log_error(folder, exc):
         stream.write(json.dumps(entry) + '\n')
 
 
-def run(app, output):
+def run(app, output, run_mode='left', previous=None):
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
         app.SetUserPreferenceToggle(swInputDimValOnCreate, False)
@@ -3118,7 +3118,7 @@ def run(app, output):
                 old_action = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
                 try:
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
-                    return run_quiet(app, output)
+                    return run_quiet(app, output, run_mode, previous)
                 finally:
                     app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
             finally:
@@ -3152,7 +3152,60 @@ def log_setup(folder, revision):
         stream.write(json.dumps(entry) + '\n')
 
 
-def run_quiet(app, output):
+OUTPUT_PREFIX = 'FixtureBuilder-SolidWorks-'
+
+
+def load_built(parent, exclude, version, build, previous=None):
+    # {recipe id: folder name} for rows that were ok on this exact SolidWorks version and build.
+    # previous (a list of results.json paths) replaces the scan of sibling output folders; used by tests.
+    if previous is None:
+        previous = sorted(p / 'results.json' for p in pathlib.Path(parent).iterdir()
+                          if p.is_dir() and p.name.startswith(OUTPUT_PREFIX) and p.name != exclude)
+    built = {}
+    for path in previous:
+        try:
+            rows = json.loads(pathlib.Path(path).read_text(encoding='utf-8-sig'))
+        except (OSError, ValueError):
+            continue
+        for row in rows if isinstance(rows, list) else []:
+            if (isinstance(row, dict) and row.get('status') == 'ok' and row.get('build') == build
+                    and row.get('version') == version and row.get('id')):
+                built[row['id']] = pathlib.Path(path).parent.name
+    return built
+
+
+def design_dependencies(design):
+    # Parts that a scripted assembly or drawing opens from the current output folder.
+    if not design.get('scripted', True):
+        return []
+    found = []
+    for op in design['ops']:
+        if op['kind'] == 'drawing':
+            found.append(op['model'])
+        if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
+            found.append(op['insert']['recipe'])
+    return found
+
+
+def resolve_skips(designs, built):
+    # A skipped part that a recipe which runs needs is rebuilt in this run (its row is an ordinary ok row).
+    skip = {d['id']: built[d['id']] for d in designs if d['id'] in built}
+    rebuilt = []
+    changed = True
+    while changed:
+        changed = False
+        for design in designs:
+            if design['id'] in skip:
+                continue
+            for dependency in design_dependencies(design):
+                if dependency in skip:
+                    del skip[dependency]
+                    rebuilt.append(dependency)
+                    changed = True
+    return skip, rebuilt
+
+
+def run_quiet(app, output, run_mode='left', previous=None):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations
     api_inputs = call_inputs = ''
     revision = str(app.RevisionNumber())
@@ -3165,10 +3218,29 @@ def run_quiet(app, output):
     log_setup(folder, revision)
     results = []
     write_results(folder, results)
+    skip = {}
+    if run_mode == 'left':
+        built = load_built(folder.parent, folder.name, version, build, previous)
+        skip, rebuilt = resolve_skips(DESIGNS, built)
+        if not built:
+            log_line(folder, 'run mode', 'run mode: left (no previous results found; building everything)')
+        else:
+            log_line(folder, 'run mode', 'run mode: left (%d skipped as already built on %s)' % (len(skip), build))
+        for dependency in rebuilt:
+            log_line(folder, 'run mode', dependency + ' was built before but is rebuilt: a recipe in this run needs it')
+    else:
+        log_line(folder, 'run mode', 'run mode: full')
     old_step = app.GetUserPreferenceIntegerValue(78)  # swStepAP
     try:
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
         for design in DESIGNS:
+            if design['id'] in skip:
+                current_identity = design['id']
+                results.append(dict(id=design['id'], status='skipped_built', error='', built_in=skip[design['id']], files=[],
+                                    app='SolidWorks', version=version, build=build, seconds=0, mitigations={}))
+                write_results(folder, results)
+                log_line(folder, 'skipped', 'built in ' + skip[design['id']])
+                continue
             api_inputs = call_inputs = ''
             mitigations = {}
             current_identity = design['id']
@@ -3289,6 +3361,11 @@ def run_quiet(app, output):
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
                 log_mitigations(folder)
+        counts = {}
+        for r in results:
+            counts[r['status']] = counts.get(r['status'], 0) + 1
+        current_identity = 'setup'
+        log_line(folder, 'summary', 'summary: ' + ' '.join('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built')))
         archive = folder.parent / (folder.name + '.zip')
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             # Only this run's successful files; stale or failed partial files never enter the zip.
@@ -3362,6 +3439,8 @@ Private drivenLabels(15) As String
 Private drivenCount As Long
 Private flangeEdges(7) As Object
 Private flangeSketches(7) As Object
+Private skipBuilt As Object
+Private runBuild As String
 Private pickView As Object
 Private drawingInterface As Object
 Private dimensionValue As Object
@@ -3377,6 +3456,14 @@ Public Sub main()
     On Error GoTo Fatal
     currentIdentity = "setup"
     Set app = Application.SldWorks
+    ' Ask once (a launcher macro normally sets RunMode first); the answer is remembered.
+    If Len(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "")) = 0 Then
+        If MsgBox("Build only the recipes that haven't built yet on this SolidWorks version? (No = build everything)", vbYesNo + vbQuestion + vbDefaultButton1) = vbYes Then
+            SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "RunMode", "left"
+        Else
+            SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "RunMode", "full"
+        End If
+    End If
     oldInput = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     inputSaved = True
     app.SetUserPreferenceToggle swInputDimValOnCreate, False
@@ -3423,9 +3510,23 @@ Public Sub main()
     resultRows = ""
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
     AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder
+    Set skipBuilt = CreateObject("Scripting.Dictionary")
+    runBuild = build
+    If GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "left") = "full" Then
+        AppendLog folder, "setup", "run mode", 0, 0, "run mode: full"
+    Else
+        FindBuilt target, root, version, build
+        ResolveSkips folder
+    End If
     For i = 0 To DESIGN_COUNT - 1
-        RunDesign i, folder, version, build, CLng(pieces(0))
+        If skipBuilt.Exists(DesignId(i)) Then
+            RecordSkipped DesignId(i), CStr(skipBuilt(DesignId(i))), folder, version, build
+        Else
+            RunDesign i, folder, version, build, CLng(pieces(0))
+        End If
     Next i
+    AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
+        " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
     Set shell = CreateObject("WScript.Shell")
     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "Compress-Archive -LiteralPath '" & Replace(folder, "'", "''") & _
@@ -3600,6 +3701,166 @@ PersistRow:
     WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
     Return
 End Sub
+
+Private Function ReadUtf8(ByVal path As String) As String
+    Dim stream As Object
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "utf-8"
+    stream.Open
+    stream.LoadFromFile path
+    ReadUtf8 = stream.ReadText
+    stream.Close
+End Function
+
+Private Function JsonRowValue(ByVal row As String, ByVal key As String) As String
+    ' The string value of a top-level key of one results.json row (rows are written by this builder).
+    Dim i As Long, depth As Long, c As String, token As String, j As Long, isKey As Boolean
+    i = 1
+    Do While i <= Len(row)
+        c = Mid$(row, i, 1)
+        If c = "{" Then
+            depth = depth + 1
+        ElseIf c = "}" Then
+            depth = depth - 1
+        ElseIf c = Chr$(34) Then
+            token = ""
+            i = i + 1
+            Do While i <= Len(row)
+                c = Mid$(row, i, 1)
+                If c = "\" Then
+                    i = i + 1
+                    token = token & Mid$(row, i, 1)
+                ElseIf c = Chr$(34) Then
+                    Exit Do
+                Else
+                    token = token & c
+                End If
+                i = i + 1
+            Loop
+            j = i + 1
+            Do While j <= Len(row) And Mid$(row, j, 1) = " "
+                j = j + 1
+            Loop
+            isKey = (depth = 1 And Mid$(row, j, 1) = ":")
+            If isKey And token = key Then
+                j = j + 1
+                Do While j <= Len(row) And Mid$(row, j, 1) = " "
+                    j = j + 1
+                Loop
+                If Mid$(row, j, 1) = Chr$(34) Then
+                    j = j + 1
+                    Do While j <= Len(row)
+                        c = Mid$(row, j, 1)
+                        If c = "\" Then
+                            j = j + 1
+                            JsonRowValue = JsonRowValue & Mid$(row, j, 1)
+                        ElseIf c = Chr$(34) Then
+                            Exit Do
+                        Else
+                            JsonRowValue = JsonRowValue & c
+                        End If
+                        j = j + 1
+                    Loop
+                End If
+                Exit Function
+            End If
+        End If
+        i = i + 1
+    Loop
+End Function
+
+Private Sub FindBuilt(ByVal parent As String, ByVal ownName As String, ByVal version As String, ByVal build As String)
+    ' Recipes that were ok on this exact SolidWorks version and build in a sibling output folder.
+    Dim fs As Object, sub1 As Object, text As String, i As Long, depth As Long, start As Long
+    Dim inString As Boolean, c As String, row As String, identity As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    For Each sub1 In fs.GetFolder(parent).SubFolders
+        If InStr(1, sub1.Name, "FixtureBuilder-SolidWorks-", vbTextCompare) = 1 And sub1.Name <> ownName Then
+            If fs.FileExists(fs.BuildPath(sub1.Path, "results.json")) Then
+                text = ""
+                text = ReadUtf8(fs.BuildPath(sub1.Path, "results.json"))
+                depth = 0: inString = False
+                For i = 1 To Len(text)
+                    c = Mid$(text, i, 1)
+                    If inString Then
+                        If c = "\" Then
+                            i = i + 1
+                        ElseIf c = Chr$(34) Then
+                            inString = False
+                        End If
+                    ElseIf c = Chr$(34) Then
+                        inString = True
+                    ElseIf c = "{" Then
+                        depth = depth + 1
+                        If depth = 1 Then start = i
+                    ElseIf c = "}" Then
+                        depth = depth - 1
+                        If depth = 0 Then
+                            row = Mid$(text, start, i - start + 1)
+                            identity = JsonRowValue(row, "id")
+                            If Len(identity) > 0 And JsonRowValue(row, "status") = "ok" And JsonRowValue(row, "build") = build And JsonRowValue(row, "version") = version Then skipBuilt(identity) = sub1.Name
+                        End If
+                    End If
+                Next i
+            End If
+        End If
+    Next sub1
+    On Error GoTo 0
+End Sub
+
+Private Sub ResolveSkips(ByVal folder As String)
+    ' A skipped part that a recipe which runs needs is rebuilt in this run (its row is an ordinary ok row).
+    Dim i As Long, k As Long, changed As Boolean, parts As Variant, found As Long, rebuilt As String, dependency As String
+    For i = 0 To DESIGN_COUNT - 1
+        If skipBuilt.Exists(DesignId(i)) Then found = found + 1
+    Next i
+    If found = 0 Then
+        AppendLog folder, "setup", "run mode", 0, 0, "run mode: left (no previous results found; building everything)"
+        Exit Sub
+    End If
+    Do
+        changed = False
+        For i = 0 To DESIGN_COUNT - 1
+            If Not skipBuilt.Exists(DesignId(i)) And Len(DependencyIds(i)) > 0 Then
+                parts = Split(DependencyIds(i), ",")
+                For k = 0 To UBound(parts)
+                    dependency = CStr(parts(k))
+                    If skipBuilt.Exists(dependency) Then
+                        skipBuilt.Remove dependency
+                        rebuilt = rebuilt & " " & dependency
+                        found = found - 1
+                        changed = True
+                    End If
+                Next k
+            End If
+        Next i
+    Loop While changed
+    AppendLog folder, "setup", "run mode", 0, 0, "run mode: left (" & CStr(found) & " skipped as already built on " & BuildLabel() & ")"
+    If Len(rebuilt) > 0 Then AppendLog folder, "setup", "run mode", 0, 0, "rebuilt because a recipe in this run needs them:" & rebuilt
+End Sub
+
+Private Function BuildLabel() As String
+    BuildLabel = runBuild
+End Function
+
+Private Sub RecordSkipped(ByVal identity As String, ByVal builtIn As String, ByVal folder As String, ByVal version As String, ByVal build As String)
+    Dim row As String
+    currentIdentity = identity
+    row = "{""id"":" & Quote(identity) & ",""status"":""skipped_built"",""error"":"""",""built_in"":" & Quote(builtIn) & _
+        ",""files"":[],""app"":""SolidWorks"",""version"":" & Quote(version) & ",""build"":" & Quote(build) & ",""mitigations"":{},""seconds"":0}"
+    If Len(resultRows) > 0 Then resultRows = resultRows & ","
+    resultRows = resultRows & row
+    WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
+    AppendLog folder, identity, "skipped", 0, 0, "built in " & builtIn
+End Sub
+
+Private Function CountStatus(ByVal status As String) As Long
+    Dim needle As String
+    needle = """status"":" & Quote(status) & ",""error"""
+    CountStatus = (Len(resultRows) - Len(Replace(resultRows, needle, ""))) \ Len(needle)
+End Function
 
 Private Sub ReportCleanupError(ByVal folder As String, ByRef finalMessage As String)
     Dim number As Long, lineNumber As Long, description As String, failedStep As String
@@ -6541,6 +6802,18 @@ def emit(spec):
             if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
                 dependency = op['insert']['recipe']
                 vb += '            If Len(Dir$(folder & "\\" & %s)) = 0 Then MissingDependency = %s\n' % (_vb(dependency+'.sldprt'), _vb('assembly insert: component '+dependency+' was not built successfully'))
+    vb += '    End Select\nEnd Function\n'
+    vb += '\nPrivate Function DependencyIds(ByVal index As Long) As String\n    Select Case index\n'
+    for i, design in enumerate(designs):
+        ids_needed = []
+        if design['scripted']:
+            for op in design['ops']:
+                if op['kind'] == 'drawing':
+                    ids_needed.append(op['model'])
+                if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
+                    ids_needed.append(op['insert']['recipe'])
+        if ids_needed:
+            vb += '        Case %d: DependencyIds = %s\n' % (i, _vb(','.join(ids_needed)))
     vb += '    End Select\nEnd Function\n'
     for i, design in enumerate(designs):
         body = '' if reasons[i] != '        Case %d: Unsupported = ""' % i else _vb_ops(design['ops'], scope)
