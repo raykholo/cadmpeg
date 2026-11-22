@@ -16,9 +16,11 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 from builders.tests.test_solidworks_round9 import Round9Base
 from builders.tests.test_solidworks_vba_lint import bare_references
 
-PLANE_NAMES = ['curve-start-vertex', 'origin-on-curve', '3d-sketch-point']
-VARIABLE_NAMES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions', 'height-pitch-sketch-by-name',
-                  'revolution-pitch-sketch-by-name']
+# Round 11 reordered and trimmed both lists (see test_solidworks_round11_helix.py): the coordinate pick is the 4th plane candidate, and the two
+# InsertVariablePitchHelix sequences that made no feature on SolidWorks 2026 follow the two modify-definition candidates.
+PLANE_NAMES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex',
+               'edge-end-vertex', 'origin-on-curve']
+VARIABLE_NAMES = ['modify-definition-revolution', 'modify-definition-height', 'height-pitch-cumulative-height', 'revolution-pitch-revolutions']
 PLANE_IDS = ['W01' + v for v in 'abcdefg']
 OLD_START = (0.01, 0.0, 0.0)
 
@@ -31,8 +33,19 @@ class Round10Base(Round9Base):
 
     def old_route(self):
         """The 2026.11.22.7 route: the start is the recipe's point (10, 0, 0), whatever the curve says."""
-        return patch.object(self.scope['Builder'], 'curve_start', lambda builder, feature: (OLD_START, feature.tangent
-                            if hasattr(feature, 'tangent') else (0.0, 0.0, 1.0)))
+        def no_end(builder, feature):
+            raise RuntimeError('2026.11.22.7 route: the curve end is not read')
+        start = patch.object(self.scope['Builder'], 'curve_start', lambda builder, feature: (OLD_START, feature.tangent
+                             if hasattr(feature, 'tangent') else (0.0, 0.0, 1.0)))
+        end = patch.object(self.scope['Builder'], 'curve_end', no_end)
+
+        class Both:
+            def __enter__(self_inner):
+                start.__enter__(); end.__enter__()
+
+            def __exit__(self_inner, *exc):
+                end.__exit__(*exc); start.__exit__(*exc)
+        return Both()
 
 
 class FieldFailuresReproduced(Round10Base):
@@ -49,7 +62,8 @@ class FieldFailuresReproduced(Round10Base):
             with self.subTest(design=design_id), self.old_route():
                 row, app, entries = self.build_one(design_id, helix_starts_at_6_oclock=True)
                 self.assertEqual(row['status'], 'failed')
-                self.assertIn('InsertRefPlane created no RefPlane feature', row['error'])
+                probes = {p['name']: p for p in row['probes']}
+                self.assertIn('InsertRefPlane created no RefPlane feature', probes['curve-start-vertex']['error'])
 
     def test_the_old_variable_pitch_sequence_makes_nothing(self):
         row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
@@ -78,7 +92,7 @@ class PlaneAtTheCurveStart(Round10Base):
         text = ' '.join(self.log(entries, 'helix start'))
         self.assertIn('curve start (mm) = 0, 0, 10', text)
         self.assertIn('tangent = -0.996849, 0.0793267, 0', text)
-        self.assertEqual(self.log(entries, 'plane')[0], 'curve-start-vertex: start point selected as VERTEX')
+        self.assertEqual(self.log(entries, 'plane')[3], 'curve-start-vertex: start point selected as VERTEX')
         self.assertIn('the plane normal is', self.log(entries, 'profile plane')[0])
 
     def test_the_recipe_start_is_kept_when_the_curve_starts_there(self):
@@ -89,16 +103,8 @@ class PlaneAtTheCurveStart(Round10Base):
     def test_the_origin_on_curve_candidate_selects_the_helix_alone_with_constraint_514(self):
         row, app, entries = self.build_one('W01a', helix_starts_at_6_oclock=True)
         planes = [c for c in app.calls if c[0] == 'InsertRefPlane']
-        self.assertEqual([c[1:] for c in planes], [(2, 0.0, 4, 0.0, 0, 0.0), (514, 0.0, 0, 0.0, 0, 0.0), (2, 0.0, 4, 0.0, 0, 0.0)])
-        self.assertEqual(self.log(entries, 'plane')[1], 'origin-on-curve: the helix only, constraint 514')
-
-    def test_the_3d_sketch_point_candidate_makes_a_point_at_the_start_and_selects_it(self):
-        row, app, entries = self.build_one('W01a', helix_starts_at_6_oclock=True)
-        self.assertEqual([c for c in app.calls if c[0] == 'CreatePoint'], [('CreatePoint', 0.0, 0.0, 0.01)])
-        point = [c for c in app.calls if c[0] == 'SelectByID2' and c[2] == 'EXTSKETCHPOINT']
-        self.assertEqual(len(point), 1)
-        self.assertTrue(point[0][1].startswith('Point1@'))
-        self.assertIn('on the 3D sketch', self.log(entries, 'plane')[2])
+        self.assertEqual([c[1:] for c in planes], [(2, 0.0, 4, 0.0, 0, 0.0)] * 5 + [(514, 0.0, 0, 0.0, 0, 0.0)])
+        self.assertEqual(self.log(entries, 'plane')[5], 'origin-on-curve: the helix only, constraint 514')
 
     def test_a_plane_that_is_not_perpendicular_to_the_helix_is_refused(self):
         original = sw.FeatureManager._plane_normal_to
@@ -135,7 +141,8 @@ class VariablePitch(Round10Base):
         row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
         self.assertEqual(row['status'], 'ok', row.get('error'))
         self.assertEqual(row['probe_kept'], VARIABLE_NAMES[0])
-        self.assertEqual([(p['name'], p['ok']) for p in row['probes']], [(n, n.startswith('height-pitch')) for n in VARIABLE_NAMES])
+        self.assertEqual([(p['name'], p['ok']) for p in row['probes']],
+                         [(n, n.startswith(('height-pitch', 'modify-definition'))) for n in VARIABLE_NAMES])
 
     def test_the_height_candidate_passes_cumulative_heights_and_helixdef_2(self):
         row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
@@ -145,26 +152,19 @@ class VariablePitch(Round10Base):
         self.assertEqual(calls[2][0], 'AddVariablePitchHelixSegment')
         self.assertAlmostEqual(calls[2][1], 0.026)  # (5 + 8) / 2 mm x 4 revolutions
         self.assertEqual(calls[2][2:], (0.02, 0.008))
-        self.assertIn('Height=26 mm', self.log(entries, 'helix read-back')[0])
+        self.assertIn('Height=26 mm', self.log(entries, 'helix read-back')[2])  # the third candidate; the modify-definition ones read 20 mm
 
     def test_the_revolution_candidate_passes_revolutions_and_helixdef_0(self):
         row, app, entries = self.build_one('W01h')
         calls = [c for c in app.calls if c[0] in ('InsertVariablePitchHelix', 'AddVariablePitchHelixSegment')]
         by_name = [(c[3] if c[0] == 'InsertVariablePitchHelix' else c[1]) for c in calls]
-        self.assertEqual([round(v, 9) for v in by_name], [2, 0.026, 0, 4.0, 2, 0.026, 0, 4.0])
-
-    def test_the_by_name_candidates_select_the_sketch_by_its_name(self):
-        row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
-        named = [c for c in app.calls if c[0] == 'SelectByID2' and c[2] == 'SKETCH']
-        self.assertEqual(len(named), 2)
-        self.assertRegex(named[0][1], r'^Sketch\d+$')
+        self.assertEqual([round(v, 9) for v in by_name], [2, 0.026, 0, 4.0])
 
     def test_the_note_says_which_helixdef_and_argument_was_used(self):
         row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
         notes = {p['name']: p.get('note', '') for p in row['probes']}
-        self.assertEqual(notes[VARIABLE_NAMES[0]], 'height-pitch-cumulative-height: Helixdef 2, region argument cumulative height')
-        self.assertEqual(notes[VARIABLE_NAMES[2]], 'height-pitch-sketch-by-name: Helixdef 2, region argument cumulative height')
-        self.assertEqual(notes[VARIABLE_NAMES[1]], '')  # it failed, and a failed probe records no note
+        self.assertEqual(notes[VARIABLE_NAMES[2]], 'height-pitch-cumulative-height: Helixdef 2, region argument cumulative height')
+        self.assertEqual(notes[VARIABLE_NAMES[3]], '')  # it failed, and a failed probe records no note
 
 
 class MacroTwin(Round10Base):
@@ -188,7 +188,7 @@ class MacroTwin(Round10Base):
                      'doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, defined, startAngle)',
                      'AddVariablePitchHelixSegment(argument, regions(3 * i + 2), regions(3 * i + 1))',
                      'p = ProfileStartLocal(', 'VerifyProfilePlane', 'The profile plane is not perpendicular to the helix',
-                     'doc.Extension.SelectByID2 sketchFeature.Name, "SKETCH"', 'EXTSKETCHPOINT'):
+                     'EXTSKETCHPOINT'):
             self.assertIn(text, macro)
         for name in ('PlaneNormalToCurve', 'SelectSketchPoint', 'SelectStartPoint', 'ProfileStartLocal', 'BuildVariableHelix'):
             self.assertIn('%s = ' % name if name in ('SelectSketchPoint', 'SelectStartPoint') else 'Set %s = ' % name if name in ('PlaneNormalToCurve', 'BuildVariableHelix') else '%s = ' % name, macro)

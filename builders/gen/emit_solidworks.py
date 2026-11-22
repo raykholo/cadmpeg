@@ -70,6 +70,9 @@ SW_CONSTANTS = {
     # Coincident 4, Distance 8, Angle 16, Tangent 32.
     'swHelixDefinedBy_PitchAndRevolution': 0, 'swHelixDefinedBy_HeightAndRevolution': 1,
     'swHelixDefinedBy_HeightAndPitch': 2, 'swHelixDefinedBy_Spiral': 3,
+    # Round 11: swVariablePitchHelixRegionParameter_e (swconst 32.1.0) Revolution 0, Pitch 1, Height 2, Diameter 3.
+    'swVariablePitchHelixRegionParameter_Revolution': 0, 'swVariablePitchHelixRegionParameter_Pitch': 1,
+    'swVariablePitchHelixRegionParameter_Height': 2, 'swVariablePitchHelixRegionParameter_Diameter': 3,
     'swRefPlaneReferenceConstraint_Perpendicular': 2, 'swRefPlaneReferenceConstraint_Coincident': 4,
     # Round 10: swRefPlaneReferenceConstraints_e OptionOriginOnCurve 512 (swconst 32.1.0).
     'swRefPlaneReferenceConstraint_OptionOriginOnCurve': 512,
@@ -164,8 +167,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.8'
-LAST_PUBLISHED = '2026.11.22.8'
+BUILDER_VERSION = '2026.11.22.9'
+LAST_PUBLISHED = '2026.11.22.9'
 
 
 def next_version(last_published=None, today=None):
@@ -215,9 +218,25 @@ HEM_CANDIDATES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-fals
 CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-less-thickness', 'unchanged-length']
 # Round 10 (W01): the plane normal to a helix at its start, and the variable-pitch helix. The helix start is read from the curve itself
 # (it is NOT assumed to be the recipe's (10, 0, 0): SolidWorks 2026 started the helix at (0, 0, 10) on the Top plane).
-PLANE_CANDIDATES = ['curve-start-vertex', 'origin-on-curve', '3d-sketch-point']
-VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions', 'height-pitch-sketch-by-name',
-                             'revolution-pitch-sketch-by-name']
+# Round 11 (field, builder .8, SolidWorks 2026): SelectByID2 of a VERTEX at the curve start picked the helix END vertex (same x and z, the
+# view ray hits the far one first), so the plane went through (0, 20, 10); and the sweep of W01b/W01f followed only part of the curve (half a
+# turn of four; half a turn short on the spiral). Candidates: the start vertex taken from the curve's first edge (IEdge.GetStartVertex),
+# with the path selected as the feature (as before), by name, or as every edge segment; the vertex picked by coordinates (old route); the
+# END vertex of the last edge; and the helix alone with OriginOnCurve. A plane through the curve END is accepted (a whole number of turns
+# has the same tangent there): the profile circle goes where the plane really is. The 3D sketch point candidate made no plane in any run.
+PLANE_CANDIDATES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex',
+                    'edge-end-vertex', 'origin-on-curve']
+PLANE_BASES = ('edge-start-vertex', 'edge-end-vertex', 'curve-start-vertex', 'origin-on-curve', '3d-sketch-point')
+# Round 11: the variable-pitch helix as a constant helix edited through IHelixFeatureData (VariablePitch, region parameters, ModifyDefinition)
+# first, then the two InsertVariablePitchHelix sequences that made no feature on SolidWorks 2026 (kept as controls).
+VARIABLE_HELIX_CANDIDATES = ['modify-definition-revolution', 'modify-definition-height', 'height-pitch-cumulative-height',
+                             'revolution-pitch-revolutions']
+# Round 11 (P04d/e): every variable-fillet route of the rounds 3-8 ended at ISimpleFilletFeatureData2.AccessSelections ("the object invoked has
+# disconnected from its client") on SolidWorks 2026. The first candidate is that old route sequence (the control); the others avoid it:
+# FeatureFillet3 without the UniformRadius flag, the newer IFeatureManager.FeatureFillet, a constant fillet edited into a variable one
+# (IFeature.GetDefinition / ModifyDefinition, with and without AccessSelections), and feature data built without AccessSelections.
+VARIABLE_FILLET_CANDIDATES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'constant-then-modify',
+                              'constant-then-modify-access', 'featuredata-no-access']
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
 
@@ -236,6 +255,8 @@ def probe_candidates(design):
             return VARIABLE_HELIX_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'app_specific' and op.get('op') == 'plane_normal_to_curve':
             return PLANE_CANDIDATES[:PROBE_MAX_CANDIDATES]
+        if op['kind'] == 'fillet_variable':
+            return VARIABLE_FILLET_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'sheetmetal' and op.get('action') == 'hem':
             return HEM_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'sheetmetal' and op.get('action') == 'flange' and len(op.get('app', {}).get('edges', ())) > 1:
@@ -1572,7 +1593,7 @@ class Builder:
         self.state_checks = []
         self.drawing_interface = None
         self.curves = set()
-        self.helix_start = self.helix_tangent = None
+        self.helix_start = self.helix_tangent = self.helix_end = self.helix_end_tangent = None
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -1781,6 +1802,8 @@ class Builder:
                 problems.append('%s %.9g, expected %.9g' % (member, float(values[member]) * (1 if member == 'Revolution' else 1000), wanted * (1 if member == 'Revolution' else 1000)))
         if plan['regions'] and values['VariablePitch'] is not None and not values['VariablePitch']:
             problems.append('VariablePitch False, expected a variable-pitch helix')
+        if plan['regions'] and count.isdigit() and int(count) != len(plan['regions']):
+            problems.append('PitchCount %s, expected %d regions' % (count, len(plan['regions'])))
         if problems:
             raise RuntimeError('the %s SolidWorks built differs from the recipe: %s (%s)' % (label, '; '.join(problems), text))
 
@@ -1792,12 +1815,15 @@ class Builder:
         doc.ClearSelection2(True)
         self.select_feature(check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built'), False, 0, 'helix sketch')
         before_name = self.feature_name()
-        if plan['regions']:
+        if plan['regions'] and probe_candidate.startswith('modify-definition'):
+            # Outside a probe run the round 10 sequence stays the default; every candidate runs in a probe run.
+            feature = self.modified_helix(plan, probe_candidate, before_name)
+        elif plan['regions']:
             regions = plan['regions']
             # Round 10: the first route (PitchAndRevolution, each region's Height argument its revolutions, sketch selected by Select2) made
             # no feature on SolidWorks 2026. Candidates: HeightAndPitch with each region's cumulative height (steady pitch change: the
             # mean pitch of a region times its revolutions); the sketch selected by name; and the first route again.
-            candidate = probe_candidate if probe_candidate in VARIABLE_HELIX_CANDIDATES else VARIABLE_HELIX_CANDIDATES[0]
+            candidate = probe_candidate if probe_candidate in VARIABLE_HELIX_CANDIDATES else 'height-pitch-cumulative-height'
             by_height = candidate.startswith('height-pitch')
             defined = swHelixDefinedBy_HeightAndPitch if by_height else plan['defined']
             if candidate.endswith('sketch-by-name'):
@@ -1827,6 +1853,55 @@ class Builder:
         self.refs[p['name']] = feature
         return feature
 
+    def modified_helix(self, plan, candidate, before_name):
+        """Round 11: a constant helix (InsertHelix, which works), then IHelixFeatureData.VariablePitch = True and the regions set by
+        SetRegionParameterAtIndex (Revolution, Pitch, Diameter; the -height candidate sets Height, the cumulative height, instead of Revolution),
+        with InsertRecord / AddLastRecord for a missing record, and IFeature.ModifyDefinition. The read-back decides."""
+        doc = self.doc
+        regions = plan['regions']
+        total_revolutions = regions[-1][0]
+        doc.InsertHelix(plan['reverse'], plan['clockwise'], False, False, swHelixDefinedBy_PitchAndRevolution, regions[0][1]*total_revolutions,
+                        regions[0][1], total_revolutions, 0.0, plan['start'])
+        feature = self.new_feature_after(before_name, 'InsertHelix', 'helix|spiral')
+        data = check(feature.GetDefinition(), 'the helix definition is unavailable (IFeature.GetDefinition returned nothing)')
+        data.VariablePitch = True
+        by_height = candidate.endswith('-height')
+        heights, total = [0.0], 0.0
+        for (r0, p0, _d0), (r1, p1, _d1) in zip(regions, regions[1:]):
+            total += (p0 + p1) / 2 * (r1 - r0)
+            heights.append(total)
+        notes = ['PitchCount after VariablePitch=True is %s' % data.PitchCount]
+        for index, (revolutions, pitch, diameter) in enumerate(regions):
+            if index >= int(data.PitchCount):
+                added = data.InsertRecord(index)
+                if not added:
+                    added = data.AddLastRecord((revolutions, pitch, heights[index], diameter))
+                    notes.append('record %d added by AddLastRecord: %s' % (index, bool(added)))
+                else:
+                    notes.append('record %d added by InsertRecord' % index)
+            if by_height:
+                setting = ((swVariablePitchHelixRegionParameter_Height, heights[index]),)
+            else:
+                setting = ((swVariablePitchHelixRegionParameter_Revolution, revolutions),)
+            for parameter, value in setting + ((swVariablePitchHelixRegionParameter_Pitch, pitch), (swVariablePitchHelixRegionParameter_Diameter, diameter)):
+                status = data.SetRegionParameterAtIndex(index, parameter, value)
+                if status:
+                    notes.append('SetRegionParameterAtIndex(%d, %d) returned %s' % (index, parameter, status))
+        returned = feature.ModifyDefinition(data, doc, None)
+        notes.append('ModifyDefinition returned %s' % bool(returned))
+        self.probe_note = '%s: %s' % (candidate, '; '.join(notes))
+        self.log('helix', candidate + ': ' + '; '.join(notes))
+        shown = check(feature.GetDefinition(), 'the helix definition is unavailable after ModifyDefinition')
+        for index in range(int(shown.PitchCount)):
+            try:
+                self.log('helix region', 'region %d: revolution %.9g, pitch %.9g mm, height %.9g mm, diameter %.9g mm' % (
+                    (index,) + tuple(float(shown.GetRegionParameterAtIndex(index, parameter)) * (1.0 if parameter == swVariablePitchHelixRegionParameter_Revolution else 1000.0)
+                                     for parameter in (swVariablePitchHelixRegionParameter_Revolution, swVariablePitchHelixRegionParameter_Pitch,
+                                                       swVariablePitchHelixRegionParameter_Height, swVariablePitchHelixRegionParameter_Diameter))))
+            except Exception as exc:
+                self.log('helix region', 'region %d is unreadable (%s)' % (index, safe_error(exc)))
+        return feature
+
     def false_call(self, name, returned):
         """A Boolean API call that returned False: note it and go on; the created feature and its read-back decide."""
         if returned is False:
@@ -1849,6 +1924,47 @@ class Builder:
             raise RuntimeError('the helix has no tangent at its start parameter')
         return values[:3], tuple(v/length for v in values[3:6])
 
+    def curve_segments(self, feature):
+        """The edges of a helix or spiral in order (IReferenceCurve.GetFirstSegment, then GetNextSegment up to GetSegmentCount)."""
+        reference = check(feature.GetSpecificFeature2(), 'the helix feature has no reference curve (GetSpecificFeature2 returned nothing)')
+        edges = [check(reference.GetFirstSegment(), 'the helix has no first segment (IReferenceCurve.GetFirstSegment returned nothing)')]
+        try:
+            count = int(reference.GetSegmentCount())
+        except Exception:
+            count = 1
+        for _ in range(count - 1):
+            edge = reference.GetNextSegment()
+            if edge is None:
+                break
+            edges.append(edge)
+        return edges
+
+    def curve_end(self, feature):
+        """The end point and unit tangent (metres) of the last segment of a helix or spiral, at its end parameter."""
+        curve = check(self.curve_segments(feature)[-1].GetCurve(), 'the helix edge has no curve (IEdge.GetCurve returned nothing)')
+        ends = curve.GetEndParams(None, None, None, None)
+        end_parameter = float(ends[2]) if isinstance(ends, (tuple, list)) and len(ends) >= 3 else 1.0
+        values = tuple(float(v) for v in check(curve.Evaluate2(end_parameter, 1), 'ICurve.Evaluate2 returned nothing at the end parameter'))
+        length = math.sqrt(sum(v*v for v in values[3:6]))
+        if len(values) < 6 or length < 1e-12:
+            raise RuntimeError('the helix has no usable tangent at its end parameter')
+        return values[:3], tuple(v/length for v in values[3:6])
+
+    def select_edge_vertex(self, feature, end):
+        """The start vertex of the first edge (end False) or the end vertex of the last edge (end True) of the curve, selected by object
+        (IVertex.Select4, mark 1): no view ray, so it cannot pick the other end of a helix that stands over its start."""
+        doc = self.doc
+        edges = self.curve_segments(feature)
+        edge = edges[-1] if end else edges[0]
+        vertex = check(edge.GetEndVertex() if end else edge.GetStartVertex(), 'the helix edge has no %s vertex' % ('end' if end else 'start'))
+        data = doc.SelectionManager.CreateSelectData()
+        data.Mark = 1
+        before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        vertex.Select4(True, data)
+        if doc.SelectionManager.GetSelectedObjectCount2(-1) != before + 1:
+            raise RuntimeError('the %s vertex of the helix could not be selected' % ('end' if end else 'start') + selection_summary(doc))
+        return '%s vertex of the curve edge selected by object' % ('end' if end else 'start')
+
     def plane_normal_to_curve(self, p):
         """A reference plane perpendicular to the curve at its START, read from the curve (the recipe's start_point is only the
         expectation: when SolidWorks starts the helix elsewhere, the plane and the profile circle follow SolidWorks)."""
@@ -1857,11 +1973,16 @@ class Builder:
         expected = xyz(p['start_point'])
         start, tangent = self.curve_start(curve)
         self.helix_start, self.helix_tangent = start, tangent
+        try:
+            self.helix_end, self.helix_end_tangent = self.curve_end(curve)
+        except Exception as exc:
+            self.helix_end = self.helix_end_tangent = None
+            self.log('helix end', 'the curve end is unavailable (%s)' % safe_error(exc))
         fmt = lambda values: ', '.join('%.9g' % (v/MM) for v in values)
         self.log('helix start', 'curve start (mm) = %s; tangent = %s; the recipe expected %s%s' % (
             fmt(start), ', '.join('%.6g' % v for v in tangent), fmt(expected),
             '' if math.dist(start, expected) <= 1e-6 else '; SolidWorks starts the curve elsewhere, the plane and the profile circle use its start'))
-        candidate = probe_candidate if probe_candidate in PLANE_CANDIDATES else PLANE_CANDIDATES[0]
+        candidate = (probe_candidate if probe_candidate in PLANE_CANDIDATES else 'curve-start-vertex').partition('+')[0]
         doc.ClearSelection2(True)
         self.select_feature(curve, False, 0, 'helix (curve for the plane)', 'REFERENCECURVES')
         first = swRefPlaneReferenceConstraint_Perpendicular
@@ -1872,6 +1993,8 @@ class Builder:
             how = 'the helix only, constraint %d' % first
         elif candidate == '3d-sketch-point':
             how = self.select_sketch_point(start)
+        elif candidate in ('edge-start-vertex', 'edge-end-vertex'):
+            how = self.select_edge_vertex(curve, candidate == 'edge-end-vertex')
         else:
             how = 'start point selected as %s' % self.select_start_point(start)
         self.log('plane', '%s: %s' % (candidate, how))
@@ -1883,6 +2006,29 @@ class Builder:
         feature = self.new_feature_after(before_name, 'InsertRefPlane', 'RefPlane', None, ' (perpendicular to the helix, coincident with its start; before the call)' + summary)
         self.refs[p['name']] = feature
         return feature
+
+    def select_sweep_path(self, curve):
+        """The helix as the sweep path (mark 4): the feature (as before), by name (SelectByID2 REFERENCECURVES), or every edge segment.
+        Round 11: the sweep of W01b followed half a turn of four, W01f half a turn short; the mode is the part of the probe candidate after '+'."""
+        doc = self.doc
+        mode = probe_candidate.partition('+')[2] if probe_candidate in PLANE_CANDIDATES else ''
+        before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        if mode == 'path-by-name':
+            doc.Extension.SelectByID2(curve.Name, 'REFERENCECURVES', 0.0, 0.0, 0.0, True, 4, None, 0)
+            if doc.SelectionManager.GetSelectedObjectCount2(-1) != before + 1:
+                raise RuntimeError('the sweep path %r could not be selected by name' % curve.Name + selection_summary(doc))
+            self.log('sweep path', 'the helix selected by name')
+        elif mode == 'path-segments':
+            edges = self.curve_segments(curve)
+            for edge in edges:
+                data = doc.SelectionManager.CreateSelectData()
+                data.Mark = 4
+                edge.Select4(True, data)
+            if doc.SelectionManager.GetSelectedObjectCount2(-1) != before + len(edges):
+                raise RuntimeError('the %d edge segments of the sweep path could not all be selected' % len(edges) + selection_summary(doc))
+            self.log('sweep path', '%d edge segment(s) of the helix selected' % len(edges))
+        else:
+            self.select_feature(curve, True, 4, 'sweep path', 'REFERENCECURVES')
 
     def select_sketch_point(self, point):
         """A 3D sketch point at the helix start, selected as the plane's second reference."""
@@ -1909,6 +2055,17 @@ class Builder:
         normal = (matrix[2], matrix[5], matrix[8])
         angle = math.acos(min(1.0, abs(sum(a*b for a, b in zip(normal, self.helix_tangent)))))
         self.log('profile plane', 'helix start in the sketch (m) = %.9g, %.9g, %.9g; the plane normal is %.3g rad off the helix tangent' % (local + (angle,)))
+        if abs(local[2]) > 1e-6 and self.helix_end is not None:
+            # Round 11 (field, W01a/c/d/e/g): the plane went through the curve END (SolidWorks picked the far vertex). A whole number of turns
+            # has the same tangent there, so the plane is still a valid profile plane: put the circle where the plane is, and sweep from there.
+            far = matrix_point(matrix, self.helix_end)
+            far_angle = math.acos(min(1.0, abs(sum(a*b for a, b in zip(normal, self.helix_end_tangent)))))
+            self.log('profile plane', 'helix END in the sketch (m) = %.9g, %.9g, %.9g; the plane normal is %.3g rad off the tangent there' % (far + (far_angle,)))
+            if abs(far[2]) <= 1e-6:
+                record_mitigation('profile-plane-through-curve-end', primary_failed=True, always=True)
+                mitigations['profile-plane-through-curve-end']['fallback_ok'] += 1
+                self.helix_start, self.helix_tangent, local, angle = self.helix_end, self.helix_end_tangent, far, far_angle
+                self.log('profile plane', 'the plane passes through the curve END, so the profile circle goes there')
         if abs(local[2]) > 1e-6:
             raise RuntimeError('the profile plane does not contain the helix start: its sketch z is %.9g m at the helix start' % local[2])
         if angle > 1e-4:
@@ -1998,10 +2155,11 @@ class Builder:
                     if self.width_dimension is None:
                         self.width_dimension = width
             elif kind == 'circle':
+                if op.get('on_plane'):
+                    self.verify_profile_plane()  # first: it may move the profile point from the curve start to the curve end
                 on_plane = bool(op.get('on_plane')) and self.helix_start is not None
                 c = self.point([v/MM for v in self.helix_start] if on_plane else ent['c']); r = ent['r']*MM
                 if op.get('on_plane'):
-                    self.verify_profile_plane()
                     c = self.profile_centre(c)
                 segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
                 if op.get('dims', True):
@@ -2158,6 +2316,90 @@ class Builder:
         else:
             call_inputs += '; CreateFeature(ISimpleFilletFeatureData2) returned no feature'
         return feature
+
+    def variable_fillet_candidate(self, name, edge, radii, op):
+        """Round 11 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES). None of them calls AccessSelections before a failure
+        can be told from the others: a candidate that dies there fails with the exception text, which results.json keeps."""
+        global call_inputs
+        import pythoncom
+        from win32com.client import VARIANT
+        doc, fm = self.doc, self.doc.FeatureManager
+        values = tuple(float(v) for v in radii.value)
+        straight = 4 if op.get('transition') == 'straight' else 0
+        call_inputs = 'candidate=%s radii(m) start,end=%s' % (name, values)
+        edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
+        if name in ('fillet3-no-uniform-flag', 'featurefillet-newer-api'):
+            # Options Propagate|AttachEdges|KeepFeatures (193): UniformRadius (2, set by the doc example route) is for constant radii.
+            options = 1 | 64 | 128 | straight
+            select(doc, edge, False, 1)
+            call_inputs += ' options=%d R1(m)=%g' % (options, values[0])
+            if name == 'fillet3-no-uniform-flag':
+                feature = fm.FeatureFillet3(options, values[0], 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
+            else:
+                feature = fm.FeatureFillet(options, values[0], 1, 0, radii, None, None)
+            self.probe_note = '%s: options %d, Ftyp VariableRadius, %s' % (name, options, 'a feature' if feature is not None else 'no feature')
+            return feature
+        if name == 'featuredata-no-access':
+            data = check(fm.CreateDefinition(swFmFillet), 'CreateDefinition(swFmFillet) returned nothing: ' + call_inputs)
+            check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: ' + call_inputs)
+            data.IsMultipleRadius = True
+            data.DefaultRadius = values[0]
+            data.Edges = edges
+            count = data.FilletItemsCount
+            call_inputs += '; FilletItemsCount=%s after Edges, no AccessSelections' % (count,)
+            if count != 2:
+                raise RuntimeError('variable fillet feature data reports %s fillet items for one edge without AccessSelections; two end-vertex items expected (%s)' % (count, call_inputs))
+            self.assign_fillet_radii(data, edge, values)
+            feature = fm.CreateFeature(data)
+            self.probe_note = 'featuredata-no-access: ' + call_inputs
+            return feature
+        # constant-then-modify[-access]: a constant fillet (the call that works on this revision), edited into a variable radius one.
+        accessed_first = name.endswith('-access')
+        select(doc, edge, False, 1)
+        feature = check(fm.FeatureFillet3(195, values[0], 0, 0, 0, 0, 0, None, None, None, None, None, None, None),
+                        'the constant fillet that the edit starts from returned no feature' + selection_summary(doc))
+        data = check(feature.GetDefinition(), 'IFeature.GetDefinition of the constant fillet returned nothing: ' + call_inputs)
+        accessed = False
+        if accessed_first:
+            try:
+                accessed = bool(data.AccessSelections(doc, None))
+            except Exception as exc:
+                raise RuntimeError('ISimpleFilletFeatureData2.AccessSelections on the constant fillet failed with "%s" (%s)' % (' '.join(safe_error(exc).split()), call_inputs))
+            call_inputs += '; AccessSelections returned %s' % (accessed,)
+        check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) on the constant fillet returned False: ' + call_inputs)
+        data.IsMultipleRadius = True
+        data.DefaultRadius = values[0]
+        count = data.FilletItemsCount
+        call_inputs += '; FilletItemsCount=%s after Initialize(VariableRadius)' % (count,)
+        if count == 2:
+            self.assign_fillet_radii(data, edge, values)
+        else:
+            call_inputs += ' (vertex radii not set: two end-vertex items expected)'
+        modified = feature.ModifyDefinition(data, doc, None)
+        if accessed:
+            data.ReleaseSelectionAccess()
+        check(modified, 'IFeature.ModifyDefinition returned False: ' + call_inputs)
+        after = feature.GetDefinition()
+        self.probe_note = '%s: %s; Type after modify=%s' % (name, call_inputs, getattr(after, 'Type', '?') if after is not None else 'no definition')
+        return feature
+
+    def assign_fillet_radii(self, data, edge, values):
+        """SetRadius on the two end-vertex fillet items of data (read-back kept in call_inputs); the item to vertex mapping is checked."""
+        global call_inputs
+        ends = [(edge.GetStartVertex(), values[0]), (edge.GetEndVertex(), values[1])]
+        assigned = set()
+        for index in range(data.FilletItemsCount):
+            item = check(data.GetFilletItemAtIndex(index), 'GetFilletItemAtIndex(%d) returned nothing' % index)
+            try:
+                point = tuple(float(v) for v in item.GetPoint()[:3])
+            except Exception as exc:
+                raise RuntimeError('fillet item %d is not a vertex (GetPoint failed: %s); cannot assign its radius (%s)' % (index, type(exc).__name__, call_inputs))
+            match = [i for i, (vertex, _) in enumerate(ends) if math.dist(point, tuple(float(v) for v in vertex.GetPoint()[:3])) <= TOL]
+            if len(match) != 1 or match[0] in assigned:
+                raise RuntimeError('fillet item %d at %s matches no unassigned edge end (%s)' % (index, point, call_inputs))
+            assigned.add(match[0])
+            data.SetRadius(item, ends[match[0]][1])
+        call_inputs += '; radii set start,end=%s' % (tuple(values),)
 
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
@@ -3138,18 +3380,21 @@ class Builder:
                     feature = fm.FeatureCircularPattern4(op['count'], math.radians(op.get('angle', 360)),
                         False, '', False, True, False)
             elif kind == 'fillet_variable':
-                if variable_fillet_dead:
-                    raise RuntimeError('variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet '
-                                       'of this run and are not repeated): ' + variable_fillet_dead)
                 edge = resolve(doc, op['edge'])
                 radii = endpoint_radii(edge, op)
-                select(doc, edge, False, 1)
-                options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
-                feature = fm.FeatureFillet3(options, 0, 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
-                if feature is None:
-                    feature = self.variable_fillet_documented(edge, radii, op)
-                if feature is None:
-                    feature = self.variable_fillet_featuredata(edge, radii, op)
+                if probe_candidate in VARIABLE_FILLET_CANDIDATES[1:]:
+                    feature = self.variable_fillet_candidate(probe_candidate, edge, radii, op)
+                else:
+                    if variable_fillet_dead:
+                        raise RuntimeError('variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet '
+                                           'of this run and are not repeated): ' + variable_fillet_dead)
+                    select(doc, edge, False, 1)
+                    options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
+                    feature = fm.FeatureFillet3(options, 0, 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
+                    if feature is None:
+                        feature = self.variable_fillet_documented(edge, radii, op)
+                    if feature is None:
+                        feature = self.variable_fillet_featuredata(edge, radii, op)
             elif kind == 'app_specific':
                 params = op['params']
                 if op['op'] == 'parameter':
@@ -3219,7 +3464,7 @@ class Builder:
                 check(self.reference(op['profile']).Select2(False, 1), 'sweep profile selection failed')
                 if op['path'] in self.curves:
                     # Round 9: a helix path is a reference curve; confirm it by the selection count (REFERENCECURVES by name).
-                    self.select_feature(self.reference(op['path']), True, 4, 'sweep path', 'REFERENCECURVES')
+                    self.select_sweep_path(self.reference(op['path']))
                 else:
                     check(self.reference(op['path']).Select2(True, 4), 'sweep path selection failed')
                 # Documented legacy signature, supported by SolidWorks 2018+.
@@ -3704,6 +3949,9 @@ Private probeCandidate As String
 Private helixStartKnown As Boolean
 Private helixStart(2) As Double
 Private helixTangent(2) As Double
+Private helixEndKnown As Boolean
+Private helixEnd(2) As Double
+Private helixEndTangent(2) As Double
 Private probesJson As String
 Private probeKept As String
 Private probeNote As String
@@ -4159,6 +4407,7 @@ Private Function TryAttempt(ByVal index As Long, ByVal folder As String, ByVal s
     Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
     On Error GoTo Failed
     helixStartKnown = False
+    helixEndKnown = False
     AttemptDesign index, folder, saveResult
     Exit Function
 Failed:
@@ -6524,6 +6773,112 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
     End If
 End Function
 
+Private Function VariableFilletCandidate(ByVal edge As Object, ByVal radii As Variant, ByVal straight As Long) As Object
+    ' Round 11 probe candidates for P04d/e (the VARIABLE_FILLET_CANDIDATES of the Python twin). Every route of the rounds 3-8 died at
+    ' ISimpleFilletFeatureData2.AccessSelections on SolidWorks 2026; these avoid it, or call it on the feature's own data.
+    Dim filletData As Object, feature As Object, afterData As Object, edgeArray(0) As Object, edgeList As Variant
+    Dim options As Long, count As Long, accessed As Boolean, modified As Boolean, chosen As String, failure As String, failureNumber As Long
+    Dim startRadius As Double, endRadius As Double, typeText As String
+    chosen = probeCandidate
+    startRadius = radii(LBound(radii)): endRadius = radii(LBound(radii) + 1)
+    callInputs = "candidate=" & chosen & " radii(m) start,end=" & NumberList(Array(startRadius, endRadius))
+    Set edgeArray(0) = edge
+    edgeList = edgeArray
+    If chosen = "fillet3-no-uniform-flag" Or chosen = "featurefillet-newer-api" Then
+        ' Options Propagate|AttachEdges|KeepFeatures (193): UniformRadius (2, in the doc example route) is for constant radii.
+        options = 1 Or 64 Or 128 Or straight
+        Pick edge, False, 1
+        callInputs = callInputs & " options=" & CStr(options) & " R1(m)=" & NumberList(Array(startRadius))
+        If chosen = "fillet3-no-uniform-flag" Then
+            Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
+        Else
+            Set feature = doc.FeatureManager.FeatureFillet(options, startRadius, 1, 0, radii, Empty, Empty)
+        End If
+        probeNote = chosen & ": options " & CStr(options) & ", Ftyp VariableRadius, " & IIf(feature Is Nothing, "no feature", "a feature")
+        Set VariableFilletCandidate = feature
+        Exit Function
+    End If
+    If chosen = "featuredata-no-access" Then
+        Set filletData = doc.FeatureManager.CreateDefinition(swFmFillet)
+        If filletData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmFillet) returned nothing: " & callInputs
+        If Not filletData.Initialize(swFeatureFilletType_VariableRadius) Then Err.Raise 5, , "ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: " & callInputs
+        filletData.IsMultipleRadius = True
+        filletData.DefaultRadius = startRadius
+        filletData.Edges = edgeList
+        count = filletData.FilletItemsCount
+        callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " after Edges, no AccessSelections"
+        If count <> 2 Then Err.Raise 5, , "Variable fillet feature data reports " & CStr(count) & " fillet items for one edge without AccessSelections; two end-vertex items expected (" & callInputs & ")"
+        AssignFilletRadii filletData, edge, startRadius, endRadius
+        Set feature = doc.FeatureManager.CreateFeature(filletData)
+        probeNote = "featuredata-no-access: " & callInputs
+        Set VariableFilletCandidate = feature
+        Exit Function
+    End If
+    ' constant-then-modify[-access]: the constant fillet that works on this revision, edited into a variable radius one.
+    Pick edge, False, 1
+    Set feature = doc.FeatureManager.FeatureFillet3(195, startRadius, 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)
+    If feature Is Nothing Then Err.Raise 5, , "The constant fillet that the edit starts from returned no feature" & SelectionSummary()
+    Set filletData = feature.GetDefinition()
+    If filletData Is Nothing Then Err.Raise 5, , "IFeature.GetDefinition of the constant fillet returned nothing: " & callInputs
+    If Right$(chosen, 7) = "-access" Then
+        On Error Resume Next
+        accessed = filletData.AccessSelections(doc, Nothing)
+        failureNumber = Err.Number
+        failure = Err.Description
+        Err.Clear
+        On Error GoTo 0
+        If failureNumber <> 0 Then Err.Raise 5, , "ISimpleFilletFeatureData2.AccessSelections on the constant fillet failed with """ & Replace(Replace(failure, vbCr, " "), vbLf, " ") & """ (" & callInputs & ")"
+        callInputs = callInputs & "; AccessSelections returned " & CStr(accessed)
+    End If
+    If Not filletData.Initialize(swFeatureFilletType_VariableRadius) Then Err.Raise 5, , "ISimpleFilletFeatureData2.Initialize(VariableRadius) on the constant fillet returned False: " & callInputs
+    filletData.IsMultipleRadius = True
+    filletData.DefaultRadius = startRadius
+    count = filletData.FilletItemsCount
+    callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " after Initialize(VariableRadius)"
+    If count = 2 Then
+        AssignFilletRadii filletData, edge, startRadius, endRadius
+    Else
+        callInputs = callInputs & " (vertex radii not set: two end-vertex items expected)"
+    End If
+    modified = feature.ModifyDefinition(filletData, doc, Nothing)
+    If accessed Then filletData.ReleaseSelectionAccess
+    If Not modified Then Err.Raise 5, , "IFeature.ModifyDefinition returned False: " & callInputs
+    Set afterData = feature.GetDefinition()
+    typeText = "no definition"
+    If Not afterData Is Nothing Then typeText = CStr(afterData.Type)
+    probeNote = chosen & ": " & callInputs & "; Type after modify=" & typeText
+    Set VariableFilletCandidate = feature
+End Function
+
+Private Sub AssignFilletRadii(ByVal filletData As Object, ByVal edge As Object, ByVal startRadius As Double, ByVal endRadius As Double)
+    ' SetRadius on the two end-vertex fillet items; the item to vertex mapping is checked, never assumed.
+    Dim filletItem As Object, point As Variant, ends(1) As Object, endRadii(1) As Double, matched As Long, k As Long, index As Long
+    Dim assigned(1) As Boolean, failure As String
+    Set ends(0) = edge.GetStartVertex()
+    Set ends(1) = edge.GetEndVertex()
+    endRadii(0) = startRadius: endRadii(1) = endRadius
+    For index = 0 To filletData.FilletItemsCount - 1
+        Set filletItem = filletData.GetFilletItemAtIndex(index)
+        If filletItem Is Nothing Then Err.Raise 5, , "GetFilletItemAtIndex(" & CStr(index) & ") returned nothing"
+        On Error Resume Next
+        point = filletItem.GetPoint()
+        failure = Err.Description
+        If Err.Number <> 0 Then point = Empty
+        Err.Clear
+        On Error GoTo 0
+        If Not IsArray(point) Then Err.Raise 5, , "Fillet item " & CStr(index) & " is not a vertex (GetPoint failed: " & failure & "); cannot assign its radius (" & callInputs & ")"
+        matched = -1
+        For k = 0 To 1
+            If PointDistance(point, ends(k).GetPoint()) <= 0.0000001 Then matched = k
+        Next k
+        If matched < 0 Then Err.Raise 5, , "Fillet item " & CStr(index) & " matches no edge end (" & callInputs & ")"
+        If assigned(matched) Then Err.Raise 5, , "Fillet item " & CStr(index) & " repeats an edge end (" & callInputs & ")"
+        assigned(matched) = True
+        filletData.SetRadius filletItem, endRadii(matched)
+    Next index
+    callInputs = callInputs & "; radii set start,end=" & NumberList(Array(startRadius, endRadius))
+End Sub
+
 Private Function YesNo(ByVal value As Boolean) As String
     If value Then
         YesNo = "True"
@@ -6611,7 +6966,7 @@ Private Sub NoteFalseCall(ByVal callName As String, ByVal returned As Boolean)
     AppendLog currentFolder, currentIdentity, "helix", 0, 0, callName & " returned False; continuing, the helix feature and its read-back decide"
 End Sub
 
-Private Sub HelixReadBack(ByVal helix As Object, ByVal expected As Variant, ByVal label As String, ByVal wantVariable As Boolean)
+Private Sub HelixReadBack(ByVal helix As Object, ByVal expected As Variant, ByVal label As String, ByVal wantVariable As Boolean, ByVal regionCount As Long)
     ' Log the definition SolidWorks shows (Height, Pitch, Revolution ...), then fail if it differs from the recipe.
     ' expected = Array(height m, pitch m, revolutions); -1 means not checked.
     Dim helixData As Object, text As String, problems As String, pitchCount As String, variableFlag As Boolean
@@ -6646,6 +7001,9 @@ Private Sub HelixReadBack(ByVal helix As Object, ByVal expected As Variant, ByVa
         If Abs(helixData.Revolution - expected(2)) > 0.000001 Then problems = problems & "; Revolution " & NumberList(Array(helixData.Revolution)) & ", expected " & NumberList(Array(expected(2)))
     End If
     If wantVariable And Not variableFlag Then problems = problems & "; VariablePitch False, expected a variable-pitch helix"
+    If wantVariable And IsNumeric(pitchCount) Then
+        If CLng(pitchCount) <> regionCount Then problems = problems & "; PitchCount " & pitchCount & ", expected " & CStr(regionCount) & " regions"
+    End If
     If Len(problems) > 0 Then Err.Raise 5, , "The " & label & " SolidWorks built differs from the recipe:" & Mid$(problems, 2) & " (" & text & ")"
 End Sub
 
@@ -6657,7 +7015,7 @@ Private Function BuildHelix(ByVal sketchFeature As Object, ByVal defined As Long
     beforeName = NewestName()
     doc.InsertHelix reverse, clockwise, tapered, outward, defined, height, pitch, revolutions, taper, startAngle
     Set made = NewFeatureAfter(beforeName, "InsertHelix", "helix|spiral", Nothing, "")
-    HelixReadBack made, expected, label, False
+    HelixReadBack made, expected, label, False, 0
     Set BuildHelix = made
 End Function
 
@@ -6668,16 +7026,15 @@ Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse
     Dim beforeName As String, candidate As Object, made As Object, i As Long, chosen As String, defined As Long, byHeight As Boolean
     Dim total As Double, argument As Double
     chosen = probeCandidate
+    If Left$(chosen, 17) = "modify-definition" Then
+        Set BuildVariableHelix = ModifiedHelix(sketchFeature, reverse, clockwise, startAngle, regions, label, chosen)
+        Exit Function
+    End If
     If Not IsVariableCandidate(chosen) Then chosen = "height-pitch-cumulative-height"
     byHeight = (Left$(chosen, 12) = "height-pitch")
     If byHeight Then defined = swHelixDefinedBy_HeightAndPitch Else defined = swHelixDefinedBy_PitchAndRevolution
     doc.ClearSelection2 True
-    If Right$(chosen, 14) = "sketch-by-name" Then
-        doc.Extension.SelectByID2 sketchFeature.Name, "SKETCH", 0#, 0#, 0#, False, 0, Nothing, 0
-        If doc.SelectionManager.GetSelectedObjectCount2(-1) <> 1 Then Err.Raise 5, , "The helix sketch " & sketchFeature.Name & " could not be selected by name" & SelectionSummary()
-    Else
-        SelectFeature sketchFeature, False, 0, "Helix sketch", ""
-    End If
+    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
     beforeName = NewestName()
     If IsVariableCandidate(probeCandidate) Then probeNote = chosen & ": Helixdef " & CStr(defined) & ", region argument " & IIf(byHeight, "cumulative height", "revolutions")
     NoteFalseCall "InsertVariablePitchHelix", doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, defined, startAngle)
@@ -6689,13 +7046,76 @@ Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse
     Next i
     Set candidate = doc.FeatureManager.EndVariablePitchHelix()
     Set made = NewFeatureAfter(beforeName, "EndVariablePitchHelix", "helix|spiral", candidate, "")
-    HelixReadBack made, Array(-1#, -1#, -1#), label, True
+    HelixReadBack made, Array(-1#, -1#, -1#), label, True, (UBound(regions) + 1) \ 3
     Set BuildVariableHelix = made
+End Function
+
+Private Function ModifiedHelix(ByVal sketchFeature As Object, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal startAngle As Double, ByVal regions As Variant, ByVal label As String, ByVal chosen As String) As Object
+    ' Round 11: a constant helix (InsertHelix), then IHelixFeatureData.VariablePitch = True and the regions set by SetRegionParameterAtIndex
+    ' (Revolution, Pitch, Diameter; the -height candidate sets Height, the cumulative height, instead of Revolution), InsertRecord /
+    ' AddLastRecord for a missing record, IFeature.ModifyDefinition. regions = Array(revolutions, pitch, diameter, ...) per region, metres.
+    Dim beforeName As String, made As Object, helixData As Object, shown As Object, i As Long, count As Long, regionCount As Long, byHeight As Boolean
+    Dim total As Double, notes As String, status As Long, added As Boolean, modified As Boolean, heights() As Double, lastRevolutions As Double
+    regionCount = (UBound(regions) + 1) \ 3
+    lastRevolutions = regions(3 * (regionCount - 1))
+    byHeight = (Right$(chosen, 7) = "-height")
+    ReDim heights(regionCount - 1)
+    For i = 1 To regionCount - 1
+        total = total + (regions(3 * (i - 1) + 1) + regions(3 * i + 1)) / 2# * (regions(3 * i) - regions(3 * (i - 1)))
+        heights(i) = total
+    Next i
+    doc.ClearSelection2 True
+    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+    beforeName = NewestName()
+    doc.InsertHelix reverse, clockwise, False, False, swHelixDefinedBy_PitchAndRevolution, regions(1) * lastRevolutions, regions(1), lastRevolutions, 0#, startAngle
+    Set made = NewFeatureAfter(beforeName, "InsertHelix", "helix|spiral", Nothing, "")
+    Set helixData = made.GetDefinition()
+    Require helixData, "The helix definition is unavailable (IFeature.GetDefinition returned nothing)"
+    helixData.VariablePitch = True
+    notes = "PitchCount after VariablePitch=True is " & CStr(helixData.PitchCount)
+    For i = 0 To regionCount - 1
+        If i >= helixData.PitchCount Then
+            added = helixData.InsertRecord(i)
+            If added Then
+                notes = notes & "; record " & CStr(i) & " added by InsertRecord"
+            Else
+                added = helixData.AddLastRecord(Array(regions(3 * i), regions(3 * i + 1), heights(i), regions(3 * i + 2)))
+                notes = notes & "; record " & CStr(i) & " added by AddLastRecord: " & YesNo(added)
+            End If
+        End If
+        If byHeight Then
+            status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Height, heights(i))
+        Else
+            status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Revolution, regions(3 * i))
+        End If
+        If status <> 0 Then notes = notes & "; SetRegionParameterAtIndex(" & CStr(i) & ", region parameter) returned " & CStr(status)
+        status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Pitch, regions(3 * i + 1))
+        If status <> 0 Then notes = notes & "; SetRegionParameterAtIndex(" & CStr(i) & ", pitch) returned " & CStr(status)
+        status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Diameter, regions(3 * i + 2))
+        If status <> 0 Then notes = notes & "; SetRegionParameterAtIndex(" & CStr(i) & ", diameter) returned " & CStr(status)
+    Next i
+    modified = made.ModifyDefinition(helixData, doc, Nothing)
+    notes = notes & "; ModifyDefinition returned " & YesNo(modified)
+    probeNote = chosen & ": " & notes
+    AppendLog currentFolder, currentIdentity, "helix", 0, 0, chosen & ": " & notes
+    Set shown = made.GetDefinition()
+    Require shown, "The helix definition is unavailable after ModifyDefinition"
+    count = shown.PitchCount
+    On Error Resume Next
+    For i = 0 To count - 1
+        AppendLog currentFolder, currentIdentity, "helix region", 0, 0, "region " & CStr(i) & ": revolution " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Revolution))) & _
+            ", pitch " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Pitch) * 1000#)) & " mm, height " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Height) * 1000#)) & _
+            " mm, diameter " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Diameter) * 1000#)) & " mm"
+        Err.Clear
+    Next i
+    On Error GoTo 0
+    HelixReadBack made, Array(-1#, -1#, -1#), label, True, regionCount
+    Set ModifiedHelix = made
 End Function
 
 Private Function IsVariableCandidate(ByVal name As String) As Boolean
     ' The probe candidates of the variable-pitch helix (the plane candidates share a recipe with it, W01h).
-    IsVariableCandidate = (name = "height-pitch-cumulative-height" Or name = "revolution-pitch-revolutions" Or name = "height-pitch-sketch-by-name" Or name = "revolution-pitch-sketch-by-name")
+    IsVariableCandidate = (name = "modify-definition-revolution" Or name = "modify-definition-height" Or name = "height-pitch-cumulative-height" Or name = "revolution-pitch-revolutions")
 End Function
 
 Private Sub CurveStart(ByVal curveFeature As Object)
@@ -6726,6 +7146,110 @@ Private Sub CurveStart(ByVal curveFeature As Object)
     helixStartKnown = True
 End Sub
 
+Private Function CurveEdge(ByVal curveFeature As Object, ByVal wantLast As Boolean) As Object
+    ' The first edge of a helix or spiral, or its last (IReferenceCurve.GetFirstSegment, then GetNextSegment up to GetSegmentCount).
+    Dim reference As Object, edge As Object, count As Long, i As Long
+    Set reference = curveFeature.GetSpecificFeature2()
+    Require reference, "The helix feature has no reference curve (GetSpecificFeature2 returned nothing)"
+    Set edge = reference.GetFirstSegment()
+    Require edge, "The helix has no first segment (IReferenceCurve.GetFirstSegment returned nothing)"
+    If wantLast Then
+        count = reference.GetSegmentCount()
+        For i = 2 To count
+            Set edge = reference.GetNextSegment()
+            Require edge, "The helix has no segment " & CStr(i) & " (IReferenceCurve.GetNextSegment returned nothing)"
+        Next i
+    End If
+    Set CurveEdge = edge
+End Function
+
+Private Sub CurveEnd(ByVal curveFeature As Object)
+    ' The end point and unit tangent (metres) of the last segment of a helix or spiral, at its end parameter. Not fatal when unavailable.
+    Dim lastEdge As Object, curveObject As Object, startParameter As Double, endParameter As Double, closedFlag As Boolean, periodicFlag As Boolean
+    Dim values As Variant, length As Double, i As Long, first As Long
+    helixEndKnown = False
+    On Error GoTo Unavailable
+    Set lastEdge = CurveEdge(curveFeature, True)
+    Set curveObject = lastEdge.GetCurve()
+    Require curveObject, "The helix edge has no curve (IEdge.GetCurve returned nothing)"
+    curveObject.GetEndParams startParameter, endParameter, closedFlag, periodicFlag
+    values = curveObject.Evaluate2(endParameter, 1)
+    If Not IsArray(values) Then Err.Raise 5, , "ICurve.Evaluate2 returned nothing at the end parameter"
+    first = LBound(values)
+    If UBound(values) - first < 5 Then Err.Raise 5, , "ICurve.Evaluate2 returned too few values at the end parameter"
+    For i = 0 To 2
+        helixEnd(i) = CDbl(values(first + i))
+        helixEndTangent(i) = CDbl(values(first + 3 + i))
+    Next i
+    length = Sqr(helixEndTangent(0) ^ 2 + helixEndTangent(1) ^ 2 + helixEndTangent(2) ^ 2)
+    If length < 0.000000000001 Then Err.Raise 5, , "The helix has no usable tangent at its end parameter"
+    For i = 0 To 2
+        helixEndTangent(i) = helixEndTangent(i) / length
+    Next i
+    helixEndKnown = True
+    Exit Sub
+Unavailable:
+    helixEndKnown = False
+    AppendLog currentFolder, currentIdentity, "helix end", 0, 0, "the curve end is unavailable (" & Err.Description & ")"
+End Sub
+
+Private Function SelectEdgeVertex(ByVal curveFeature As Object, ByVal wantEnd As Boolean) As String
+    ' The start vertex of the first edge, or the end vertex of the last edge, selected by object (IVertex.Select4, mark 1): no view ray,
+    ' so it cannot pick the other end of a helix that stands over its start.
+    Dim edge As Object, vertex As Object, selectData As Object, before As Long
+    Set edge = CurveEdge(curveFeature, wantEnd)
+    If wantEnd Then
+        Set vertex = edge.GetEndVertex()
+    Else
+        Set vertex = edge.GetStartVertex()
+    End If
+    Require vertex, "The helix edge has no vertex at that end"
+    Set selectData = doc.SelectionManager.CreateSelectData()
+    selectData.Mark = 1
+    before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    vertex.Select4 True, selectData
+    If doc.SelectionManager.GetSelectedObjectCount2(-1) <> before + 1 Then Err.Raise 5, , "The vertex of the helix could not be selected" & SelectionSummary()
+    If wantEnd Then
+        SelectEdgeVertex = "end vertex of the curve edge selected by object"
+    Else
+        SelectEdgeVertex = "start vertex of the curve edge selected by object"
+    End If
+End Function
+
+Private Sub SelectSweepPath(ByVal curveFeature As Object)
+    ' The helix as the sweep path (mark 4): the feature (as before), by name (SelectByID2 REFERENCECURVES), or every edge segment. Round 11:
+    ' the sweep of W01b followed half a turn of four; the mode is the part of the probe candidate after the plus sign.
+    Dim mode As String, before As Long, reference As Object, edge As Object, selectData As Object, count As Long, i As Long
+    If IsPlaneCandidate(probeCandidate) And InStr(probeCandidate, "+") > 0 Then mode = Mid$(probeCandidate, InStr(probeCandidate, "+") + 1)
+    before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    If mode = "path-by-name" Then
+        doc.Extension.SelectByID2 curveFeature.Name, "REFERENCECURVES", 0#, 0#, 0#, True, 4, Nothing, 0
+        If doc.SelectionManager.GetSelectedObjectCount2(-1) <> before + 1 Then Err.Raise 5, , "The sweep path " & curveFeature.Name & " could not be selected by name" & SelectionSummary()
+        AppendLog currentFolder, currentIdentity, "sweep path", 0, 0, "the helix selected by name"
+    ElseIf mode = "path-segments" Then
+        Set reference = curveFeature.GetSpecificFeature2()
+        Require reference, "The helix feature has no reference curve (GetSpecificFeature2 returned nothing)"
+        count = reference.GetSegmentCount()
+        If count < 1 Then count = 1
+        Set edge = reference.GetFirstSegment()
+        For i = 1 To count
+            Require edge, "The helix has no segment " & CStr(i)
+            Set selectData = doc.SelectionManager.CreateSelectData()
+            selectData.Mark = 4
+            edge.Select4 True, selectData
+            If i < count Then Set edge = reference.GetNextSegment()
+        Next i
+        If doc.SelectionManager.GetSelectedObjectCount2(-1) <> before + count Then Err.Raise 5, , "The " & CStr(count) & " edge segments of the sweep path could not all be selected" & SelectionSummary()
+        AppendLog currentFolder, currentIdentity, "sweep path", 0, 0, CStr(count) & " edge segment(s) of the helix selected"
+    Else
+        SelectFeature curveFeature, True, 4, "Sweep path", "REFERENCECURVES"
+    End If
+End Sub
+
+Private Function IsPlaneCandidate(ByVal name As String) As Boolean
+    IsPlaneCandidate = (name = "edge-start-vertex" Or name = "edge-start-vertex+path-segments" Or name = "edge-start-vertex+path-by-name" Or name = "curve-start-vertex" Or name = "edge-end-vertex" Or name = "origin-on-curve")
+End Function
+
 Private Function SelectSketchPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double) As String
     ' A 3D sketch point at the helix start, selected as the plane's second reference.
     Dim sketchFeature As Object, before As Long, madePoint As Object
@@ -6754,8 +7278,10 @@ Private Function PlaneNormalToCurve(ByVal curveFeature As Object, ByVal x As Dou
     If Sqr((helixStart(0) - x) ^ 2 + (helixStart(1) - y) ^ 2 + (helixStart(2) - z) ^ 2) > 0.000001 Then note = "; SolidWorks starts the curve elsewhere, the plane and the profile circle use its start"
     AppendLog currentFolder, currentIdentity, "helix start", 0, 0, "curve start (mm) = " & NumberList(Array(helixStart(0) * 1000#, helixStart(1) * 1000#, helixStart(2) * 1000#)) & _
         "; tangent = " & NumberList(Array(helixTangent(0), helixTangent(1), helixTangent(2))) & "; the recipe expected " & NumberList(Array(x * 1000#, y * 1000#, z * 1000#)) & note
+    CurveEnd curveFeature
     chosen = probeCandidate
-    If chosen <> "origin-on-curve" And chosen <> "3d-sketch-point" Then chosen = "curve-start-vertex"
+    If InStr(chosen, "+") > 0 Then chosen = Left$(chosen, InStr(chosen, "+") - 1)
+    If chosen <> "origin-on-curve" And chosen <> "3d-sketch-point" And chosen <> "curve-start-vertex" And chosen <> "edge-end-vertex" And chosen <> "edge-start-vertex" Then chosen = "curve-start-vertex"
     doc.ClearSelection2 True
     SelectFeature curveFeature, False, 0, "Helix (curve for the plane)", "REFERENCECURVES"
     first = swRefPlaneReferenceConstraint_Perpendicular
@@ -6766,11 +7292,13 @@ Private Function PlaneNormalToCurve(ByVal curveFeature As Object, ByVal x As Dou
         how = "the helix only, constraint " & CStr(first)
     ElseIf chosen = "3d-sketch-point" Then
         how = SelectSketchPoint(helixStart(0), helixStart(1), helixStart(2))
+    ElseIf chosen = "edge-start-vertex" Or chosen = "edge-end-vertex" Then
+        how = SelectEdgeVertex(curveFeature, (chosen = "edge-end-vertex"))
     Else
         how = "start point selected as " & SelectStartPoint(helixStart(0), helixStart(1), helixStart(2))
     End If
     AppendLog currentFolder, currentIdentity, "plane", 0, 0, chosen & ": " & how
-    If chosen = probeCandidate Then probeNote = chosen & ": " & how
+    If IsPlaneCandidate(probeCandidate) Then probeNote = probeCandidate & ": " & how
     summary = SelectionSummary()
     beforeName = NewestName()
     Set made = doc.FeatureManager.InsertRefPlane(first, 0#, second, 0#, 0, 0#)
@@ -6790,7 +7318,7 @@ End Function
 Private Sub VerifyProfilePlane()
     ' The sketch plane must contain the helix start and be perpendicular to the helix there (1e-6 m, 1e-4 rad), by the sketch's own
     ' ModelToSketchTransform: the sketch z of the start is 0 and the sketch normal (column 3 of the rotation) is the helix tangent.
-    Dim matrix As Variant, localValues As Variant, first As Long, dotValue As Double, angle As Double
+    Dim matrix As Variant, localValues As Variant, first As Long, dotValue As Double, angle As Double, farValues As Variant, farAngle As Double, i As Long
     If Not helixStartKnown Then Exit Sub
     matrix = TransformValues(doc.SketchManager.ActiveSketch.ModelToSketchTransform)
     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The profile plane transform is unusable, so the plane could not be checked against the helix start"
@@ -6805,6 +7333,31 @@ Private Sub VerifyProfilePlane()
     End If
     AppendLog currentFolder, currentIdentity, "profile plane", 0, 0, "helix start in the sketch (m) = " & NumberList(Array(CDbl(localValues(0)), CDbl(localValues(1)), CDbl(localValues(2)))) & _
         "; the plane normal is " & NumberList(Array(angle)) & " rad off the helix tangent"
+    If Abs(CDbl(localValues(2))) > 0.000001 And helixEndKnown Then
+        ' Round 11 (field, W01a/c/d/e/g): the plane went through the curve END (SolidWorks picked the far vertex). A whole number of turns has the
+        ' same tangent there, so the plane is still a valid profile plane: put the circle where the plane is, and sweep from there.
+        farValues = MatrixPoint(matrix, helixEnd(0), helixEnd(1), helixEnd(2))
+        dotValue = Abs(CDbl(matrix(first + 2)) * helixEndTangent(0) + CDbl(matrix(first + 5)) * helixEndTangent(1) + CDbl(matrix(first + 8)) * helixEndTangent(2))
+        If dotValue > 1# Then dotValue = 1#
+        If dotValue < 0.000000000001 Then
+            farAngle = 1.5707963267949
+        Else
+            farAngle = Atn(Sqr(1# - dotValue * dotValue) / dotValue)
+        End If
+        AppendLog currentFolder, currentIdentity, "profile plane", 0, 0, "helix END in the sketch (m) = " & NumberList(Array(CDbl(farValues(0)), CDbl(farValues(1)), CDbl(farValues(2)))) & _
+            "; the plane normal is " & NumberList(Array(farAngle)) & " rad off the tangent there"
+        If Abs(CDbl(farValues(2))) <= 0.000001 Then
+            RecordMitigation "profile-plane-through-curve-end", True, True
+            fallbackSuccesses("profile-plane-through-curve-end") = fallbackSuccesses("profile-plane-through-curve-end") + 1
+            For i = 0 To 2
+                helixStart(i) = helixEnd(i)
+                helixTangent(i) = helixEndTangent(i)
+            Next i
+            localValues = farValues
+            angle = farAngle
+            AppendLog currentFolder, currentIdentity, "profile plane", 0, 0, "the plane passes through the curve END, so the profile circle goes there"
+        End If
+    End If
     If Abs(CDbl(localValues(2))) > 0.000001 Then Err.Raise 5, , "The profile plane does not contain the helix start: its sketch z is " & NumberList(Array(CDbl(localValues(2)))) & " m at the helix start"
     If angle > 0.0001 Then Err.Raise 5, , "The profile plane is not perpendicular to the helix: its normal is " & NumberList(Array(angle)) & " rad off the helix tangent at the start"
 End Sub
@@ -6997,8 +7550,8 @@ def _vb_ops(ops, helpers):
                 elif typ == 'circle':
                     local('c', 'p')
                     if op.get('on_plane'):
-                        lines[-1] = lines[-1].replace('= LocalPoint(', '= ProfileStartLocal(')
-                        lines += ['    VerifyProfilePlane', '    ProfileCentre p']
+                        # Round 11: verify first: it may move the profile point from the curve start to the curve end.
+                        lines[-1:] = ['    VerifyProfilePlane', lines[-1].replace('= LocalPoint(', '= ProfileStartLocal('), '    ProfileCentre p']
                     lines.append('    Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), ' + _vb(ent['r']*.001) + ')')
                     if op.get('dims', True):
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.002) + ', p(0) + 0.01, p(1) + 0.01, p(2)')
@@ -7147,12 +7700,16 @@ def _vb_ops(ops, helpers):
             start, end = op['r_start'], op['r_end']
             arrays = ['Array(' + ', '.join(_vb(x*.001) for x in p['at']) + ')' for p in (start,end)]
             lines.append('    radii = EndpointRadii(segment, ' + arrays[0] + ', ' + _vb(start['r']*.001) + ', ' + arrays[1] + ', ' + _vb(end['r']*.001) + ')')
-            lines.append('    If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead')
-            lines.append('    Pick segment, False, 1')
             options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
-            lines.append('    Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')
-            lines.append('    If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, ' + str(options) + ')')
-            lines.append('    If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, ' + str(options) + ')')
+            lines.append('    If Len(probeCandidate) = 0 Or probeCandidate = "legacy-routes" Then')
+            lines.append('        If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead')
+            lines.append('        Pick segment, False, 1')
+            lines.append('        Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')
+            lines.append('        If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, ' + str(options) + ')')
+            lines.append('        If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, ' + str(options) + ')')
+            lines.append('    Else')
+            lines.append('        Set feature = VariableFilletCandidate(segment, radii, ' + str(4 if op.get('transition') == 'straight' else 0) + ')')
+            lines.append('    End If')
         elif kind == 'app_specific' and op['op'] in ('configuration', 'display_state'):
             params = op['params']
             if op['op'] == 'configuration':
@@ -7237,7 +7794,7 @@ def _vb_ops(ops, helpers):
             for key, mark in [('profile', 1), ('path', 4)]:
                 if key == 'path' and op[key] in curves:
                     # Round 9: a helix path is a reference curve; confirm the selection by its count (REFERENCECURVES by name).
-                    lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"']
+                    lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    SelectSweepPath feature']
                     continue
                 lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    If Not feature.Select2(' + _vb(mark == 4) + ', ' + str(mark) + ') Then Err.Raise 5, , "Sweep selection failed"']
             lines.append('    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)')

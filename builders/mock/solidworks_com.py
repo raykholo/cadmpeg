@@ -64,6 +64,9 @@ ENUMS = {
         'swRefPlaneReferenceConstraint_OptionOriginOnCurve': 512},
     # Round 9: swHelixDefinedBy_e, SolidWorks 2024 interop (swconst 32.1.0). The members are PitchAndRevolution 0,
     # HeightAndRevolution 1, HeightAndPitch 2, Spiral 3.
+    # Round 11: swVariablePitchHelixRegionParameter_e (swconst 32.1.0).
+    'swVariablePitchHelixRegionParameter_e': {'swVariablePitchHelixRegionParameter_Revolution': 0, 'swVariablePitchHelixRegionParameter_Pitch': 1,
+                                              'swVariablePitchHelixRegionParameter_Height': 2, 'swVariablePitchHelixRegionParameter_Diameter': 3},
     'swHelixDefinedBy_e': {'swHelixDefinedBy_PitchAndRevolution': 0, 'swHelixDefinedBy_HeightAndRevolution': 1,
                            'swHelixDefinedBy_HeightAndPitch': 2, 'swHelixDefinedBy_Spiral': 3},
     'swEndConditions_e': {'swEndCondBlind': 0, 'swEndCondThroughAll': 1, 'swEndCondMidPlane': 6},
@@ -178,12 +181,14 @@ ENUM_ARGUMENTS = {
     'AddMate5': {0: 'swMateType_e', 1: 'swMateAlign_e', 13: 'swMateWidthOptions_e'},
     'GetBodies2': {0: 'swBodyType_e'},
     'SelectByRay': {7: 'swSelectType_e', 10: 'swSelectOption_e'},
+    'SetRegionParameterAtIndex': {1: 'swVariablePitchHelixRegionParameter_e'},
     'InsertHelix': {4: 'swHelixDefinedBy_e'}, 'InsertVariablePitchHelix': {2: 'swHelixDefinedBy_e'},
     'InsertRefPlane': {0: 'swRefPlaneReferenceConstraints_e',
         2: 'swRefPlaneReferenceConstraints_e', 4: 'swRefPlaneReferenceConstraints_e'},
     'FeatureExtrusion3': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 20: 'swStartConditions_e'},
     'FeatureCut4': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 23: 'swStartConditions_e'},
     'FeatureRevolve2': {6: 'swEndConditions_e', 7: 'swEndConditions_e', 14: 'swThinWallType_e'},
+    'FeatureFillet': {0: 'swFeatureFilletOptions_e', 2: 'swFeatureFilletType_e', 3: 'swFilletOverFlowType_e'},
     'FeatureFillet3': {0: 'swFeatureFilletOptions_e', 4: 'swFeatureFilletType_e',
         5: 'swFilletOverFlowType_e', 6: 'swFeatureFilletProfileType_e'},
     'HoleWizard5': {0: 'swWzdGeneralHoleTypes_e', 1: 'swWzdHoleStandards_e',
@@ -370,6 +375,8 @@ class Feature:
         self.app.record('ModifyDefinition', self.kind, type(data).__name__)
         if getattr(self.app, 'modify_definition_fails', False):
             return False
+        if isinstance(data, SimpleFilletFeatureData2) and getattr(self.app, 'fillet_edit_to_variable_fails', False):
+            return False
         self.definition = data
         if getattr(self, 'side_mode', None) and hasattr(data, 'settings'):
             self.definition.settings = dict(data.settings)
@@ -468,9 +475,15 @@ class SimpleFilletFeatureData2:
         self.fillet_type = fillet_type
         return True
 
+    @property
+    def Type(self):
+        return self.fillet_type
+
     def _items(self):
         edges = self.settings.get('Edges')
         edges = edges.value if isinstance(edges, Variant) else (edges or ())
+        if self.fillet_type != 1:
+            return []
         # A variable-radius fillet has one item per end vertex of each edge.
         return [v for e in edges for v in (e.GetStartVertex(), e.GetEndVertex())]
 
@@ -505,7 +518,7 @@ class SimpleFilletFeatureData2:
         return self.radii.get(id(item), 0.0)
 
 
-for _name in ('Edges', 'DefaultRadius'):
+for _name in ('Edges', 'DefaultRadius', 'IsMultipleRadius'):
     def _sf_property(name=_name):
         def put(self, value):
             self.settings[name] = value
@@ -654,7 +667,18 @@ class ReferenceCurve:
 
     def GetFirstSegment(self):
         self.app.record('GetFirstSegment')
-        return Edge(self.app, self.helix.start, self.helix.tangent)
+        end = tuple(a + b for a, b in zip(self.helix.start, self.helix.end_offset))
+        edge = Edge(self.app, self.helix.start, self.helix.tangent, ends=[self.helix.start, end])
+        edge.end_point = end
+        return edge
+
+    def GetSegmentCount(self):
+        self.app.record('GetSegmentCount')
+        return 1
+
+    def GetNextSegment(self):
+        self.app.record('GetNextSegment')
+        return None
 
 
 class HelixFeatureData:
@@ -663,13 +687,52 @@ class HelixFeatureData:
         self.app = app
         values.update(app.helix_readback_overrides)
         for name in ('DefinedBy', 'Height', 'Pitch', 'Revolution', 'StartingAngle', 'ReverseDirection', 'Clockwise',
-                     'Taper', 'TaperAngle', 'TaperOutward', 'VariablePitch', 'PitchCount'):
+                     'Taper', 'TaperAngle', 'TaperOutward'):
             setattr(self, name, values[name])
-        self.regions = values.get('regions', [])
+        self.regions = list(values.get('regions', []))
+        self._variable = bool(values['VariablePitch'])
+        self._count_override = values.get('PitchCount') if 'PitchCount' in values and not self.regions else None
+
+    @property
+    def VariablePitch(self):
+        return self._variable
+
+    @VariablePitch.setter
+    def VariablePitch(self, value):
+        # Round 11: switching a constant helix to variable pitch gives it two records, [revolution, pitch, height, diameter] (metres).
+        self.app.record('VariablePitch', bool(value))
+        self._variable = bool(value)
+        if value and not self.regions:
+            self.regions = [[0.0, self.Pitch, 0.0, 0.02], [self.Revolution, self.Pitch, self.Height, 0.02]]
+
+    @property
+    def PitchCount(self):
+        return len(self.regions) if self._variable else 0
 
     def GetRegionParameterAtIndex(self, index, parameter):
-        self.app.record('GetRegionParameterAtIndex', index)
-        return 0 <= index < len(self.regions)
+        self.app.record('GetRegionParameterAtIndex', index, parameter)
+        record = self.regions[index]
+        return float(record[parameter]) if isinstance(record, list) else 0.0
+
+    def SetRegionParameterAtIndex(self, index, parameter, value):
+        # swSetHelixRegionParameterStatus_e: Succeeded 0, Failed 1, InvalidInput 2.
+        self.app.record('SetRegionParameterAtIndex', index, parameter, value)
+        if not (0 <= index < len(self.regions)) or parameter not in (0, 1, 2, 3):
+            return 2
+        self.regions[index][parameter] = value
+        return 0
+
+    def InsertRecord(self, index):
+        self.app.record('InsertRecord', index)
+        if self.app.helix_insert_record_refused or index > len(self.regions):
+            return False
+        self.regions.insert(index, [0.0, self.Pitch, 0.0, 0.02])
+        return True
+
+    def AddLastRecord(self, values):
+        self.app.record('AddLastRecord', tuple(values))
+        self.regions.append(list(values))
+        return True
 
 
 class MathTransform:
@@ -875,13 +938,21 @@ class FeatureManager:
             # Round 9: a plane perpendicular to the selected curve (mark 0) through the selected point (mark 1).
             selected = getattr(self.app, 'selections', [])
             helix = next((e for e, m in selected if e.kind == 'Helix' and m == 0), None)
-            point = next((e for e, m in selected if e.kind == 'Point' and m == 1 and hasattr(e, 'coordinates')), None)
+            point = next((e for e, m in selected if e.kind in ('Point', 'Vertex') and m == 1 and (hasattr(e, 'coordinates') or hasattr(e, 'point'))), None)
+            if point is not None and not hasattr(point, 'coordinates'):
+                point.coordinates = point.point  # a vertex selected by object
             if helix is None or point is None or (distance, distance2, constraint3, distance3) != (0, 0, 0, 0):
                 raise AssertionError('InsertRefPlane perpendicular/coincident needs the helix at mark 0 and its start point at mark 1')
             if self.app.plane_not_created:
                 return None
             start, tangent = helix.start, helix.tangent
-            if math.dist(start, point.coordinates) > 1e-5:
+            end = tuple(a + b for a, b in zip(start, helix.end_offset))
+            if getattr(point, 'far_end', False):
+                # Round 11 field (W01a/c/d/e/g): the vertex picked by coordinates at the start was the END vertex of the curve.
+                start = end
+            elif math.dist(end, point.coordinates) <= 1e-5 and math.dist(start, point.coordinates) > 1e-5:
+                start = end  # the end vertex, selected on purpose
+            elif math.dist(start, point.coordinates) > 1e-5:
                 if not self.app.helix_starts_at_6_oclock:
                     raise AssertionError('the selected point %r is not the helix start %r' % (point.coordinates, start))
                 # Field (SolidWorks 2026, W01a-g): a point that is not on the curve. A spiral or a tapered helix gives no plane; a
@@ -1016,6 +1087,37 @@ class FeatureManager:
         # unused arrays returned no feature.
         if getattr(self.app, 'variable_fillet_rejects_empty', False) and typ == 1 and distances is None:
             return None
+        return self._variable_fillet_result(feature, options, typ)
+
+    @staticmethod
+    def _edge_of(entity):
+        # The selection holds the IEntity view of an edge; the feature data holds the IEdge itself.
+        if '_interface_override' not in entity.__dict__:
+            return entity
+        edge = object.__new__(type(entity))
+        edge.__dict__.update({k: v for k, v in entity.__dict__.items() if k != '_interface_override'})
+        return edge
+
+    def FeatureFillet(self, options, r1, typ, overflow, radii, setbacks, points):
+        # Round 11: the newer IFeatureManager.FeatureFillet(Options, R1, Ftyp, OverflowType, Radii, SetBackDistances, PointRadiusArray).
+        feature = self.feature('FeatureFillet', (options, r1, typ, overflow, radii, setbacks, points), 7)
+        return self._variable_fillet_result(feature, options, typ)
+
+    def _variable_fillet_result(self, feature, options, typ):
+        # Round 11 field defect (34.4.0 / SolidWorks 2026, P04d/e): every variable-radius call returned no feature; with
+        # app.variable_fillet_call_needs_no_uniform only the ones without the UniformRadius flag (2) do; with
+        # app.variable_fillet_calls_return_nothing none does.
+        if typ == 1:
+            if getattr(self.app, 'variable_fillet_calls_return_nothing', False):
+                return None
+            if getattr(self.app, 'variable_fillet_call_needs_no_uniform', False) and options & 2:
+                return None
+        elif typ == 0 and options & 2:
+            # A constant fillet keeps the edges it was made from in its feature data (IFeature.GetDefinition).
+            data = SimpleFilletFeatureData2(self.app)
+            data.fillet_type = 0
+            data.settings['Edges'] = tuple(self._edge_of(e) for e, mark in getattr(self.app, 'selections', []) if getattr(e, 'kind', '') == 'Edge')
+            feature.definition = data
         return feature
 
     def HoleWizard5(self, *args):
@@ -1227,6 +1329,8 @@ class Extension:
                 return False
             point = Feature(self.app, 'Point')
             point.coordinates = (x, y, z)
+            # Round 11 field defect: a VERTEX picked by coordinates where two vertices stand over each other gives the far one.
+            point.far_end = typ == 'VERTEX' and self.app.vertex_by_coordinates_picks_far_end
             self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(point, mark)]
             return not self.app.select_by_id2_returns_false
         if typ == 'SKETCH':
@@ -1708,7 +1812,9 @@ class Edge(Feature):
         return tuple(self.point) + (0.0,)
 
     def GetCurve(self):
-        return Curve(self.app, self.point, self.tangent)
+        curve = Curve(self.app, self.point, self.tangent)
+        curve.end_point = getattr(self, 'end_point', None)
+        return curve
 
     def GetTwoAdjacentFaces2(self):
         # A circular edge between a cylinder wall and the planar end face whose normal is the circle's axis (round 9, A05b).
@@ -1745,7 +1851,9 @@ class Curve:
         return (True, 0.0, 1.0, False, False)
 
     def Evaluate2(self, parameter, derivatives):
-        return tuple(self.point) + tuple(self.tangent)
+        # Round 11: a helix edge evaluates to its end point at the end parameter (the tangent is the same after whole turns).
+        point = getattr(self, 'end_point', None) if parameter >= 0.5 else None
+        return tuple(point or self.point) + tuple(self.tangent)
 
 
 class Surface:
@@ -2163,6 +2271,10 @@ class Application:
         self.corner_relief_needs_body_scope = self.corner_relief_scope_ignored = self.hem_outside_defect = False
         self.distance_mate_limits_error = self.show_configuration_false_when_active = False
         self.fillet_access_selections_disconnects = False
+        # Round 11 failure injection (P04d/e): every variable-radius fillet call returns no feature; only the ones without the
+        # UniformRadius flag do (the other half of the same switch); a constant fillet cannot be edited into a variable one.
+        self.variable_fillet_calls_return_nothing = self.variable_fillet_call_needs_no_uniform = False
+        self.fillet_edit_to_variable_fails = False
         # Round 9 failure injection (helix, W01): InsertHelix / InsertVariablePitchHelix create nothing; the plane is not
         # created; Select2 of a Helix or of the plane normal to it returns False but selects, or returns False and selects nothing;
         # which point selection types SolidWorks accepts; SelectByID2 returns False although it selects; the Pierce
@@ -2174,6 +2286,8 @@ class Application:
         self.helix_readback_overrides = {}
         # Round 10 (W01 field defects): the helix starts at (0, 0, r); the variable-pitch sequence makes a feature only for this Helixdef.
         self.helix_starts_at_6_oclock = False
+        self.vertex_by_coordinates_picks_far_end = False
+        self.helix_insert_record_refused = False
         self.variable_helix_needs_defined = None
         self.variable_height_shown = None
         self.pierced = False
@@ -2385,7 +2499,7 @@ def _interfaces(obj):
     if override: return override
     if isinstance(obj, Vertex): return ('IVertex', 'IEntity')
     if isinstance(obj, Face): return ('IFace2',)
-    if isinstance(obj, Edge): return ('IEdge',)
+    if isinstance(obj, Edge): return ('IEdge', 'IEntity')
     if isinstance(obj, Feature):
         if obj.kind == 'Mate': return ('IMate2',)
         if obj.kind == 'Line': return ('ISketchSegment', 'ISketchLine')

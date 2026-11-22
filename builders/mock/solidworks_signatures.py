@@ -65,7 +65,9 @@ METHODS = {
     # Round 9: ISketchArc.GetCenterPoint2() -> ISketchPoint (a circle is an ISketchArc).
     'ISketchArc': {'GetCenterPoint2': ''},
     # Round 9: IHelixFeatureData (IFeature.GetDefinition of a helix); the region at an index is read by reference.
-    'IHelixFeatureData': {'GetRegionParameterAtIndex': 'IO'},
+    # Round 11 (interop dump 32.1.0): GetRegionParameterAtIndex(Index, RegionParameter) -> Double, SetRegionParameterAtIndex(Index, Parameter,
+    # PitchValue) -> Int32 (swSetHelixRegionParameterStatus_e), InsertRecord(Index) -> Boolean, AddLastRecord(HelixPointValue) -> Boolean.
+    'IHelixFeatureData': {'GetRegionParameterAtIndex': 'II', 'SetRegionParameterAtIndex': 'IID', 'InsertRecord': 'I', 'AddLastRecord': 'O'},
     'IPartDoc': {'GetBodies2': 'IB'},
     'IAssemblyDoc': {'GetComponentByName': 'S', 'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
                      'FixComponent': '', 'UnfixComponent': '',
@@ -104,7 +106,7 @@ METHODS = {
         'FeatureExtrusion3': 'BBBIIDDBBBBDDBBBBBBBIDB',
         'FeatureCut4': 'BBBIIDDBBBBDDBBBBBBBBBBIDBB',
         'FeatureRevolve2': 'BBBBBBIIDDBBDDIDDBBB',
-        'FeatureFillet3': 'IDDDIIIOOOOOOO',
+        'FeatureFillet3': 'IDDDIIIOOOOOOO', 'FeatureFillet': 'IDIIOOO',
         'InsertFeatureChamfer': 'IIDDDDDD', 'InsertRefPlane': 'IDIDID',
         'HoleWizard5': 'IIISIDDD' + 'D'*12 + 'S' + 'B'*6,
         'FeatureLinearPattern3': 'IDIDBBSSBB', 'FeatureCircularPattern4': 'IDBSBBB',
@@ -172,7 +174,7 @@ METHODS = {
     'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': '', 'GetTwoAdjacentFaces2': ''},
     'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI', 'IsLine': '', 'IsCircle': '', 'GetEndParams': 'OOOO'},
     # Round 10: IFeature.GetSpecificFeature2 of a helix is its IReferenceCurve; GetFirstSegment is its first edge.
-    'IReferenceCurve': {'GetFirstSegment': ''},
+    'IReferenceCurve': {'GetFirstSegment': '', 'GetSegmentCount': '', 'GetNextSegment': ''},
 }
 PROPERTIES = {
     'ISldWorks': {'Visible': ('', 'B')},
@@ -213,7 +215,8 @@ PROPERTIES = {
     'IBaseFlangeFeatureData': {'Thickness': ('', 'D'), 'ReverseThickness': ('', 'B'), 'BendRadius': ('', 'D'),
                                'UseGaugeTable': ('', 'B'), 'ReverseDirection': ('', 'B')},
     # Variable-radius fillet through ISimpleFilletFeatureData2 (Type is read-only; Initialize sets it).
-    'ISimpleFilletFeatureData2': {'Edges': ('', 'O'), 'DefaultRadius': ('', 'D'), 'FilletItemsCount': ('', None)},
+    'ISimpleFilletFeatureData2': {'Edges': ('', 'O'), 'DefaultRadius': ('', 'D'), 'FilletItemsCount': ('', None),
+                                  'IsMultipleRadius': ('', 'B'), 'Type': ('', None)},
     # ISMCornerReliefData members (returned by CollectAllCorners / GetCornerAtIndex).
     'ISMCornerReliefData': {'ReliefType': ('', 'I'), 'SlotLength': ('', 'D'), 'SlotWidth': ('', 'D'),
                             'RatioToThickness': ('', 'B')},

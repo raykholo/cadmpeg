@@ -41,8 +41,9 @@ class CandidateListTests(ProbeBase):
         self.assertEqual({k for k, v in with_candidates.items() if v == HEM_NAMES}, set(HEMS))
         self.assertEqual({k for k, v in with_candidates.items() if v == CORNER_NAMES}, set(CORNERS))
         self.assertEqual({k for k, v in with_candidates.items() if v == MATE_NAMES}, {'A05b'})
+        # Round 11: P04d/e (the variable fillet) have candidates too.
         # Round 10: W01a-g (the plane at the helix start) and W01h (the variable-pitch helix) have candidates too.
-        self.assertEqual(set(with_candidates), set(HEMS) | set(CORNERS) | {'A05b'} | {'W01' + v for v in 'abcdefgh'})
+        self.assertEqual(set(with_candidates), set(HEMS) | set(CORNERS) | {'A05b'} | {'W01' + v for v in 'abcdefgh'} | {'P04d', 'P04e'})
         self.assertTrue(all(len(v) <= 6 for v in with_candidates.values()))
 
     def test_the_macro_has_the_same_lists(self):

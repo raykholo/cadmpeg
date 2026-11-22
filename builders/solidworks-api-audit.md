@@ -1152,3 +1152,20 @@ False; the feature and its read-back decide), `pierce-relation-skipped` (the Pie
 7. The Pierce relation string `sgATPIERCE`.
 
 Tests: `builders/tests/test_solidworks_round9.py`.
+
+## Round 11 (W01 helix, from the builder .8 run on SolidWorks 2026)
+
+Signatures read from the 32.1.0 interop dump (`IReferenceCurve`, `IHelixFeatureData`, `IEntity`) and swconst `swVariablePitchHelixRegionParameter_e`
+(Revolution 0, Pitch 1, Height 2, Diameter 3), `swSetHelixRegionParameterStatus_e` (Succeeded, Failed, InvalidInput).
+
+| API | Signature | Used for |
+|---|---|---|
+| `IReferenceCurve.GetSegmentCount / GetNextSegment` | `() As Long` / `() As Object` | the last edge of the helix (its end point), the path as every edge segment |
+| `IEntity.Select4` on an `IVertex` / `IEdge` | `(Append As Boolean, Data As SelectData) As Boolean` | the curve's own start or end vertex (mark 1), the path edges (mark 4) |
+| `IHelixFeatureData.VariablePitch` (set), `SetRegionParameterAtIndex` | `(Index, Parameter As Long, PitchValue As Double) As Long` | W01h: a constant helix edited into a variable-pitch helix |
+| `IHelixFeatureData.InsertRecord / AddLastRecord / GetRegionParameterAtIndex` | `(Index) As Boolean` / `(HelixPointValue) As Boolean` / `(Index, RegionParameter) As Double` | W01h missing record, region read-back |
+| `IFeature.ModifyDefinition` | `(Data, TopDoc, Component) As Boolean` | applies the edited helix definition |
+
+Unverified on hardware: that the vertex taken from `IEdge.GetStartVertex` selects the true start; that the edge segments or the by-name path make the
+sweep follow the whole helix; the layout of `HelixPointValue` (assumed revolution, pitch, height, diameter); that a variable-pitch helix can be made by
+editing a constant helix through `IHelixFeatureData`. The read-back (PitchCount, VariablePitch) and the volume check decide.
