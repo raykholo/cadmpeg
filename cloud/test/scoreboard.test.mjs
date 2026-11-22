@@ -189,6 +189,14 @@ test('300ZL pair is labelled by source, a known difference links under the card,
   assert.equal((renderHome(cards, '', {}, idx, []).match(/railcore\/300ZL\.png/g) ?? []).length, 2);
   idx.projects.railcore.models['300ZL'].known_difference.url = 'https://evil.example/x';
   assert.doesNotMatch(renderShowcase(cards, '', idx, []), /Known difference/);
+  delete idx.projects.railcore.models['300ZL'].known_difference;
+  idx.projects.railcore.models['300ZL'].known_differences = [
+    { title: 'dutchman#924 rebuilt parts land 8-30 mm away', url: 'https://github.com/dutchman-cad/dutchman/issues/924' },
+    { title: 'dutchman#923 rebuilt parts written twice', url: 'https://github.com/dutchman-cad/dutchman/issues/923' },
+    { title: 'bad', url: 'javascript:alert(1)' }];
+  const two = renderShowcase(cards, '', idx, []);
+  assert.match(two, /Known differences: <a[^>]+issues\/924">[^<]+<\/a> · <a[^>]+issues\/923">/);
+  assert.doesNotMatch(two, /javascript:/);
 });
 test('round 2: RailCore models without a render show the labelled 300ZL picture, pairs span the gallery row, recipe pictures must be named for their recipe', async () => {
   const { renderShowcase, renderHome } = await import('../src/pages.js');
