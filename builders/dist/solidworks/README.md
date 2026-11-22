@@ -4,7 +4,21 @@ Please use a licensed copy.
 
 For volunteers with SolidWorks 2018 or newer on Windows. You do not need to write code. Windows PowerShell must be available to pack the zip. The builder makes the supported booklet recipes with real SolidWorks features, then saves native files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
 
-## Download and run
+## Launcher (recommended)
+
+Install one small macro, once, and from then on your part is "run it". The launcher downloads the current builder, checks it, runs it and (if you agree) uploads the zip.
+
+1. Download [FixtureLauncher.bas](https://fixtures.dutchmancad.xyz/builders/solidworks/FixtureLauncher.bas). In SolidWorks click **Tools > Macro > New**, save it as `FixtureLauncher.swp`, then in the editor choose **File > Import File…** and pick the `.bas`. You only do this once.
+2. Click inside `main` in the `FixtureLauncher` module and press **Run**. The first time it asks two things: may it upload the finished zip for you, and (if yes) your private upload link (like `https://fixtures.dutchmancad.xyz/v/...`). Leave the link empty for manual mode: it then just tells you where the zip is and you post it as before.
+3. It downloads `latest.json` and the builder into `%LOCALAPPDATA%\DutchmanFixtures\`, compares the SHA-256, and only runs a builder whose checksum matches. If the checksum does not match it stops and keeps the previous good copy. Offline, it uses the last verified copy and says so. If the server has no `latest.json` yet it still downloads the builder and logs "no manifest, checksum not verified".
+4. It imports the builder into the open VBA project and runs `FixtureBuilder.main`. If SolidWorks refuses access to the VBA project (some setups need "Trust access to the VBA project object model" turned on) it tells you the exact file to import by hand (**File > Import File…**) and to run `FixtureBuilder.main`.
+5. When the builder finishes, the launcher uploads the zip with `curl.exe` (part of Windows 10 and later) to your link plus `/builder` and shows the receipt. If the upload fails it shows the zip path: post it in the thread as before.
+
+Other macros in the same module: `settings` (change run mode, output folder, upload consent and link) and `upload` (send the last zip again, for example after a manual run). Your answers are kept in the Windows registry under `DutchmanFixtures` / `SolidWorksBuilder`; `OutputRoot` replaces the builder's default output folder.
+
+Everything the launcher does is written to `%LOCALAPPDATA%\DutchmanFixtures\launcher.log` (times, versions, which route worked, results). Your private link is never written whole: only its last four characters appear.
+
+## Download and run (manual, without the launcher)
 
 Save and close your own work first. Start SolidWorks with the default metric templates available. Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave SolidWorks alone while it runs.
 
