@@ -292,10 +292,13 @@ class SketchLines:
         self.sketch = sketch
     def AddByTwoPoints(self, a, b):
         self.sketch.app.calls.append(("SketchLines.AddByTwoPoints", a, b))
-        line = NS(Type=83896064, StartSketchPoint=NS(Geometry=a), EndSketchPoint=NS(Geometry=b), Construction=False)
+        # Like Inventor, an existing SketchPoint passed as an end point is shared; a Point2d makes a new point.
+        start = a if hasattr(a, "Geometry") else NS(Geometry=a)
+        end = b if hasattr(b, "Geometry") else NS(Geometry=b)
+        line = NS(Type=83896064, StartSketchPoint=start, EndSketchPoint=end, Construction=False)
         self.sketch.SketchEntities.Add(line)
         line.StartSketchPoint.projected_anchor = self.sketch.projected
-        line.Geometry = NS(StartPoint=a, EndPoint=b)
+        line.Geometry = NS(StartPoint=start.Geometry, EndPoint=end.Geometry)
         return line
     def AddAsTwoPointRectangle(self, a, b):
         self.sketch.app.calls.append(("SketchLines.AddAsTwoPointRectangle", a, b))
@@ -338,12 +341,14 @@ class Sketch:
         return entity
     def arc_three(self, a, through, b):
         self.app.calls.append(("SketchArcs.AddByThreePoints", a, through, b))
-        arc = NS(Type=83898880, Construction=False, CenterSketchPoint=NS(Geometry=through))
+        arc = NS(Type=83898880, Construction=False, CenterSketchPoint=NS(Geometry=through),
+                 StartSketchPoint=a if hasattr(a, "Geometry") else NS(Geometry=a), EndSketchPoint=b if hasattr(b, "Geometry") else NS(Geometry=b))
         self.SketchEntities.Add(arc)
         return arc
     def arc_center(self, center, a, b, ccw):
         self.app.calls.append(("SketchArcs.AddByCenterStartEndPoint", center, a, b, ccw))
-        arc = NS(Type=83898880, Construction=False, CenterSketchPoint=NS(Geometry=center))
+        arc = NS(Type=83898880, Construction=False, CenterSketchPoint=NS(Geometry=center),
+                 StartSketchPoint=a if hasattr(a, "Geometry") else NS(Geometry=a), EndSketchPoint=b if hasattr(b, "Geometry") else NS(Geometry=b))
         self.SketchEntities.Add(arc)
         return arc
     def circle(self, center, radius):
