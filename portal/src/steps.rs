@@ -111,7 +111,7 @@ impl Kind {
     fn groups(self) -> &'static [char] {
         match self {
             Kind::Inventor => &['P', 'X', 'E', 'S', 'A', 'D'],
-            Kind::SolidWorks => &['P', 'S', 'A', 'D'],
+            Kind::SolidWorks => &['P', 'S', 'A', 'D', 'W'],
             Kind::Creo | Kind::Catia | Kind::Nx | Kind::SolidEdge | Kind::Alibre => {
                 &['P', 'S', 'A']
             }
@@ -550,6 +550,7 @@ pub fn title(recipe: &str) -> &'static str {
         "M09" => "Scallop",
         "M10" => "Two setups",
         "M11" => "Post processor",
+        "W01" => "Tube along a helix or spiral",
         "O01" => "Sketch curves",
         "O02" => "Extrude and cuts",
         "O03" => "Extrude up to a face and to the next",
@@ -571,6 +572,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
         Some('O') => "Onshape",
+        Some('W') => "Curves",
         Some('M') => "CAM",
         Some('X' | 'E') => "Feature history",
         Some('F')
@@ -806,6 +808,9 @@ mod tests {
         let has = |app: App, id: &str| steps_for(&b, &[app]).iter().any(|s| s.recipe == id);
         assert!(has(inv, "X02") && has(inv, "E01") && has(inv, "S08") && has(inv, "S07"));
         assert!(!has(sw, "X02") && !has(sw, "S08") && has(sw, "S07"));
+        // W01 (helix and spiral) is SolidWorks only.
+        assert!(has(sw, "W01") && !has(inv, "W01"));
+        assert_eq!(section("W01"), "Curves");
         assert!(!is_valid(
             &b,
             &Step::parse("solidworks-2024:S11a").expect("step")

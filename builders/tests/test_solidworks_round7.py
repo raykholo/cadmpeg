@@ -23,7 +23,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 from builders.tests.test_solidworks_round4 import Round4Base
 
 BUILT = ('D04a', 'D05a')
-STILL_NOT = ('S02i', 'S04c', 'S04d', 'S04e')
+STILL_NOT = ('S02i', 'S04c', 'S04d', 'S04e', *(f'W01{v}' for v in 'abcdefgh'))
 AUDIT = Path(__file__).resolve().parents[1] / 'solidworks-api-audit.md'
 NEW_MEMBERS = {
     'IDrawingDoc': ('GetCurrentSheet', 'CreateDrawViewFromModelView3', 'CreateUnfoldedViewAt3', 'ActivateView', 'GetFirstView'),

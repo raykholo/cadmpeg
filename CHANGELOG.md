@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.72 — 2026-11-22
+- New SolidWorks-only recipe W01: a Ø2 tube swept along a helix (a to e), a spiral (f), a tapered helix (g), and a variable-pitch helix (h), under a new Curves heading in the SolidWorks section. The Ø2 circle goes on a plane perpendicular to the curve at its start point. SolidCraft can't take f, g, and h directly yet, and the recipe says so. Expected values are worked out from the curve lengths; g and h are checked by hand.
+
 ## v1.71 — 2026-11-21
 - Fusion wording, same file: F30a's second Move/Copy of Owner B says the pivot is still turned 180°, so X and Y run the other way: enter X -110, Y -130, Z 170, and Inspect → Measure then reads Owner B's corner at (100, 130, 170) and Owner A's at (10, 0, 0). A volunteer found that Fusion keeps the turned pivot, so the old X 110, Y 130 put the corner at (-120, -130, 170). F30 is r2.
 
