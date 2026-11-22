@@ -31,6 +31,7 @@ the member prefix `partstudios/<id>`.
 | `partstudios/<id>/features.json` | Ordered Part Studio feature response |
 | `partstudios/<id>/bodydetails/index.json` | Rollback ordinals with body responses |
 | `partstudios/<id>/bodydetails/<ordinal>.json` | Input topology at that rollback |
+| `partstudios/<id>/final-state.json` | Optional batched final-state reply |
 | `partstudios/<id>/export.step` | Final geometry in STEP Part 21 UTF-8 text |
 | `partstudios/<id>/configuration.json` | Configuration response |
 | `partstudios/<id>/variables.json` | Variable response |
@@ -69,6 +70,51 @@ feature at that position. Ordinal `n + 1` identifies the state after feature
 vertex IDs bind selections within that state. Body properties can carry a
 part name. A created part binds a final body through a unique name claim
 between adjacent rollback states.
+
+## 3.1 Final-state reply
+
+`final-state.json` is a FeatureScript evaluation response evaluated at the
+final state. Its optional `sourceMicroversion` follows the microversion rule
+above. `result` is a value tree. A value is an object with `btType` and
+`value`; the class name is the part of `btType` after the last `.`. `BTFSValueMap`
+has an array of entries, each with a string-valued `key` value and a `value`
+value; keys are unique. `BTFSValueArray` has an array of values.
+`BTFSValueString`, `BTFSValueNumber` and `BTFSValueBoolean` have a JSON
+string, number and Boolean. `typeTag` is not read. Other classes are invalid.
+
+`result` is a map with a `bodies` array. Each body map has a nonblank `id` and
+optional `faces`, `edges` and `vertices` arrays. A face map has `id`,
+`surface` and `loops`. `surface` has `type`; a `PLANE` surface has `origin`
+and `normal`. A loop has `coedges`, each with an `edgeId` that names an edge
+of the reply. An edge map has `id`, `curve` and `geometry`. A `LINE` curve has
+`origin` and `direction`. A `CIRCLE` curve has `origin` and `normal` or
+`direction`. `geometry` has `startPoint`, `midPoint` and `endPoint`, and
+`startVector` and `endVector` when a tangent chain reads them. `vertices`
+lists vertex IDs. A point or direction is an array of three numbers in
+metres; direction components are unitless. The optional `created` member of
+`result` is a map from a feature ID to an array of the body, face and edge
+IDs that the feature created. Other members are not read. Body, face and
+edge IDs are unique across the reply, each kind separately, and carry the
+transient IDs of the rollback responses.
+
+A wanted rollback ordinal has no snapshot when `bodydetails/<ordinal>.json`
+is absent. If the reply is present for such an ordinal, the feature at that
+ordinal resolves its selections in the reply. The selections are the
+`deterministicIds` in the feature's `parameters`. Every selected ID names a
+body, face or edge of the reply; an unnamed ID refuses the feature and the
+reader states `onshape/snapshot.final-state-missing-id`. A feature that selects
+no deterministic ID is not resolved this way. The input topology of such a
+feature lists only the selected entities. The reply does not state the
+bodies, faces or vertex connectivity of the ordinal. Body scopes, tangent
+propagation, `UP_TO_NEXT` termination and part naming need the snapshot. A
+snapshot present for an ordinal takes precedence over the reply.
+`bodydetails/index.json` lists only ordinals that have snapshots.
+
+For a feature at an ordinal without a snapshot, the producer of a selected ID
+is the one feature whose `created` array names the ID. That feature precedes
+the consuming feature in `features`. An ID with no creator, several creators
+or a later creator has no producer, and the feature that needs the producer
+refuses.
 
 Final STEP topology describes final geometry. Historical selections use
 the rollback response for their consuming feature. A deterministic ID must
