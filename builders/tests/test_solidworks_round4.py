@@ -190,7 +190,7 @@ class SheetMetalScriptedTests(Round4Base):
         self.assertEqual(self.calls(app, 'DeleteSelection2'), [])
         for design_id in ('S04a', 'S04f'):
             self.assertNotIn('hem-reverse-retry', rows[design_id]['mitigations'])
-        self.assertEqual(rows['S04f']['probe_kept'], 'reverse-true')
+        self.assertEqual(rows['S04f']['probe_kept'], 'reverse-false')  # Round 10: the +Y side is Reverse False on the recipe edge (field)
 
     def test_hem_uses_the_measured_flange_top(self):
         def add_top_edge(app):

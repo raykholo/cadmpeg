@@ -1058,8 +1058,20 @@ class FeatureManager:
         feature = self.feature('InsertSheetMetalHem2', args, 16)
         feature.kind = 'Hem'
         doc = self.app.currentdoc
-        # Hem side double: Reverse=False folds toward -Y, Reverse=True grows +Y.
-        if args[2] or self.app.hem_grows_both_ways:
+        # Hem side model (Round 10, from the field numbers): the hem sits on the +Y or -Y face of the flange. Reverse=False on the edge at
+        # the flange's outer face folds toward +Y (field: the +Y extreme rose by thickness + gap for the first candidate of S04a and S04f
+        # alike, the recipe direction having no say); Reverse=True, or the edge at the other face, folds toward -Y; both flip it back.
+        # The return leg is added material of HEM_ADDED_MM3 centred thickness + gap beyond the flange mid-plane on that side. The whole
+        # body's centre of mass moves toward +Y for either side (the hem is far beyond the body's centre), which is the trap a check on
+        # the body's own centre falls into. hem_grows_both_ways keeps the +Y extreme rising whichever side the hem took.
+        outer = self.app.currentdoc.hem_flange_outer()
+        selected = next(entity for entity, _ in reversed(self.app.selections) if entity.kind == 'Edge')
+        on_outer = abs(selected.point[1] * 1000 - outer) < 0.01
+        side = (1 if on_outer else -1) * (-1 if args[2] else 1)
+        if self.app.hem_side_flipped:
+            side = -side
+        doc.hem = dict(side=side, outer=outer, gap=args[4] * 1000)
+        if side > 0 or self.app.hem_grows_both_ways:
             doc.grow = {1: args[4]*1000 + 4}
         # Round 8 field defect (34.4.0): a hem with Position Outside (1), which is what 1 means in swHemPositionTypes_e, grew
         # +Y with both Reverse values (S04a/b/g) and carried 500 mm3 more material (S04f).
@@ -1360,6 +1372,10 @@ class Document:
     def MaterialPropertyValues(self, values):
         self.material = values.value if isinstance(values, Variant) else values
         self.app.record('MaterialPropertyValues', tuple(self.material))
+
+    def hem_flange_outer(self):
+        """mm. The flange's outer face along Y: the geometry's +Y extreme before any hem."""
+        return (self.app.geometry() or DEFAULT_GEOMETRY)['bbox'][1][1] + self.shift.get(1, 0) * 1000
 
     def __init__(self, app):
         self.app = app
@@ -1684,6 +1700,8 @@ class Face(Feature):
         return tuple(self.point) + (0, 0)
 
 
+# Hem model: the part's centre of mass before a hem, the hem's added material (mm3) and the height of its return leg.
+HEM_BASE_COM, HEM_ADDED_MM3, HEM_LEG_Z = (50.0, 36.7, 3.3), 970.8, 17.7
 DEFAULT_GEOMETRY = dict(volume=1000.0, bbox=[[0, 0, 0], [10, 10, 10]])
 
 
@@ -1705,7 +1723,23 @@ class Body:
         self.app.record('GetMassProperties', density)
         volume = (self.geometry()['volume'] + getattr(self.app.currentdoc, 'volume_extra', 0.0)
                   + self.app.candidate_volume_extra.get(self.app.current_candidate(), 0.0)) * 1e-9
-        return (0.0, 0.0, 0.0, volume, 0.0, volume*density) + (0.0,)*6
+        if self.app.current_identity() in self.app.hem_recipes and getattr(self.app.currentdoc, 'hem', None) is None:
+            volume -= HEM_ADDED_MM3 * 1e-9  # the geometry's volume is the finished part's: the hem is not in it yet
+        com = self.centre_of_mass(volume * 1e9)
+        return tuple(c * 1e-3 for c in com) + (volume, 0.0, volume*density) + (0.0,)*6
+
+    def centre_of_mass(self, volume):
+        """mm. The geometry's own 'com' (default HEM_BASE_COM) before a hem; after one, the volume-weighted mix with the hem's material."""
+        base = tuple(self.geometry().get('com', HEM_BASE_COM))
+        hem = getattr(self.app.currentdoc, 'hem', None)
+        if hem is None:
+            return base
+        thickness = next((f.definition.Thickness * 1000 for f in self.app.currentdoc.tree if f.kind == 'SheetMetal'), 2.0)
+        middle = hem['outer'] - thickness / 2
+        leg = (base[0], middle + hem['side'] * (thickness + hem['gap']), HEM_LEG_Z)
+        added = HEM_ADDED_MM3 + getattr(self.app.currentdoc, 'volume_extra', 0.0)  # extra material (a defect) sits in the same leg
+        weight = added / max(volume, added)
+        return tuple(b + weight * (l - b) for b, l in zip(base, leg))
 
     def GetExtremePoint(self, x, y, z, outx, outy, outz):
         direction = (x, y, z)
@@ -2065,6 +2099,9 @@ class Application:
         self.candidate_volume_extra = {}
         self.current_candidate = lambda: ''
         self.hem_grows_both_ways = False
+        # Round 10: True folds every hem to the opposite side of the one the model gives it.
+        self.hem_side_flipped = False
+        self.hem_recipes, self.current_identity = set(), lambda: ''
         self.selected_view = None
         self.dxf_version_at_save = None
         self.preferences = {78: 203, 306: 3, 0: 7}
@@ -2246,6 +2283,8 @@ def prepare_topology(scope, app):
                 if not any(e.point == p and e.tangent == n for e in edges):
                     edges.append(Edge(app, p, n))
     app.current_candidate = lambda: scope.get('probe_candidate', '')
+    app.current_identity = lambda: scope.get('current_identity')
+    app.hem_recipes = {d['id'] for d in scope['DESIGNS'] if any(o['kind'] == 'sheetmetal' and o.get('action') == 'hem' for o in d['ops'])}
     app.bodies = [Body(edges, faces)]
     app.geometry = lambda: geometry.get(scope.get('current_identity'))
     # Round 7: the wire model of every model a drawing is of, from that recipe's own ops.

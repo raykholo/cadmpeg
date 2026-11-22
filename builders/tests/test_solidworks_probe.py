@@ -122,7 +122,7 @@ class FrameworkTests(ProbeBase):
         self.assertTrue(row['probes'][2]['error'].startswith('skipped'))
 
     def test_every_candidate_starts_in_a_fresh_document_closed_without_saving(self):
-        rows, app, entries = self.build(('S04a',), '34.4.0')
+        rows, app, entries = self.build(('S04f',), '34.4.0')  # +Y: the first candidate is the right side
         sequence = [c[0] for c in app.calls if c[0] in ('NewDocument', 'CloseDoc', 'SaveAs')]
         self.assertEqual(sequence, ['NewDocument', 'SaveAs', 'SaveAs', 'CloseDoc'] + ['NewDocument', 'CloseDoc'] * 3)
 
@@ -146,34 +146,37 @@ class FrameworkTests(ProbeBase):
 
 class HemProbeTests(ProbeBase):
     def test_the_field_numbers_no_longer_fail_the_hems(self):
-        # Field (34.4.0): the Y+ extreme went 60 -> 63 (63.5, ...) for Reverse False and True; the volumes are the expected ones.
+        # Field (34.4.0): the Y+ extreme went 60 -> 63 (63.5, ...) for Reverse False and True; the volumes are the expected ones. Round 10:
+        # the extreme is information only; the side is the added material's centroid (see test_solidworks_round10.py).
         rows, app, entries = self.build(HEMS, '34.4.0', hem_grows_both_ways=True)
         for design_id in HEMS:
             row = rows[design_id]
             self.assertEqual(row['status'], 'ok', row)
-            self.assertEqual([p['ok'] for p in row['probes']], [True] * 4, design_id)
-        self.assertEqual(rows['S04a']['probe_kept'], 'reverse-false')
-        notes = [p['note'] for p in rows['S04a']['probes']]
-        self.assertEqual(notes[0], 'Y+ extreme 60.0000 -> 65.0000 mm, recipe direction -Y')
+            self.assertEqual(sum(p['ok'] for p in row['probes']), 2, design_id)
+        self.assertEqual(rows['S04a']['probe_kept'], 'reverse-true')
+        self.assertEqual(rows['S04f']['probe_kept'], 'reverse-false')
+        note = rows['S04a']['probes'][1]['note']
+        self.assertTrue(note.startswith('Y+ extreme 60.0000 -> 65.0000 mm, recipe direction -Y; COM ('), note)
         info = [e['Err.Description'] for e in entries if e['recipe'] == 'S04a' and e['step'] == 'option' and e['Err.Description'].startswith('hem side')]
         self.assertEqual(len(info), 4)
 
-    def test_a_hem_toward_plus_that_left_the_extreme_alone_still_fails_its_candidate(self):
+    def test_a_hem_toward_plus_is_kept_on_the_candidate_whose_material_lies_on_the_plus_side(self):
         rows, app, entries = self.build(('S04f',), '34.4.0')
         row = rows['S04f']
         self.assertEqual(row['status'], 'ok')
-        self.assertEqual([p['ok'] for p in row['probes']], [False, True, False, True])
-        self.assertEqual(row['probe_kept'], 'reverse-true')
-        self.assertIn('did not raise the Y+ extreme', row['probes'][0]['error'])
+        self.assertEqual([p['ok'] for p in row['probes']], [True, False, False, True])
+        self.assertEqual(row['probe_kept'], 'reverse-false')
+        self.assertIn('hem folded to the wrong side of the flange', row['probes'][1]['error'])
 
     def test_the_expect_check_decides(self):
-        rows, app, entries = self.build(('S04a', 'S04b'), '34.4.0', candidate_volume_extra={'reverse-false': 500.0})
-        for design_id in ('S04a', 'S04b'):
-            row = rows[design_id]
-            self.assertEqual(row['status'], 'ok')
-            self.assertEqual([p['ok'] for p in row['probes']], [False, True, True, True])
-            self.assertRegex(row['probes'][0]['error'], r'volume \d+\.\d+ mm3, expected')
-            self.assertEqual(row['probe_kept'], 'reverse-true')
+        # S04f (+Y): reverse-false is the right side but carries 500 mm3 too much, so the volume check fails it; the right-side candidate
+        # that remains is the one on the other face's edge.
+        rows, app, entries = self.build(('S04f',), '34.4.0', candidate_volume_extra={'reverse-false': 500.0})
+        row = rows['S04f']
+        self.assertEqual(row['status'], 'ok')
+        self.assertEqual([p['ok'] for p in row['probes']], [False, False, False, True])
+        self.assertRegex(row['probes'][0]['error'], r'volume \d+\.\d+ mm3, expected')
+        self.assertEqual(row['probe_kept'], 'edge-other-face-reverse-true')
 
     def test_the_candidates_pick_the_two_edges_and_both_reverse_values(self):
         rows, app, entries = self.build(('S04a',), '34.4.0')
@@ -351,12 +354,13 @@ class MacroTests(ProbeBase):
         self.assertNotRegex(body, r'holder As Variant')
         self.assertIn('Set holder = Nothing', body)
 
-    def test_the_y_plus_side_test_is_information_not_a_failure_for_a_hem_toward_minus(self):
+    def test_the_y_plus_extreme_is_information_and_the_added_centroid_decides(self):
         body = self.macro[self.macro.index('Function HemFeature('):]
         body = body[:body.index('End Function')]
         self.assertNotIn('with both Reverse values', body)
-        self.assertIn('hem side (information)', body)
-        self.assertIn('If hemSide > 0 And Not (after > before + 0.001) Then Err.Raise', body)
+        self.assertIn('"hem side: "', body)
+        self.assertNotIn('Not (after > before + 0.001)', body)
+        self.assertIn('If delta * hemSide <= 0.001 Then Err.Raise', body)
 
     def test_the_mate_candidates_are_wired_into_the_insert(self):
         self.assertIn('Pick ProbeMateEntity("P16a", "edge"', self.macro)
