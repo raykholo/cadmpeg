@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 155 | 94 | 61 |
-| Solid Edge | 97 | 95 | 2 |
+| Solid Edge | 172 | 120 | 52 |
 | Onshape | 106 | 16 | 90 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape |
@@ -52,61 +52,61 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P15a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
 | P15b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
 | P16a | scripted | scripted | — | scripted | scripted |
-| X01a | scripted | — | — | — | — |
-| X01b | scripted | — | — | — | — |
-| X01c | scripted | — | — | — | — |
-| X02a | scripted | — | — | — | — |
-| X02b | scripted | — | — | — | — |
-| X02c | scripted | — | — | — | — |
-| X03a | scripted | — | — | — | — |
-| X03b | scripted | — | — | — | — |
-| X03c | scripted | — | — | — | — |
-| X04a | scripted | — | — | — | — |
-| X04b | scripted | — | — | — | — |
-| X05a | scripted | — | — | — | — |
-| X05b | scripted | — | — | — | — |
-| X06a | scripted | — | — | — | — |
-| X06b | scripted | — | — | — | — |
-| X06c | scripted | — | — | — | — |
-| X07a | scripted | — | — | — | — |
-| X07b | scripted | — | — | — | — |
-| X08a | scripted | — | — | — | — |
-| X08b | scripted | — | — | — | — |
-| X09a | scripted | — | — | — | — |
-| X10a | scripted | — | — | — | — |
-| X10b | scripted | — | — | — | — |
-| X10c | scripted | — | — | — | — |
-| X10d | scripted | — | — | — | — |
-| X10e | scripted | — | — | — | — |
-| X10f | scripted | — | — | — | — |
-| X10g | scripted | — | — | — | — |
-| X11a | scripted | — | — | — | — |
-| X11b | scripted | — | — | — | — |
-| X12a | scripted | — | — | — | — |
-| X12b | scripted | — | — | — | — |
-| X12c | scripted | — | — | — | — |
-| X13a | scripted | — | — | — | — |
-| X13b | scripted | — | — | — | — |
-| X14a | scripted | — | — | — | — |
-| X14b | scripted | — | — | — | — |
-| X15a | scripted | — | — | — | — |
-| X15b | scripted | — | — | — | — |
-| E01a | scripted | — | — | — | — |
-| E01b | scripted | — | — | — | — |
-| E01c | scripted | — | — | — | — |
-| E01d | scripted | — | — | — | — |
-| E01e | scripted | — | — | — | — |
-| E01f | scripted | — | — | — | — |
-| E02a | scripted | — | — | — | — |
-| E02b | scripted | — | — | — | — |
-| E02c | scripted | — | — | — | — |
-| E02d | scripted | — | — | — | — |
-| E02e | scripted | — | — | — | — |
-| E03a | scripted | — | — | — | — |
-| E03b | scripted | — | — | — | — |
-| E03c | scripted | — | — | — | — |
-| E03d | scripted | — | — | — | — |
-| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | — | — | — |
+| X01a | scripted | — | — | scripted | — |
+| X01b | scripted | — | — | scripted | — |
+| X01c | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X02a | scripted | — | — | scripted | — |
+| X02b | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X02c | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X03a | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X03b | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X03c | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X04a | scripted | — | — | not yet: The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge i… | — |
+| X04b | scripted | — | — | not yet: The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge i… | — |
+| X05a | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X05b | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X06a | scripted | — | — | scripted | — |
+| X06b | scripted | — | — | scripted | — |
+| X06c | scripted | — | — | scripted | — |
+| X07a | scripted | — | — | scripted | — |
+| X07b | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X08a | scripted | — | — | scripted | — |
+| X08b | scripted | — | — | scripted | — |
+| X09a | scripted | — | — | not yet: A closed, smooth interpolation spline through points has no confirmed Solid Edge call; a spline closed by repeating i… | — |
+| X10a | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10b | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10c | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10d | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10e | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10f | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10g | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X11a | scripted | — | — | scripted | — |
+| X11b | scripted | — | — | scripted | — |
+| X12a | scripted | — | — | scripted | — |
+| X12b | scripted | — | — | not yet: Solid Edge takes a pattern direction from the reference plane axes and has no confirmed way to flip one direction on… | — |
+| X12c | scripted | — | — | not yet: Solid Edge takes a pattern direction from the reference plane axes and has no confirmed way to flip one direction on… | — |
+| X13a | scripted | — | — | scripted | — |
+| X13b | scripted | — | — | scripted | — |
+| X14a | scripted | — | — | scripted | — |
+| X14b | scripted | — | — | scripted | — |
+| X15a | scripted | — | — | scripted | — |
+| X15b | scripted | — | — | scripted | — |
+| E01a | scripted | — | — | scripted | — |
+| E01b | scripted | — | — | scripted | — |
+| E01c | scripted | — | — | not yet: The finite extrusion call takes one distance and a side or a symmetric pair; two independent distances (10 up, 4 down… | — |
+| E01d | scripted | — | — | not yet: The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later fea… | — |
+| E01e | scripted | — | — | not yet: The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later fea… | — |
+| E01f | scripted | — | — | not yet: The finite extrusion call has no draft angle, so the tapered extent cannot be set | — |
+| E02a | scripted | — | — | not yet: An ordered Solid Edge part joins an overlapping protrusion into its one body, so a second separate solid body is not… | — |
+| E02b | scripted | — | — | scripted | — |
+| E02c | scripted | — | — | scripted | — |
+| E02d | scripted | — | — | not yet: Solid Edge has no Intersect operation for an extruded protrusion that keeps only the overlap with the existing body | — |
+| E02e | scripted | — | — | scripted | — |
+| E03a | scripted | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03b | scripted | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03c | scripted | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03d | scripted | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
 | S01a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S01b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S02a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
@@ -177,10 +177,10 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A09b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
 | A10a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
 | A10b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| D04a | scripted | scripted | — | — | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | — | — | — |
-| D06a | scripted | — | — | — | — |
-| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | — | — | — |
+| D04a | scripted | scripted | — | scripted | — |
+| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | — | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D06a | scripted | — | — | scripted | — |
+| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | — | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
 | W01a | — | scripted | — | — | — |
 | W01b | — | scripted | — | — | — |
 | W01c | — | scripted | — | — | — |
@@ -328,22 +328,22 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F39b | — | — | not yet: Native sheet-metal contour_flange requires native creation/rule APIs still in October 2026 preview; distributed runne… | — | — |
 | F40a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
 | F41a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| D01a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D01b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D01c | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D01d | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D01e | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D01f | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D01g | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D01h | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D02a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D03a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D03b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D03c | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D08a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D08b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
-| D09a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — |
-| D09b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — |
+| D01a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D01b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D01c | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D01d | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D01e | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D01f | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D01g | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D01h | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D02a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D03a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D03b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D03c | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D08a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D08b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D09a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D09b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
 | O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. |
 | O02a | — | — | — | — | scripted |
 | O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. |
