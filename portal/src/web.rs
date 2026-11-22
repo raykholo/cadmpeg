@@ -16973,7 +16973,7 @@ esac
         assert_eq!(j["counts"]["not_scripted"], 1);
         assert_eq!(j["counts"]["skipped_built"], 2);
         assert_eq!(j["builder"], "2026.11.21.2");
-        assert_eq!(j["app_version"], "34.4.0");
+        assert_eq!(j["app_version"], "2026 build 4-0");
         assert_eq!(j["consent"], "private");
         assert_eq!(j["already_recorded"], false);
         assert_eq!(j["uploads"].as_array().unwrap().len(), 1);
@@ -17186,7 +17186,7 @@ esac
         assert_eq!(j["flow"], "solidworks-2026");
         assert_eq!(j["program"], "SolidWorks 2026");
         assert_eq!(j["builder"], "2026.11.21.2");
-        assert_eq!(j["app_version"], "34.4.0");
+        assert_eq!(j["app_version"], "2026 build 4-0");
         assert_eq!(j["consent"], "private");
         assert_eq!(j["built"], 2);
         assert_eq!(j["failed"], 1);
@@ -17212,10 +17212,10 @@ esac
         );
         for u in &uploads {
             assert_eq!(u.consent, "private");
-            assert_eq!(u.app_version.as_deref(), Some("34.4.0"));
+            assert_eq!(u.app_version.as_deref(), Some("2026 build 4-0"));
             assert_eq!(
                 u.note.as_deref(),
-                Some("Fixture Builder 2026.11.21.2, SolidWorks 2026 version 34.4.0")
+                Some("Fixture Builder 2026.11.21.2, SolidWorks 2026 version 2026 build 4-0")
             );
             assert!(st
                 .data_dir
@@ -17402,6 +17402,39 @@ esac
     }
 
     #[test]
+    fn builder_app_version_ignores_fragments_in_later_log_lines() {
+        use super::builder::read_run;
+        let sw = builder_results(&[("P01a", "ok")]);
+        let setup = "2026-11-22 09:53:53 builder=2026.11.22.6 recipe=setup step=Fixture Builder 2026.11.22.6 Erl=0 Err.Number=0 Err.Description=SolidWorks revision 34.4.0; output folder <path>\n";
+        let later = "2026-11-22 09:54:30 builder=2026.11.22.6 recipe=P04e step=P04e: GetPoint Erl=284 Err.Number=5 Err.Description=Variable fillet cannot be built on this SolidWorks revision (the routes were tried)\n";
+        // The .6 and .7 style: the setup line ends the version with ';', a later line has a fragment.
+        let log = format!("{setup}{later}");
+        let run = read_run(sw.as_bytes(), Some(&log), None, None, None).unwrap();
+        assert_eq!(run.app_version, "2026 build 4-0");
+        // The .5 style: the version is followed by a space, and no later line.
+        let run = read_run(
+            sw.as_bytes(),
+            Some("builder=2026.11.22.5 recipe=setup step=Fixture Builder 2026.11.22.5 Err.Description=SolidWorks revision 34.4.0 output folder x\n"),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(run.app_version, "2026 build 4-0");
+        // Rows without a build: the log's setup line gives the revision, in both log styles.
+        let bare = serde_json::json!([{"id": "P01a", "status": "ok", "app": "SolidWorks", "version": "2026"}]).to_string();
+        let run = read_run(bare.as_bytes(), Some(&log), None, None, None).unwrap();
+        assert_eq!(run.app_version, "34.4.0");
+        let run = read_run(bare.as_bytes(), Some("builder=2026.11.22.5 recipe=setup Err.Description=SolidWorks revision 34.4.0 output folder x\n"), None, None, None).unwrap();
+        assert_eq!(run.app_version, "34.4.0");
+        let run = read_run(bare.as_bytes(), Some(later), None, None, None).unwrap();
+        assert_eq!(run.app_version, "2026");
+        // No usable setup line: the rows' year and build, never "(the".
+        let run = read_run(sw.as_bytes(), Some(later), None, None, None).unwrap();
+        assert_eq!(run.app_version, "2026 build 4-0");
+    }
+
+    #[test]
     fn builder_runs_name_their_flow_builder_and_app_version() {
         use super::builder::read_run;
         let sw = builder_results(&[("P01a", "ok"), ("P02a", "failed")]);
@@ -17409,7 +17442,7 @@ esac
         assert_eq!(run.app.key(), "solidworks-2026");
         assert_eq!(
             (run.builder.as_str(), run.app_version.as_str()),
-            ("2026.11.21.2", "34.4.0")
+            ("2026.11.21.2", "2026 build 4-0")
         );
         assert_eq!((run.count("ok"), run.count("failed")), (1, 1));
         // A first-round log without those lines: the year and build stand in, and the operator's
