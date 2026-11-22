@@ -557,6 +557,37 @@ def measured_volume(doc):
     set_step('GetMassProperties')
     return sum((float(body.GetMassProperties(1.0)[3]) for body in solid_bodies(doc))) * 1000000000.0
 
+def measured_center(doc):
+    """mm. Volume-weighted centre of mass (x, y, z) of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the centre (m), 3 the volume."""
+    total, weighted = (0.0, [0.0, 0.0, 0.0])
+    for body in solid_bodies(doc):
+        set_step('GetMassProperties')
+        properties = body.GetMassProperties(1.0)
+        volume = float(properties[3])
+        total += volume
+        for i in range(3):
+            weighted[i] += float(properties[i]) * volume
+    if total <= 0:
+        raise RuntimeError('no volume to take a centre of mass of')
+    return tuple((w / total * 1000 for w in weighted))
+
+def hem_side_verdict(axis_index, hem_sign, flange_outer, thickness, volume_before, volume_after, com_before, com_after):
+    """(ok, text). Which side of the flange the hem's material lies on, from the centre of mass before and after.
+
+    The whole body's centre moves the same way for either side (the hem is far from the body's centre, so its material pulls the
+    centre toward the flange whichever way it folds). The added material's own centroid, (V1*C1 - V0*C0) / (V1 - V0), is compared with
+    the flange's mid-plane along the flange normal instead: a hem folded toward +axis lies above it, toward -axis below it."""
+    added = volume_after - volume_before
+    label = 'XYZ'[axis_index]
+    numbers = 'COM (%.4f, %.4f, %.4f) -> (%.4f, %.4f, %.4f) mm, added volume %.4f mm3' % (com_before + com_after + (added,))
+    if added < 0.001:
+        return (False, 'the hem added no material (%s)' % numbers)
+    centroid = (volume_after * com_after[axis_index] - volume_before * com_before[axis_index]) / added
+    middle = flange_outer - thickness / 2
+    delta = centroid - middle
+    text = '%s; added material centroid %s=%.4f vs flange mid-plane %.4f (%+.4f), recipe side %s' % (numbers, label, centroid, middle, delta, '+' if hem_sign > 0 else '-')
+    return (delta * hem_sign > 0.001, text)
+
 def measured_extreme(doc, axis_index, sign):
     """mm. The bodies' exact extreme along +/- a world axis (IBody2.GetExtremePoint)."""
     import pythoncom
@@ -2275,6 +2306,7 @@ class Builder:
                 point[axis_index] = top
         hem_axis, hem_sign = signed_axis(p['direction'])
         before = measured_extreme(doc, hem_axis, 1)
+        volume_before, com_before = (measured_volume(doc), measured_center(doc))
         hem_type = swHemTypeOpen if p['gap'] > 0 else swHemTypeClosed
         candidate = probe_candidate or HEM_CANDIDATES[0]
         reverse = candidate.endswith('reverse-true')
@@ -2295,12 +2327,13 @@ class Builder:
             set_step('GetTypeName2')
             raise RuntimeError('InsertSheetMetalHem2 returned a %s feature' % feature.GetTypeName2())
         after = measured_extreme(doc, hem_axis, 1)
-        grew = after > before + 0.001
-        note = '%s+ extreme %.4f -> %.4f mm, recipe direction %s' % ('XYZ'[hem_axis], before, after, p['direction'])
+        volume_after, com_after = (measured_volume(doc), measured_center(doc))
+        ok, detail = hem_side_verdict(hem_axis, hem_sign, before, float(self.sheet['thickness']), volume_before, volume_after, com_before, com_after)
+        note = '%s+ extreme %.4f -> %.4f mm, recipe direction %s; %s' % ('XYZ'[hem_axis], before, after, p['direction'], detail)
         if self.folder is not None:
-            log_line(self.folder, 'option', 'hem side (information): ' + note + '; ' + call_inputs)
-        if hem_sign > 0 and (not grew):
-            raise RuntimeError('hem requested toward %s did not raise the %s+ extreme (%s): %s' % (p['direction'], 'XYZ'[hem_axis], note, call_inputs))
+            log_line(self.folder, 'option', 'hem side: ' + note + '; ' + call_inputs)
+        if not ok:
+            raise RuntimeError('hem folded to the wrong side of the flange (%s): %s' % (note, call_inputs))
         self.probe_note = note
         return feature
 

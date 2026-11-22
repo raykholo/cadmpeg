@@ -705,6 +705,39 @@ def measured_volume(doc):
     return sum(float(body.GetMassProperties(1.0)[3]) for body in solid_bodies(doc)) * 1e9
 
 
+def measured_center(doc):
+    """mm. Volume-weighted centre of mass (x, y, z) of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the centre (m), 3 the volume."""
+    total, weighted = 0.0, [0.0, 0.0, 0.0]
+    for body in solid_bodies(doc):
+        properties = body.GetMassProperties(1.0)
+        volume = float(properties[3])
+        total += volume
+        for i in range(3):
+            weighted[i] += float(properties[i]) * volume
+    if total <= 0:
+        raise RuntimeError('no volume to take a centre of mass of')
+    return tuple(w / total * 1000 for w in weighted)
+
+
+def hem_side_verdict(axis_index, hem_sign, flange_outer, thickness, volume_before, volume_after, com_before, com_after):
+    """(ok, text). Which side of the flange the hem's material lies on, from the centre of mass before and after.
+
+    The whole body's centre moves the same way for either side (the hem is far from the body's centre, so its material pulls the
+    centre toward the flange whichever way it folds). The added material's own centroid, (V1*C1 - V0*C0) / (V1 - V0), is compared with
+    the flange's mid-plane along the flange normal instead: a hem folded toward +axis lies above it, toward -axis below it."""
+    added = volume_after - volume_before
+    label = 'XYZ'[axis_index]
+    numbers = 'COM (%.4f, %.4f, %.4f) -> (%.4f, %.4f, %.4f) mm, added volume %.4f mm3' % (com_before + com_after + (added,))
+    if added < 1e-3:
+        return False, 'the hem added no material (%s)' % numbers
+    centroid = (volume_after * com_after[axis_index] - volume_before * com_before[axis_index]) / added
+    middle = flange_outer - thickness / 2
+    delta = centroid - middle
+    text = '%s; added material centroid %s=%.4f vs flange mid-plane %.4f (%+.4f), recipe side %s' % (
+        numbers, label, centroid, middle, delta, '+' if hem_sign > 0 else '-')
+    return delta * hem_sign > 1e-3, text
+
+
 def measured_extreme(doc, axis_index, sign):
     """mm. The bodies' exact extreme along +/- a world axis (IBody2.GetExtremePoint)."""
     import pythoncom
@@ -2395,6 +2428,7 @@ class Builder:
                 point[axis_index] = top
         hem_axis, hem_sign = signed_axis(p['direction'])
         before = measured_extreme(doc, hem_axis, 1)
+        volume_before, com_before = measured_volume(doc), measured_center(doc)
         hem_type = swHemTypeOpen if p['gap'] > 0 else swHemTypeClosed
         # Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the edge at the other face of the
         # flange top (one sheet thickness away along the hem axis). The first approach is also the one used outside probe mode.
@@ -2414,16 +2448,17 @@ class Builder:
         check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
         if feature.GetTypeName2() != 'Hem':
             raise RuntimeError('InsertSheetMetalHem2 returned a %s feature' % feature.GetTypeName2())
-        # The side of the hem is information, not a verdict: a hem rolls over the edge, so the hem-axis + extreme rises by thickness
-        # plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse values), and that cannot tell the two folds apart.
-        # The one thing it does prove: a hem requested toward +axis that left that extreme alone did not fold toward it.
+        # Round 10 (field, SolidWorks 2026, S04a/S04f): the hem-axis + extreme rose by thickness plus gap for every candidate, and S04a
+        # (-Y) and S04f (+Y) saved the same bbox, volume and centre of mass, so that extreme cannot tell the sides apart and is only
+        # information. The verdict is the added material's centroid against the flange mid-plane (hem_side_verdict).
         after = measured_extreme(doc, hem_axis, 1)
-        grew = after > before + 1e-3
-        note = '%s+ extreme %.4f -> %.4f mm, recipe direction %s' % ('XYZ'[hem_axis], before, after, p['direction'])
+        volume_after, com_after = measured_volume(doc), measured_center(doc)
+        ok, detail = hem_side_verdict(hem_axis, hem_sign, before, float(self.sheet['thickness']), volume_before, volume_after, com_before, com_after)
+        note = '%s+ extreme %.4f -> %.4f mm, recipe direction %s; %s' % ('XYZ'[hem_axis], before, after, p['direction'], detail)
         if self.folder is not None:
-            log_line(self.folder, 'option', 'hem side (information): ' + note + '; ' + call_inputs)
-        if hem_sign > 0 and not grew:
-            raise RuntimeError('hem requested toward %s did not raise the %s+ extreme (%s): %s' % (p['direction'], 'XYZ'[hem_axis], note, call_inputs))
+            log_line(self.folder, 'option', 'hem side: ' + note + '; ' + call_inputs)
+        if not ok:
+            raise RuntimeError('hem folded to the wrong side of the flange (%s): %s' % (note, call_inputs))
         self.probe_note = note
         return feature
 
@@ -5297,6 +5332,21 @@ Private Function MeasuredVolume() As Double
     MeasuredVolume = total * 1000000000#
 End Function
 
+Private Function MeasuredCenter() As Variant
+    ' mm, Array(x, y, z). Volume-weighted centre of mass of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the centre (m), 3 the volume.
+    Dim bodies As Variant, body As Variant, properties As Variant, total As Double, weighted(2) As Double, i As Long
+    bodies = SolidBodies()
+    For Each body In bodies
+        properties = body.GetMassProperties(1#)
+        total = total + CDbl(properties(LBound(properties) + 3))
+        For i = 0 To 2
+            weighted(i) = weighted(i) + CDbl(properties(LBound(properties) + i)) * CDbl(properties(LBound(properties) + 3))
+        Next i
+    Next body
+    If total <= 0 Then Err.Raise 5, , "No volume to take a centre of mass of"
+    MeasuredCenter = Array(weighted(0) / total * 1000#, weighted(1) / total * 1000#, weighted(2) / total * 1000#)
+End Function
+
 Private Function MeasuredExtreme(ByVal axisIndex As Long, ByVal side As Long) As Double
     ' mm. Exact extreme of all solid bodies along +/- a world axis.
     Dim bodies As Variant, body As Variant, direction(2) As Double
@@ -5800,14 +5850,16 @@ End Function
 Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long, ByVal thickness As Double) As Object
     ' Point, lengths and thickness in metres. Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the
     ' edge at the other face of the flange top (one sheet thickness away along the hem axis). The first one is also the one used outside
-    ' probe mode. The side of the hem is information, not a verdict: a hem rolls over the edge, so the + extreme along the hem axis rises
-    ' by thickness plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse values). The one thing that does prove a wrong
-    ' fold: a hem requested toward + the axis that left that extreme alone.
+    ' probe mode. The + extreme along the hem axis rises by thickness plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse
+    ' values) and is information only. Round 10: the verdict is the added material's centroid (from the centre of mass and volume before
+    ' and after) against the flange mid-plane, which is one half sheet thickness below the + extreme.
     Dim feature As Object, reverseSide As Boolean, before As Double, after As Double, candidate As String, target(2) As Double, noteText As String
+    Dim comBefore As Variant, comAfter As Variant, volumeBefore As Double, volumeAfter As Double, added As Double, centroid As Double, middle As Double, delta As Double
     candidate = probeCandidate
     If Len(candidate) = 0 Then candidate = "reverse-false"
     reverseSide = (Right$(candidate, 12) = "reverse-true")
     before = MeasuredExtreme(hemAxis, 1)
+    volumeBefore = MeasuredVolume(): comBefore = MeasuredCenter()
     target(0) = x: target(1) = y: target(2) = z
     If Left$(candidate, 15) = "edge-other-face" Then
         If Abs(target(hemAxis) - before / 1000#) < 0.000000001 Then target(hemAxis) = target(hemAxis) - thickness Else target(hemAxis) = target(hemAxis) + thickness
@@ -5819,9 +5871,19 @@ Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Dou
     If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
     If feature.GetTypeName2() <> "Hem" Then Err.Raise 5, , "InsertSheetMetalHem2 returned a " & feature.GetTypeName2() & " feature"
     after = MeasuredExtreme(hemAxis, 1)
-    noteText = Mid$("XYZ", hemAxis + 1, 1) & "+ extreme " & Replace(Format$(before, "0.0000"), ",", ".") & " -> " & Replace(Format$(after, "0.0000"), ",", ".") & " mm, recipe side " & IIf(hemSide > 0, "+", "-")
-    AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side (information): " & noteText & "; " & callInputs
-    If hemSide > 0 And Not (after > before + 0.001) Then Err.Raise 5, , "Hem requested toward + the axis did not raise the " & Mid$("XYZ", hemAxis + 1, 1) & "+ extreme (" & noteText & "): " & callInputs
+    volumeAfter = MeasuredVolume(): comAfter = MeasuredCenter()
+    added = volumeAfter - volumeBefore
+    noteText = Mid$("XYZ", hemAxis + 1, 1) & "+ extreme " & Replace(Format$(before, "0.0000"), ",", ".") & " -> " & Replace(Format$(after, "0.0000"), ",", ".") & " mm, recipe side " & IIf(hemSide > 0, "+", "-") & "; COM " & NumberList(Array(comBefore(0), comBefore(1), comBefore(2))) & " -> " & NumberList(Array(comAfter(0), comAfter(1), comAfter(2))) & " mm, added volume " & NumberList(Array(added)) & " mm3"
+    If added < 0.001 Then
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side: " & noteText & "; " & callInputs
+        Err.Raise 5, , "The hem added no material (" & noteText & "): " & callInputs
+    End If
+    centroid = (volumeAfter * comAfter(hemAxis) - volumeBefore * comBefore(hemAxis)) / added
+    middle = before - thickness * 1000# / 2#
+    delta = centroid - middle
+    noteText = noteText & "; added material centroid " & Mid$("XYZ", hemAxis + 1, 1) & "=" & Replace(Format$(centroid, "0.0000"), ",", ".") & " vs flange mid-plane " & Replace(Format$(middle, "0.0000"), ",", ".")
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side: " & noteText & "; " & callInputs
+    If delta * hemSide <= 0.001 Then Err.Raise 5, , "Hem folded to the wrong side of the flange (" & noteText & "): " & callInputs
     probeNote = noteText
     Set HemFeature = feature
 End Function
