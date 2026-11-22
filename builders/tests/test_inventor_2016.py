@@ -179,7 +179,7 @@ class Inventor2016Tests(unittest.TestCase):
         for major in (20, 22):
             _, app = self.real('X06b', major)
             call = next(c for c in app.calls if c[0] == 'SketchArcs.AddByThreePoints')
-            self.assertEqual([(p.X, p.Y) for p in call[1:]], [(-1, 0), (0, 1), (1, 0)])
+            self.assertEqual([(getattr(p, 'Geometry', p).X, getattr(p, 'Geometry', p).Y) for p in call[1:]], [(-1, 0), (0, 1), (1, 0)])
 
     def test_taper_is_variant_and_world_y_reverses_native_xz(self):
         for major in (20, 22):
@@ -243,7 +243,7 @@ class Inventor2016Tests(unittest.TestCase):
         vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
         for text in ('If binder.Name = "AddForSolid" Then',
                      'CType(occurrence, ComProxy).InvokeNamed("CreateGeometryProxy", proxyArgs)',
-                     'proxy = proxyArgs(1)',
+                     'Return proxyArgs(1)',
                      'CType(entity.Evaluator, ComProxy).InvokeNamed("GetNormalAtPoint", normalArgs)',
                      'normals = CType(normalArgs(1), Double())',
                      'result.Item(i + 1).Delete()', 'result.Item(index + 1).AddsMaterial',
@@ -376,3 +376,131 @@ class InventorSilentRunTests(unittest.TestCase):
         self.assertLess(vb.index('app.SilentOperation = True'), vb.index('RunRecipes(major, output)'))
         self.assertLess(vb.index('Finally\n        If silentChanged'), vb.index('app.SilentOperation = previousSilent'))
         self.assertNotRegex(vb, r'\.Close\((?!True)')
+
+
+class Inventor2016Round3Tests(unittest.TestCase):
+    """Fixes for the 35 recipes that failed in the 2026-11-22 real run on Inventor 2016 (builder 2026.11.22.1)."""
+
+    real = Inventor2016Tests.real
+
+    def vb(self):
+        return emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
+
+    def test_vb_patterns_send_integer_counts_through_invoke_named(self):
+        # A Double count (CDbl) made every Add on 2016 fail with E_FAIL (P07, P08, X12, S13b-d).
+        vb = self.vb()
+        rect = vb[vb.index('Function LegacyRectPattern'):vb.index('Function LegacyCircPattern')]
+        circ = vb[vb.index('Function LegacyCircPattern'):vb.index('Function LegacyGeometryProxy')]
+        for body in (rect, circ):
+            self.assertIn('CInt(', body)
+            self.assertNotIn('CDbl(d1("count"))', body)
+            self.assertNotIn('CDbl(o("count"))', body)
+            self.assertIn('InvokeNamed("Add", args)', body)
+            self.assertIn('refused in every form', body)
+        self.assertIn('33537, System.Reflection.Missing.Value', rect)  # second direction keeps the legacy argument order
+        self.assertIn('gap1 = CStr(CDbl(d1("spacing"))) & " mm"', rect)  # the expression-string retry
+        self.assertIn('LegacyRectPattern(pattern_rect_features, o)', vb)
+        self.assertIn('LegacyCircPattern(Collection(', vb)
+        self.assertNotIn('f.CircularPatternFeatures.Add(', vb)
+
+    def test_vb_geometry_proxy_gets_a_typed_null_for_its_byref_output(self):
+        # A bare Nothing arrives as an untyped variant: DISP_E_TYPEMISMATCH on every assembly constraint (A02-A06).
+        vb = self.vb()
+        body = vb[vb.index('Function LegacyGeometryProxy'):vb.index('Function LegacyConstraint')]
+        self.assertIn('New System.Runtime.InteropServices.DispatchWrapper(Nothing)', body)
+        self.assertIn('InvokeNamed("CreateGeometryProxy", proxyArgs)', body)
+        self.assertIn('proxy = LegacyGeometryProxy(occurrence, matches(0))', vb)
+        # The adapter must hand that argument to Inventor by reference.
+        self.assertIn('TypeOf raw(i) Is System.Runtime.InteropServices.DispatchWrapper Then m(i) = True', vb)
+
+    def test_vb_assembly_constraints_retry_with_expression_offsets(self):
+        vb = self.vb()
+        body = vb[vb.index('Function LegacyConstraint'):vb.index('Function Relief')]
+        self.assertIn('distance = CStr(offset*10) & " mm"', body)
+        for call in ('AddMateConstraint(a, b, distance)', 'AddFlushConstraint(a, b, distance)',
+                     'AddInsertConstraint(a, b, ', 'AddAngleConstraint(a, b, ', 'AddTangentConstraint(a, b, '):
+            self.assertIn(call, body)
+        self.assertIn('If Legacy() Then\n            Return LegacyConstraint(constraint, a, b, offset)', vb)
+
+    def test_vb_sketch_joins_lines_and_arcs_on_2016_to_2021_only(self):
+        vb = self.vb()
+        self.assertIn('Function JoinPoint(a As Object)', vb)
+        self.assertIn('sk.SketchLines.AddByTwoPoints(JoinPoint(sketch_entity("a")), JoinPoint(sketch_entity("b")))', vb)
+        self.assertIn('sk.SketchArcs.AddByThreePoints(JoinPoint(sketch_entity("a")), P2(sketch_entity("through")), JoinPoint(sketch_entity("b")))', vb)
+        join = vb[vb.index('Function JoinPoint'):vb.index('Sub RememberPoints')]
+        self.assertIn('If Legacy() Then', join)
+        self.assertTrue(join.rstrip().endswith('End Function'))
+        self.assertIn('Return P2(a)', join)
+        self.assertIn('Catch ex As Exception When Legacy()', vb)
+        self.assertIn('sk.GeometricConstraints.AddCoincident(point, edge)', vb)
+
+    def test_vb_outline_reads_each_curve_once_and_recipes_have_a_clock(self):
+        vb = self.vb()
+        outline = vb[vb.index('Function Outline'):vb.index('Function Inside')]
+        self.assertIn('Dim radius As Double = CDbl(geometry.Radius)', outline)
+        self.assertEqual(outline.count('geometry.Center'), 2)  # X and Y, once per curve
+        self.assertNotIn('geometry.Center.X+', outline)
+        self.assertIn('CheckClock()', outline)
+        self.assertIn('Private Const RecipeSeconds As Integer = 240', vb)
+        self.assertIn('recipeWatch = watch', vb)
+        self.assertIn('Throw New Exception("recipe stopped after "', vb)
+
+    def test_vb_selector_failure_says_what_was_looked_for(self):
+        vb = self.vb()
+        self.assertIn('"Geometric selector matched " & matches.Count & " entities; expected exactly one ("', vb)
+        self.assertIn('nearest', vb)
+        self.assertIn('Function SelectorWhy', vb)
+
+    def test_vb_failing_step_goes_to_run_log_and_error_text_is_unchanged(self):
+        vb = self.vb()
+        self.assertIn('" failing step " & CStr(opIndex + 1)', vb)
+        self.assertIn('                    Throw\n                End Try', vb)
+
+    def test_python_failing_step_goes_to_run_log_and_error_text_is_unchanged(self):
+        module = generated(SAMPLE)
+        design = {'id': 'FAIL', 'ops': module.DESIGNS[0]['ops'][:2]}
+        app = mock.Application(design, major=20)
+        app.fail_method = 'ExtrudeFeatures.Add'
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            row = module.run(app, directory, [design])[0]
+            log = next(Path(directory).glob('*/run.log')).read_text()
+        self.assertEqual(row['error'], 'fixture application error')
+        self.assertIn(' FAIL failing step 2 extrude.new', log)
+
+    def test_python_joins_connected_lines_only_before_2018(self):
+        import json
+        for did in ('D06a', 'X06c'):
+            for major in (20, 21, 22, 30):
+                with self.subTest(design=did, major=major):
+                    _, app = self.real(did, major)
+                    lines = [c for c in app.calls if c[0] == 'SketchLines.AddByTwoPoints']
+                    arcs = [c for c in app.calls if c[0].startswith('SketchArcs.')]
+                    second_start, first_end = lines[1][1], lines[0][2]
+                    if major < 22:
+                        self.assertTrue(hasattr(second_start, 'Geometry'))  # an existing SketchPoint, so the outline is connected
+                        if did == 'D06a':
+                            self.assertIs(second_start.Geometry, first_end)
+                    else:
+                        self.assertFalse(hasattr(second_start, 'Geometry'))  # a plain Point2d, as before
+        _, app = self.real('X06c', 20)
+        arcs = [c for c in app.calls if c[0] == 'SketchArcs.AddByThreePoints']
+        self.assertTrue(hasattr(arcs[0][1], 'Geometry'))  # starts on the first line's end point
+        self.assertFalse(hasattr(arcs[0][3], 'Geometry'))  # its end does not exist yet
+        self.assertTrue(hasattr(arcs[1][1], 'Geometry') and hasattr(arcs[1][3], 'Geometry'))  # closes between two lines
+
+    def test_python_outline_reads_a_circle_once(self):
+        module = generated(SAMPLE)
+        reads = []
+        class Curve:
+            def __getattr__(self, name):
+                if name not in ('Radius', 'Center'):
+                    raise AttributeError(name)
+                reads.append(name)
+                return {'Radius': 0.5, 'Center': type('P', (), {'X': 0.0, 'Y': 0.0})()}[name]
+        class Path:
+            Count = 1
+            def Item(self, index):
+                return type('E', (), {'Curve': Curve()})()
+        points = module.Builder.outline(Path())
+        self.assertGreater(len(points), 6000)
+        self.assertLessEqual(len(reads), 8)

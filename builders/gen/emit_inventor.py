@@ -15,8 +15,8 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.1'
-LAST_PUBLISHED = '2026.11.21.1'
+BUILDER_VERSION = '2026.11.22.2'
+LAST_PUBLISHED = '2026.11.22.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
     "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -232,6 +232,7 @@ import zipfile
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
 BUILDER_VERSION = "@@BUILDER_VERSION@@"
+RECIPE_SECONDS = 240
 
 # Optional positional COM arguments must be VT_ERROR/DISP_E_PARAMNOTFOUND on Windows.
 COM_MISSING = None
@@ -260,6 +261,48 @@ class Builder:
         self.sketch = None
         self.index = 0
         self.planes = {}
+        self.joints = []
+        self.projected = []
+        self.started = time.monotonic()
+
+    def legacy(self):
+        return int(self.app.SoftwareVersion.Major) < 22
+
+    def check_clock(self):
+        # One recipe never runs for more than 4 minutes: fail with a clear message instead of a stuck batch.
+        if time.monotonic() - self.started > RECIPE_SECONDS:
+            raise RuntimeError("recipe stopped after %d seconds; Inventor was too slow on this recipe" % RECIPE_SECONDS)
+
+    def join_point(self, xy):
+        """Point2d for a sketch position; on Inventor 2016-2021 the existing SketchPoint already there, so lines connect."""
+        if self.legacy():
+            x, y = self.local(xy)
+            for existing in self.joints:
+                place = existing.Geometry
+                if abs(place.X*10 - x) < 1e-4 and abs(place.Y*10 - y) < 1e-4:
+                    return existing
+        return self.p2(xy)
+
+    def remember_points(self, *points):
+        if self.legacy():
+            self.joints += [pt for pt in points if pt is not None]
+
+    def touch_projected(self, point):
+        """2016-2021 close a profile at a line that ends on a projected edge only with a coincident constraint."""
+        if not self.legacy():
+            return
+        for edge in self.projected:
+            try:
+                a, b, q = edge.StartSketchPoint.Geometry, edge.EndSketchPoint.Geometry, point.Geometry
+                dx, dy = b.X - a.X, b.Y - a.Y
+                length2 = dx*dx + dy*dy
+                if length2 == 0:
+                    continue
+                t = ((q.X - a.X)*dx + (q.Y - a.Y)*dy)/length2
+                if 1e-6 < t < 1 - 1e-6 and math.hypot(q.X - a.X - t*dx, q.Y - a.Y - t*dy)*10 < 1e-4:
+                    self.sketch.GeometricConstraints.AddCoincident(point, edge)
+            except Exception:
+                pass
 
     def p(self, xyz):
         return self.app.TransientGeometry.CreatePoint(*(float(v) / 10 for v in xyz))
@@ -280,16 +323,19 @@ class Builder:
         for entity in items(path):
             # Curve is clipped at profile intersections and follows path order.
             geometry = entity.Curve
+            # Read each curve once: a COM call per point (thousands per circle) took minutes on Inventor 2016.
             if hasattr(geometry, "SweepAngle"):
-                c, a0 = geometry.Center, geometry.StartAngle
-                step = min(0.001, 2*math.acos(max(-1, 1-1e-6/(geometry.Radius*10))))
-                count = max(2, math.ceil(abs(geometry.SweepAngle)/step))
-                points += [[(c.X + geometry.Radius*math.cos(a0 + geometry.SweepAngle*i/count))*10, (c.Y + geometry.Radius*math.sin(a0 + geometry.SweepAngle*i/count))*10] for i in range(count)]
+                c, a0, sweep, radius = geometry.Center, geometry.StartAngle, geometry.SweepAngle, geometry.Radius
+                cx, cy = c.X, c.Y
+                step = min(0.001, 2*math.acos(max(-1, 1-1e-6/(radius*10))))
+                count = max(2, math.ceil(abs(sweep)/step))
+                points += [[(cx + radius*math.cos(a0 + sweep*i/count))*10, (cy + radius*math.sin(a0 + sweep*i/count))*10] for i in range(count)]
             elif hasattr(geometry, "Radius"):
-                c = geometry.Center
-                step = min(0.001, 2*math.acos(max(-1, 1-1e-6/(geometry.Radius*10))))
+                c, radius = geometry.Center, geometry.Radius
+                cx, cy = c.X, c.Y
+                step = min(0.001, 2*math.acos(max(-1, 1-1e-6/(radius*10))))
                 count = math.ceil(2*math.pi/step)
-                points += [[(c.X + geometry.Radius*math.cos(2*math.pi*i/count))*10, (c.Y + geometry.Radius*math.sin(2*math.pi*i/count))*10] for i in range(count)]
+                points += [[(cx + radius*math.cos(2*math.pi*i/count))*10, (cy + radius*math.sin(2*math.pi*i/count))*10] for i in range(count)]
             elif hasattr(geometry, "StartPoint"):
                 points.append([geometry.StartPoint.X*10, geometry.StartPoint.Y*10])
             else:
@@ -607,6 +653,7 @@ class Builder:
         raise NotScripted("assembly action: native adapter not implemented")
 
     def run(self, op):
+        self.check_clock()
         kind = op["type"]
         if kind == "app_specific":
             params = op["params"]
@@ -689,8 +736,15 @@ class Builder:
             sketch = self.cd.Sketches.Add(plane)
             self.sketch = sketch
             self.lines = []
+            self.joints, self.projected = [], []
             for selector in op.get("project", []):
-                sketch.AddByProjectingEntity(self.select(selector))
+                edge = sketch.AddByProjectingEntity(self.select(selector))
+                if self.legacy():
+                    try:
+                        self.projected.append(edge)
+                        self.remember_points(edge.StartSketchPoint, edge.EndSketchPoint)
+                    except Exception:
+                        pass
             for entity in op.get("entities", []):
                 ek = entity.get("type", entity.get("kind"))
                 data = entity
@@ -717,16 +771,26 @@ class Builder:
                         sketch.DimensionConstraints.AddDiameter(circle, self.p2([self.local(data["c"])[0]+data["r"]+5, self.local(data["c"])[1]]))
                         sketch.GeometricConstraints.AddGround(circle.CenterSketchPoint)
                 elif ek == "line":
-                    line = sketch.SketchLines.AddByTwoPoints(self.p2(data["a"]), self.p2(data["b"]))
+                    # 2016-2021 do not join a new line to an existing endpoint at the same place, so the outline stays
+                    # open and cannot become a profile: reuse that SketchPoint (join_point is p2 on newer versions).
+                    line = sketch.SketchLines.AddByTwoPoints(self.join_point(data["a"]), self.join_point(data["b"]))
+                    self.remember_points(line.StartSketchPoint, line.EndSketchPoint)
                     self.lines.append(line)
                     line.Construction = data.get("construction", False)
                     if op.get("dims", True):
-                        sketch.DimensionConstraints.AddTwoPointDistance(line.StartSketchPoint, line.EndSketchPoint, 19203, self.p2(data["a"]))
-                        if not op.get("project"):
-                            sketch.GeometricConstraints.AddGround(line.StartSketchPoint)
+                        try:
+                            sketch.DimensionConstraints.AddTwoPointDistance(line.StartSketchPoint, line.EndSketchPoint, 19203, self.p2(data["a"]))
+                            if not op.get("project"):
+                                sketch.GeometricConstraints.AddGround(line.StartSketchPoint)
+                        except Exception:
+                            # A joined outline can already be fully constrained; a refused dimension is not an error on 2016-2021.
+                            if not self.legacy():
+                                raise
+                    self.touch_projected(line.StartSketchPoint)
+                    self.touch_projected(line.EndSketchPoint)
                 elif ek == "arc":
                     if "through" in data:
-                        arc = sketch.SketchArcs.AddByThreePoints(self.p2(data["a"]), self.p2(data["through"]), self.p2(data["b"]))
+                        arc = sketch.SketchArcs.AddByThreePoints(self.join_point(data["a"]), self.p2(data["through"]), self.join_point(data["b"]))
                     else:
                         center = data.get("c", data.get("centre"))
                         if "a" in data:
@@ -734,10 +798,17 @@ class Builder:
                         else:
                             c = self.local(center)
                             a, b = [[c[0]+data["r"]*math.cos(math.radians(data[k])), c[1]+data["r"]*math.sin(math.radians(data[k]))] for k in ("start_angle", "end_angle")]
-                        arc = sketch.SketchArcs.AddByCenterStartEndPoint(self.p2(center), self.p2(a), self.p2(b), data.get("counterclockwise", True))
+                        arc = sketch.SketchArcs.AddByCenterStartEndPoint(self.p2(center), self.join_point(a), self.join_point(b), data.get("counterclockwise", True))
+                    self.remember_points(arc.StartSketchPoint, arc.EndSketchPoint)
                     if op.get("dims", True):
-                        sketch.DimensionConstraints.AddRadius(arc, self.p2(data.get("a", data.get("c", data.get("centre")))))
-                        sketch.GeometricConstraints.AddGround(arc.CenterSketchPoint)
+                        try:
+                            sketch.DimensionConstraints.AddRadius(arc, self.p2(data.get("a", data.get("c", data.get("centre")))))
+                            sketch.GeometricConstraints.AddGround(arc.CenterSketchPoint)
+                        except Exception:
+                            if not self.legacy():
+                                raise
+                    self.touch_projected(arc.StartSketchPoint)
+                    self.touch_projected(arc.EndSketchPoint)
                 else:
                     sketch.SketchPoints.Add(self.p2(data["p"]), True)
             for corner in op.get("fillets", []):
@@ -1002,8 +1073,17 @@ def run_recipes(app, output, designs=None):
             if is_assembly:
                 activate_master_lod(doc, major)
             builder = Builder(app, doc, root)
-            for op in design["ops"]:
-                builder.run(op)
+            for position, op in enumerate(design["ops"], 1):
+                try:
+                    builder.run(op)
+                except NotScripted:
+                    raise
+                except Exception:
+                    # run.log names the failing step; the error text stays exactly the application's.
+                    name = ".".join(str(op[k]) for k in ("type", "op", "action") if k in op)
+                    with log_path.open("a", encoding="utf-8") as log:
+                        log.write(stamp() + " " + design["id"] + " failing step %d %s\n" % (position, name))
+                    raise
             if not doc.Update2(False):
                 raise RuntimeError("Inventor document update failed")
             blank_properties(doc)
@@ -1075,6 +1155,23 @@ Private outputRoot As String
 Private Const ScriptName As String = "build_inventor"
 Private Const BuilderVersion As String = "@@BUILDER_VERSION@@"
 Private planes As Dictionary(Of String, Object)
+' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
+Private joints As New List(Of Object)()
+Private projected As New List(Of Object)()
+Private recipeWatch As System.Diagnostics.Stopwatch
+Private Const RecipeSeconds As Integer = 240
+
+Function Legacy() As Boolean
+    ' Inventor 2016 to 2021 (major 20 to 21).
+    Return CInt(app.SoftwareVersion.Major) < 22
+End Function
+
+Sub CheckClock()
+    ' One recipe never runs for more than 4 minutes: fail with a clear message instead of a stuck batch.
+    If recipeWatch IsNot Nothing AndAlso recipeWatch.Elapsed.TotalSeconds > RecipeSeconds Then
+        Throw New Exception("recipe stopped after " & RecipeSeconds & " seconds; Inventor was too slow on this recipe")
+    End If
+End Sub
 
 Sub Main()
     Dim major As Integer = CInt(ThisApplication.SoftwareVersion.Major)
@@ -1138,6 +1235,7 @@ Sub RunRecipes(major As Integer, output As String)
     Dim archiveFiles As New List(Of String)()
     For Each design As Object In designs
         Dim watch As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
+        recipeWatch = watch
         File.AppendAllText(logPath, Stamp() & " START " & CStr(design("id")) & vbCrLf)
         Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"output_folder", Path.GetFileName(root)}}
         Dim doc As Object = Nothing
@@ -1178,8 +1276,21 @@ Sub RunRecipes(major As Integer, output As String)
             sk = Nothing
             opIndex = 0
             planes = New Dictionary(Of String, Object)()
+            joints = New List(Of Object)()
+            projected = New List(Of Object)()
             For Each operation As Object In design("ops")
-                BuildOp(operation)
+                Try
+                    BuildOp(operation)
+                Catch ex As NotSupportedException
+                    Throw
+                Catch ex As Exception
+                    ' run.log names the failing step; the error text stays exactly the application's.
+                    Dim stepName As String = CStr(operation("type"))
+                    If operation.ContainsKey("op") Then stepName &= "." & CStr(operation("op"))
+                    If operation.ContainsKey("action") Then stepName &= "." & CStr(operation("action"))
+                    File.AppendAllText(logPath, Stamp() & " " & CStr(design("id")) & " failing step " & CStr(opIndex + 1) & " " & stepName & vbCrLf)
+                    Throw
+                End Try
             Next
             If Not doc.Update2(False) Then
                 Throw New Exception("Inventor document update failed")
@@ -1189,12 +1300,12 @@ Sub RunRecipes(major As Integer, output As String)
                 ActivateMasterLod(doc, major)
             End If
             Dim native As String = CStr(design("id")) & If(docType = 12291, ".iam", ".ipt")
-            Dim stepName As String = CStr(design("id")) & ".step"
+            Dim stepFile As String = CStr(design("id")) & ".step"
             doc.SaveAs(Path.Combine(root, native), False)
-            ExportStep(doc, Path.Combine(root, stepName))
-            row("files") = New String() {native, stepName}
+            ExportStep(doc, Path.Combine(root, stepFile))
+            row("files") = New String() {native, stepFile}
             archiveFiles.Add(native)
-            archiveFiles.Add(stepName)
+            archiveFiles.Add(stepFile)
             row("status") = "ok"
         Catch ex As NotSupportedException
             row("status") = "not_scripted"
@@ -1493,22 +1604,29 @@ End Function
 Function Outline(profilePath As Object) As List(Of Double())
     Dim points As New List(Of Double())()
     For i As Integer = 1 To profilePath.Count
-        Dim geometry As Object = profilePath.Item(i).Curve
-        If profilePath.Item(i).CurveType = 5252 OrElse profilePath.Item(i).CurveType = 5253 Then
+        CheckClock()
+        Dim entry As Object = profilePath.Item(i)
+        Dim geometry As Object = entry.Curve
+        Dim curveType As Integer = CInt(entry.CurveType)
+        If curveType = 5252 OrElse curveType = 5253 Then
             ' Circle2d / Arc2d. Geometry is clipped and oriented by the profile.
+            ' Read the curve once: a 0.001 rad step makes thousands of points, and a COM call per point took minutes on Inventor 2016.
             Dim start As Double = 0
             Dim sweep As Double = 2*Math.PI
-            If profilePath.Item(i).CurveType = 5253 Then
-                start = geometry.StartAngle
-                sweep = geometry.SweepAngle
+            If curveType = 5253 Then
+                start = CDbl(geometry.StartAngle)
+                sweep = CDbl(geometry.SweepAngle)
             End If
-            Dim stepAngle As Double = Math.Min(0.001, 2*Math.Acos(Math.Max(-1, 1-0.000001/(geometry.Radius*10))))
+            Dim radius As Double = CDbl(geometry.Radius)
+            Dim centreX As Double = CDbl(geometry.Center.X)
+            Dim centreY As Double = CDbl(geometry.Center.Y)
+            Dim stepAngle As Double = Math.Min(0.001, 2*Math.Acos(Math.Max(-1, 1-0.000001/(radius*10))))
             Dim count As Integer = Math.Max(2, CInt(Math.Ceiling(Math.Abs(sweep)/stepAngle)))
             For j As Integer = 0 To count-1
                 Dim angle As Double = start + sweep*j/count
-                points.Add(New Double() {(geometry.Center.X+geometry.Radius*Math.Cos(angle))*10, (geometry.Center.Y+geometry.Radius*Math.Sin(angle))*10})
+                points.Add(New Double() {(centreX+radius*Math.Cos(angle))*10, (centreY+radius*Math.Sin(angle))*10})
             Next
-        ElseIf profilePath.Item(i).CurveType = 5251 Then
+        ElseIf curveType = 5251 Then
             points.Add(New Double() {geometry.StartPoint.X*10, geometry.StartPoint.Y*10})
         Else
             Throw New NotSupportedException("profile region picks over unsupported sketch curves")
@@ -1659,6 +1777,17 @@ Function SketchCurves(source As Object) As Object
     Return Collection(curves)
 End Function
 
+Function SelectorWhy(kind As String, query As Object) As String
+    Dim why As String = ""
+    If kind = "edge" Then
+        If query.ContainsKey("dir") Then why &= ", direction " & CStr(query("dir"))
+        If query.ContainsKey("tangent") Then why &= ", tangent given"
+    ElseIf kind = "face" Then
+        If query.ContainsKey("normal") Then why &= ", normal " & CStr(query("normal"))
+    End If
+    Return why
+End Function
+
 Function SelectGeometry(selector As Object) As Object
     If CInt(app.SoftwareVersion.Major) < 22 Then
         If Not cd.Document.Update2(False) Then Throw New Exception("Inventor document update failed before selection")
@@ -1689,6 +1818,8 @@ Function SelectGeometry(selector As Object) As Object
     End If
     Dim point As Object = P3(location)
     Dim matches As New List(Of Object)()
+    Dim tested As Integer = 0
+    Dim nearest As Double = -1
     For i As Integer = 1 To bodies.Count
         Dim body As Object = bodies.Item(i)
         Dim entities As Object
@@ -1702,7 +1833,12 @@ Function SelectGeometry(selector As Object) As Object
         End Select
         For j As Integer = 1 To entities.Count
             Dim entity As Object = entities.Item(j)
-            If app.MeasureTools.GetMinimumDistance(entity, point) > 0.00001 Then
+            Dim gap As Double = CDbl(app.MeasureTools.GetMinimumDistance(entity, point))
+            tested += 1
+            If nearest < 0 OrElse gap < nearest Then
+                nearest = gap
+            End If
+            If gap > 0.00001 Then
                 Continue For
             End If
             If kind = "edge" AndAlso query.ContainsKey("dir") Then
@@ -1761,20 +1897,207 @@ Function SelectGeometry(selector As Object) As Object
         Next
     Next
     If matches.Count <> 1 Then
-        Throw New Exception("Geometric selector matched " & matches.Count & " entities; expected exactly one")
+        Throw New Exception("Geometric selector matched " & matches.Count & " entities; expected exactly one (" & kind & " at (" & CStr(location(0)) & ", " & CStr(location(1)) & ", " & CStr(location(2)) & ") mm" & SelectorWhy(kind, query) & "; " & tested & " " & kind & "(s) tested, nearest " & Math.Round(nearest*10, 4) & " mm away)")
     End If
     If occurrence IsNot Nothing Then
         Dim proxy As Object = Nothing
         If TypeOf occurrence Is ComProxy Then
-            Dim proxyArgs As Object() = {matches(0), Nothing}
-            CType(occurrence, ComProxy).InvokeNamed("CreateGeometryProxy", proxyArgs)
-            proxy = proxyArgs(1)
+            proxy = LegacyGeometryProxy(occurrence, matches(0))
         Else
             occurrence.CreateGeometryProxy(matches(0), proxy)
         End If
         Return proxy
     End If
     Return matches(0)
+End Function
+
+Function JoinPoint(a As Object) As Object
+    ' The Point2d for a sketch position, or on Inventor 2016-2021 the existing SketchPoint already at that position.
+    If Legacy() Then
+        Dim local As Double() = Local2(a)
+        For Each existing As Object In joints
+            Dim place As Object = existing.Geometry
+            If Math.Abs(CDbl(place.X)*10-local(0)) < 0.0001 AndAlso Math.Abs(CDbl(place.Y)*10-local(1)) < 0.0001 Then
+                Return existing
+            End If
+        Next
+    End If
+    Return P2(a)
+End Function
+
+Sub RememberPoints(first As Object, second As Object, third As Object)
+    If Not Legacy() Then
+        Return
+    End If
+    For Each point As Object In New Object() {first, second, third}
+        If point IsNot Nothing AndAlso Not joints.Contains(point) Then
+            joints.Add(point)
+        End If
+    Next
+End Sub
+
+Sub NoteProjected(entity As Object)
+    ' A projected edge: its end points are joinable, and a line that ends in its middle gets a coincident constraint.
+    If Not Legacy() Then
+        Return
+    End If
+    Try
+        projected.Add(entity)
+        RememberPoints(entity.StartSketchPoint, entity.EndSketchPoint, Nothing)
+    Catch ex As Exception
+    End Try
+End Sub
+
+Sub TouchProjected(point As Object)
+    ' Inventor 2016-2021 only close a profile at a line that ends on a projected edge when a coincident constraint says so.
+    If Not Legacy() Then
+        Return
+    End If
+    For Each edge As Object In projected
+        Try
+            Dim a As Object = edge.StartSketchPoint.Geometry
+            Dim b As Object = edge.EndSketchPoint.Geometry
+            Dim p As Object = point.Geometry
+            Dim dx As Double = CDbl(b.X)-CDbl(a.X)
+            Dim dy As Double = CDbl(b.Y)-CDbl(a.Y)
+            Dim length2 As Double = dx*dx+dy*dy
+            If length2 = 0 Then
+                Continue For
+            End If
+            Dim t As Double = ((CDbl(p.X)-CDbl(a.X))*dx+(CDbl(p.Y)-CDbl(a.Y))*dy)/length2
+            Dim offX As Double = CDbl(p.X)-CDbl(a.X)-t*dx
+            Dim offY As Double = CDbl(p.Y)-CDbl(a.Y)-t*dy
+            If t > 0.000001 AndAlso t < 0.999999 AndAlso Math.Sqrt(offX*offX+offY*offY)*10 < 0.0001 Then
+                sk.GeometricConstraints.AddCoincident(point, edge)
+            End If
+        Catch ex As Exception
+        End Try
+    Next
+End Sub
+
+Function LegacyRectPattern(features As Object, o As Object) As Object
+    ' Inventor 2016-2021: RectangularPatternFeatures.Add. The counts go as Integer (a Double count is refused with
+    ' E_FAIL), spacing in centimetres; the second form sends both as expression strings, the third builds a definition.
+    Dim d1 As Object = o("dir1")
+    Dim d2 As Object = Nothing
+    If o.ContainsKey("dir2") Then
+        d2 = o("dir2")
+    End If
+    Dim patterns As Object = ComProxy.Wrap(cd.Features.RectangularPatternFeatures)
+    Dim failures As String = ""
+    For form As Integer = 1 To 3
+        Try
+            Dim count1 As Object = CInt(d1("count"))
+            Dim gap1 As Object = CDbl(d1("spacing"))/10
+            If form = 2 Then
+                count1 = CStr(CInt(d1("count")))
+                gap1 = CStr(CDbl(d1("spacing"))) & " mm"
+            End If
+            If form = 3 Then
+                Dim definition As Object = patterns.CreateDefinition(features, Axis(CStr(d1("axis"))), Not CBool(G(d1, "flip", False)), count1, gap1)
+                If d2 IsNot Nothing Then
+                    definition.YDirectionEntity = Axis(CStr(d2("axis")))
+                    definition.NaturalYDirection = Not CBool(G(d2, "flip", False))
+                    definition.YCount = CInt(d2("count"))
+                    definition.YSpacing = CDbl(d2("spacing"))/10
+                End If
+                Return patterns.AddByDefinition(definition)
+            End If
+            Dim args As Object() = {features, Axis(CStr(d1("axis"))), Not CBool(G(d1, "flip", False)), count1, gap1}
+            If d2 IsNot Nothing Then
+                Dim count2 As Object = CInt(d2("count"))
+                Dim gap2 As Object = CDbl(d2("spacing"))/10
+                If form = 2 Then
+                    count2 = CStr(CInt(d2("count")))
+                    gap2 = CStr(CDbl(d2("spacing"))) & " mm"
+                End If
+                args = New Object() {features, Axis(CStr(d1("axis"))), Not CBool(G(d1, "flip", False)), count1, gap1, 33537, System.Reflection.Missing.Value, Axis(CStr(d2("axis"))), Not CBool(G(d2, "flip", False)), count2, gap2}
+            End If
+            Return CType(patterns, ComProxy).InvokeNamed("Add", args)
+        Catch ex As Exception
+            failures &= " [form " & form & ": " & ex.Message & "]"
+        End Try
+    Next
+    Throw New Exception("rectangular pattern refused in every form:" & failures)
+End Function
+
+Function LegacyCircPattern(features As Object, o As Object) As Object
+    ' Inventor 2016-2021: CircularPatternFeatures.Add through InvokeNamed (the bare late-bound call reads Add as a
+    ' property first). Integer count; then count and angle as expression strings; then a definition.
+    Dim patterns As Object = ComProxy.Wrap(cd.Features.CircularPatternFeatures)
+    Dim failures As String = ""
+    For form As Integer = 1 To 3
+        Try
+            Dim count As Object = CInt(o("count"))
+            If form = 2 Then
+                count = CStr(CInt(o("count")))
+            End If
+            Dim angle As String = CStr(G(o, "angle", 360)) & " deg"
+            If form = 3 Then
+                Return patterns.AddByDefinition(patterns.CreateDefinition(features, Axis(CStr(o("axis"))), True, count, angle, True))
+            End If
+            Dim args As Object() = {features, Axis(CStr(o("axis"))), True, count, angle, True}
+            Return CType(patterns, ComProxy).InvokeNamed("Add", args)
+        Catch ex As Exception
+            failures &= " [form " & form & ": " & ex.Message & "]"
+        End Try
+    Next
+    Throw New Exception("circular pattern refused in every form:" & failures)
+End Function
+
+Function LegacyGeometryProxy(occurrence As Object, native As Object) As Object
+    ' Inventor 2016: the proxy comes back through a ByRef Object. A bare Nothing reaches Inventor as an untyped
+    ' variant and fails with DISP_E_TYPEMISMATCH; hand it a null IDispatch first.
+    Dim failures As String = ""
+    For form As Integer = 1 To 2
+        Try
+            Dim holder As Object = Nothing
+            If form = 1 Then
+                holder = New System.Runtime.InteropServices.DispatchWrapper(Nothing)
+            End If
+            Dim proxyArgs As Object() = {native, holder}
+            CType(occurrence, ComProxy).InvokeNamed("CreateGeometryProxy", proxyArgs)
+            If proxyArgs(1) IsNot Nothing AndAlso Not TypeOf proxyArgs(1) Is System.Runtime.InteropServices.DispatchWrapper Then
+                Return proxyArgs(1)
+            End If
+            failures &= " [form " & form & ": no proxy returned]"
+        Catch ex As Exception
+            failures &= " [form " & form & ": " & ex.Message & "]"
+        End Try
+    Next
+    Throw New Exception("occurrence geometry proxy refused in every form:" & failures)
+End Function
+
+Function LegacyConstraint(constraint As Object, a As Object, b As Object, offset As Double) As Object
+    ' Inventor 2016-2021 assembly constraints: the offset as a number (centimetres), then as an expression string.
+    Dim failures As String = ""
+    For form As Integer = 1 To 2
+        Try
+            Dim distance As Object = offset
+            If form = 2 Then
+                distance = CStr(offset*10) & " mm"
+            End If
+            Select Case CStr(constraint("type"))
+                Case "mate"
+                    Return cd.Constraints.AddMateConstraint(a, b, distance)
+                Case "flush"
+                    Return cd.Constraints.AddFlushConstraint(a, b, distance)
+                Case "insert"
+                    Return cd.Constraints.AddInsertConstraint(a, b, CBool(G(constraint, "axes_opposed", True)), distance)
+                Case "angle"
+                    Return cd.Constraints.AddAngleConstraint(a, b, CStr(constraint("angle")) & " deg")
+                Case "tangent"
+                    Return cd.Constraints.AddTangentConstraint(a, b, CStr(G(constraint, "solution", "outside")) = "inside", distance)
+                Case Else
+                    Throw New NotSupportedException("assembly constraint " & CStr(constraint("type")))
+            End Select
+        Catch ex As NotSupportedException
+            Throw
+        Catch ex As Exception
+            failures &= " [form " & form & ": " & ex.Message & "]"
+        End Try
+    Next
+    Throw New Exception("assembly constraint refused in every form:" & failures)
 End Function
 
 Function Relief(value As String) As Integer
@@ -1924,6 +2247,9 @@ Function BuildAssembly(o As Object) As Object
         Dim a As Object = SelectGeometry(constraint("a"))
         Dim b As Object = SelectGeometry(constraint("b"))
         Dim offset As Double = CDbl(G(constraint, "offset", 0))/10
+        If Legacy() Then
+            Return LegacyConstraint(constraint, a, b, offset)
+        End If
         Select Case CStr(constraint("type"))
             Case "mate"
                 Return cd.Constraints.AddMateConstraint(a, b, offset)
@@ -1969,6 +2295,7 @@ Function BuildAssembly(o As Object) As Object
 End Function
 
 Sub BuildOp(o As Object)
+    CheckClock()
     Dim f As Object = cd.Features
     Dim result As Object = Nothing
     Dim operation As Integer = 20481
@@ -2103,10 +2430,12 @@ Sub BuildOp(o As Object)
                 sketch_plane = Me.Plane(G(o, "plane", "XY"))
             End If
             sk = cd.Sketches.Add(sketch_plane)
+            joints = New List(Of Object)()
+            projected = New List(Of Object)()
             Dim filletLines As New List(Of Object)()
             If o.ContainsKey("project") Then
                 For Each sketch_selector As Object In o("project")
-                    sk.AddByProjectingEntity(SelectGeometry(sketch_selector))
+                    NoteProjected(sk.AddByProjectingEntity(SelectGeometry(sketch_selector)))
                 Next
             End If
             For Each sketch_entity As Object In o("entities")
@@ -2143,21 +2472,30 @@ Sub BuildOp(o As Object)
                             sk.GeometricConstraints.AddGround(sketch_circle.CenterSketchPoint)
                         End If
                     Case "line"
-                        Dim sketch_line As Object = sk.SketchLines.AddByTwoPoints(P2(sketch_entity("a")), P2(sketch_entity("b")))
+                        ' 2016-2021 do not join a new line to an existing endpoint at the same place, so the outline stays
+                        ' open and cannot become a profile: reuse that SketchPoint (JoinPoint is plain P2 on newer versions).
+                        Dim sketch_line As Object = sk.SketchLines.AddByTwoPoints(JoinPoint(sketch_entity("a")), JoinPoint(sketch_entity("b")))
+                        RememberPoints(sketch_line.StartSketchPoint, sketch_line.EndSketchPoint, Nothing)
                         filletLines.Add(sketch_line)
                         sketch_line.Construction = CBool(G(sketch_entity, "construction", False))
                         If CBool(G(o, "dims", True)) Then
-                            sk.DimensionConstraints.AddTwoPointDistance(sketch_line.StartSketchPoint, sketch_line.EndSketchPoint, 19203, P2(sketch_entity("a")))
-                            If Not o.ContainsKey("project") Then
-                                sk.GeometricConstraints.AddGround(sketch_line.StartSketchPoint)
-                            End If
+                            Try
+                                sk.DimensionConstraints.AddTwoPointDistance(sketch_line.StartSketchPoint, sketch_line.EndSketchPoint, 19203, P2(sketch_entity("a")))
+                                If Not o.ContainsKey("project") Then
+                                    sk.GeometricConstraints.AddGround(sketch_line.StartSketchPoint)
+                                End If
+                            Catch ex As Exception When Legacy()
+                                ' A joined outline can already be fully constrained; on 2016-2021 a refused dimension is not an error.
+                            End Try
                         End If
+                        TouchProjected(sketch_line.StartSketchPoint)
+                        TouchProjected(sketch_line.EndSketchPoint)
                     Case "arc"
                         Dim sketch_arc As Object
                         If sketch_entity.ContainsKey("through") Then
-                            sketch_arc = sk.SketchArcs.AddByThreePoints(P2(sketch_entity("a")), P2(sketch_entity("through")), P2(sketch_entity("b")))
+                            sketch_arc = sk.SketchArcs.AddByThreePoints(JoinPoint(sketch_entity("a")), P2(sketch_entity("through")), JoinPoint(sketch_entity("b")))
                         ElseIf sketch_entity.ContainsKey("a") Then
-                            sketch_arc = sk.SketchArcs.AddByCenterStartEndPoint(P2(sketch_entity("c")), P2(sketch_entity("a")), P2(sketch_entity("b")), CBool(G(sketch_entity, "counterclockwise", True)))
+                            sketch_arc = sk.SketchArcs.AddByCenterStartEndPoint(P2(sketch_entity("c")), JoinPoint(sketch_entity("a")), JoinPoint(sketch_entity("b")), CBool(G(sketch_entity, "counterclockwise", True)))
                         Else
                             Dim sketch_c As Double() = Local2(G(sketch_entity, "c", G(sketch_entity, "centre", Nothing)))
                             Dim sketch_radius As Double = CDbl(sketch_entity("r"))
@@ -2165,10 +2503,17 @@ Sub BuildOp(o As Object)
                             Dim sketch_angleB As Double = CDbl(sketch_entity("end_angle"))*Math.PI/180
                             sketch_arc = sk.SketchArcs.AddByCenterStartEndPoint(P2(sketch_c), P2(New Double() {sketch_c(0)+sketch_radius*Math.Cos(sketch_angleA), sketch_c(1)+sketch_radius*Math.Sin(sketch_angleA)}), P2(New Double() {sketch_c(0)+sketch_radius*Math.Cos(sketch_angleB), sketch_c(1)+sketch_radius*Math.Sin(sketch_angleB)}), CBool(G(sketch_entity, "counterclockwise", True)))
                         End If
+                        RememberPoints(sketch_arc.StartSketchPoint, sketch_arc.EndSketchPoint, Nothing)
                         If CBool(G(o, "dims", True)) Then
-                            sk.DimensionConstraints.AddRadius(sketch_arc, P2(G(sketch_entity, "a", G(sketch_entity, "c", G(sketch_entity, "centre", Nothing)))))
-                            sk.GeometricConstraints.AddGround(sketch_arc.CenterSketchPoint)
+                            Try
+                                sk.DimensionConstraints.AddRadius(sketch_arc, P2(G(sketch_entity, "a", G(sketch_entity, "c", G(sketch_entity, "centre", Nothing)))))
+                                sk.GeometricConstraints.AddGround(sketch_arc.CenterSketchPoint)
+                            Catch ex As Exception When Legacy()
+                                ' Joined to its neighbours the arc can already be constrained; not an error on 2016-2021.
+                            End Try
                         End If
+                        TouchProjected(sketch_arc.StartSketchPoint)
+                        TouchProjected(sketch_arc.EndSketchPoint)
                     Case "point"
                         sk.SketchPoints.Add(P2(sketch_entity("p")), True)
                 End Select
@@ -2299,13 +2644,8 @@ Sub BuildOp(o As Object)
         Case "pattern_rect"
             Dim pattern_rect_d As Object = o("dir1")
             Dim pattern_rect_features As Object = Collection(New Object() {Reference(G(o, "feature", "last"))})
-            If CInt(app.SoftwareVersion.Major) < 22 Then
-                Dim pattern_rect_args As Object() = {pattern_rect_features, Axis(CStr(pattern_rect_d("axis"))), Not CBool(G(pattern_rect_d, "flip", False)), CDbl(pattern_rect_d("count")), CDbl(pattern_rect_d("spacing"))/10}
-                If o.ContainsKey("dir2") Then
-                    Dim pattern_old_d2 As Object = o("dir2")
-                    pattern_rect_args = New Object() {pattern_rect_features, Axis(CStr(pattern_rect_d("axis"))), Not CBool(G(pattern_rect_d, "flip", False)), CDbl(pattern_rect_d("count")), CDbl(pattern_rect_d("spacing"))/10, 33537, System.Reflection.Missing.Value, Axis(CStr(pattern_old_d2("axis"))), Not CBool(G(pattern_old_d2, "flip", False)), CDbl(pattern_old_d2("count")), CDbl(pattern_old_d2("spacing"))/10}
-                End If
-                result = CType(f.RectangularPatternFeatures, ComProxy).InvokeNamed("Add", pattern_rect_args)
+            If Legacy() Then
+                result = LegacyRectPattern(pattern_rect_features, o)
             Else
                 Dim pattern_rect_definition As Object = f.RectangularPatternFeatures.CreateDefinition(pattern_rect_features, Axis(CStr(pattern_rect_d("axis"))), Not CBool(G(pattern_rect_d, "flip", False)), pattern_rect_d("count"), CDbl(pattern_rect_d("spacing"))/10)
                 If o.ContainsKey("dir2") Then
@@ -2318,8 +2658,8 @@ Sub BuildOp(o As Object)
                 result = f.RectangularPatternFeatures.AddByDefinition(pattern_rect_definition)
             End If
         Case "pattern_circ"
-            If CInt(app.SoftwareVersion.Major) < 22 Then
-                result = f.CircularPatternFeatures.Add(Collection(New Object() {Reference(G(o, "feature", "last"))}), Axis(CStr(o("axis"))), True, CDbl(o("count")), CStr(G(o, "angle", 360)) & " deg", True)
+            If Legacy() Then
+                result = LegacyCircPattern(Collection(New Object() {Reference(G(o, "feature", "last"))}), o)
             Else
                 Dim pattern_circ_definition As Object = f.CircularPatternFeatures.CreateDefinition(Collection(New Object() {Reference(G(o, "feature", "last"))}), Axis(CStr(o("axis"))), True, o("count"), CStr(G(o, "angle", 360)) & " deg", True)
                 result = f.CircularPatternFeatures.AddByDefinition(pattern_circ_definition)
@@ -2450,7 +2790,7 @@ Public Class ComProxy
             Dim m As New System.Reflection.ParameterModifier(raw.Length)
             Dim any As Boolean = False
             For i As Integer = 0 To raw.Length - 1
-                If raw(i) Is Nothing OrElse TypeOf raw(i) Is Array Then m(i) = True : any = True
+                If raw(i) Is Nothing OrElse TypeOf raw(i) Is Array OrElse TypeOf raw(i) Is System.Runtime.InteropServices.DispatchWrapper Then m(i) = True : any = True
             Next
             If any Then modifiers = New System.Reflection.ParameterModifier() {m}
         End If

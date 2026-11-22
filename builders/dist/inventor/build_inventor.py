@@ -13,7 +13,8 @@ import zipfile
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.22.1"
+BUILDER_VERSION = "2026.11.22.2"
+RECIPE_SECONDS = 240
 
 # Optional positional COM arguments must be VT_ERROR/DISP_E_PARAMNOTFOUND on Windows.
 COM_MISSING = None
@@ -144,6 +145,48 @@ class Builder:
         self.sketch = None
         self.index = 0
         self.planes = {}
+        self.joints = []
+        self.projected = []
+        self.started = time.monotonic()
+
+    def legacy(self):
+        return int(self.app.SoftwareVersion.Major) < 22
+
+    def check_clock(self):
+        # One recipe never runs for more than 4 minutes: fail with a clear message instead of a stuck batch.
+        if time.monotonic() - self.started > RECIPE_SECONDS:
+            raise RuntimeError("recipe stopped after %d seconds; Inventor was too slow on this recipe" % RECIPE_SECONDS)
+
+    def join_point(self, xy):
+        """Point2d for a sketch position; on Inventor 2016-2021 the existing SketchPoint already there, so lines connect."""
+        if self.legacy():
+            x, y = self.local(xy)
+            for existing in self.joints:
+                place = existing.Geometry
+                if abs(place.X*10 - x) < 1e-4 and abs(place.Y*10 - y) < 1e-4:
+                    return existing
+        return self.p2(xy)
+
+    def remember_points(self, *points):
+        if self.legacy():
+            self.joints += [pt for pt in points if pt is not None]
+
+    def touch_projected(self, point):
+        """2016-2021 close a profile at a line that ends on a projected edge only with a coincident constraint."""
+        if not self.legacy():
+            return
+        for edge in self.projected:
+            try:
+                a, b, q = edge.StartSketchPoint.Geometry, edge.EndSketchPoint.Geometry, point.Geometry
+                dx, dy = b.X - a.X, b.Y - a.Y
+                length2 = dx*dx + dy*dy
+                if length2 == 0:
+                    continue
+                t = ((q.X - a.X)*dx + (q.Y - a.Y)*dy)/length2
+                if 1e-6 < t < 1 - 1e-6 and math.hypot(q.X - a.X - t*dx, q.Y - a.Y - t*dy)*10 < 1e-4:
+                    self.sketch.GeometricConstraints.AddCoincident(point, edge)
+            except Exception:
+                pass
 
     def p(self, xyz):
         return self.app.TransientGeometry.CreatePoint(*(float(v) / 10 for v in xyz))
@@ -164,16 +207,19 @@ class Builder:
         for entity in items(path):
             # Curve is clipped at profile intersections and follows path order.
             geometry = entity.Curve
+            # Read each curve once: a COM call per point (thousands per circle) took minutes on Inventor 2016.
             if hasattr(geometry, "SweepAngle"):
-                c, a0 = geometry.Center, geometry.StartAngle
-                step = min(0.001, 2*math.acos(max(-1, 1-1e-6/(geometry.Radius*10))))
-                count = max(2, math.ceil(abs(geometry.SweepAngle)/step))
-                points += [[(c.X + geometry.Radius*math.cos(a0 + geometry.SweepAngle*i/count))*10, (c.Y + geometry.Radius*math.sin(a0 + geometry.SweepAngle*i/count))*10] for i in range(count)]
+                c, a0, sweep, radius = geometry.Center, geometry.StartAngle, geometry.SweepAngle, geometry.Radius
+                cx, cy = c.X, c.Y
+                step = min(0.001, 2*math.acos(max(-1, 1-1e-6/(radius*10))))
+                count = max(2, math.ceil(abs(sweep)/step))
+                points += [[(cx + radius*math.cos(a0 + sweep*i/count))*10, (cy + radius*math.sin(a0 + sweep*i/count))*10] for i in range(count)]
             elif hasattr(geometry, "Radius"):
-                c = geometry.Center
-                step = min(0.001, 2*math.acos(max(-1, 1-1e-6/(geometry.Radius*10))))
+                c, radius = geometry.Center, geometry.Radius
+                cx, cy = c.X, c.Y
+                step = min(0.001, 2*math.acos(max(-1, 1-1e-6/(radius*10))))
                 count = math.ceil(2*math.pi/step)
-                points += [[(c.X + geometry.Radius*math.cos(2*math.pi*i/count))*10, (c.Y + geometry.Radius*math.sin(2*math.pi*i/count))*10] for i in range(count)]
+                points += [[(cx + radius*math.cos(2*math.pi*i/count))*10, (cy + radius*math.sin(2*math.pi*i/count))*10] for i in range(count)]
             elif hasattr(geometry, "StartPoint"):
                 points.append([geometry.StartPoint.X*10, geometry.StartPoint.Y*10])
             else:
@@ -491,6 +537,7 @@ class Builder:
         raise NotScripted("assembly action: native adapter not implemented")
 
     def run(self, op):
+        self.check_clock()
         kind = op["type"]
         if kind == "app_specific":
             params = op["params"]
@@ -573,8 +620,15 @@ class Builder:
             sketch = self.cd.Sketches.Add(plane)
             self.sketch = sketch
             self.lines = []
+            self.joints, self.projected = [], []
             for selector in op.get("project", []):
-                sketch.AddByProjectingEntity(self.select(selector))
+                edge = sketch.AddByProjectingEntity(self.select(selector))
+                if self.legacy():
+                    try:
+                        self.projected.append(edge)
+                        self.remember_points(edge.StartSketchPoint, edge.EndSketchPoint)
+                    except Exception:
+                        pass
             for entity in op.get("entities", []):
                 ek = entity.get("type", entity.get("kind"))
                 data = entity
@@ -601,16 +655,26 @@ class Builder:
                         sketch.DimensionConstraints.AddDiameter(circle, self.p2([self.local(data["c"])[0]+data["r"]+5, self.local(data["c"])[1]]))
                         sketch.GeometricConstraints.AddGround(circle.CenterSketchPoint)
                 elif ek == "line":
-                    line = sketch.SketchLines.AddByTwoPoints(self.p2(data["a"]), self.p2(data["b"]))
+                    # 2016-2021 do not join a new line to an existing endpoint at the same place, so the outline stays
+                    # open and cannot become a profile: reuse that SketchPoint (join_point is p2 on newer versions).
+                    line = sketch.SketchLines.AddByTwoPoints(self.join_point(data["a"]), self.join_point(data["b"]))
+                    self.remember_points(line.StartSketchPoint, line.EndSketchPoint)
                     self.lines.append(line)
                     line.Construction = data.get("construction", False)
                     if op.get("dims", True):
-                        sketch.DimensionConstraints.AddTwoPointDistance(line.StartSketchPoint, line.EndSketchPoint, 19203, self.p2(data["a"]))
-                        if not op.get("project"):
-                            sketch.GeometricConstraints.AddGround(line.StartSketchPoint)
+                        try:
+                            sketch.DimensionConstraints.AddTwoPointDistance(line.StartSketchPoint, line.EndSketchPoint, 19203, self.p2(data["a"]))
+                            if not op.get("project"):
+                                sketch.GeometricConstraints.AddGround(line.StartSketchPoint)
+                        except Exception:
+                            # A joined outline can already be fully constrained; a refused dimension is not an error on 2016-2021.
+                            if not self.legacy():
+                                raise
+                    self.touch_projected(line.StartSketchPoint)
+                    self.touch_projected(line.EndSketchPoint)
                 elif ek == "arc":
                     if "through" in data:
-                        arc = sketch.SketchArcs.AddByThreePoints(self.p2(data["a"]), self.p2(data["through"]), self.p2(data["b"]))
+                        arc = sketch.SketchArcs.AddByThreePoints(self.join_point(data["a"]), self.p2(data["through"]), self.join_point(data["b"]))
                     else:
                         center = data.get("c", data.get("centre"))
                         if "a" in data:
@@ -618,10 +682,17 @@ class Builder:
                         else:
                             c = self.local(center)
                             a, b = [[c[0]+data["r"]*math.cos(math.radians(data[k])), c[1]+data["r"]*math.sin(math.radians(data[k]))] for k in ("start_angle", "end_angle")]
-                        arc = sketch.SketchArcs.AddByCenterStartEndPoint(self.p2(center), self.p2(a), self.p2(b), data.get("counterclockwise", True))
+                        arc = sketch.SketchArcs.AddByCenterStartEndPoint(self.p2(center), self.join_point(a), self.join_point(b), data.get("counterclockwise", True))
+                    self.remember_points(arc.StartSketchPoint, arc.EndSketchPoint)
                     if op.get("dims", True):
-                        sketch.DimensionConstraints.AddRadius(arc, self.p2(data.get("a", data.get("c", data.get("centre")))))
-                        sketch.GeometricConstraints.AddGround(arc.CenterSketchPoint)
+                        try:
+                            sketch.DimensionConstraints.AddRadius(arc, self.p2(data.get("a", data.get("c", data.get("centre")))))
+                            sketch.GeometricConstraints.AddGround(arc.CenterSketchPoint)
+                        except Exception:
+                            if not self.legacy():
+                                raise
+                    self.touch_projected(arc.StartSketchPoint)
+                    self.touch_projected(arc.EndSketchPoint)
                 else:
                     sketch.SketchPoints.Add(self.p2(data["p"]), True)
             for corner in op.get("fillets", []):
@@ -886,8 +957,17 @@ def run_recipes(app, output, designs=None):
             if is_assembly:
                 activate_master_lod(doc, major)
             builder = Builder(app, doc, root)
-            for op in design["ops"]:
-                builder.run(op)
+            for position, op in enumerate(design["ops"], 1):
+                try:
+                    builder.run(op)
+                except NotScripted:
+                    raise
+                except Exception:
+                    # run.log names the failing step; the error text stays exactly the application's.
+                    name = ".".join(str(op[k]) for k in ("type", "op", "action") if k in op)
+                    with log_path.open("a", encoding="utf-8") as log:
+                        log.write(stamp() + " " + design["id"] + " failing step %d %s\n" % (position, name))
+                    raise
             if not doc.Update2(False):
                 raise RuntimeError("Inventor document update failed")
             blank_properties(doc)

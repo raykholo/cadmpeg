@@ -510,8 +510,8 @@ class InventorContractTests(unittest.TestCase):
                 self.assertIn(call,vb)
         self.assertIn('Dim direction As Integer',vb)
         self.assertNotIn('intersect_direction',vb)
-        self.assertIn('profilePath.Item(i).CurveType = 5253',vb)
-        self.assertIn('Dim geometry As Object = profilePath.Item(i).Curve',vb)
+        self.assertIn('curveType = 5253',vb)
+        self.assertIn('Dim geometry As Object = entry.Curve',vb)
 
     def test_vb_structural_lint_and_payload_parity(self):
         spec = json.loads(REAL.read_text()) if REAL.exists() else SAMPLE
