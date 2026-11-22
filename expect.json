@@ -5299,6 +5299,168 @@
     ]
    ],
    "manual": "We check CAM setups, tools, and operations by hand."
+  },
+  "W01a": {
+   "volume": 792.06,
+   "bbox": [
+    [
+     -11,
+     -0.997,
+     -11
+    ],
+    [
+     11,
+     20.997,
+     11
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 789.57,
+     "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+    }
+   ]
+  },
+  "W01b": {
+   "volume": 792.06,
+   "bbox": [
+    [
+     -11,
+     -20.997,
+     -11
+    ],
+    [
+     11,
+     0.997,
+     11
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 789.57,
+     "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+    }
+   ]
+  },
+  "W01c": {
+   "volume": 792.06,
+   "bbox": [
+    [
+     -11,
+     -0.997,
+     -11
+    ],
+    [
+     11,
+     20.997,
+     11
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 789.57,
+     "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+    }
+   ]
+  },
+  "W01d": {
+   "volume": 792.06,
+   "bbox": [
+    [
+     -11,
+     -0.997,
+     -11
+    ],
+    [
+     11,
+     20.997,
+     11
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 789.57,
+     "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+    }
+   ]
+  },
+  "W01e": {
+   "volume": 792.06,
+   "bbox": [
+    [
+     -11,
+     -0.997,
+     -11
+    ],
+    [
+     11,
+     20.997,
+     11
+    ]
+   ],
+   "hints": [
+    {
+     "volume": 789.57,
+     "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+    }
+   ]
+  },
+  "W01f": {
+   "volume": 1580.51,
+   "bbox": [
+    [
+     null,
+     -1,
+     null
+    ],
+    [
+     null,
+     1,
+     null
+    ]
+   ],
+   "size": [
+    59.512,
+    2,
+    57.023
+   ]
+  },
+  "W01g": {
+   "volume": null,
+   "bbox": [
+    [
+     null,
+     -0.997,
+     null
+    ],
+    [
+     null,
+     20.998,
+     null
+    ]
+   ],
+   "size": [
+    28.612,
+    21.995,
+    28.173
+   ],
+   "manual": "The volume is about 931.0 mm³ (a Ø2 tube, area π, along a tapered helix 296.35 mm long: radius 10 at the start growing by tan 10° for each mm climbed, to 13.53 at y 20, pitch 5 along the axis). It depends on how SolidWorks measures the taper, so we compare it by hand; between 925 and 936 is plausible."
+  },
+  "W01h": {
+   "volume": null,
+   "bbox": [
+    [
+     -11,
+     -0.997,
+     -11
+    ],
+    [
+     11,
+     null,
+     11
+    ]
+   ],
+   "manual": "If the pitch changes steadily between the two regions, the helix is 26 mm tall (top at y 26.99 with the tube) and the volume is about 793.9 mm³ (tube area π times a 252.69 mm curve). If SolidWorks changes it in steps or differently, the height and volume differ (constant pitch 5 gives 792.06 mm³ and a height of 20; constant 8 gives 795.94 mm³ and 32), so we compare it by hand and use the Height you wrote down."
   }
  },
  "revisions": {

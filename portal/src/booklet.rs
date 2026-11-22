@@ -331,8 +331,8 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.71");
-        assert_eq!(b.date, "2026-11-21");
+        assert_eq!(b.version, "1.72");
+        assert_eq!(b.date, "2026-11-22");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
         assert!(table.contains("Part Design") && table.contains("Wall On Edge"));
@@ -386,6 +386,14 @@ mod tests {
         assert!(b.recipe("E01").is_some_and(|r| r.twins.len() == 5));
         assert!(b.recipe("E03").is_some_and(|r| r.twins.len() == 4));
         assert!(b.recipe("S07").expect("S07").only.is_none());
+        let w01 = b.recipe("W01").expect("W01");
+        assert!(
+            w01.group == 'W'
+                && w01.only.as_deref() == Some("SolidWorks")
+                && w01.priority
+                && w01.twins.iter().map(|t| t.letter).collect::<String>() == "bcdefgh"
+        );
+        assert!(b.sw_table.contains("Hole Wizard") && !b.sw_table.contains("W01"));
         assert!(!b.fusion_history_intro.is_empty());
         let f17 = b.recipe("F17").expect("F17");
         assert!(f17.only.as_deref() == Some("Fusion") && f17.priority && f17.twins.len() == 6);

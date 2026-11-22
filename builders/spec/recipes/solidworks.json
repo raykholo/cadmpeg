@@ -4584,6 +4584,505 @@
               "plane": "XZ",
               "entities": [
                 {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 10
+                }
+              ],
+              "dims": true,
+              "name": "axis_circle"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "helix_spiral",
+              "params": {
+                "name": "curve",
+                "sketch": "axis_circle",
+                "kind": "helix",
+                "defined_by": "pitch_revolution",
+                "pitch": 5,
+                "revolutions": 4,
+                "start_angle": 0,
+                "direction": "clockwise",
+                "reverse": false,
+                "axis": "Y"
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "plane_normal_to_curve",
+              "params": {
+                "name": "profile_plane",
+                "curve": "curve",
+                "at": "start",
+                "start_point": [
+                  10,
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "normal": "Z",
+                "origin": [
+                  10,
+                  0,
+                  0
+                ]
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    10,
+                    0,
+                    0
+                  ],
+                  "r": 1
+                }
+              ],
+              "dims": true,
+              "name": "profile",
+              "on_plane": "profile_plane",
+              "pierce": "curve"
+            },
+            {
+              "type": "sweep",
+              "profile": "profile",
+              "path": "curve"
+            }
+          ],
+          "source_text": "High prioritySolidWorks onlyA tube along a helix around the Y axis: a helix of Ø20 with pitch 5 and 4 revolutions, climbing toward +Y from the Top plane, swept with a circle Ø2 that sits on the helix start point.How: Start a sketch on the Top plane. Circle, centre on the origin, dimension Ø20. Exit the sketch. Insert → Curve → Helix and Spiral: Defined By Pitch and Revolution, Constant pitch, Pitch 5, Revolutions 4, Start angle 0, Clockwise. Check that the helix climbs toward +Y and starts on the +X side, at (10, 0, 0); tell us in the note if it doesn't. Reference Geometry → Plane: First Reference the helix, Second Reference its start point, then Perpendicular. Start a sketch on that new plane, Circle, centre on the helix start point (a Pierce relation to the helix, or Coincident with the point), dimension Ø2. Exit the sketch. Swept Boss/Base: Profile the Ø2 circle, Path the helix; leave Orientation as it comes (Follow Path). Each twin starts from a, except f, which starts again from the Top plane sketch."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "name": "curve",
+                  "sketch": "axis_circle",
+                  "kind": "helix",
+                  "defined_by": "pitch_revolution",
+                  "pitch": 5,
+                  "revolutions": 4,
+                  "start_angle": 0,
+                  "direction": "clockwise",
+                  "reverse": true,
+                  "axis": "Y"
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the Helix and tick Reverse direction, so it climbs toward −Y"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "name": "curve",
+                  "sketch": "axis_circle",
+                  "kind": "helix",
+                  "defined_by": "pitch_revolution",
+                  "pitch": 5,
+                  "revolutions": 4,
+                  "start_angle": 0,
+                  "direction": "counterclockwise",
+                  "reverse": false,
+                  "axis": "Y"
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the Helix and choose Counterclockwise"
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "name": "curve",
+                  "sketch": "axis_circle",
+                  "kind": "helix",
+                  "defined_by": "height_revolution",
+                  "revolutions": 4,
+                  "start_angle": 0,
+                  "direction": "clockwise",
+                  "reverse": false,
+                  "axis": "Y",
+                  "height": 20
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the Helix: Defined By Height and Revolution, Height 20, Revolutions 4: the same shape as a"
+        },
+        "e": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "name": "curve",
+                  "sketch": "axis_circle",
+                  "kind": "helix",
+                  "defined_by": "height_pitch",
+                  "pitch": 5,
+                  "start_angle": 0,
+                  "direction": "clockwise",
+                  "reverse": false,
+                  "axis": "Y",
+                  "height": 20
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the Helix: Defined By Height and Pitch, Height 20, Pitch 5: the same shape as a"
+        },
+        "f": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 10
+                }
+              ],
+              "dims": true,
+              "name": "axis_circle"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "helix_spiral",
+              "params": {
+                "name": "curve",
+                "sketch": "axis_circle",
+                "kind": "spiral",
+                "defined_by": "pitch_revolution",
+                "pitch": 5,
+                "revolutions": 4,
+                "start_angle": 0,
+                "direction": "clockwise",
+                "reverse": false,
+                "axis": "Y"
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "plane_normal_to_curve",
+              "params": {
+                "name": "profile_plane",
+                "curve": "curve",
+                "at": "start",
+                "start_point": [
+                  10,
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "normal": "Z",
+                "origin": [
+                  10,
+                  0,
+                  0
+                ]
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    10,
+                    0,
+                    0
+                  ],
+                  "r": 1
+                }
+              ],
+              "dims": true,
+              "name": "profile",
+              "on_plane": "profile_plane",
+              "pierce": "curve"
+            },
+            {
+              "type": "sweep",
+              "profile": "profile",
+              "path": "curve"
+            }
+          ],
+          "base": null,
+          "source_text": "new design: the Top plane sketch with the circle Ø20, then Helix and Spiral with Defined By Spiral, Pitch 5, Revolutions 4, Clockwise, so the curve stays flat in the Top plane and winds outward from radius 10 to radius 30 (tick Reverse direction only if it winds inward, and tell us in the note). Then the plane, the Ø2 circle on the spiral start point, and the Swept Boss/Base as in a. SolidCraft can't take this one directly yet (no spiral curves); make it anyway"
+        },
+        "g": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "name": "curve",
+                  "sketch": "axis_circle",
+                  "kind": "helix",
+                  "defined_by": "pitch_revolution",
+                  "pitch": 5,
+                  "revolutions": 4,
+                  "start_angle": 0,
+                  "direction": "clockwise",
+                  "reverse": false,
+                  "axis": "Y",
+                  "taper_angle": 10,
+                  "taper": "outward"
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the Helix and tick Taper Helix, Taper Angle 10°, Taper Outward, so the coils widen as they climb. SolidCraft can't take this one directly yet (no tapered helix); make it anyway"
+        },
+        "h": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "name": "curve",
+                  "sketch": "axis_circle",
+                  "kind": "helix",
+                  "defined_by": "variable_pitch",
+                  "revolutions": 4,
+                  "start_angle": 0,
+                  "direction": "clockwise",
+                  "reverse": false,
+                  "axis": "Y",
+                  "regions": [
+                    {
+                      "revolutions": 0,
+                      "pitch": 5,
+                      "diameter": 20
+                    },
+                    {
+                      "revolutions": 4,
+                      "pitch": 8,
+                      "diameter": 20
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the Helix: Defined By Variable Pitch, two regions, Region 1 at Revolutions 0 with Pitch 5, Region 2 at Revolutions 4 with Pitch 8, Diameter 20 in both. Write down the Height SolidWorks shows, and say if the pitch changes steadily or in steps. SolidCraft can't take this one directly yet (no variable pitch); make it anyway"
+        }
+      },
+      "id": "W01",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A tube along a helix around the Y axis: a helix of Ø20 with pitch 5 and 4 revolutions, climbing toward +Y from the Top plane, swept with a circle Ø2 that sits on the helix start point.",
+      "source_text": "High prioritySolidWorks onlyA tube along a helix around the Y axis: a helix of Ø20 with pitch 5 and 4 revolutions, climbing toward +Y from the Top plane, swept with a circle Ø2 that sits on the helix start point.How: Start a sketch on the Top plane. Circle, centre on the origin, dimension Ø20. Exit the sketch. Insert → Curve → Helix and Spiral: Defined By Pitch and Revolution, Constant pitch, Pitch 5, Revolutions 4, Start angle 0, Clockwise. Check that the helix climbs toward +Y and starts on the +X side, at (10, 0, 0); tell us in the note if it doesn't. Reference Geometry → Plane: First Reference the helix, Second Reference its start point, then Perpendicular. Start a sketch on that new plane, Circle, centre on the helix start point (a Pierce relation to the helix, or Coincident with the point), dimension Ø2. Exit the sketch. Swept Boss/Base: Profile the Ø2 circle, Path the helix; leave Orientation as it comes (Follow Path). Each twin starts from a, except f, which starts again from the Top plane sketch.",
+      "expect": {
+        "a": {
+          "volume": 792.06,
+          "bbox": [
+            [
+              -11,
+              -0.997,
+              -11
+            ],
+            [
+              11,
+              20.997,
+              11
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 789.57,
+              "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+            }
+          ]
+        },
+        "b": {
+          "volume": 792.06,
+          "bbox": [
+            [
+              -11,
+              -20.997,
+              -11
+            ],
+            [
+              11,
+              0.997,
+              11
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 789.57,
+              "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+            }
+          ]
+        },
+        "c": {
+          "volume": 792.06,
+          "bbox": [
+            [
+              -11,
+              -0.997,
+              -11
+            ],
+            [
+              11,
+              20.997,
+              11
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 789.57,
+              "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+            }
+          ]
+        },
+        "d": {
+          "volume": 792.06,
+          "bbox": [
+            [
+              -11,
+              -0.997,
+              -11
+            ],
+            [
+              11,
+              20.997,
+              11
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 789.57,
+              "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+            }
+          ]
+        },
+        "e": {
+          "volume": 792.06,
+          "bbox": [
+            [
+              -11,
+              -0.997,
+              -11
+            ],
+            [
+              11,
+              20.997,
+              11
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 789.57,
+              "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
+            }
+          ]
+        },
+        "f": {
+          "volume": 1580.51,
+          "bbox": [
+            [
+              null,
+              -1,
+              null
+            ],
+            [
+              null,
+              1,
+              null
+            ]
+          ],
+          "size": [
+            59.512,
+            2,
+            57.023
+          ]
+        },
+        "g": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              -0.997,
+              null
+            ],
+            [
+              null,
+              20.998,
+              null
+            ]
+          ],
+          "size": [
+            28.612,
+            21.995,
+            28.173
+          ],
+          "manual": "The volume is about 931.0 mm³ (a Ø2 tube, area π, along a tapered helix 296.35 mm long: radius 10 at the start growing by tan 10° for each mm climbed, to 13.53 at y 20, pitch 5 along the axis). It depends on how SolidWorks measures the taper, so we compare it by hand; between 925 and 936 is plausible."
+        },
+        "h": {
+          "volume": null,
+          "bbox": [
+            [
+              -11,
+              -0.997,
+              -11
+            ],
+            [
+              11,
+              null,
+              11
+            ]
+          ],
+          "manual": "If the pitch changes steadily between the two regions, the helix is 26 mm tall (top at y 26.99 with the tube) and the volume is about 793.9 mm³ (tube area π times a 252.69 mm curve). If SolidWorks changes it in steps or differently, the height and volume differ (constant pitch 5 gives 792.06 mm³ and a height of 20; constant 8 gives 795.94 mm³ and 32), so we compare it by hand and use the Height you wrote down."
+        }
+      },
+      "scripted": false,
+      "why_not": "The operation vocabulary has no helix, spiral or plane-normal-to-curve operation; SolidCraft cannot take f, g and h directly either.",
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "entities": [
+                {
                   "type": "line",
                   "a": [
                     0,

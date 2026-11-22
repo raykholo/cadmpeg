@@ -373,8 +373,10 @@ class SignaturesAndRegressionTests(Round4Base):
         self.assertEqual(len(ok - set(CORNER) - {'P05e', 'P05f', 'P12a', 'P12b'}), 84)
         self.assertFalse([r for r in rows.values() if r['status'] == 'failed'])
         still = {i for i, r in rows.items() if r['status'] == 'not_scripted'}
-        self.assertEqual(len(still), 4)
+        # W01a to W01h (helix and spiral) are listed as not scripted.
+        self.assertEqual(len(still), 12)
         self.assertTrue({'S02i', 'S04c', 'S04d', 'S04e'} <= still)
+        self.assertTrue({f'W01{v}' for v in 'abcdefgh'} <= still)
 
 
 if __name__ == '__main__':
