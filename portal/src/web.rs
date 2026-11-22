@@ -740,11 +740,12 @@ fn booklet_link(st: &AppState) -> String {
     )
 }
 
-const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 4] = [
+const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 5] = [
     ("inventor", "Inventor", "Inventor 2016+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["build_inventor.vb", "build_inventor.py"]),
     ("solidworks", "SolidWorks", "SolidWorks 2024+, tested on 2026", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
     ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["build_solidedge.ps1"]),
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
+    ("onshape", "Onshape", "Onshape (REST API)", "Build native Onshape Part Studio fixtures in a new private document, with your own API keys.", &["build_onshape.py"]),
 ];
 
 fn builder_root(st: &AppState) -> Result<PathBuf, AppError> {
@@ -812,7 +813,7 @@ fn builder_page(title: &str, body: &str) -> Response {
 // Short instructions mirror builders/dist/<app>/README.md. Share them between both entry pages.
 fn builder_cards() -> String {
     let mut cards = String::from("<div class=\"builder-grid\">");
-    for app in ["fusion", "inventor", "solidworks", "solidedge"] {
+    for app in ["fusion", "inventor", "solidworks", "solidedge", "onshape"] {
         let (_, name, versions, _, _) = BUILDER_APPS.iter().find(|entry| entry.0 == app).unwrap();
         let (needs, file, steps) = match app {
             "fusion" => ("Windows or macOS. No separate Python install.", "FixtureBuilder.zip",
@@ -821,6 +822,8 @@ fn builder_cards() -> String {
                 "<li>Download the rule and open it in a text editor.</li><li>Open an empty metric part. Go to <b>Manage → iLogic → iLogic Browser → Rules → Add rule</b>.</li><li>Name it <b>Fixture Builder</b>, paste the rule text, then click <b>Save &amp; Run</b>. Choose a fresh output folder when prompted.</li>"),
             "solidworks" => ("Windows, default metric templates and Windows PowerShell to pack the zip.", "FixtureBuilder.bas",
                 "<li>Download the module. In <b>Tools → Macro → New</b>, save <code>FixtureBuilder.swp</code> in a new folder.</li><li>In the Visual Basic editor, use <b>File → Import File</b> to import the downloaded module.</li><li>Click inside its <code>main</code> procedure, then <b>Run → Run Sub/UserForm</b>. Output goes to <code>Documents/FixtureBuilder</code>.</li>"),
+            "onshape" => ("Python 3 and your own Onshape API keys (each build uses API calls from your yearly allowance).", "build_onshape.py",
+                "<li>Download the script. In Onshape, create API keys under <b>My account → Developer → API keys</b>.</li><li>Set <code>ONSHAPE_ACCESS_KEY</code> and <code>ONSHAPE_SECRET_KEY</code> in your shell, then run:</li><li class=\"command\"><code>python3 build_onshape.py ./onshape-fixtures --max-calls 60</code></li><li>It builds in one new <b>private</b> document and stops if Onshape makes it public. Send us the new output folder's <code>results.json</code>.</li>"),
             _ => ("Windows, 64-bit Windows PowerShell 5.1, .NET Framework 4.x and the standard metric part template.", "build_solidedge.ps1",
                 "<li>Start Solid Edge. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li>"),
         };
@@ -1004,7 +1007,7 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if !matches!(
         app.as_str(),
-        "inventor" | "solidworks" | "fusion" | "solidedge"
+        "inventor" | "solidworks" | "fusion" | "solidedge" | "onshape"
     ) || file.is_empty()
         || file.len() > 120
         || file.starts_with('.')
@@ -17589,7 +17592,7 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 4);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 5);
             for text in [
                 "Fusion",
                 "Inventor 2016+",
@@ -17610,7 +17613,7 @@ esac
             ] {
                 assert!(!body.contains(text), "{path}: {text}");
             }
-            for app in ["fusion", "inventor", "solidworks", "solidedge"] {
+            for app in ["fusion", "inventor", "solidworks", "solidedge", "onshape"] {
                 assert!(body.contains(&format!("href=\"/builders/{app}/\"")));
             }
             if path == "/" {
@@ -17700,11 +17703,12 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 4);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 5);
             for text in [
                 "Inventor 2016+",
                 "SolidWorks 2024+, tested on 2026",
                 "Current Fusion",
+                "Onshape (REST API)",
                 "Solid Edge 2026",
                 "Please use a licensed copy.",
                 "Download FixtureBuilder.zip",
