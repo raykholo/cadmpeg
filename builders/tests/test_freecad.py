@@ -48,6 +48,23 @@ class EmitterTests(unittest.TestCase):
                 self.assertFalse(row['scripted'])
                 self.assertIn('SheetMetal', row['why_not'])
 
+    def test_every_drawing_recipe_is_a_drawing_row_with_its_model(self):
+        rows = {}
+        text = self.out['builders/dist/freecad/build_freecad.py']
+        rt = load_runtime(text)
+        for row in rt['RECIPES']:
+            if row['id'][0] == 'D':
+                rows[row['id']] = row
+        self.assertEqual(len(rows), 20)
+        for rid, row in rows.items():
+            if rid in ('D04a', 'D06a'):
+                self.assertEqual(row['kind'], 'part', rid)
+                continue
+            self.assertEqual(row['kind'], 'drawing', rid)
+            self.assertTrue(row['models'], rid)
+        self.assertEqual(sorted(rows['D09b']['models']), ['D09-part'])
+        self.assertEqual(sorted(rows['D08a']['models']), ['F10a'])
+
     def test_parts_are_scripted(self):
         for rid, row in self.cap.items():
             if rid[0] in 'PX' and rid != 'P15b':
@@ -140,6 +157,97 @@ class RuntimeHelperTests(unittest.TestCase):
             self.assertEqual((a / 'keep.txt').read_text(), '1')
 
 
+class DrawingHelperTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rt = load_runtime()
+
+    def test_scales_and_sheet_sizes(self):
+        self.assertEqual(self.rt['parse_scale']('1:2'), 0.5)
+        self.assertEqual(self.rt['parse_scale']('2:1'), 2.0)
+        self.assertEqual(self.rt['sheet_size']('A4', 'portrait'), (210.0, 297.0))
+        self.assertEqual(self.rt['sheet_size']('Letter', 'landscape'), (279.4, 215.9))
+
+    def test_templates_cover_every_sheet_the_recipes_ask_for(self):
+        asked = set()
+        for row in self.rt['RECIPES']:
+            if row.get('kind') != 'drawing':
+                continue
+            for op in row['ops']:
+                if op.get('type') != 'drawing':
+                    continue
+                for sheet in op.get('sheets') or [op]:
+                    if sheet.get('size'):
+                        asked.add((sheet['size'], sheet['orientation'].split('_')[0]))
+        self.assertTrue(asked <= set(self.rt['TEMPLATE_FILES']) | {('A3', 'portrait')}, asked)
+
+    def test_pdf_writer_makes_a_readable_file(self):
+        pdf = self.rt['PdfSheet']()
+        page = pdf.new_page(100, 50)
+        pdf.polyline(page, [(1, 1), (50, 20)])
+        pdf.text(page, 5, 5, 3, 'R5 (a) \u00b0')
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            path = pathlib.Path(d) / 'a.pdf'
+            pdf.save(path)
+            data = path.read_bytes()
+        self.assertTrue(data.startswith(b'%PDF-1.4'))
+        self.assertIn(b'%%EOF', data)
+        self.assertIn(b'/Count 1', data)
+        self.assertIn(b'R5 \\(a\\) ?', data)
+        self.assertNotIn(b'/Author', data)
+
+    def test_svg_path_points(self):
+        polys = self.rt['_path_points']('m10 20h5v-5z M0 0 L3 4')
+        self.assertEqual(polys[0], [(10.0, 20.0), (15.0, 20.0), (15.0, 15.0), (10.0, 20.0)])
+        self.assertEqual(polys[1], [(0.0, 0.0), (3.0, 4.0)])
+
+    def test_template_text_is_drawn_from_the_filled_fields(self):
+        pdf = self.rt['PdfSheet']()
+        page = pdf.new_page(100, 50)
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            svg = pathlib.Path(d) / 't.svg'
+            svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" xmlns:freecad="x" width="100mm" height="50mm" viewBox="0 0 100 50">'
+                           '<path d="m1 1h98" stroke="#000"/><text x="5" y="5" freecad:editable="Who"><tspan x="5" y="5">Designed by Name</tspan></text></svg>')
+            self.rt['draw_template'](pdf, page, svg, 100, 50, {'Who': 'Fixture Builder'})
+        ops = ' '.join(page['ops'])
+        self.assertIn('(Fixture Builder)', ops)
+        self.assertNotIn('Designed by Name', ops)
+
+    def test_expected_view_types(self):
+        f = self.rt['expected_view_types']
+        sheet = {'views': [{'type': 'base'}, {'type': 'section'}]}
+        self.assertEqual(f(sheet, False), ['TechDraw::DrawViewPart', 'TechDraw::DrawViewSection'])
+        sheet = {'views': [{'type': 'base'}, {'type': 'projected'}, {'type': 'projected'}]}
+        self.assertEqual(f(sheet, True), ['TechDraw::DrawProjGroupItem'] * 3)
+        self.assertEqual(f(sheet, False), ['TechDraw::DrawViewPart'] * 2 + ['TechDraw::DrawViewPart'])
+        self.assertEqual(f({'views': []}, False), [])
+
+    def test_drawing_rows_carry_their_model_and_all_dimensions(self):
+        rows = {r['id']: r for r in self.rt['RECIPES']}
+        d05 = [op for op in rows['D05a']['ops'] if op['type'] == 'drawing'][0]
+        self.assertEqual([d['value'] for d in d05['dimensions']], [40, 30, 5, 25])
+        self.assertEqual(rows['D05a']['models']['D04a']['expect']['bbox'], [[0, 0, 0], [40, 30, 30]])
+        self.assertEqual([op.get('op') for op in rows['D09b']['ops'] if op['type'] == 'app_specific'],
+                         ['external_design', 'edit_external_design'])
+
+    def test_a_drawing_recipe_row_that_is_not_scripted_keeps_its_reason(self):
+        emit = emit_freecad
+        saved = emit.DRAWING_WHY
+        emit.DRAWING_WHY = {'parts_list': 'no parts list'}
+        try:
+            cap = emit.capability(core.load_specs())
+        finally:
+            emit.DRAWING_WHY = saved
+        self.assertEqual(cap['D08a']['why_not'], 'no parts list')
+        self.assertTrue(cap['D01a']['scripted'])
+
+    def test_dimension_check_names_the_wrong_value(self):
+        b = self.rt['DrawingBuild'].__new__(self.rt['DrawingBuild'])
+        b.dim_log = [dict(tag='x', want=40.0, got=40.0, kind='DistanceX'), dict(tag='y', want=30.0, got=29.0, kind='DistanceY')]
+        with self.assertRaisesRegex(RuntimeError, 'y reads 29.0'):
+            b.check_dimensions()
+
+
 class FakeFreeCAD:
     @staticmethod
     def Version():
@@ -155,18 +263,24 @@ class ContractTests(unittest.TestCase):
                 if recipe['id'] == 'P02a':
                     raise RuntimeError('boom at %s' % (pathlib.Path.home() / 'x'))
                 (out / (recipe['id'] + '.FCStd')).write_text('n')
-                (out / (recipe['id'] + '.step')).write_text('s')
+                if recipe['id'] != 'D05a':
+                    (out / (recipe['id'] + '.step')).write_text('s')
+                if recipe['id'] == 'D05a':
+                    (out / 'D05a.pdf').write_text('p')
+                    (out / 'D05a.dxf').write_text('d')
+                    return 'D05a.FCStd', ['D05a.pdf', 'D05a.dxf'], []
                 return recipe['id'] + '.FCStd', recipe['id'] + '.step', []
             rt['build_design'] = build_design
             rt['main'].__globals__['build_design'] = build_design
-            env = {'FIXTURE_OUTPUT': d, 'FIXTURE_FILTER': 'P01a,P02a,S01a'}
+            env = {'FIXTURE_OUTPUT': d, 'FIXTURE_FILTER': 'P01a,P02a,S01a,D05a'}
             mods = {'FreeCAD': fake, 'Part': mock.MagicMock(), 'Sketcher': mock.MagicMock(), 'Import': mock.MagicMock()}
             with mock.patch.dict(os.environ, env), mock.patch.dict(sys.modules, mods):
                 results = rt['main']()
             folder = next(pathlib.Path(d).iterdir())
             self.assertEqual(folder.name, 'build_freecad-FreeCAD-' + emit_freecad.BUILDER_VERSION)
             rows = json.loads((folder / 'results.json').read_text())
-            self.assertEqual([(r['id'], r['status']) for r in rows], [('P01a', 'ok'), ('P02a', 'failed'), ('S01a', 'not_scripted')])
+            self.assertEqual([(r['id'], r['status']) for r in rows], [('P01a', 'ok'), ('P02a', 'failed'), ('S01a', 'not_scripted'), ('D05a', 'ok')])
+            self.assertEqual(rows[3]['files'], ['D05a.FCStd', 'D05a.pdf', 'D05a.dxf'])
             for r in rows:
                 self.assertEqual((r['app'], r['version'], r['build'], r['output_folder']), ('FreeCAD', '1.1.4', '20260928', folder.name))
             self.assertEqual(rows[0]['files'], ['P01a.FCStd', 'P01a.step'])
@@ -174,10 +288,10 @@ class ContractTests(unittest.TestCase):
             self.assertIn('SheetMetal', rows[2]['error'])
             log = (folder / 'run.log').read_text().splitlines()
             self.assertEqual(log[0], str(folder))
-            self.assertEqual([l for l in log if l.startswith('START')], ['START P01a', 'START P02a', 'START S01a'])
+            self.assertEqual([l for l in log if l.startswith('START')], ['START P01a', 'START P02a', 'START S01a', 'START D05a'])
             self.assertFalse((folder / 'P02a.FCStd').exists())
             with zipfile.ZipFile(folder / 'FreeCAD-1.1.4-20260928.zip') as z:
-                self.assertEqual(sorted(n.split('/')[-1] for n in z.namelist()), ['P01a.FCStd', 'P01a.step', 'results.json'])
+                self.assertEqual(sorted(n.split('/')[-1] for n in z.namelist()), ['D05a.FCStd', 'D05a.dxf', 'D05a.pdf', 'P01a.FCStd', 'P01a.step', 'results.json'])
 
 
 if __name__ == '__main__':

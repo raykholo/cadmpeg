@@ -1144,6 +1144,1306 @@ def measure(objs, fc):
     return vol, (lo, hi)
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Drawings (family D): TechDraw pages built headless. The page, its views and its dimensions are real TechDraw
+# objects in the .FCStd; the PDF is written by this script (TechDraw's own PDF export needs the GUI).
+
+VIEW_AXES = {   # TechDraw view direction (towards the viewer) and the model direction drawn to the right
+    'Front': ((0, -1, 0), (1, 0, 0)), 'Back': ((0, 1, 0), (-1, 0, 0)),
+    'Top': ((0, 0, 1), (1, 0, 0)), 'Bottom': ((0, 0, -1), (1, 0, 0)),
+    'Right': ((1, 0, 0), (0, 1, 0)), 'Left': ((-1, 0, 0), (0, -1, 0)),
+    'isometric': ((1, -1, 1), (1, 1, 0)),
+}
+MODEL_BASE_VIEW = {'D06a': 'Top'}   # the plate is drawn from above (its sketch is on XY); everything else from the front
+SHEET_MM = {'A4': (297.0, 210.0), 'A3': (420.0, 297.0), 'Letter': (279.4, 215.9)}
+DRAWING_NEUTRAL_TEXT = {'author': NEUTRAL, 'company': NEUTRAL}
+
+
+def parse_scale(text):
+    a, b = str(text).split(':')
+    return float(a) / float(b)
+
+
+def sheet_size(size, orientation):
+    w, h = SHEET_MM[size]
+    return (h, w) if orientation == 'portrait' else (w, h)
+
+
+TEMPLATE_FILES = {   # stock TechDraw templates shipped with FreeCAD 1.x: (size, orientation) -> file under Templates/
+    ('A4', 'landscape'): 'ISO/A4_Landscape_TD.svg',
+    ('A3', 'landscape'): 'ISO/A3_Landscape_TD.svg',
+    ('A4', 'portrait'): 'ISO/A4_Portrait_ISO5457_minimal.svg',
+    ('Letter', 'landscape'): 'ASME/USLetter_Landscape.svg',
+}
+
+
+def find_template(fc, size, orientation):
+    """Path of the stock TechDraw template for a sheet size and orientation; None when FreeCAD has none."""
+    rel = TEMPLATE_FILES.get((size, orientation))
+    if rel is None:
+        return None
+    path = Path(fc.getResourceDir()) / 'Mod' / 'TechDraw' / 'Templates' / rel
+    return path if path.exists() else None
+
+
+def neutral_title_block(template, fields):
+    """Set the template's editable title-block texts: neutral identity, plus the recipe's own fields."""
+    try:
+        texts = dict(template.EditableTexts)
+    except Exception:
+        return {}
+    out = {}
+    for key in list(texts):
+        low = key.lower()
+        value = texts[key]
+        if any(w in low for w in ('author', 'owner', 'company', 'organi', 'drawn', 'design', 'checked', 'creator', 'approv', 'supervis')):
+            value = NEUTRAL
+        out[key] = value
+    for want, value in (fields or {}).items():
+        if want == 'designer':
+            hit = [k for k in out if any(w in k.lower() for w in ('author', 'designed', 'drawn', 'creator'))]
+        elif want == 'part_number':
+            hit = [k for k in out if 'number' in k.lower() and not any(w in k.lower() for w in ('sheet', 'revision'))]
+        else:
+            hit = [k for k in out if want.lower() in k.lower() and 'sub' not in k.lower()]
+        for k in hit[:1]:
+            out[k] = value
+    template.EditableTexts = out
+    return out
+
+
+def _num(q):
+    return float(getattr(q, 'Value', q))
+
+
+class PdfSheet:
+    """A tiny vector PDF writer (one or more pages, lines, curves and Helvetica text): no dependencies."""
+    PT = 72.0 / 25.4
+
+    def __init__(self):
+        self.pages = []
+
+    def new_page(self, width_mm, height_mm):
+        page = dict(w=width_mm, h=height_mm, ops=[])
+        self.pages.append(page)
+        return page
+
+    @staticmethod
+    def _n(x):
+        return ('%.3f' % x).rstrip('0').rstrip('.') or '0'
+
+    def _pt(self, page, x, y):
+        return self._n(x * self.PT), self._n(y * self.PT)
+
+    def line_width(self, page, mm):
+        page['ops'].append('%s w' % self._n(mm * self.PT))
+
+    def polyline(self, page, points, closed=False):
+        if len(points) < 2:
+            return
+        ops = page['ops']
+        x, y = self._pt(page, *points[0])
+        ops.append('%s %s m' % (x, y))
+        for p in points[1:]:
+            x, y = self._pt(page, *p)
+            ops.append('%s %s l' % (x, y))
+        ops.append('s' if closed else 'S')
+
+    def text(self, page, x, y, size_mm, content):
+        safe = ''.join(c if 32 <= ord(c) < 127 else '?' for c in str(content))
+        safe = safe.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+        px, py = self._pt(page, x, y)
+        page['ops'].append('BT /F1 %s Tf %s %s Td (%s) Tj ET' % (self._n(size_mm * self.PT), px, py, safe))
+
+    def save(self, path):
+        objs = []
+
+        def add(body):
+            objs.append(body)
+            return len(objs)
+        catalog = add('')
+        pages_obj = add('')
+        font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>')
+        kids = []
+        for page in self.pages:
+            stream = '\n'.join(page['ops']).encode('latin-1')
+            content = add('<< /Length %d >>\nstream\n' % len(stream) + stream.decode('latin-1') + '\nendstream')
+            pid = add('<< /Type /Page /Parent %d 0 R /MediaBox [0 0 %s %s] /Contents %d 0 R '
+                      '/Resources << /Font << /F1 %d 0 R >> >> >>' % (
+                          pages_obj, self._n(page['w'] * self.PT), self._n(page['h'] * self.PT), content, font))
+            kids.append(pid)
+        objs[catalog - 1] = '<< /Type /Catalog /Pages %d 0 R >>' % pages_obj
+        objs[pages_obj - 1] = '<< /Type /Pages /Kids [%s] /Count %d >>' % (' '.join('%d 0 R' % k for k in kids), len(kids))
+        out = bytearray(b'%PDF-1.4\n')
+        offsets = []
+        for i, body in enumerate(objs, 1):
+            offsets.append(len(out))
+            out += ('%d 0 obj\n%s\nendobj\n' % (i, body)).encode('latin-1')
+        xref = len(out)
+        out += ('xref\n0 %d\n0000000000 65535 f \n' % (len(objs) + 1)).encode('latin-1')
+        for off in offsets:
+            out += ('%010d 00000 n \n' % off).encode('latin-1')
+        out += ('trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n' % (len(objs) + 1, catalog, xref)).encode('latin-1')
+        Path(path).write_bytes(bytes(out))
+
+
+class DrawingBuild:
+    """One recipe's drawing(s): builds the model(s), then pages, views, dimensions, notes and tables."""
+
+    def __init__(self, doc, recipe, fc, part, sketcher):
+        self.doc, self.recipe = doc, recipe
+        self.App, self.Part, self.Sketcher = fc, part, sketcher
+        self.V = fc.Vector
+        self.models = {}
+        self.pages = []
+        self.notes = []
+        self.view_log = []        # (sheet index, kind, view object name)
+        self.dim_log = []         # dicts: want value, view, dim object name
+        self.counter = 0
+
+    def name(self, kind):
+        self.counter += 1
+        return '%s%d' % (kind, self.counter)
+
+    # -- the shown model
+    def model(self, name):
+        if name not in self.models:
+            spec = self.recipe['models'].get(name)
+            if spec is None:
+                raise RuntimeError('drawing model ' + str(name) + ' is not in the recipe')
+            ops = spec['ops']
+            if any(op.get('type') == 'assembly' and 'component' in op for op in ops):
+                self.models[name] = self.build_component_assembly(name, ops)
+            else:
+                b = Build(self.doc, name, self.App, self.Part, self.Sketcher)
+                b.run(ops)
+                self.doc.recompute()
+                objs = b.final_objects()
+                self.models[name] = dict(objs=objs, build=b)
+                vol, bbox = measure(objs, self.App)
+                problems = expected_ok(spec.get('expect', {}), vol, bbox)
+                if problems:
+                    raise RuntimeError('the drawn model %s differs from its recipe: %s' % (name, '; '.join(problems)))
+        return self.models[name]
+
+    def build_component_assembly(self, name, ops):
+        """Fusion's F10a style: named components in one design, a rigid joint puts the pin on the block."""
+        probe = Build(self.doc, name, self.App, self.Part, self.Sketcher)
+        asm = probe.assembly_object()
+        comps = {}
+        for op in ops:
+            if op.get('type') == 'assembly' and 'component' in op:
+                c = op['component']
+                sub = Build(self.doc, c['name'], self.App, self.Part, self.Sketcher)
+                sub.run(c['ops'])
+                objs = sub.final_objects()
+                if len(objs) != 1:
+                    raise RuntimeError('component %s made %d objects' % (c['name'], len(objs)))
+                link = asm.newObject('App::Link', c['name'])
+                link.LinkedObject = objs[0]
+                link.Label = c['name']
+                comps[c['name']] = dict(link=link, body=objs[0], grounded=bool(c.get('grounded')))
+            elif op.get('type') == 'app_specific' and op.get('op') == 'joint':
+                params = op['params']
+                a, b = params['a'], params['b']
+                ca, cb = comps[a['component']], comps[b['component']]
+                moving, fixed = (ca, cb) if not ca['grounded'] else (cb, ca)
+                am, af = (a, b) if moving is ca else (b, a)
+                target = self.V(*p3(af['at'])) + fixed['link'].Placement.Base
+                here = self.V(*p3(am['at']))
+                moving['link'].Placement = self.App.Placement(target - here, moving['link'].Placement.Rotation)
+        self.doc.recompute()
+        for c in comps.values():
+            if c['grounded']:
+                try:
+                    import JointObject
+                    group = asm.newObject('Assembly::JointGroup', 'Joints')
+                    gj = group.newObject('App::FeaturePython', 'GroundedJoint')
+                    JointObject.GroundedJoint(gj, c['link'])
+                except Exception as exc:
+                    self.notes.append('grounded joint not created: %s' % exc)
+        self.doc.recompute()
+        return dict(objs=[c['link'] for c in comps.values()], assembly=asm, comps=comps, build=probe)
+
+    # -- pages
+    def new_page(self, size, orientation, title_fields=None, label=None):
+        page = self.doc.addObject('TechDraw::DrawPage', self.name('Page'))
+        tpl_file = find_template(self.App, size, orientation)
+        if tpl_file is None:
+            raise NotScripted('FreeCAD has no stock %s %s TechDraw template' % (size, orientation))
+        template = self.doc.addObject('TechDraw::DrawSVGTemplate', self.name('Template'))
+        template.Template = str(tpl_file)
+        page.Template = template
+        if label:
+            page.Label = label
+        fields = neutral_title_block(template, title_fields)
+        self.doc.recompute()
+        entry = dict(page=page, template=template, fields=fields, size=size, orientation=orientation,
+                     views=[], dims=[], extras=[], size_mm=sheet_size(size, orientation))
+        self.pages.append(entry)
+        return entry
+
+    def aim(self, view, direction):
+        d, x = VIEW_AXES[direction]
+        view.Direction = self.V(*d)
+        view.XDirection = self.V(*x)
+
+    def source_of(self, model):
+        return list(model['objs'])
+
+    # -- views
+    def add_base(self, entry, model, spec, pos, direction=None, scale=None):
+        v = self.doc.addObject('TechDraw::DrawViewPart', self.name('View'))
+        entry['page'].addView(v)
+        v.Source = self.source_of(model)
+        self.aim(v, direction or spec.get('orientation', 'Front'))
+        v.ScaleType = 'Custom'
+        v.Scale = scale if scale is not None else parse_scale(spec.get('scale', '1:1'))
+        v.X, v.Y = pos
+        try:
+            v.HardHidden = False
+        except Exception:
+            pass
+        if spec.get('labels'):
+            try:
+                v.KeepLabel = True
+            except Exception:
+                pass
+        self.doc.recompute()
+        entry['views'].append(('base', v))
+        return v
+
+    def add_projection_group(self, entry, model, base_spec, extra, pos, scale):
+        """A TechDraw projection group: the anchor view plus the projected views, first angle (ISO)."""
+        g = self.doc.addObject('TechDraw::DrawProjGroup', self.name('ProjGroup'))
+        entry['page'].addView(g)
+        g.Source = self.source_of(model)
+        g.ProjectionType = 'First angle'
+        g.ScaleType = 'Custom'
+        g.Scale = scale
+        g.addProjection(base_spec.get('orientation', 'Front'))
+        for name in extra:
+            g.addProjection(name)
+        g.AutoDistribute = True
+        g.X, g.Y = pos
+        self.doc.recompute()
+        entry['views'].append(('group', g))
+        return g
+
+    def add_section(self, entry, base, spec, model, pos):
+        s = self.doc.addObject('TechDraw::DrawViewSection', self.name('Section'))
+        entry['page'].addView(s)
+        s.BaseView = base
+        s.Source = base.Source
+        line = spec.get('line', {})
+        horizontal = line.get('direction') == 'vertical'      # a vertical cut line cuts along the view's X
+        d, x = VIEW_AXES[spec.get('base_orientation', 'Front')]
+        normal = self.V(*x)                                     # section plane normal along the base view's right
+        s.SectionNormal = normal
+        s.SectionOrigin = self.V(*[spec_origin for spec_origin in line.get('origin', (0, 0, 0))])
+        s.SectionDirection = 'Right'
+        s.SectionSymbol = spec.get('label', 'A-A').split('-')[0]
+        s.ScaleType = 'Custom'
+        s.Scale = base.Scale
+        s.X, s.Y = pos
+        self.doc.recompute()
+        entry['views'].append(('section', s))
+        return s
+
+    def add_detail(self, entry, base, spec, pos):
+        det = self.doc.addObject('TechDraw::DrawViewDetail', self.name('Detail'))
+        entry['page'].addView(det)
+        det.BaseView = base
+        det.Source = base.Source
+        det.AnchorPoint = self.V(*spec['anchor'])
+        det.Radius = float(spec['diameter']) / 2.0
+        det.ScaleType = 'Custom'
+        det.Scale = parse_scale(spec['scale'])
+        det.Reference = 'A'
+        det.X, det.Y = pos
+        self.doc.recompute()
+        entry['views'].append(('detail', det))
+        return det
+
+
+    # -- geometry of a placed view, read back from TechDraw
+    @staticmethod
+    def view_edges(view):
+        found, i = [], 0
+        while i < 400:
+            try:
+                found.append((i, view.getEdgeByIndex(i)))
+            except Exception:
+                break
+            i += 1
+        return found
+
+    @staticmethod
+    def view_vertices(view):
+        found, i = [], 0
+        while i < 400:
+            try:
+                found.append((i, view.getVertexByIndex(i)))
+            except Exception:
+                break
+            i += 1
+        return found
+
+    def pick_edge(self, view, kind, length=None, radius=None, point=None):
+        """Name ('EdgeN') of the view edge that is horizontal ('h'), vertical ('v'), sloped ('s') or a circle ('c')
+        and has the model length (or radius) asked for, or lies on the given view point."""
+        scale = float(view.Scale)
+        best = None
+        for i, e in self.view_edges(view):
+            curve = e.Curve.__class__.__name__
+            if kind == 'c':
+                if curve != 'Circle' or (radius is not None and abs(e.Curve.Radius - radius) > 1e-3):
+                    continue
+                return 'Edge%d' % i
+            if curve != 'Line':
+                continue
+            a, b = e.Vertexes[0].Point, e.Vertexes[-1].Point
+            dx, dy = b.x - a.x, b.y - a.y
+            orient = 'h' if abs(dy) < 1e-6 else 'v' if abs(dx) < 1e-6 else 's'
+            if orient != kind:
+                continue
+            if length is not None and abs(e.Length - length) > 0.01:
+                continue
+            if point is not None:
+                mid = ((a.x + b.x) / 2.0, (a.y + b.y) / 2.0)
+                score = math.hypot(mid[0] - point[0], mid[1] - point[1])
+                if best is None or score < best[0]:
+                    best = (score, i)
+                continue
+            return 'Edge%d' % i
+        if best is not None:
+            return 'Edge%d' % best[1]
+        raise RuntimeError('no %s edge of length %s in view %s' % (kind, length, view.Label))
+
+    def add_dimension(self, entry, view, kind, refs, want, tag, unit_scale=None):
+        d = self.doc.addObject('TechDraw::DrawViewDimension', self.name('Dim'))
+        entry['page'].addView(d)
+        d.Type = kind
+        d.References2D = [(view, r) for r in refs]
+        try:
+            d.MeasureType = 'Projected'
+        except Exception:
+            pass
+        self.doc.recompute()
+        got = self.dimension_value(d)
+        if got is None:
+            raise RuntimeError('TechDraw would not give the value of dimension ' + tag)
+        entry['dims'].append(d)
+        self.dim_log.append(dict(tag=tag, want=float(want), got=got, name=d.Name, kind=kind))
+        return d
+
+    @staticmethod
+    def dimension_value(d):
+        for attr in ('getValue', 'getRawValue'):
+            fn = getattr(d, attr, None)
+            if fn is None:
+                continue
+            try:
+                return float(fn())
+            except Exception:
+                continue
+        return None
+
+    def check_dimensions(self, tolerance=0.01):
+        bad = []
+        for rec in self.dim_log:
+            if rec['kind'] == 'Angle':
+                continue
+            if abs(abs(rec['got']) - rec['want']) > max(tolerance, rec['want'] * 0.001):
+                bad.append('%s reads %s, recipe says %s' % (rec['tag'], rec['got'], rec['want']))
+        if bad:
+            raise RuntimeError('dimension values differ from the recipe: ' + '; '.join(bad))
+
+    # -- one drawing operation (a recipe's sheet or sheets)
+    PROJECTED_NAME = {'Top': 'Top', 'Right': 'Right', 'Left': 'Left', 'Bottom': 'Bottom', 'Rear': 'Rear',
+                      'isometric': 'FrontTopRight', 'vertical': 'Top', 'beside': 'Right'}
+    FREE_VIEW_DIR = {'vertical': 'Front', 'beside': 'Right'}
+
+    def do_drawing(self, op):
+        if op.get('update'):
+            return self.update_drawing(op)
+        sheets = op.get('sheets') or [op]
+        for sheet in sheets:
+            number = sheet.get('sheet')
+            base = self.pages[-1] if self.pages and (isinstance(number, int) and number > 1) else None
+            size = sheet.get('size') or (base['size'] if base else op.get('sheet') if isinstance(op.get('sheet'), str) else 'A4')
+            orientation = sheet.get('orientation') or (base['orientation'] if base else 'landscape')
+            note = None
+            if orientation.endswith('_if_available'):
+                orientation = orientation.split('_')[0]
+                if find_template(self.App, size, orientation) is None:
+                    orientation = 'landscape'
+                    note = 'FreeCAD ships no %s portrait template, so the sheet is %s landscape' % (size, size)
+            if note:
+                self.notes.append(note)
+            fields = sheet.get('title_block') if isinstance(sheet.get('title_block'), dict) else None
+            entry = self.new_page(size, orientation, fields, label=self.recipe['id'] + (' sheet %d' % (len(self.pages) + 1)))
+            entry['spec'] = sheet
+            model_name = sheet.get('model') or op.get('model')
+            self.layout_views(entry, sheet, model_name)
+            self.layout_extras(entry, sheet, model_name)
+        self.doc.recompute()
+
+    def area(self, entry):
+        w, h = entry['size_mm']
+        # the title block sits at the bottom right: keep the views in the upper part of the frame
+        return w, h, (w / 2.0, h / 2.0 + 22.0)
+
+    def layout_views(self, entry, sheet, model_name):
+        w, h, centre = self.area(entry)
+        views = sheet.get('views') or []
+        if not views:
+            return
+        model = self.model(model_name or views[0].get('model'))
+        base_spec = views[0]
+        if base_spec.get('model'):
+            model = self.model(base_spec['model'])
+        base_dir = base_spec.get('orientation') or MODEL_BASE_VIEW.get(model_name or views[0].get('model'), 'Front')
+        if base_dir not in VIEW_AXES:
+            base_dir = MODEL_BASE_VIEW.get(model_name, 'Front')
+        base_dir_lookup = base_dir
+        base_scale = parse_scale(base_spec.get('scale', '1:1'))
+        rest = views[1:]
+        projected = [v for v in rest if v['type'] == 'projected']
+        own_scale = any(v.get('scale') and parse_scale(v['scale']) != base_scale for v in projected)
+        sections = [v for v in rest if v['type'] == 'section']
+        details = [v for v in rest if v['type'] == 'detail']
+        entry['base_dir'] = base_dir_lookup
+        if projected and not own_scale:
+            names = [self.PROJECTED_NAME.get(v.get('orientation') or v.get('direction'), 'Top') for v in projected]
+            g = self.add_projection_group(entry, model, dict(base_spec, orientation=base_dir_lookup), names,
+                                          (centre[0] - 40, centre[1] + 10), base_scale)
+            entry['group'] = g
+            entry['base_view'] = g.Anchor if hasattr(g, 'Anchor') else None
+            return
+        if projected:
+            self.free_projected(entry, model, base_spec, base_dir_lookup, projected, base_scale, w, h)
+            return
+        pos = centre
+        if sections or details:
+            pos = (centre[0] - 55, centre[1])
+        v = self.add_base(entry, model, base_spec, pos, direction=base_dir_lookup, scale=base_scale)
+        entry['base_view'] = v
+        for spec in sections:
+            self.add_section_view(entry, v, spec, model, (pos[0] + 110, pos[1]))
+        for spec in details:
+            self.add_detail_view(entry, v, spec, (pos[0] + 90, pos[1] + 25))
+
+    def free_projected(self, entry, model, base_spec, base_dir, projected, base_scale, w, h):
+        """Projected views that carry their own scale are separate views placed in projection order."""
+        portrait = h > w
+        bx, by = (60.0, 215.0) if portrait else (80.0, 150.0)
+        entry['base_view'] = self.add_base(entry, model, base_spec, (bx, by), direction=base_dir, scale=base_scale)
+        for spec in projected:
+            kind = spec.get('direction') or spec.get('orientation')
+            scale = parse_scale(spec.get('scale', '1:1'))
+            direction = self.FREE_VIEW_DIR.get(kind, kind)
+            if kind == 'vertical':
+                pos = (bx, by + 40.0)
+            else:
+                pos = (bx + 90.0, by)
+            v = self.add_base(entry, model, dict(spec, labels=spec.get('labels')), pos, direction=direction, scale=scale)
+            entry['views'][-1] = ('projected', v)
+
+    def add_section_view(self, entry, base, spec, model, pos):
+        s = self.doc.addObject('TechDraw::DrawViewSection', self.name('Section'))
+        entry['page'].addView(s)
+        s.BaseView = base
+        s.Source = base.Source
+        line = spec.get('line') or {}
+        origin = self.model_centre(model)
+        if 'x' in line:
+            origin = self.V(float(line['x']), origin.y, origin.z)
+        s.SectionNormal = self.V(1, 0, 0)            # a vertical cut line on the Front view: the plane x = const
+        s.SectionOrigin = origin
+        s.SectionDirection = 'Right'
+        s.SectionSymbol = str(spec.get('label', 'A-A')).split('-')[0]
+        s.ScaleType = 'Custom'
+        s.Scale = base.Scale
+        s.X, s.Y = pos
+        try:
+            s.XDirection = self.V(0, 1, 0)
+        except Exception:
+            pass
+        self.doc.recompute()
+        entry['views'].append(('section', s))
+        entry['section'] = s
+        return s
+
+    def add_detail_view(self, entry, base, spec, pos):
+        corner = spec.get('center')
+        xs, ys = [], []
+        for _, e in self.view_edges(base):
+            for vert in e.Vertexes:
+                xs.append(vert.X)
+                ys.append(vert.Y)
+        anchor = (max(xs), max(ys), 0.0) if corner == 'base_top_right_corner' else ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, 0.0)
+        det = self.add_detail(entry, base, dict(spec, anchor=anchor), pos)
+        entry['detail'] = det
+        return det
+
+    def model_centre(self, model):
+        lo, hi = [1e18] * 3, [-1e18] * 3
+        for o in model['objs']:
+            if hasattr(o, 'Shape') and not o.Shape.isNull():
+                bb = o.Shape.BoundBox
+                lo = [min(lo[0], bb.XMin), min(lo[1], bb.YMin), min(lo[2], bb.ZMin)]
+                hi = [max(hi[0], bb.XMax), max(hi[1], bb.YMax), max(hi[2], bb.ZMax)]
+        return self.V((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2)
+
+    # -- dimensions, notes, tables
+    def view_frame(self, view):
+        """(x axis, y axis, offset) of a view: model vector -> view coordinates is (p.x_axis + dx, p.y_axis + dy)."""
+        dv, xv = self.V(view.Direction), self.V(view.XDirection)
+        dv.normalize()
+        xv.normalize()
+        return xv, dv.cross(xv)
+
+    def project_point(self, view, model, p):
+        xv, yv = self.view_frame(view)
+        pt = self.V(*p3(p))
+        return pt.dot(xv), pt.dot(yv)
+
+    def view_offset(self, view, model):
+        """Offset between the projected model and TechDraw's view coordinates (it centres the view on its extent)."""
+        xv, yv = self.view_frame(view)
+        pts = []
+        for o in model['objs']:
+            shape = o.Shape if hasattr(o, 'Shape') else None
+            if shape is None or shape.isNull():
+                continue
+            for vert in shape.Vertexes:
+                pts.append((vert.Point.dot(xv), vert.Point.dot(yv)))
+        vx = [vv.X for _, vv in self.view_vertices(view)]
+        vy = [vv.Y for _, vv in self.view_vertices(view)]
+        if not pts or not vx:
+            return 0.0, 0.0
+        cm = ((min(p[0] for p in pts) + max(p[0] for p in pts)) / 2, (min(p[1] for p in pts) + max(p[1] for p in pts)) / 2)
+        cv = ((min(vx) + max(vx)) / 2, (min(vy) + max(vy)) / 2)
+        return cv[0] - cm[0], cv[1] - cm[1]
+
+    def find_vertex(self, view, point, axis=None, tol=1e-3):
+        """'VertexN' whose view position equals point (both coordinates, or only `axis` 0/1 when given)."""
+        best = None
+        for i, vert in self.view_vertices(view):
+            ok_x, ok_y = abs(vert.X - point[0]) < tol, abs(vert.Y - point[1]) < tol
+            if (ok_x and ok_y) if axis is None else (ok_x if axis == 0 else ok_y):
+                best = best or 'Vertex%d' % i
+        return best
+
+    def circle_centre_vertex(self, view, edge_index):
+        """Vertex at a circle's centre; made as a cosmetic vertex when TechDraw has none there."""
+        e = view.getEdgeByIndex(edge_index)
+        c = (e.Curve.Center.x, e.Curve.Center.y)
+        found = self.find_vertex(view, c)
+        if found is None:
+            view.makeCosmeticVertex(self.V(c[0], c[1], 0))
+            self.doc.recompute()
+            found = self.find_vertex(view, c)
+        return found
+
+    def dimension_between(self, entry, model, spec, tag):
+        """A linear dimension between two model points, found as vertices of whichever view of the sheet shows them."""
+        p, q = spec['between']
+        views = [v for _, v in entry['views'] if self.is_part_view(v)]
+        for partial in (False, True):
+            for view in views:
+                off = self.view_offset(view, model)
+                a = self.project_point(view, model, p)
+                b = self.project_point(view, model, q)
+                a = (a[0] + off[0], a[1] + off[1])
+                b = (b[0] + off[0], b[1] + off[1])
+                dx, dy = abs(a[0] - b[0]), abs(a[1] - b[1])
+                if dx < 1e-6 and dy < 1e-6:
+                    continue
+                axis = 0 if dx >= dy else 1
+                if min(dx, dy) > 1e-6:
+                    continue
+                va = self.find_vertex(view, a, None if not partial else axis)
+                vb = self.find_vertex(view, b, None if not partial else axis)
+                if not va or not vb:
+                    continue
+                kind = 'DistanceX' if axis == 0 else 'DistanceY'
+                d = self.add_dimension(entry, view, kind, [va, vb], spec['value'], tag)
+                entry['dimdraw'].append(dict(view=view, p1=a, p2=b, text='%g' % spec['value'], kind=kind))
+                return d
+        raise RuntimeError('no view of the sheet has vertices for the dimension ' + tag)
+
+    @staticmethod
+    def is_part_view(v):
+        return v.TypeId in ('TechDraw::DrawViewPart', 'TechDraw::DrawProjGroupItem')
+
+    def all_views(self, entry):
+        out = []
+        if entry.get('group') is not None:
+            for item in entry['group'].Views:
+                out.append(('item', item))
+        for kind, v in entry['views']:
+            if kind != 'group':
+                out.append((kind, v))
+        return out
+
+    def layout_extras(self, entry, sheet, model_name):
+        entry.setdefault('dimdraw', [])
+        entry['views'] = self.expand_group(entry)
+        model = self.model(model_name or (sheet.get('views') or [{}])[0].get('model'))
+        entry['model'] = model
+        for i, spec in enumerate(sheet.get('dimensions') or []):
+            self.make_dimension(entry, model, sheet, spec, i)
+        if sheet.get('note'):
+            self.make_note(entry, sheet['note'])
+        if sheet.get('parts_list'):
+            self.make_parts_list(entry, model, sheet)
+        for cl in sheet.get('centerlines') or []:
+            self.make_centerline(entry, cl)
+        self.doc.recompute()
+
+    def expand_group(self, entry):
+        views = []
+        for kind, v in entry['views']:
+            if kind == 'group':
+                for item in v.Views:
+                    views.append(('item', item))
+            else:
+                views.append((kind, v))
+        return views
+
+    def make_dimension(self, entry, model, sheet, spec, i):
+        tag = '%s sheet %d dimension %d' % (self.recipe['id'], len(self.pages), i + 1)
+        t = spec.get('type')
+        if spec.get('view') and entry.get('section') is not None and spec['view'] == (sheet.get('views') or [{}])[-1].get('label'):
+            return self.dimension_across_hole(entry, entry['section'], spec, tag)
+        if 'between' in spec:
+            return self.dimension_between(entry, model, spec, tag)
+        base = entry.get('base_view')
+        if base is None or isinstance(base, str):
+            base = [v for _, v in entry['views'] if self.is_part_view(v)][0]
+        scale = float(base.Scale)
+        if spec.get('axis') in ('width', 'height'):
+            orient = 'h' if spec['axis'] == 'width' else 'v'
+            ref = self.pick_edge(base, orient, length=spec['value'])
+            kind = 'DistanceX' if orient == 'h' else 'DistanceY'
+            d = self.add_dimension(entry, base, kind, [ref], spec['value'], tag)
+            e = base.getEdgeByIndex(int(ref[4:]))
+            entry['dimdraw'].append(dict(view=base, p1=(e.Vertexes[0].X, e.Vertexes[0].Y), p2=(e.Vertexes[-1].X, e.Vertexes[-1].Y),
+                                         text='%g' % spec['value'], kind=kind))
+            return d
+        if t == 'linear':
+            ref = self.pick_edge(base, 'h', length=spec['value'])
+            d = self.add_dimension(entry, base, 'DistanceX', [ref], spec['value'], tag)
+            e = base.getEdgeByIndex(int(ref[4:]))
+            entry['dimdraw'].append(dict(view=base, p1=(e.Vertexes[0].X, e.Vertexes[0].Y), p2=(e.Vertexes[-1].X, e.Vertexes[-1].Y),
+                                         text='%g' % spec['value'], kind='DistanceX'))
+            return d
+        if t == 'aligned':
+            ref = self.pick_edge(base, 's', length=spec['value'])
+            d = self.add_dimension(entry, base, 'Distance', [ref], spec['value'], tag)
+            e = base.getEdgeByIndex(int(ref[4:]))
+            entry['dimdraw'].append(dict(view=base, p1=(e.Vertexes[0].X, e.Vertexes[0].Y), p2=(e.Vertexes[-1].X, e.Vertexes[-1].Y),
+                                         text='%g' % spec['value'], kind='Distance'))
+            return d
+        if t == 'radius':
+            ref = self.pick_edge(base, 'c', radius=spec['value'])
+            d = self.add_dimension(entry, base, 'Radius', [ref], spec['value'], tag)
+            c = base.getEdgeByIndex(int(ref[4:])).Curve
+            entry['dimdraw'].append(dict(view=base, p1=(c.Center.x, c.Center.y), p2=(c.Center.x + c.Radius, c.Center.y),
+                                         text='R%g' % spec['value'], kind='Radius'))
+            return d
+        if t == 'angle':
+            off = self.view_offset(base, model)
+            refs, ends = [], []
+            for pair in spec['edges']:
+                pa = self.project_point(base, model, list(pair[0]) + [0])
+                pb = self.project_point(base, model, list(pair[1]) + [0])
+                pa, pb = (pa[0] + off[0], pa[1] + off[1]), (pb[0] + off[0], pb[1] + off[1])
+                ref = self.pick_edge(base, 's' if abs(pa[0] - pb[0]) > 1e-6 and abs(pa[1] - pb[1]) > 1e-6 else
+                                     ('h' if abs(pa[1] - pb[1]) < 1e-6 else 'v'),
+                                     point=((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2))
+                refs.append(ref)
+                ends.append((pa, pb))
+            d = self.add_dimension(entry, base, 'Angle', refs, 0, tag)
+            self.dim_log[-1]['kind'] = 'Angle'
+            value = self.dimension_value(d)
+            self.notes.append('the angular dimension reads %.2f degrees' % abs(value))
+            entry['dimdraw'].append(dict(view=base, p1=ends[0][1], p2=ends[1][0], text='%.2f deg' % abs(value), kind='Angle'))
+            return d
+        raise NotScripted('drawing dimension ' + str(t))
+
+    def dimension_across_hole(self, entry, section, spec, tag):
+        """The distance between the two walls of the hole in the section view (the two long parallel lines 5 apart)."""
+        want = float(spec['value'])
+        lines = []
+        for i, e in self.view_edges(section):
+            if e.Curve.__class__.__name__ != 'Line':
+                continue
+            a, b = e.Vertexes[0].Point, e.Vertexes[-1].Point
+            lines.append((i, a, b))
+        for i, a1, b1 in lines:
+            for j, a2, b2 in lines:
+                if j <= i:
+                    continue
+                horizontal = abs(a1.y - b1.y) < 1e-6 and abs(a2.y - b2.y) < 1e-6
+                vertical = abs(a1.x - b1.x) < 1e-6 and abs(a2.x - b2.x) < 1e-6
+                gap = abs(a1.y - a2.y) if horizontal else abs(a1.x - a2.x) if vertical else None
+                if gap is None or abs(gap - want) > 1e-3:
+                    continue
+                length = lambda p, q: math.hypot(p.x - q.x, p.y - q.y)
+                if abs(length(a1, b1) - length(a2, b2)) > 1e-6:
+                    continue
+                kind = 'DistanceY' if horizontal else 'DistanceX'
+                d = self.add_dimension(entry, section, kind, ['Edge%d' % i, 'Edge%d' % j], want, tag)
+                entry['dimdraw'].append(dict(view=section, p1=((a1.x + b1.x) / 2, (a1.y + b1.y) / 2),
+                                             p2=((a2.x + b2.x) / 2, (a2.y + b2.y) / 2), text='%g' % want, kind=kind))
+                entry['hole_walls'] = (i, j, horizontal)
+                return d
+        raise RuntimeError('no pair of hole wall lines %g apart in the section view' % want)
+
+    def make_note(self, entry, note):
+        base = entry.get('base_view')
+        top = None
+        pts = []
+        for _, e in self.view_edges(base):
+            for vert in e.Vertexes:
+                pts.append((vert.X, vert.Y))
+        ymax = max(p[1] for p in pts)
+        xs = [p[0] for p in pts]
+        scale = float(base.Scale)
+        start = ((min(xs) + max(xs)) / 2.0 * scale, ymax * scale)         # on the top edge, in page mm from the view centre
+        leader = self.doc.addObject('TechDraw::DrawLeaderLine', self.name('Leader'))
+        entry['page'].addView(leader)
+        leader.LeaderParent = base
+        leader.WayPoints = [self.V(start[0] + 25, start[1] + 20, 0), self.V(start[0], start[1], 0)]
+        text = self.doc.addObject('TechDraw::DrawRichAnno', self.name('Note'))
+        entry['page'].addView(text)
+        text.AnnoParent = leader
+        text.AnnoText = note['text']
+        self.doc.recompute()
+        entry['extras'].append(('leader', leader))
+        entry['extras'].append(('note', text))
+        entry['notedraw'] = dict(view=base, text=note['text'], start=start, end=(start[0] + 25, start[1] + 20))
+
+    def make_parts_list(self, entry, model, sheet):
+        sheet_obj = self.doc.addObject('Spreadsheet::Sheet', self.name('PartsList'))
+        rows = [('Item', 'Part', 'Qty')] + [(str(i + 1), name, '1') for i, name in enumerate(model['comps'])]
+        for r, row in enumerate(rows, 1):
+            for c, val in enumerate(row):
+                sheet_obj.set('%s%d' % ('ABC'[c], r), val)
+        self.doc.recompute()
+        view = self.doc.addObject('TechDraw::DrawViewSpreadsheet', self.name('PartsListView'))
+        entry['page'].addView(view)
+        view.Source = sheet_obj
+        view.CellStart = 'A1'
+        view.CellEnd = 'C%d' % len(rows)
+        w, h = entry['size_mm']
+        view.X, view.Y = w - 45.0, h - 25.0
+        self.doc.recompute()
+        entry['extras'].append(('parts_list', view))
+        entry['rows'] = rows
+        entry['table_pos'] = (_num(view.X), _num(view.Y))
+        for i, name in enumerate(sheet.get('balloons') or []):
+            self.make_balloon(entry, name, str(i + 1))
+
+    def make_balloon(self, entry, name, number):
+        base = entry['base_view']
+        balloon = self.doc.addObject('TechDraw::DrawViewBalloon', self.name('Balloon'))
+        entry['page'].addView(balloon)
+        balloon.SourceView = base
+        balloon.Text = number
+        comp = entry['model']['comps'][name]
+        bb = comp['body'].Shape.BoundBox
+        top = comp['link'].Placement.multVec(self.V((bb.XMin + bb.XMax) / 2, (bb.YMin + bb.YMax) / 2, bb.ZMax))
+        xv, yv = self.view_frame(base)
+        off = self.view_offset(base, entry['model'])
+        ox, oy = top.dot(xv) + off[0], top.dot(yv) + off[1]
+        scale = float(base.Scale)
+        bx, by = ox * scale + 15.0 * (1 if number == '1' else -1), oy * scale + 12.0
+        balloon.OriginX, balloon.OriginY = ox * scale, oy * scale
+        balloon.X, balloon.Y = bx, by
+        self.doc.recompute()
+        entry['extras'].append(('balloon', balloon))
+        entry.setdefault('balloondraw', []).append(dict(view=base, origin=(ox * scale, oy * scale),
+                                                         pos=(bx, by),
+                                                         text=number))
+
+    def make_centerline(self, entry, spec):
+        section = entry.get('section')
+        walls = entry.get('hole_walls')
+        if section is None:
+            raise RuntimeError('centre line asked for a view that is not on the sheet')
+        if walls is None:
+            self.dimension_across_hole(entry, section, dict(value=5), 'centreline lookup')
+            walls = entry['hole_walls']
+            self.dim_log.pop()
+            entry['dimdraw'].pop()
+        i, j, horizontal = walls
+        # the axis of the hole: half way between its two walls, drawn as a TechDraw centre line through both edges
+        section.makeCenterLine(['Edge%d' % i, 'Edge%d' % j], 1 if horizontal else 0)
+        self.doc.recompute()
+        entry['centerlines'] = entry.get('centerlines', 0) + 1
+        ea, eb = section.getEdgeByIndex(i), section.getEdgeByIndex(j)
+        if horizontal:
+            y = (ea.Vertexes[0].Y + eb.Vertexes[0].Y) / 2
+            xs = [ea.Vertexes[0].X, ea.Vertexes[-1].X]
+            entry.setdefault('cldraw', []).append(dict(view=section, p1=(min(xs) - 3, y), p2=(max(xs) + 3, y)))
+        else:
+            x = (ea.Vertexes[0].X + eb.Vertexes[0].X) / 2
+            ys = [ea.Vertexes[0].Y, ea.Vertexes[-1].Y]
+            entry.setdefault('cldraw', []).append(dict(view=section, p1=(x, min(ys) - 3), p2=(x, max(ys) + 3)))
+
+    # -- D09: the part changes, the drawing is updated
+    def edit_model(self, op):
+        params = op['params']
+        pads = [o for o in self.doc.Objects if o.TypeId == 'PartDesign::Pad']
+        if params.get('feature') != 'extrude' or not pads:
+            raise NotScripted('edit of feature ' + str(params.get('feature')))
+        self.before = self.view_summary()
+        pads[0].Length = float(params['distance'])
+        self.doc.recompute()
+
+    def update_drawing(self, op):
+        for entry in self.pages:
+            for _, v in self.expand_group(entry):
+                try:
+                    v.touch()
+                except Exception:
+                    pass
+        self.doc.recompute()
+        self.after = self.view_summary()
+        if getattr(self, 'before', None) == self.after:
+            raise RuntimeError('the drawing did not change when its part was edited')
+        self.notes.append('drawing before the edit: %s; after: %s' % (self.before, self.after))
+
+    def view_summary(self):
+        """Extent (width x height, model units) of the first part view of the first sheet."""
+        for _, v in self.expand_group(self.pages[0]):
+            if self.is_part_view(v):
+                xs, ys = [], []
+                for _, e in self.view_edges(v):
+                    for vert in e.Vertexes:
+                        xs.append(vert.X)
+                        ys.append(vert.Y)
+                return '%g x %g' % (round(max(xs) - min(xs), 4), round(max(ys) - min(ys), 4))
+        return ''
+
+    # -- run
+    def run(self, ops):
+        for op in ops:
+            t = op.get('type')
+            if t == 'drawing':
+                self.do_drawing(op)
+            elif t == 'app_specific' and op.get('op') == 'external_design':
+                self.model(op['params']['name'])
+            elif t == 'app_specific' and op.get('op') == 'edit_external_design':
+                self.edit_model(op)
+            else:
+                raise NotScripted('drawing operation ' + str(t))
+
+
+# -- reading the finished drawing back
+EXPECTED_TYPE = {'base': 'TechDraw::DrawViewPart', 'section': 'TechDraw::DrawViewSection',
+                 'detail': 'TechDraw::DrawViewDetail', 'projected': 'TechDraw::DrawProjGroupItem'}
+
+
+def expected_view_types(sheet, all_projected_in_group):
+    """Type ids the recipe's views should produce on one sheet (a projection group's views are group items)."""
+    views = sheet.get('views') or []
+    if not views:
+        return []
+    out = []
+    for i, v in enumerate(views):
+        kind = v['type']
+        if kind in ('base', 'projected') and all_projected_in_group and any(x['type'] == 'projected' for x in views):
+            out.append('TechDraw::DrawProjGroupItem')
+        elif kind == 'projected':
+            out.append('TechDraw::DrawViewPart')
+        else:
+            out.append(EXPECTED_TYPE[kind])
+    return sorted(out)
+
+
+def read_back_document(app, path, build):
+    """Reopen the saved file and compare views, dimensions and notes with what the recipe asked for."""
+    problems = []
+    doc = app.openDocument(str(path))
+    try:
+        doc.recompute()
+        pages = [o for o in doc.Objects if o.TypeId == 'TechDraw::DrawPage']
+        ops = [op for op in build.recipe['ops'] if op.get('type') == 'drawing' and not op.get('update')]
+        sheets = []
+        for op in ops:
+            sheets.extend(op.get('sheets') or [op])
+        if len(pages) != len(sheets):
+            problems.append('%d sheets in the file, the recipe has %d' % (len(pages), len(sheets)))
+        pages.sort(key=lambda p: p.Name)
+        for page, sheet, entry in zip(pages, sheets, build.pages):
+            got = sorted(o.TypeId for o in page.Views if o.TypeId in (
+                'TechDraw::DrawViewPart', 'TechDraw::DrawViewSection', 'TechDraw::DrawViewDetail', 'TechDraw::DrawProjGroupItem'))
+            for o in page.Views:
+                if o.TypeId == 'TechDraw::DrawProjGroup':
+                    got.extend(i.TypeId for i in o.Views)
+                want = expected_view_types(sheet, entry.get('group') is not None)
+            if got != want:
+                problems.append('sheet views read back as %s, expected %s' % (got, want))
+            if (sheet.get('dimensions') and not sheet.get('views') == []):
+                n_dims = sum(1 for o in page.Views if o.TypeId == 'TechDraw::DrawViewDimension')
+                if n_dims != len(sheet['dimensions']):
+                    problems.append('%d dimensions read back, the recipe has %d' % (n_dims, len(sheet['dimensions'])))
+        recorded = {r['name']: r for r in build.dim_log}
+        for name, rec in recorded.items():
+            d = doc.getObject(name)
+            if d is None:
+                problems.append('dimension %s missing after reopen' % rec['tag'])
+                continue
+            try:
+                value = float(d.getRawValue())
+            except Exception:
+                value = None
+            if value is not None and rec['kind'] != 'Angle' and abs(abs(value) - rec['want']) > max(0.01, rec['want'] * 0.001):
+                problems.append('%s reads %s after reopen, recipe says %s' % (rec['tag'], value, rec['want']))
+        for entry in build.pages:
+            if entry.get('notedraw'):
+                texts = [o.AnnoText for o in doc.Objects if o.TypeId == 'TechDraw::DrawRichAnno']
+                joined = ' '.join(t if isinstance(t, str) else ' '.join(t) for t in texts)
+                if entry['notedraw']['text'] not in joined:
+                    problems.append('the note text is missing')
+            if entry.get('rows') and not [o for o in doc.Objects if o.TypeId == 'TechDraw::DrawViewSpreadsheet']:
+                problems.append('the parts list is missing')
+            if entry.get('centerlines') and not any(len(o.CenterLines) for o in doc.Objects if hasattr(o, 'CenterLines')):
+                problems.append('the centre lines are missing')
+        return problems
+    finally:
+        app.closeDocument(doc.Name)
+
+
+# -- the PDF of a sheet: the template's lines and text, the views' visible edges, dimensions and notes
+def _matrix_of(text):
+    m = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+
+    def mul(a, b):
+        return (a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3],
+                a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5])
+    for name, args in re.findall(r'(\w+)\s*\(([^)]*)\)', text or ''):
+        n = [float(x) for x in re.split(r'[\s,]+', args.strip()) if x]
+        if name == 'translate':
+            t = (1, 0, 0, 1, n[0], n[1] if len(n) > 1 else 0.0)
+        elif name == 'scale':
+            t = (n[0], 0, 0, n[1] if len(n) > 1 else n[0], 0, 0)
+        elif name == 'matrix' and len(n) == 6:
+            t = tuple(n)
+        elif name == 'rotate':
+            c, s = math.cos(math.radians(n[0])), math.sin(math.radians(n[0]))
+            t = (c, s, -s, c, 0, 0)
+        else:
+            continue
+        m = mul(m, t)
+    return m
+
+
+def _apply(m, x, y):
+    return m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]
+
+
+def _path_points(d):
+    """Polylines of an SVG path 'd' (curves sampled; arcs drawn as straight lines to their end)."""
+    tokens = re.findall(r'[MmLlHhVvZzCcSsQqTtAa]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?', d)
+    i, cmd = 0, None
+    x = y = sx = sy = 0.0
+    out, cur = [], []
+
+    def num():
+        nonlocal i
+        v = float(tokens[i])
+        i += 1
+        return v
+    while i < len(tokens):
+        if re.fullmatch(r'[A-Za-z]', tokens[i]):
+            cmd = tokens[i]
+            i += 1
+            if cmd in 'Zz':
+                if cur:
+                    cur.append((sx, sy))
+                    out.append(cur)
+                    cur = []
+                x, y = sx, sy
+                continue
+        rel = cmd.islower()
+        c = cmd.upper()
+        if c == 'M':
+            nx, ny = num(), num()
+            x, y = (x + nx, y + ny) if rel else (nx, ny)
+            if cur:
+                out.append(cur)
+            cur = [(x, y)]
+            sx, sy = x, y
+            cmd = 'l' if rel else 'L'
+        elif c == 'L':
+            nx, ny = num(), num()
+            x, y = (x + nx, y + ny) if rel else (nx, ny)
+            cur.append((x, y))
+        elif c == 'H':
+            nx = num()
+            x = x + nx if rel else nx
+            cur.append((x, y))
+        elif c == 'V':
+            ny = num()
+            y = y + ny if rel else ny
+            cur.append((x, y))
+        elif c in 'CSQT':
+            count = {'C': 3, 'S': 2, 'Q': 2, 'T': 1}[c]
+            pts = [(num(), num()) for _ in range(count)]
+            if rel:
+                pts = [(x + a, y + b) for a, b in pts]
+            ctrl = [(x, y)] + pts
+            for k in range(1, 9):
+                t = k / 8.0
+                px = py = 0.0
+                n = len(ctrl) - 1
+                for j, (cx, cy) in enumerate(ctrl):
+                    w = math.comb(n, j) * (t ** j) * ((1 - t) ** (n - j))
+                    px += w * cx
+                    py += w * cy
+                cur.append((px, py))
+            x, y = pts[-1]
+        elif c == 'A':
+            vals = [num() for _ in range(7)]
+            x, y = (x + vals[5], y + vals[6]) if rel else (vals[5], vals[6])
+            cur.append((x, y))
+        else:
+            i += 1
+    if cur:
+        out.append(cur)
+    return out
+
+
+def finish_title_blocks(build):
+    """Sheet number and scale boxes of each template, so the title block reads like a finished sheet."""
+    total = len(build.pages)
+    for n, entry in enumerate(build.pages, 1):
+        template = entry['template']
+        texts = dict(template.EditableTexts)
+        first = next((v for _, v in build.expand_group(entry) if hasattr(v, 'Scale')), None)
+        scale = float(first.Scale) if first is not None else 1.0
+        scale_text = ('%g:1' % scale) if scale >= 1 else ('1:%g' % (1 / scale))
+        for key in list(texts):
+            low = key.lower()
+            if low in ('fc-sh', 'sheet_number', 'sheetnumber', 'sheet'):
+                texts[key] = '%d / %d' % (n, total)
+            elif low in ('fc-sc', 'scale'):
+                texts[key] = scale_text
+        template.EditableTexts = texts
+        entry['fields'] = texts
+
+
+def draw_template(pdf, page, svg_path, width_mm, height_mm, fields=None):
+    """Draw the lines and text of a TechDraw SVG template (best effort: anything unreadable is skipped)."""
+    import xml.etree.ElementTree as ET
+    root = ET.parse(str(svg_path)).getroot()
+    box = [float(v) for v in (root.get('viewBox') or '0 0 %g %g' % (width_mm, height_mm)).replace(',', ' ').split()]
+    unit = width_mm / box[2]
+
+    def to_page(m, x, y):
+        px, py = _apply(m, x, y)
+        return (px - box[0]) * unit, height_mm - (py - box[1]) * unit
+
+    def local(tag):
+        return tag.rsplit('}', 1)[-1]
+
+    def walk(node, m):
+        m = _matrix_of(node.get('transform')) if node.get('transform') else (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+        return m
+
+    def visit(node, parent):
+        m = parent
+        if node.get('transform'):
+            t = _matrix_of(node.get('transform'))
+            m = (parent[0] * t[0] + parent[2] * t[1], parent[1] * t[0] + parent[3] * t[1], parent[0] * t[2] + parent[2] * t[3],
+                 parent[1] * t[2] + parent[3] * t[3], parent[0] * t[4] + parent[2] * t[5] + parent[4],
+                 parent[1] * t[4] + parent[3] * t[5] + parent[5])
+        tag = local(node.tag)
+        try:
+            if tag == 'path' and node.get('d'):
+                for poly in _path_points(node.get('d')):
+                    pdf.polyline(page, [to_page(m, a, b) for a, b in poly])
+            elif tag == 'line':
+                pdf.polyline(page, [to_page(m, float(node.get('x1', 0)), float(node.get('y1', 0))),
+                                    to_page(m, float(node.get('x2', 0)), float(node.get('y2', 0)))])
+            elif tag == 'rect':
+                x, y, w, h = (float(node.get(k, 0)) for k in ('x', 'y', 'width', 'height'))
+                pdf.polyline(page, [to_page(m, x, y), to_page(m, x + w, y), to_page(m, x + w, y + h), to_page(m, x, y + h)], True)
+            elif tag in ('polyline', 'polygon'):
+                nums = [float(v) for v in re.findall(r'-?\d*\.?\d+(?:[eE][-+]?\d+)?', node.get('points', ''))]
+                pdf.polyline(page, [to_page(m, nums[k], nums[k + 1]) for k in range(0, len(nums) - 1, 2)], tag == 'polygon')
+            elif tag == 'text':
+                spans = [n for n in node if local(n.tag) == 'tspan'] or [node]
+                key = next((v for k, v in node.attrib.items() if k.rsplit('}', 1)[-1] == 'editable'), None)
+                for span in spans:
+                    content = ''.join(span.itertext()).strip()
+                    if key is not None and fields and key in fields:
+                        content = str(fields[key]).strip()
+                    if not content:
+                        continue
+                    sx = float(span.get('x') or node.get('x') or 0)
+                    sy = float(span.get('y') or node.get('y') or 0)
+                    size = re.search(r'([\d.]+)', span.get('font-size') or node.get('font-size') or '3.5')
+                    size = float(size.group(1)) * unit * abs(m[0]) if size else 3.5
+                    anchor = span.get('text-anchor') or node.get('text-anchor') or 'start'
+                    px, py = to_page(m, sx, sy)
+                    width = 0.5 * size * len(content)
+                    px -= width / 2 if anchor == 'middle' else width if anchor == 'end' else 0
+                    pdf.text(page, px, py, size, content)
+                return
+        except (ValueError, IndexError):
+            pass
+        for child in node:
+            visit(child, m)
+    pdf.line_width(page, 0.35)
+    visit(root, (1.0, 0.0, 0.0, 1.0, 0.0, 0.0))
+
+
+def render_pdf(build, path):
+    pdf = PdfSheet()
+    for entry in build.pages:
+        w, h = entry['size_mm']
+        page = pdf.new_page(w, h)
+        draw_template(pdf, page, entry['template'].PageResult, w, h, entry.get('fields'))
+        group = entry.get('group')
+        gx, gy = (_num(group.X), _num(group.Y)) if group is not None else (0.0, 0.0)
+
+        def origin(view):
+            if view.TypeId == 'TechDraw::DrawProjGroupItem':
+                return gx + _num(view.X), gy + _num(view.Y)
+            return _num(view.X), _num(view.Y)
+
+        def at(view, p):
+            ox, oy = origin(view)
+            s = float(view.Scale)
+            return ox + p[0] * s, oy + p[1] * s
+        pdf.line_width(page, 0.5)
+        for kind, view in build.expand_group(entry):
+            if not build.is_part_view(view) and view.TypeId not in ('TechDraw::DrawViewSection', 'TechDraw::DrawViewDetail'):
+                continue
+            for _, e in build.view_edges(view):
+                pts = e.discretize(Number=2 if e.Curve.__class__.__name__ == 'Line' else 48)
+                pdf.polyline(page, [at(view, (p.x, p.y)) for p in pts])
+            ox, oy = origin(view)
+            if view.TypeId == 'TechDraw::DrawViewSection':
+                pdf.text(page, ox - 12, oy - 22, 3.5, 'SECTION %s-%s' % (view.SectionSymbol, view.SectionSymbol))
+            elif view.TypeId == 'TechDraw::DrawViewDetail':
+                pdf.text(page, ox - 12, oy - 22, 3.5, 'DETAIL %s  SCALE %g:1' % (view.Reference, view.Scale))
+            elif getattr(view, 'KeepLabel', False):
+                pdf.text(page, ox - 12, oy - 22, 3.5, '%s  SCALE %s' % (view.Label, ('%g:1' % view.Scale) if view.Scale >= 1 else '1:%g' % (1 / view.Scale)))
+        pdf.line_width(page, 0.25)
+        for rec in entry.get('dimdraw', []):
+            a, b = at(rec['view'], rec['p1']), at(rec['view'], rec['p2'])
+            kind = rec['kind']
+            if kind == 'DistanceX':
+                y = max(a[1], b[1]) + 9
+                pdf.polyline(page, [a, (a[0], y + 1.5)])
+                pdf.polyline(page, [b, (b[0], y + 1.5)])
+                pdf.polyline(page, [(a[0], y), (b[0], y)])
+                pdf.text(page, (a[0] + b[0]) / 2 - 3, y + 1.2, 3.5, rec['text'])
+            elif kind == 'DistanceY':
+                x = max(a[0], b[0]) + 9
+                pdf.polyline(page, [a, (x + 1.5, a[1])])
+                pdf.polyline(page, [b, (x + 1.5, b[1])])
+                pdf.polyline(page, [(x, a[1]), (x, b[1])])
+                pdf.text(page, x + 1.5, (a[1] + b[1]) / 2, 3.5, rec['text'])
+            else:
+                pdf.polyline(page, [a, b])
+                pdf.text(page, (a[0] + b[0]) / 2 + 2, (a[1] + b[1]) / 2 + 2, 3.5, rec['text'])
+        for rec in entry.get('cldraw', []):
+            pdf.polyline(page, [at(rec['view'], rec['p1']), at(rec['view'], rec['p2'])])
+        note = entry.get('notedraw')
+        if note:
+            ox, oy = origin(note['view'])
+            pdf.polyline(page, [(ox + note['start'][0], oy + note['start'][1]), (ox + note['end'][0], oy + note['end'][1])])
+            pdf.text(page, ox + note['end'][0] + 1, oy + note['end'][1], 3.5, note['text'])
+        if entry.get('rows'):
+            x0, y0 = entry['table_pos']
+            for r, row in enumerate(entry['rows']):
+                for c, val in enumerate(row):
+                    pdf.text(page, x0 - 20 + c * (10 if c == 0 else 14) * (1 if c else 1) + (0 if c < 1 else 6), y0 - r * 5, 3.2, val)
+        for rec in entry.get('balloondraw', []):
+            ox, oy = origin(rec['view'])
+            cx, cy = ox + rec['pos'][0], oy + rec['pos'][1]
+            pdf.polyline(page, [(cx + 4 * math.cos(t / 12.0 * 2 * math.pi), cy + 4 * math.sin(t / 12.0 * 2 * math.pi)) for t in range(12)], True)
+            pdf.polyline(page, [(cx, cy), (ox + rec['origin'][0], oy + rec['origin'][1])])
+            pdf.text(page, cx - 1, cy - 1.2, 3.5, rec['text'])
+    pdf.save(path)
+
+
+def build_drawing_design(app, recipe, out, fc, part, sketcher, importer):
+    """A drawing recipe: the model(s) and the TechDraw sheet(s) in one document, saved native plus PDF (and DXF)."""
+    import TechDraw
+    doc = app.newDocument(recipe['id'])
+    files = []
+    try:
+        set_neutral_properties(doc)
+        b = DrawingBuild(doc, recipe, fc, part, sketcher)
+        b.run(recipe['ops'])
+        doc.recompute()
+        b.check_dimensions()
+        finish_title_blocks(b)
+        doc.recompute()
+        native, pdf_name = recipe['id'] + '.FCStd', recipe['id'] + '.pdf'
+        set_neutral_properties(doc)
+        doc.saveAs(str(out / native))
+        render_pdf(b, out / pdf_name)
+        files = [native, pdf_name]
+        export = [op.get('export') for op in recipe['ops'] if op.get('type') == 'drawing' and op.get('export')]
+        if export and export[0].get('format') == 'DXF':
+            if export[0].get('all_sheets') and len(b.pages) > 1:
+                zip_name = recipe['id'] + '.zip'
+                with zipfile.ZipFile(out / zip_name, 'w', zipfile.ZIP_DEFLATED) as z:
+                    for n, entry in enumerate(b.pages, 1):
+                        part_path = out / ('%s-sheet%d.dxf' % (recipe['id'], n))
+                        TechDraw.writeDXFPage(entry['page'], str(part_path))
+                        check_dxf(part_path)
+                        z.write(part_path, part_path.name)
+                        part_path.unlink()
+                files.append(zip_name)
+            else:
+                dxf_name = recipe['id'] + '.dxf'
+                TechDraw.writeDXFPage(b.pages[0]['page'], str(out / dxf_name))
+                check_dxf(out / dxf_name)
+                files.append(dxf_name)
+        data = (out / pdf_name).read_bytes()
+        if not data.startswith(b'%PDF') or len(data) < 600:
+            raise RuntimeError('the exported PDF is empty')
+        clean_fcstd(out / native)
+        sheet_notes = ['%s reads %s' % (rec['tag'], round(rec['got'], 4)) for rec in b.dim_log]
+        for n, entry in enumerate(b.pages, 1):
+            sheet_notes.append('sheet %d: %s %s from %s, %d views' % (n, entry['size'], entry['orientation'],
+                                                                      Path(entry['template'].Template).name, len(entry['views'])))
+            for kind, view in b.expand_group(entry):
+                if kind != 'group' and hasattr(view, 'Scale'):
+                    pts = [(v.X, v.Y) for _, e in b.view_edges(view) for v in e.Vertexes] or [(0, 0)]
+                    sheet_notes.append('sheet %d view %s (%s) centre %.1f, %.1f mm, scale %g, shows %.1f x %.1f' % (
+                        n, view.Label, view.TypeId.split('::')[-1], _num(view.X), _num(view.Y), float(view.Scale),
+                        max(p[0] for p in pts) - min(p[0] for p in pts), max(p[1] for p in pts) - min(p[1] for p in pts)))
+    finally:
+        try:
+            app.closeDocument(doc.Name)
+        except Exception:
+            pass
+    problems = read_back_document(app, out / native, b)
+    if problems:
+        raise RuntimeError('drawing read back from the saved file differs from the recipe: ' + '; '.join(problems))
+    notes = list(b.notes) + sheet_notes
+    return files[0], files[1:], notes
+
+
+def check_dxf(path):
+    text = Path(path).read_text(encoding='utf-8', errors='replace')
+    if 'ENTITIES' not in text or text.count('LINE') < 4:
+        raise RuntimeError('the exported DXF has no geometry')
+
+
 def set_neutral_properties(doc):
     for prop in ('Company', 'Comment', 'LastModifiedBy', 'CreatedBy', 'Label2'):
         try:
@@ -1154,6 +2454,8 @@ def set_neutral_properties(doc):
 
 def build_design(app, recipe, out, fc, part, sketcher, importer):
     """Build, check, save .FCStd and .step for one design; returns (native, step, notes)."""
+    if recipe.get('kind') == 'drawing':
+        return build_drawing_design(app, recipe, out, fc, part, sketcher, importer)
     doc = app.newDocument(recipe['id'])
     try:
         set_neutral_properties(doc)
@@ -1211,7 +2513,7 @@ def main():
             if not recipe.get('scripted', True):
                 raise NotScripted(recipe.get('why_not') or 'Not scripted')
             native, step, notes = build_design(fc, recipe, out, fc, Part, Sketcher, Import)
-            row.update(status='ok', files=[native, step])
+            row.update(status='ok', files=[native] + (list(step) if isinstance(step, (list, tuple)) else [step]))
             if notes:
                 row['observations'] = notes
         except NotScripted as exc:
@@ -1220,7 +2522,7 @@ def main():
             row['error'] = str(exc) or exc.__class__.__name__
         finally:
             if row['status'] != 'ok':
-                for ext in ('.FCStd', '.step'):
+                for ext in ('.FCStd', '.step', '.pdf', '.dxf', '.zip'):
                     (out / (recipe['id'] + ext)).unlink(missing_ok=True)
             if row['error']:
                 home, user, host = identity_words()
