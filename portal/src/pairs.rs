@@ -212,7 +212,7 @@ struct Intake {
     discord_username: Option<String>,
     discord_display_name: Option<String>,
     /// Filed by the bot's operator on the person's behalf (`dutchy-submit`): not that person uploading,
-    /// so it is outside their 10-pairs-a-day cap. Only the authenticated bot API can set it.
+    /// so it is outside their daily pair cap. Only the authenticated bot API can set it.
     operator: bool,
 }
 fn line(s: &str) -> String {
@@ -1274,6 +1274,52 @@ async fn save_fetched_input(
     }
     Ok((result, new))
 }
+/// Pairs a new contributor (no accepted pair yet) may send per rolling 24 hours.
+const NEW_CONTRIBUTOR_PAIRS_PER_DAY: usize = 10;
+/// Pairs a contributor with at least one accepted pair may send per rolling 24 hours.
+const TRUSTED_PAIRS_PER_DAY: usize = 200;
+/// A pair counts as accepted once the checker looked at it and did not reject it: `pass`,
+/// `partial` (opened, with losses) or the older plain `checked`. `new`, `large`, `public`
+/// (still waiting), `fail` and `unknown` never count.
+fn is_accepted_status(status: &str) -> bool {
+    matches!(status, "pass" | "partial" | "checked")
+}
+/// The warm 429 text when sending one more pair would pass the daily limit, else `None`.
+/// `created` is the creation time of every pair the person has; web and Discord count together.
+fn cap_message(created: &[i64], accepted: bool, now: i64) -> Option<String> {
+    let limit = if accepted {
+        TRUSTED_PAIRS_PER_DAY
+    } else {
+        NEW_CONTRIBUTOR_PAIRS_PER_DAY
+    };
+    let mut recent: Vec<i64> = created
+        .iter()
+        .copied()
+        .filter(|t| *t > now - 86400)
+        .collect();
+    if recent.len() < limit {
+        return None;
+    }
+    recent.sort_unstable();
+    // The pair that frees a slot is the oldest of the counted ones.
+    let reset = recent[recent.len() - limit] + 86400;
+    let seconds = reset - now;
+    let hours = ((seconds + 1799) / 3600).max(1);
+    let when = format!(
+        "{} {:02}:{:02} UTC",
+        date(reset),
+        reset.rem_euclid(86400) / 3600,
+        reset.rem_euclid(3600) / 60
+    );
+    let hours = if hours == 1 {
+        "about 1 hour".to_string()
+    } else {
+        format!("about {hours} hours")
+    };
+    Some(format!(
+        "Thank you, that's a lot of fixtures today! You've reached today's limit of {limit} pairs; you can send more from {when} (in {hours})."
+    ))
+}
 async fn save_checked_input(
     st: &Arc<AppState>,
     mut input: Intake,
@@ -1369,19 +1415,19 @@ async fn save_checked_input(
         return Ok((result, false));
     }
     let (program, version) = identity.ok_or_else(|| bad("Try again later."))?;
-    if link.is_none()
-        && !input.operator
-        && all
+    if link.is_none() && !input.operator {
+        let created: Vec<i64> = all
             .iter()
             .filter(own)
-            .filter(|p| p["created"].as_i64().unwrap_or(0) > db::now() - 86400)
-            .count()
-            >= 10
-    {
-        return Err(Error(
-            StatusCode::TOO_MANY_REQUESTS,
-            "You can send at most 10 pairs in 24 hours.".into(),
-        ));
+            .filter_map(|p| p["created"].as_i64())
+            .collect();
+        let accepted = all
+            .iter()
+            .filter(own)
+            .any(|p| p["status"].as_str().is_some_and(is_accepted_status));
+        if let Some(message) = cap_message(&created, accepted, db::now()) {
+            return Err(Error(StatusCode::TOO_MANY_REQUESTS, message));
+        }
     }
     let extras = || {
         input
@@ -2532,6 +2578,40 @@ pub(crate) async fn test_bundle_receive(
 #[cfg(test)]
 mod bundle_tests {
     use super::*;
+    #[test]
+    fn pair_cap_by_accepted_status_and_reset_message() {
+        let now = 1_800_000_000;
+        // Only a pair the checker looked at and kept counts as accepted.
+        for s in ["pass", "partial", "checked"] {
+            assert!(is_accepted_status(s), "{s}");
+        }
+        for s in ["new", "fail", "unknown", "large", "public"] {
+            assert!(!is_accepted_status(s), "{s}");
+        }
+        let day: Vec<i64> = (0..10).map(|i| now - 3 * 3600 + i).collect();
+        assert_eq!(cap_message(&day[..9], false, now), None);
+        let text = cap_message(&day, false, now).unwrap();
+        assert!(
+            text.starts_with("Thank you, that's a lot of fixtures today!"),
+            "{text}"
+        );
+        assert!(text.contains("limit of 10 pairs"), "{text}");
+        assert!(text.contains("(in about 21 hours)"), "{text}");
+        // 10 is fine for someone accepted; the 201st is refused and resets when the oldest drops out.
+        assert_eq!(cap_message(&day, true, now), None);
+        let many: Vec<i64> = (0..200).map(|i| now - 86400 + 600 + i).collect();
+        assert_eq!(cap_message(&many[..199], true, now), None);
+        let text = cap_message(&many, true, now).unwrap();
+        assert!(text.contains("limit of 200 pairs"), "{text}");
+        assert!(text.contains("(in about 1 hour)"), "{text}");
+        assert!(
+            text.contains(&format!("from {} ", date(now + 600))),
+            "{text}"
+        );
+        // Pairs older than 24 hours do not count.
+        let old: Vec<i64> = (0..10).map(|i| now - 86400 - i).collect();
+        assert_eq!(cap_message(&old, false, now), None);
+    }
     use bundles::{classify, copy_entry, groups, stem, unpack};
     use std::io::Write;
 

@@ -459,7 +459,7 @@ It appears in owner lists/details and bot rows. It does not override detected pr
 send page. Creo's numbered saves (`p01a.prt.3`, `a01a.asm.2`) still count as `prt` and `asm`.
 A standalone STEP records program `STEP`. Each file must be nonempty and at most 300 MiB
 (`pairs::MAX_PAIR_BYTES`); errors name the file and reason. Each submitter
-may create 10 pairs per rolling 24 hours. Pair files count toward the existing 5 GiB
+may create 10 pairs per rolling 24 hours until one of their pairs is accepted (status `pass`, `partial` or `checked`), then 200; web and Discord pairs count together, and the 429 message says when the limit resets (UTC and hours from now). Pair files count toward the existing 5 GiB
 per-volunteer cap alongside recipe uploads and intercom attachments. Notes have control
 characters stripped and must then fit on one line of at most 200 characters.
 
