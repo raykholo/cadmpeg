@@ -1072,10 +1072,7 @@ fn builder_download(bytes: Vec<u8>, file: &str, ext: &str) -> Response {
 }
 
 /// The guide of a builder folder: its download buttons and README.md, e.g. /builders/solidedge/repro/.
-async fn builder_subfolder_guide(
-    State(st): St,
-    Path((app, folder)): Path<(String, String)>,
-) -> R {
+async fn builder_subfolder_guide(State(st): St, Path((app, folder)): Path<(String, String)>) -> R {
     let (_, _, title, files) = BUILDER_SUBFOLDERS
         .iter()
         .find(|entry| entry.0 == app && entry.1 == folder)
