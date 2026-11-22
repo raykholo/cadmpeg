@@ -7,12 +7,13 @@ from pathlib import Path
 import re
 import sys
 import time
+import datetime
 import zipfile
 
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.21.1"
+BUILDER_VERSION = "2026.11.22.1"
 
 # Optional positional COM arguments must be VT_ERROR/DISP_E_PARAMNOTFOUND on Windows.
 COM_MISSING = None
@@ -819,7 +820,44 @@ def new_output_folder(parent, base):
     raise RuntimeError("No free output folder name under the output folder")
 
 
+def stamp():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def activate_master_lod(doc, major):
+    """Assemblies on 2016-2021 (Level of Detail era): make the Master Level of Detail the active one so a save
+    never asks for a user-named Level of Detail. 2022 and newer use Model States instead; skip them."""
+    if major >= 26:
+        return False
+    try:
+        doc.ComponentDefinition.RepresentationsManager.LevelOfDetailRepresentations.Item(1).Activate()
+        return True
+    except Exception:
+        return False
+
+
 def run(app, output, designs=None):
+    """Run every recipe with Inventor's own dialogs switched off (SilentOperation), then put the old value back."""
+    previous = None
+    changed = False
+    try:
+        if int(app.SoftwareVersion.Major) >= 20:  # older versions are refused without touching Inventor
+            previous = app.SilentOperation
+            app.SilentOperation = True
+            changed = True
+    except Exception:
+        pass
+    try:
+        return run_recipes(app, output, designs)
+    finally:
+        if changed:
+            try:
+                app.SilentOperation = previous
+            except Exception:
+                pass
+
+
+def run_recipes(app, output, designs=None):
     version = str(app.SoftwareVersion.DisplayVersion)
     build = str(app.SoftwareVersion.BuildIdentifier)
     major = int(app.SoftwareVersion.Major)
@@ -830,6 +868,8 @@ def run(app, output, designs=None):
     results = []
     for design in DESIGNS if designs is None else designs:
         started = time.monotonic()
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(stamp() + " START " + design["id"] + "\n")  # heartbeat: an outside watcher sees where a run stopped
         row = dict(id=design["id"], status="failed", error="", files=[], app="Inventor", version=version, build=build, output_folder=root.name)
         doc = None
         try:
@@ -843,12 +883,16 @@ def run(app, output, designs=None):
             doc = app.Documents.Add(doc_type, metric_template(app, doc_type), True)
             if any(op["type"] == "sheetmetal" for op in design["ops"]):
                 doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
+            if is_assembly:
+                activate_master_lod(doc, major)
             builder = Builder(app, doc, root)
             for op in design["ops"]:
                 builder.run(op)
             if not doc.Update2(False):
                 raise RuntimeError("Inventor document update failed")
             blank_properties(doc)
+            if is_assembly:
+                activate_master_lod(doc, major)
             native, step = design["id"] + (".iam" if is_assembly else ".ipt"), design["id"] + ".step"
             doc.SaveAs(str(root / native), False)
             export_step(app, doc, root / step)
@@ -867,7 +911,7 @@ def run(app, output, designs=None):
         row["seconds"] = round(time.monotonic()-started, 4)
         results.append(row)
         with log_path.open("a", encoding="utf-8") as log:
-            log.write(row["id"] + " " + row["status"] + (": " + row["error"] if row["error"] else "") + "\n")
+            log.write(stamp() + " " + row["id"] + " " + row["status"] + (": " + row["error"] if row["error"] else "") + "\n")
     (root / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     with zipfile.ZipFile(root / (folder_name + ".zip"), "x", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(root.iterdir()):

@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.21.1'
+BUILDER_VERSION = '2026.11.22.1'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -225,6 +225,7 @@ from pathlib import Path
 import re
 import sys
 import time
+import datetime
 import zipfile
 
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
@@ -935,7 +936,44 @@ def new_output_folder(parent, base):
     raise RuntimeError("No free output folder name under the output folder")
 
 
+def stamp():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def activate_master_lod(doc, major):
+    """Assemblies on 2016-2021 (Level of Detail era): make the Master Level of Detail the active one so a save
+    never asks for a user-named Level of Detail. 2022 and newer use Model States instead; skip them."""
+    if major >= 26:
+        return False
+    try:
+        doc.ComponentDefinition.RepresentationsManager.LevelOfDetailRepresentations.Item(1).Activate()
+        return True
+    except Exception:
+        return False
+
+
 def run(app, output, designs=None):
+    """Run every recipe with Inventor's own dialogs switched off (SilentOperation), then put the old value back."""
+    previous = None
+    changed = False
+    try:
+        if int(app.SoftwareVersion.Major) >= 20:  # older versions are refused without touching Inventor
+            previous = app.SilentOperation
+            app.SilentOperation = True
+            changed = True
+    except Exception:
+        pass
+    try:
+        return run_recipes(app, output, designs)
+    finally:
+        if changed:
+            try:
+                app.SilentOperation = previous
+            except Exception:
+                pass
+
+
+def run_recipes(app, output, designs=None):
     version = str(app.SoftwareVersion.DisplayVersion)
     build = str(app.SoftwareVersion.BuildIdentifier)
     major = int(app.SoftwareVersion.Major)
@@ -946,6 +984,8 @@ def run(app, output, designs=None):
     results = []
     for design in DESIGNS if designs is None else designs:
         started = time.monotonic()
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(stamp() + " START " + design["id"] + "\n")  # heartbeat: an outside watcher sees where a run stopped
         row = dict(id=design["id"], status="failed", error="", files=[], app="Inventor", version=version, build=build, output_folder=root.name)
         doc = None
         try:
@@ -959,12 +999,16 @@ def run(app, output, designs=None):
             doc = app.Documents.Add(doc_type, metric_template(app, doc_type), True)
             if any(op["type"] == "sheetmetal" for op in design["ops"]):
                 doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
+            if is_assembly:
+                activate_master_lod(doc, major)
             builder = Builder(app, doc, root)
             for op in design["ops"]:
                 builder.run(op)
             if not doc.Update2(False):
                 raise RuntimeError("Inventor document update failed")
             blank_properties(doc)
+            if is_assembly:
+                activate_master_lod(doc, major)
             native, step = design["id"] + (".iam" if is_assembly else ".ipt"), design["id"] + ".step"
             doc.SaveAs(str(root / native), False)
             export_step(app, doc, root / step)
@@ -983,7 +1027,7 @@ def run(app, output, designs=None):
         row["seconds"] = round(time.monotonic()-started, 4)
         results.append(row)
         with log_path.open("a", encoding="utf-8") as log:
-            log.write(row["id"] + " " + row["status"] + (": " + row["error"] if row["error"] else "") + "\n")
+            log.write(stamp() + " " + row["id"] + " " + row["status"] + (": " + row["error"] if row["error"] else "") + "\n")
     (root / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     with zipfile.ZipFile(root / (folder_name + ".zip"), "x", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(root.iterdir()):
@@ -1036,13 +1080,53 @@ Sub Main()
     Dim major As Integer = CInt(ThisApplication.SoftwareVersion.Major)
     app = If(major < 22, ComProxy.Wrap(ThisApplication), ThisApplication)
     tg = app.TransientGeometry
-    Dim serializer As New JavaScriptSerializer()
-    serializer.MaxJsonLength = Integer.MaxValue
-    Dim designs As Object = serializer.DeserializeObject(__DESIGNS__)
     Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "inventor-fixtures"))
     If output = "" Then
         Return
     End If
+    ' Run with Inventor's own dialogs switched off (SilentOperation) and put the old value back at the end, also on error.
+    Dim previousSilent As Object = Nothing
+    Dim silentChanged As Boolean = False
+    Try
+        If major >= 20 Then
+            previousSilent = app.SilentOperation
+            app.SilentOperation = True
+            silentChanged = True
+        End If
+    Catch ex As Exception
+    End Try
+    Try
+        RunRecipes(major, output)
+    Finally
+        If silentChanged Then
+            Try
+                app.SilentOperation = previousSilent
+            Catch ex As Exception
+            End Try
+        End If
+    End Try
+End Sub
+
+Function Stamp() As String
+    Return DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture)
+End Function
+
+Sub ActivateMasterLod(doc As Object, major As Integer)
+    ' 2016-2021 assemblies: the Master Level of Detail must be active or a save asks for a user-named one.
+    ' 2022 and newer use Model States instead, so skip them.
+    If major >= 26 Then
+        Return
+    End If
+    Try
+        doc.ComponentDefinition.RepresentationsManager.LevelOfDetailRepresentations.Item(1).Activate()
+    Catch ex As Exception
+    End Try
+End Sub
+
+Sub RunRecipes(major As Integer, output As String)
+    Dim serializer As New JavaScriptSerializer()
+    serializer.MaxJsonLength = Integer.MaxValue
+    Dim designs As Object = serializer.DeserializeObject(__DESIGNS__)
     Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
     Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
     Dim folderName As String = "Inventor-" & Token(version) & "-" & Token(build)
@@ -1054,6 +1138,7 @@ Sub Main()
     Dim archiveFiles As New List(Of String)()
     For Each design As Object In designs
         Dim watch As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
+        File.AppendAllText(logPath, Stamp() & " START " & CStr(design("id")) & vbCrLf)
         Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"output_folder", Path.GetFileName(root)}}
         Dim doc As Object = Nothing
         Try
@@ -1076,6 +1161,9 @@ Sub Main()
                 End If
             Next
             doc = app.Documents.Add(docType, MetricTemplate(docType), True)
+            If docType = 12291 Then
+                ActivateMasterLod(doc, major)
+            End If
             For Each operation As Object In design("ops")
                 If CStr(operation("type")) = "sheetmetal" Then
                     doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
@@ -1097,6 +1185,9 @@ Sub Main()
                 Throw New Exception("Inventor document update failed")
             End If
             BlankProperties(doc)
+            If docType = 12291 Then
+                ActivateMasterLod(doc, major)
+            End If
             Dim native As String = CStr(design("id")) & If(docType = 12291, ".iam", ".ipt")
             Dim stepName As String = CStr(design("id")) & ".step"
             doc.SaveAs(Path.Combine(root, native), False)
@@ -1124,7 +1215,7 @@ Sub Main()
         End Try
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
-        File.AppendAllText(logPath, CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
+        File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
     Next
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(results), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
