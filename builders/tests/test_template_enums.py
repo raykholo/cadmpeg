@@ -75,7 +75,11 @@ class TemplateTests(unittest.TestCase):
                   'swDocPART': ('swDocumentTypes_e', 'swDocPART'),
                   'swViewEntityType_Edge': ('swViewEntityType_e', 'swViewEntityType_Edge'),
                   'swDxfVersion': ('swUserPreferenceIntegerValue_e', 'swDxfVersion'),
-                  'swDxfFormat_R2000': ('swDxfFormat_e', 'swDxfFormat_R2000')}
+                  'swDxfFormat_R2000': ('swDxfFormat_e', 'swDxfFormat_R2000'),
+                  # Round 8
+                  'swCornerReliefError_InvalidBody': ('swCornerReliefError_e', 'swCornerReliefError_InvalidBody'),
+                  'swMateDISTANCE': ('swMateType_e', 'swMateDISTANCE'),
+                  'swAddMateError_ErrorUknown': ('swAddMateError_e', 'swAddMateError_ErrorUknown')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)
@@ -150,7 +154,7 @@ class TemplateTests(unittest.TestCase):
         message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
         self.assertTrue(row['error'].endswith(message), row['error'])
         self.assertTrue(row['error'].startswith('T: '))
-        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.22.5' / 'results.json').read_text())
+        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.22.6' / 'results.json').read_text())
         self.assertEqual(saved, rows)
         self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
 

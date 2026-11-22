@@ -143,7 +143,8 @@ METHODS = {
     # ICornerReliefFeatureData (2022+): Initialize(CornerType) -> Boolean;
     # CollectAllCorners(ReliefType, ByRef Corners) -> swCornerReliefError_e;
     # GetCornerAtIndex(CornerIndex, ByRef Corner) -> swCornerReliefError_e.
-    'ICornerReliefFeatureData': {'Initialize': 'I', 'CollectAllCorners': 'IO', 'GetCornerAtIndex': 'IO'},
+    # Round 8 (interop 25.5.0 and 32.1.0): GetBodyScope() -> Object; SetBodyScope(SheetBody) -> Int32 (swCornerReliefError_e).
+    'ICornerReliefFeatureData': {'Initialize': 'I', 'CollectAllCorners': 'IO', 'GetCornerAtIndex': 'IO', 'GetBodyScope': '', 'SetBodyScope': 'O'},
     # IEquationMgr.Add2(Index, Equation, Solve) -> index (-1 on failure).
     'IEquationMgr': {'Add2': 'ISB', 'GetCount': '', 'EvaluateAll': ''},
     'IChamferFeatureData2': {},

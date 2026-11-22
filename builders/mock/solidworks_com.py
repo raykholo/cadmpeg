@@ -116,9 +116,11 @@ ENUMS = {
     'swFlangeDimTypes_e': {'swFlangeDimTypeOuterVirtualSharp': 1, 'swFlangeDimTypeInnerVirtualSharp': 2,
                            'swFlangeDimTypeBendTangentArc': 3},
     'swFlangeOffsetTypes_e': {'swFlangeOffsetBlind': 1, 'swFlangeOffsetUpToVertex': 2},
-    'swHemTypes_e': {'swHemTypeOpen': 0, 'swHemTypeClosed': 1, 'swHemTypeTearDrop': 2, 'swHemTypeRolled': 3},
-    'swHemPositionTypes_e': {'swHemPositionTypeInside': 1, 'swHemPositionTypeOutside': 2},
-    'swBreakCornerTypes_e': {'swBreakCornerTypeFillet': 1, 'swBreakCornerTypeChamfer': 2},
+    # Round 8: read from swconst 25.5.0 and 32.1.0 (identical). The earlier values (position 1/2, break corner 1/2)
+    # were off by one, which built outside hems and chamfered corners in the field.
+    'swHemTypes_e': {'swHemTypeOpen': 0, 'swHemTypeClosed': 1, 'swHemTypeTearDrop': 2, 'swHemTypeRolled': 3, 'swHemTypeDouble': 4},
+    'swHemPositionTypes_e': {'swHemPositionTypeInside': 0, 'swHemPositionTypeOutside': 1},
+    'swBreakCornerTypes_e': {'swBreakCornerTypeFillet': 0, 'swBreakCornerTypeChamfer': 1},
     'swInConfigurationOpts_e': {'swThisConfiguration': 1, 'swAllConfiguration': 2},
     'swDeleteSelectionOptions_e': {'swDelete_Children': 1, 'swDelete_Absorbed': 2},
     # IComponent2.SetSuppression2's return value; success is swSuppressionChangeOk.
@@ -453,6 +455,9 @@ class SimpleFilletFeatureData2:
 
     def AccessSelections(self, doc, component):
         self.app.record('AccessSelections', 'Fillet')
+        if self.app.fillet_access_selections_disconnects:
+            # Round 8 field defect (34.4.0, P04d/e): the feature data object is gone.
+            raise RuntimeError('Automation error\nThe object invoked has disconnected from its clients. ')
         self.accessed = True
         return True
 
@@ -499,6 +504,18 @@ class CornerReliefFeatureData:
         self.app = app
         self.corners = []
         self.corner_type = None
+        self.body_scope = None
+
+    def GetBodyScope(self):
+        self.app.record('GetBodyScope')
+        return self.body_scope
+
+    def SetBodyScope(self, body):
+        self.app.record('SetBodyScope')
+        if body is None:
+            return 2
+        self.body_scope = body
+        return 0
 
     def Initialize(self, corner_type):
         self.app.record('InitializeCornerRelief', corner_type)
@@ -512,6 +529,10 @@ class CornerReliefFeatureData:
         count = getattr(self.app, 'flange_corner_count', 0)
         if getattr(self.app, 'corner_relief_error', 0):
             return self.app.corner_relief_error
+        # Round 8 field defect (34.4.0, S03a-f/S05a): InvalidBody (2) until SetBodyScope has named the body;
+        # corner_relief_scope_ignored: SetBodyScope is accepted but changes nothing.
+        if getattr(self.app, 'corner_relief_needs_body_scope', False) and (self.body_scope is None or self.app.corner_relief_scope_ignored):
+            return 2
         self.corners = [SMCornerReliefData(self.app, i, relief_type) for i in range(count)]
         corners.value = tuple(self.corners)
         return 0
@@ -925,6 +946,11 @@ class FeatureManager:
         # Hem side double: Reverse=False folds toward -Y, Reverse=True grows +Y.
         if args[2]:
             doc.grow = {1: args[4]*1000 + 4}
+        # Round 8 field defect (34.4.0): a hem with Position Outside (1), which is what 1 means in swHemPositionTypes_e, grew
+        # +Y with both Reverse values (S04a/b/g) and carried 500 mm3 more material (S04f).
+        if self.app.hem_outside_defect and args[1] != 0:
+            doc.grow = {1: args[4]*1000 + 4}
+            doc.volume_extra = getattr(doc, 'volume_extra', 0.0) + 500.0
         doc.latest = feature
         return feature
 
@@ -1248,6 +1274,11 @@ class Document:
     def AddMate5(self, typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width, errors):
         self.app.record('AddMate5', typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width)
         errors.value = self.app.mate_error
+        # Round 8 field defect (34.4.0, A05b): a distance mate whose DistUpper/DistLower are not 0 came back as
+        # swAddMateError_ErrorUknown (0) with no mate.
+        if self.app.distance_mate_limits_error and typ == 5 and (self.app.distance_mate_limits_error == 'always' or upper or lower):
+            errors.value = 0
+            return None
         if typ == 4 and errors.value == 1 and self.app.entity_owners:
             self.place_tangent(align)
         return Feature(self.app, 'Mate')
@@ -1326,6 +1357,14 @@ class Document:
         if not any(e.kind == 'Edge' for e, _ in getattr(self.app, 'selections', [])):
             raise AssertionError('InsertSheetMetalBreakCorner requires selected corner edges')
         self.latest = Feature(self.app, 'BreakCorner')
+        # Round 8: the volume a corner round removes per corner edge, thickness t, radius r: a fillet (type 0) leaves the
+        # quarter-circle spandrel t*r*r*(1 - pi/4), a chamfer (type 1) the triangle t*r*r/2 (field S07a-c: 9, 25 and 36 mm3
+        # instead of 3.86, 10.73 and 15.45). The mock's volume is the recipe's expected one plus the difference.
+        sheet = next((f for f in self.tree if f.kind == 'SheetMetal'), None)
+        if sheet is not None:
+            t, edges = sheet.definition.Thickness, len([e for e, _ in self.app.selections if e.kind == 'Edge'])
+            fillet, actual = t*distance*distance*(1 - math.pi/4), t*distance*distance*(0.5 if kind == 1 else (1 - math.pi/4))
+            self.volume_extra = getattr(self, 'volume_extra', 0.0) + edges*(fillet - actual)*1e9
 
     def ClearSelection2(self, all):
         self.app.record('ClearSelection2', all)
@@ -1384,6 +1423,9 @@ class Document:
     def ShowConfiguration2(self, name):
         self.app.record('ShowConfiguration2', name)
         if name not in self.state.configs:
+            return False
+        # Round 8 field defect (34.4.0, A08a/A08b): False for the configuration that is already active.
+        if self.app.show_configuration_false_when_active and name == self.state.active:
             return False
         self.state.active = name
         return True
@@ -1481,7 +1523,7 @@ class Body:
 
     def GetMassProperties(self, density):
         self.app.record('GetMassProperties', density)
-        volume = self.geometry()['volume'] * 1e-9
+        volume = (self.geometry()['volume'] + getattr(self.app.currentdoc, 'volume_extra', 0.0)) * 1e-9
         return (0.0, 0.0, 0.0, volume, 0.0, volume*density) + (0.0,)*6
 
     def GetExtremePoint(self, x, y, z, outx, outy, outz):
@@ -1514,6 +1556,17 @@ VIEW_COLUMNS = {
     '*Right': ((0, 0, -1), (0, 1, 0), (1, 0, 0)),
     '*Left': ((0, 0, 1), (0, 1, 0), (-1, 0, 0)),
 }
+# Round 8 (field, 34.4.0, D05a): the view projected beside the Top view reported the rotation rows
+# (0,0,1), (-1,0,0), (0,-1,0): a signed axis permutation whose z column (X) and z row (Y) differ.
+FIELD_VIEW_COLUMNS = {'*Right': ((0, -1, 0), (0, 0, -1), (1, 0, 0)), '*Left': ((0, 1, 0), (0, 0, -1), (-1, 0, 0))}
+
+
+def view_columns(app, orientation):
+    if getattr(app, 'view_permuted_projection', False) and orientation in FIELD_VIEW_COLUMNS:
+        return FIELD_VIEW_COLUMNS[orientation]
+    return VIEW_COLUMNS[orientation]
+
+
 VIEW_ORIGIN_OFFSET = (0.05, 0.07, 0.0)  # where a view's origin sits, when entities are reported in view space
 
 
@@ -1606,7 +1659,7 @@ class DrawingView:
             self.ModelToViewTransform = MathTransform(app, (1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0))
             self._scale = 1.0
             return
-        columns = VIEW_COLUMNS[orientation]
+        columns = self.columns = view_columns(app, orientation)
         values = [float(columns[j][i]) for i in range(3) for j in range(3)]
         translation = VIEW_ORIGIN_OFFSET if app.view_space_entities else (0.0, 0.0, 0.0)
         self.ModelToViewTransform = MathTransform(app, tuple(values) + translation + (1.0, 0.0, 0.0, 0.0))
@@ -1654,7 +1707,7 @@ class DrawingView:
         return tuple(self.edges)
 
     def visible_edges(self):
-        columns = VIEW_COLUMNS[self.orientation]
+        columns = self.columns
         toward = columns[2]
         def dot(p, axis):
             return sum(p[i] * axis[i] for i in range(3))
@@ -1806,6 +1859,13 @@ class Application:
         self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
         self.dxf_missing = self.dxf_empty = self.no_visible_entities = self.dimension_returns_nothing = False
         self.dimension_value_offset = 0.0
+        self.view_permuted_projection = False
+        # Round 8 failure injection: corner relief needs SetBodyScope (and optionally ignores it); outside hems; a distance
+        # mate rejects non-zero limits; ShowConfiguration2 is False for the active configuration; the variable fillet
+        # data object disconnects at AccessSelections.
+        self.corner_relief_needs_body_scope = self.corner_relief_scope_ignored = self.hem_outside_defect = False
+        self.distance_mate_limits_error = self.show_configuration_false_when_active = False
+        self.fillet_access_selections_disconnects = False
         self.drawing_models = {}
         self.selected_view = None
         self.dxf_version_at_save = None

@@ -969,3 +969,120 @@ Mock and signatures: `IAssemblyDoc.GetComponentByName` (S), `IBaseFlangeFeatureD
 `stale_components_after_add`, `suppress_needs_rebuild` and `fillet_items_need_access` defects. Tests: `builders/tests/test_solidworks_round7.py`
 (`OutputFolderTests`, `BaseFlangeSideTests`, `TangentCentreTests`, `ConfigurationSuppressionTests`, `MateErrorTextTests`,
 `VariableFilletItemsTests`, `AuditSectionTests`).
+
+## Round 8 (the 20 failures of the 2026.11.22.5 field run), builder 2026.11.22.6
+
+### Field result of 2026.11.22.5
+
+f15sim, SolidWorks 2026 (revision 34.4.0): 75 ok, 20 failed, 4 not scripted, no regressions against the run before it. The 4 not scripted
+are S02i, S04c, S04d and S04e (unchanged, reasons in Round 7). The 20 failures and what this round does about each:
+
+| Recipes | Field error | Cause found | Change |
+|---|---|---|---|
+| S03a-f, S05a | `CollectAllCorners returned swCornerReliefError_e 2` after `Initialize(TwoBend)` | 2 is `swCornerReliefError_InvalidBody` (swconst 25.5.0 and 32.1.0): the feature data has no body to search | `corner-relief-body-scope` |
+| S04a, S04b, S04g | `Hem folded away from the requested side with both Reverse values` | `swHemPositionTypeInside` was passed as 1; it is **0** (1 is Outside) | enum value, plus the measured numbers in the message |
+| S04f | volume 17470.80 vs 16970.80 (+500.00 mm3) | the same wrong Position (an outside hem carries other material) | same enum value; unverified until the next run |
+| S07a-c | volumes 11991 / 11975 / 11964 vs 11996.14 / 11989.27 / 11984.55 | `swBreakCornerTypeFillet` was passed as 1; it is **0** (1 is Chamfer) | enum value |
+| A08a | `CloseDoc: Cannot activate saved configuration Default` | `ShowConfiguration2` returns False for the configuration that is already active | `showconfiguration-already-active`, `showconfiguration-false-but-active` |
+| A08b | `ShowConfiguration2: Cannot activate configuration second` | the same | the same |
+| A05b | `AddMate5 error 0` | not found; 0 is `swAddMateError_ErrorUknown`; the limits are the one argument pair that is not plain | `distance-mate-no-limits` (one retry) |
+| P04d, P04e | `AccessSelections: Automation error, object disconnected` | no route left | fails early with that reason |
+| D05a | `The drawing view is not an axis-aligned view` | the old test required the z column and the z row to name the same axis | signed axis permutation accepted |
+
+Method as in Round 7: every name, signature and value below was read from the interop assemblies (SolidWorks.Interop.sldworks and swconst
+25.5.0 = SolidWorks 2017, 32.1.0 = 2024) with the reflection dumper; help.solidworks.com is not readable. Each member exists in both.
+
+### How the two wrong values were found
+
+Round 4 took `swHemPositionTypeInside = 1` and `swBreakCornerTypeFillet = 1` from the documentation pages. The interop says
+`swHemPositionTypes_e`: Inside 0, Outside 1; `swBreakCornerTypes_e`: Fillet 0, Chamfer 1; and `swHemTypes_e`: Open 0, Closed 1, TearDrop 2,
+Rolled 3, Double 4 (the mock's table had Inside/Outside as 1/2 and Fillet/Chamfer as 1/2, which is how the tests missed it). A sweep of every
+other name in `SW_CONSTANTS` against the interop (swSheetMetalReliefTypes_e, swReliefTearTypes_e, swFlange*_e, swBendAllowanceTypes_e,
+swFeatureFilletType_e, swCornerReliefBendType_e, swEndConditions_e, swChamferType_e, swAddMateError_e, swMateType_e, swMateAlign_e,
+swComponentVisibilityState_e, swDisplayStateOpts_e, swDocumentTypes_e, swViewEntityType_e, swDxfFormat_e, swInConfigurationOpts_e,
+swSuppressionError_e, swBodyType_e, swOpenDocOptions_e, swMateWidthOptions_e) found no other mismatch.
+
+The S07 volumes prove the break-corner mix-up on their own: the base is 100 x 60 x 2 = 12000 mm3. A quarter-circle spandrel (fillet) removes
+t r^2 (1 - pi/4) per corner: 3.86, 10.73 and 15.45 mm3, giving the expected 11996.14, 11989.27 and 11984.55. A triangle (chamfer) removes
+t r^2 / 2: 9, 25 and 36 mm3, giving exactly the field's 11991, 11975 and 11964.
+
+### 1. Corner Relief (S03a-f, S05a): `corner-relief-body-scope`
+
+`ICornerReliefFeatureData` has `GetBodyScope()` -> Object and `SetBodyScope(SheetBody)` -> Int32 (swCornerReliefError_e). The first
+`CollectAllCorners` is unchanged; when it returns `swCornerReliefError_InvalidBody` (2), the part's one solid body (`IPartDoc.GetBodies2(swSolidBody)`)
+is passed to `SetBodyScope`, `CollectAllCorners` is called again, and if that returns 2 again `Initialize(TwoBend)` is called once more and
+`CollectAllCorners` a third time. Anything else is a failure naming every step (bodies in the part, `GetBodyScope` before, the `SetBodyScope`
+return). A part with more than one solid body fails: there is no one body to choose. Confidence: medium that the body scope is what error 2 asks
+for (the name says so; the interop has no other member that takes a body). Not verified: that the corners collected afterwards are the two the
+multi-edge flange made, and that a size set on them sticks; the existing read-back of SlotLength/SlotWidth still fails the recipe if it does not.
+The next run shows `corner-relief-body-scope` with `fallback_ok` 1 per recipe, or the failure text.
+
+### 2. Hem side and S04f volume: `swHemPositionTypeInside = 0`
+
+The macro asked for an Outside hem and labelled it "Inside". With the value fixed, the side check is unchanged but its failure now carries the
+numbers: the +axis extreme of the body before the hem and after each `Reverse` value, so a wrong measurement shows at once (the earlier A06
+mistake was a padded box). S04f's +500.00 mm3 is exactly 100 mm x 2 mm x 2.5 mm; it is attributed to the Outside position because that is the one wrong
+argument found in the call (an outside hem leaves the flange wall at full height and adds the bend beyond it). That is a hypothesis: if S04f still differs
+after this round, the next candidates are `DGap` and `DLength` (what they measure from) and the log will have both volumes. Confidence: medium-high
+for the side, medium for the volume.
+
+### 3. Corner round (S07a-c): `swBreakCornerTypeFillet = 0`
+
+No other change. `InsertSheetMetalBreakCorner(Type, Distance)` was always called with the right radius on the right edges; the type was Chamfer.
+Confidence: high (the arithmetic above reproduces all three field volumes to 0.01 mm3).
+
+### 4. Configurations (A08a/b): `showconfiguration-already-active`, `showconfiguration-false-but-active`
+
+The field shows `IModelDoc2.ShowConfiguration2` returning False for exactly the configuration that was already active: the new one right after
+`AddConfiguration` (A08b, wanted `second`) and the one a reopened file starts in (A08a read-back, `Default` first), while every switch to a
+different configuration returned True (A08a's own switch back to Default passed). The macro now reads the active configuration first and does
+not call `ShowConfiguration2` for it (`showconfiguration-already-active`, a count); otherwise it calls it, and a False counts only when the
+active configuration is not the wanted one afterwards (then the failure names the return and the active name); a False with the right
+configuration active is accepted and counted (`showconfiguration-false-but-active`, with `fallback_ok`). The read-back of the saved file still
+checks which components are suppressed in each configuration. Confidence: high for the cause (it explains both failures and both successes);
+the next run shows A08a count 1 and A08b count 2 for `showconfiguration-already-active`.
+
+### 5. Distance mate (A05b): `distance-mate-no-limits`
+
+`AddMate5` error 0 (`swAddMateError_ErrorUknown`) came with Type 5, Align 1, Distance = DistUpper = DistLower = 0.002 m. The two limit arguments
+are for limit-distance mates; for a plain distance mate they are 0. When the call returns error 0 for `swMateDISTANCE`, it is repeated once with
+the limits 0 and every other argument (selections, alignment, flip) unchanged; if the failed call left anything but 2 objects selected the
+retry is not made and the failure says so. The alignment is not changed on purpose: a distance mate on the other side would build a wrong
+assembly that nothing checks. If both fail, the error keeps all 14 arguments, both selectors, the selection counts and the retry. Confidence:
+low that this is the cause; the next run shows it.
+
+### 6. Variable fillet (P04d/e): fails early, with the reason
+
+Both `FeatureFillet3` shapes returned no feature, and on the feature-data route `FilletItemsCount` is -1 after `Edges`, so the one member
+that exposes the items, `AccessSelections`, is called: it raises "Automation error: the object invoked has disconnected from its clients".
+No member of `ISimpleFilletFeatureData2` reaches the fillet items without it, so the recipe now fails at that point with the text "variable
+fillet cannot be built on this SolidWorks revision: ISimpleFilletFeatureData2.AccessSelections failed with ...", the count it read, and that
+both `FeatureFillet3` shapes returned no feature. The reason is kept for the rest of the run: the second variable fillet fails at once with
+the same text ("not repeated") instead of running the three routes again. They stay failures, not NotScripted: this is not shown to be
+impossible in the API, only not reachable by any call the interop documents on 34.4.0. Confidence: that the failure is clean, high; that no
+route exists, not known.
+
+### 7. Drawing (D05a): signed axis permutation
+
+The failing view is the one projected beside the Top view. Its rotation rows are (0, 0, 1), (-1, 0, 0), (0, -1, 0) (to 1e-15): a signed
+axis permutation, not a diagonal one, so its z column (1, 0, 0) names X and its z row (0, -1, 0) names Y, and the old "column and row agree"
+test failed it. The convention itself is confirmed by the same data: the transform's origin (0.16, 0.15, 0) m, run through the rows as
+row vectors, is the model box centre (20, 15, 15 mm) at the sheet position the view was placed at (0.16, 0.15). `drawing_axis` / `ViewDrop`
+now require that every row and every column holds exactly one +-1 and two zeros (1e-9) and take the axis from the z column; a tilted or
+oblique view still fails with that message. The recipe points need no mapping through the view: they are flattened along the viewing axis in
+model coordinates, as the visible edges are, and the view-coordinate fallback uses the full inverse of the transform. Confidence: high for the
+axis; the next run shows the dimensions chosen and the read-back.
+
+### Mock, signatures, tests
+
+`ICornerReliefFeatureData.GetBodyScope` / `SetBodyScope` were added to `builders/mock/solidworks_signatures.py`. The mock gained the
+injectable field defects `corner_relief_needs_body_scope` (and `corner_relief_scope_ignored`), `hem_outside_defect`,
+`distance_mate_limits_error` (True, or `'always'`), `show_configuration_false_when_active`, `fillet_access_selections_disconnects` and
+`view_permuted_projection`, and a corner round now changes the mock volume by the difference between a fillet and the type asked for. Its
+enum tables for hem position, break corner type and hem type were corrected. Tests: `builders/tests/test_solidworks_round8.py`; the VBA lint
+(`test_solidworks_vba_lint.py`) now also fails any bare reference to a function that has required parameters.
+
+### What the next field run confirms
+
+S03a-f and S05a (corner relief with body scope), S04a/b/f/g (hem side and volume), S07a-c (volumes), A08a/b (configurations), D05a (drawing).
+Unverified and likely to still fail: A05b (distance mate) and P04d/e (variable fillet).

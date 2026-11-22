@@ -182,7 +182,7 @@ class SheetMetalScriptedTests(Round4Base):
         self.assertEqual(rows['S04f']['status'], 'ok')
         hems = self.calls(app, 'InsertSheetMetalHem2')
         self.assertEqual(len(hems), 3)
-        self.assertEqual(hems[0][1:6], (0, 1, False, .008, .001))
+        self.assertEqual(hems[0][1:6], (0, 0, False, .008, .001))  # Round 8: swHemPositionTypeInside is 0 (1 is Outside)
         self.assertEqual(hems[0][9:13], (None, True, 1, 1))
         self.assertEqual([h[3] for h in hems[1:]], [False, True])
         self.assertEqual(self.calls(app, 'DeleteSelection2'), [('DeleteSelection2', 0)])
@@ -201,7 +201,7 @@ class SheetMetalScriptedTests(Round4Base):
 
     def test_corner_round_is_a_fillet_break_corner_on_thickness_edges(self):
         rows, app, entries = self.build(('S07a', 'S07c'))
-        self.assertEqual([c[1:] for c in self.calls(app, 'InsertSheetMetalBreakCorner')], [(1, .003), (1, .003)])
+        self.assertEqual([c[1:] for c in self.calls(app, 'InsertSheetMetalBreakCorner')], [(0, .003), (0, .003)])  # swBreakCornerTypeFillet is 0 (Round 8: 1 is the chamfer)
         end = max(i for i, c in enumerate(app.calls) if c[0] == 'InsertSheetMetalBreakCorner')
         picks = [c for c in app.calls[:end] if c[0] == 'Select4' and c[1] == 'Edge'][-4:]
         self.assertEqual([(c[2], c[3]) for c in picks], [(False, 0), (True, 0), (True, 0), (True, 0)])
