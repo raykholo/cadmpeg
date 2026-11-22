@@ -43,7 +43,9 @@ test("scoreboard preserves an unpublished origin's 404 and keeps adjacent routes
 
 // Pictures from the publisher's /scoreboard/designs/index.json: original next to the SolidCraft result.
 import { designPictures } from '../src/scoreboard.js';
-import { renderGallery, renderPublic as publicPage, renderDetail as detailPage, galleryCards as cardsOf } from '../src/render.js';
+import { renderDetail as detailPage, galleryCards as cardsOf } from '../src/render.js';
+import { renderHome, renderShowcase, renderFixtures, showcaseItems } from '../src/pages.js';
+import { demoEntries, recipeCards } from '../src/showcase.js';
 import { project as projectSnapshot } from '../test-support/fixtures.mjs';
 const designIndex = {
   projects: { railcore: { credit: 'RailCore® II 300ZL by J. Steve White and Tony Akens (RailCore Labs), CC BY-SA 4.0, github.com/railcore/parts', credit_url: 'https://github.com/railcore/parts',
@@ -69,26 +71,122 @@ test('cards, detail and gallery show the picture pair and the licence credit; pr
     { reg: { kind: 'project', key: 'railcore', title: 'RailCore' }, history: [projectSnapshot()] },
     { reg: { kind: 'pair', key: 'p2', public: 0, public_title: 'Hidden one' }, history: [] },
   ];
-  const front = publicPage(cards, '', { rows: [] }, designIndex);
-  assert.match(front, /Synthetic\.original\.png/);
-  assert.match(front, /SolidCraft \(Dutchman\)/);
-  assert.match(front, /href="https:\/\/github\.com\/railcore\/parts">github\.com\/railcore\/parts<\/a>/);
+  const front = renderHome(cards, '', { rows: [] }, designIndex);
+  assert.match(front, /<div class="pic"><img src="\/scoreboard\/designs\/railcore\/Synthetic\.png"/);
+  assert.match(front, /RailCore® II Synthetic by J\. Steve White and Tony Akens \(RailCore Labs\), CC BY-SA 4\.0 · <a rel="noreferrer" href="https:\/\/github\.com\/railcore\/parts">github\.com\/railcore\/parts<\/a>/);
   assert.doesNotMatch(front, /Hidden one|p2\.png/);
   const [card] = cardsOf(cards, designIndex);
   const detail = detailPage(card, {});
   assert.match(detail, /picture pair big/);
   assert.match(detail, /RailCore Labs/);
-  const gallery = renderGallery(cards, '', { rows: [{ recipe: 'A01a', program: 'Fusion', status: 'partial', rebuilt: 1, total: 2, thumb: 'img/thumb/a.png' }] }, designIndex);
-  assert.match(gallery, /<a href="#g1" class="thumb"><img src="\/scoreboard\/designs\/railcore\/Synthetic\.original\.png"/);
+  const gallery = renderShowcase(cards, '', designIndex);
+  assert.match(gallery, /<figure><a href="#g1"><img src="\/scoreboard\/designs\/railcore\/Synthetic\.original\.png"/);
   assert.match(gallery, /<div class="lightbox" id="g2"/);
-  assert.match(gallery, /img\/thumb\/a\.png/);
+  assert.match(gallery, /Original \(Fusion&#39;s saved geometry\)<\/figcaption>/);
+  assert.match(gallery, /Dutchman \(rebuilt from history\)<\/figcaption>/);
   assert.match(gallery, /loading="lazy"/);
   assert.doesNotMatch(gallery, /Hidden one|p2\.png/);
-  assert.match(renderGallery(cards, 'Inventor', { rows: [] }, designIndex), /No pictures from Inventor yet/);
+  assert.match(renderShowcase(cards, 'Inventor', designIndex), /No pictures from Inventor yet/);
   assert.match(gallery, /aria-current="page">Gallery/);
+  assert.match(gallery, /href="\/gallery\?program=Fusion"/);
 });
-test('gallery enlarges a fixture to its full render, not the thumbnail', () => {
-  const g = renderGallery([], '', { rows: [{ recipe: 'A01a', program: 'Fusion', status: 'partial', rebuilt: 1, total: 2, thumb: 'img/thumb/a.png', render: 'img/a.png' }] }, {});
-  assert.match(g, /class="thumb"><img src="\/scoreboard\/img\/thumb\/a\.png"/);
-  assert.match(g, /class="lightbox"[^]*<img src="\/scoreboard\/img\/a\.png"/);
+test('gallery lists only items with a picture, and a pair of pictures only when both exist', () => {
+  const rail = { reg: { kind: 'project', key: 'railcore', title: 'RailCore' }, history: [projectSnapshot()] };
+  const voron = { reg: { kind: 'project', key: 'voron', title: 'Voron' }, history: [projectSnapshot()] };
+  const none = renderShowcase([voron], '', {});
+  assert.match(none, /No pictures yet/);
+  assert.doesNotMatch(none, /Voron Synthetic/);
+  const onlySc = renderShowcase([rail, voron], '', { projects: { voron: { models: { Synthetic: { sc: 'voron/Synthetic.png' } } } } });
+  assert.match(onlySc, /Voron Synthetic/);
+  assert.doesNotMatch(onlySc, /RailCore Synthetic|class="shots two"|Original/);
+  const onlyOriginal = renderShowcase([voron], '', { projects: { voron: { models: { Synthetic: { original: 'voron/Synthetic.original.png' } } } } });
+  assert.match(onlyOriginal, /Original · SolidCraft picture coming/);
+  assert.doesNotMatch(onlyOriginal, /class="shots two"/);
+  assert.match(renderShowcase([rail], '', designIndex), /class="shots two"/);
+});
+test('fixture recipe cards use our own render, else a public thumbnail then render; the gallery never lists fixtures', () => {
+  const rows = [{ recipe: 'A01a', program: 'Fusion', status: 'partial', rebuilt: 1, total: 2, thumb: 'img/thumb/a.png', render: 'img/a.png' }];
+  let html = renderFixtures({ rows }, {});
+  assert.match(html, /<div class="pic"><img src="\/scoreboard\/img\/thumb\/a\.png"/);
+  assert.doesNotMatch(html, /src="\/scoreboard\/img\/a\.png"/);
+  html = renderFixtures({ rows }, { projects: { recipes: { models: { A01a: { sc: 'A01a.png' } } } } });
+  assert.match(html, /<div class="pic"><img src="\/scoreboard\/designs\/recipes\/A01a\.png"/);
+  assert.doesNotMatch(renderShowcase([], '', {}), /A01a|img\/thumb/);
+  assert.match(renderShowcase([], '', {}), /No pictures yet/);
+});
+test('only the title, View progress, Open in browser and Download are links on a card; no anchor wraps a picture', () => {
+  const demo = demoEntries([{ id: 'sample', title: 'Sample part', thumb: 'demo/thumbs/sample.png', design: 'sample.sc', source_app: 'Fusion', stats: 'Parts placed: 3', download: { url: 'https://example.com/sample.zip' }, credit: { author: 'A. Author', licence: 'CC0', link: 'https://example.com/a' } }]);
+  const cards = [{ reg: { kind: 'project', key: 'railcore', title: 'RailCore' }, history: [projectSnapshot()] },
+    { reg: { kind: 'pair', key: 'p1', public: 1, public_title: 'Shared plate', file_name: 'x.ipt' }, history: [] }];
+  const pages = [renderHome(cards, '', { rows: [{ recipe: 'A01a', program: 'Fusion', status: 'full', thumb: 'img/thumb/a.png' }] }, designIndex, demo),
+    renderFixtures({ rows: [{ recipe: 'A01a', program: 'Fusion', status: 'full', thumb: 'img/thumb/a.png' }] }, {})];
+  for (const html of pages) {
+    assert.doesNotMatch(html, /<a[ >](?:(?!<\/a>)[^])*<div class="pic"/);
+    for (const [, card] of html.matchAll(/<article class="card">([^]*?)<\/article>/g)) {
+      const texts = [...card.matchAll(/<a [^>]*>([^<]*)<\/a>/g)].map((m) => m[1]);
+      for (const text of texts) assert.ok(/^(View progress|Open in browser|Download)/.test(text) || /^[a-z.]+\.[a-z/]+/.test(text) || /^(RailCore|Shared plate|Sample part)/.test(text), text);
+    }
+  }
+  assert.match(pages[0], /<h3><a href="\/d\/project\/railcore\/Synthetic">RailCore Synthetic<\/a><\/h3>/);
+  assert.match(pages[0], /<a href="\/d\/project\/railcore\/Synthetic">View progress →<\/a>/);
+  assert.match(pages[0], /<a rel="noreferrer" href="https:\/\/dutchman-cad\.github\.io\/demo\/d\/sample\/">Open in browser ↗<\/a>/);
+  assert.match(pages[0], /<a rel="noreferrer" href="https:\/\/example\.com\/sample\.zip">Download ↗<\/a>/);
+  assert.match(pages[0], /<h3>Sample part<\/h3>/);
+});
+test('demoEntries drops bad entries and fields; the demo railcore entry merges into the RailCore 300ZL card', () => {
+  const good = { id: 'railcore', title: 'RailCore 300ZL', thumb: 'demo/thumbs/railcore.png', design: 'railcore.sc', source_app: 'Fusion', stats: 'a · b' };
+  const list = demoEntries([good,
+    { ...good, id: 'Bad ID' }, { ...good, id: 'x'.repeat(61) }, { ...good, id: 'no-title', title: '' }, null, 'text',
+    { ...good, id: 'bad-thumb', thumb: 'http://evil.example/x.png' },
+    { ...good, id: 'bad-thumb2', thumb: 'demo/thumbs/../x.png' },
+    { ...good, id: 'bad-links', download: { url: 'javascript:alert(1)' }, credit: { author: 'A', link: 'http://insecure.example/' } }]);
+  assert.deepEqual(list.map((d) => d.id), ['railcore', 'bad-thumb', 'bad-thumb2', 'bad-links']);
+  assert.equal(list[0].thumb, 'https://dutchman-cad.github.io/demo/thumbs/railcore.png');
+  assert.equal(list[0].browser, 'https://dutchman-cad.github.io/demo/d/railcore/');
+  assert.equal(list[1].thumb, null); assert.equal(list[2].thumb, null);
+  assert.equal(list[3].download, null); assert.equal(list[3].credit.link, null);
+  assert.deepEqual(demoEntries('nope'), []);
+  const snap = projectSnapshot(); snap.models[0].name = '300ZL';
+  const cards = [{ reg: { kind: 'project', key: 'railcore', title: 'RailCore' }, history: [snap] }];
+  const items = showcaseItems(cards, {}, list.slice(0, 1));
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, 'RailCore 300ZL');
+  assert.equal(items[0].sc, list[0].thumb);
+  assert.equal(items[0].browser, list[0].browser);
+  const html = renderHome(cards, '', {}, {}, list.slice(0, 1));
+  assert.equal((html.match(/<article class="card">/g) ?? []).length, 1);
+  assert.match(html, /<div class="pic"><img src="https:\/\/dutchman-cad\.github\.io\/demo\/thumbs\/railcore\.png"/);
+  assert.match(html, /href="https:\/\/dutchman-cad\.github\.io\/demo\/d\/railcore\/">Open in browser/);
+});
+test('recipeCards never leak extra keys of private results, and a listed recipe with no result still gets a card', () => {
+  const score = { recipes: [{ id: 'C03a', name: 'Plain bracket', programs: ['Fusion', 'Inventor'] }], rows: [],
+    private_results: [{ recipe: 'B02a', program: 'Fusion', app: 'fusion-2025.1', status: '✅', rebuilt: 3, total: 3, matches: true,
+      file: 'secret-file.f3d', credit: 'SECRET CREDIT', render: 'img/secret.png', thumb: 'img/thumb/secret.png', name: 'SECRET NAME', fix: 'https://github.com/x/y' }] };
+  const html = renderFixtures(score, {});
+  assert.match(html, /<span class="pill full">Full history<\/span> Fusion 2025\.1: Full history, 3 of 3 features editable, shape matches/);
+  assert.doesNotMatch(html, /secret|SECRET|github\.com\/x/i);
+  const cards = recipeCards(score, {});
+  assert.deepEqual(cards.map((c) => c.recipe), ['B02a', 'C03a']);
+  assert.equal(cards[0].picture, null);
+  assert.match(html, /<div class="pic none"><span>Picture coming<\/span><\/div>/);
+  assert.match(html, /<h3>Recipe C03a<\/h3>/);
+  assert.match(html, /<li><span class="pill none">–<\/span> Fusion: no result yet<\/li>/);
+  assert.match(html, /<li><span class="pill none">–<\/span> Inventor: no result yet<\/li>/);
+  assert.match(html, /Plain bracket/);
+  assert.doesNotMatch(renderFixtures(score, {}, 'Inventor'), /Recipe C03a/);
+  assert.match(renderFixtures(score, {}, 'Fusion'), /Recipe B02a/);
+});
+test('300ZL pair is labelled by source, a known difference links under the card, FSK models show the labelled 300ZL picture', async () => {
+  const { renderShowcase, renderHome } = await import('../src/pages.js');
+  const s = projectSnapshot(); s.models = [{ ...s.models[0], name: '300ZL' }, { ...structuredClone(s.models[0]), name: '300ZL FSK v55 (2023)' }];
+  const idx = { projects: { railcore: { models: { '300ZL': { sc: 'railcore/300ZL.png', original: 'railcore/300ZL.original.png', known_difference: { title: 'dutchman#999 side panels move on rebuild', url: 'https://github.com/dutchman-cad/dutchman/issues/999' } } } } } };
+  const cards = [{ reg: { kind: 'project', key: 'railcore', title: 'RailCore' }, history: [s] }];
+  const g = renderShowcase(cards, '', idx, []);
+  assert.match(g, /Original \(Fusion&#39;s saved geometry\)/);
+  assert.match(g, /Dutchman \(rebuilt from history\)/);
+  assert.match(g, /Known difference: <a rel="noreferrer" href="https:\/\/github\.com\/dutchman-cad\/dutchman\/issues\/999">/);
+  assert.match(g, /Picture: RailCore 300ZL/);
+  assert.equal((renderHome(cards, '', {}, idx, []).match(/railcore\/300ZL\.png/g) ?? []).length, 2);
+  idx.projects.railcore.models['300ZL'].known_difference.url = 'https://evil.example/x';
+  assert.doesNotMatch(renderShowcase(cards, '', idx, []), /Known difference/);
 });

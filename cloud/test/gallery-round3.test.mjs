@@ -2,40 +2,43 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { project } from '../test-support/fixtures.mjs';
-import { galleryStatus, projectShape } from '../src/progress.js';
+import { modelStatus, modelMeasures } from '../src/showcase.js';
 import { validateSnapshot } from '../src/validation.js';
 import { fixtureCards } from '../src/scoreboard.js';
-import { renderPublic, renderDetail, galleryCards } from '../src/render.js';
+import { renderDetail, galleryCards } from '../src/render.js';
+import { renderHome, renderFixtures } from '../src/pages.js';
 import { missingRenders } from '../scripts/check-gallery-ready.mjs';
 
 test('project failure depends on conversion and measured visible shape, never history or hidden bodies', () => {
   const s=project(), m=s.models[0], v=m.variants.main;
-  const status=()=>galleryStatus('project',s,m).statusText;
+  const status=()=>modelStatus(m);
+  const shape=()=>modelMeasures(m).find(([k])=>k==='Shape')?.[1];
   Object.assign(v,{bodies_ok:1,bodies_total:100,failed_features:0});
-  assert.equal(status(),'Shape not measured');
-  assert.equal(projectShape(m).text,'Shape: not measured yet');
-  v.rebuilt=v.total;
-  assert.equal(status(),'Full history');
-  for (const rebuilt of [0,1,v.total]) {
-    Object.assign(v,{rebuilt,bodies_visible_ok:9,bodies_visible:10});
-    assert.equal(status(),'Failing');
+  assert.equal(status(),'partial');
+  assert.equal(shape(),'1 of 100 bodies match the original within 0.1 mm');
+  v.mapped=v.total;
+  assert.equal(status(),'full');
+  for (const mapped of [0,1,v.total]) {
+    Object.assign(v,{mapped,bodies_visible_ok:9,bodies_visible:10});
+    assert.equal(status(),'failing');
     v.bodies_visible_ok=10;
-    assert.equal(status(),rebuilt===v.total?'Full history':'Shape verified, history partial');
+    assert.equal(status(),mapped===v.total?'full':mapped>0?'partial':'geometry');
+    assert.equal(shape(),'10 of 10 visible bodies match the original within 0.1 mm');
     v.failed_features=1;
-    assert.equal(status(),'Failing');
+    assert.equal(status(),'failing');
     v.failed_features=0;
   }
   delete v.bodies_visible_ok; delete v.bodies_visible;
-  v.bodies_ok=0; v.rebuilt=1;
-  assert.equal(status(),'Shape not measured');
-  v.rebuilt=0;
-  assert.equal(status(),'Geometry only');
+  v.bodies_ok=0; v.mapped=1;
+  assert.equal(status(),'partial');
+  assert.equal(shape(),'0 of 100 bodies match the original within 0.1 mm');
+  v.mapped=0;
+  assert.equal(status(),'geometry');
   v.bodies_total=0;
-  assert.equal(status(),'Failing');
-  v.bodies_total=null; v.bodies_ok=null; v.features=[];
-  assert.equal(status(),'Failing');
-  const noResult={variants:{}};
-  assert.equal(galleryStatus('project',s,noResult).status,'failing');
+  assert.equal(status(),'failing');
+  v.bodies_total=null; v.bodies_ok=null; v.total=0;
+  assert.equal(status(),'failing');
+  assert.equal(modelStatus({variants:{}}),'failing');
 });
 
 test('visible measurements and optional failed feature count validate and render independently of history', () => {
@@ -43,17 +46,16 @@ test('visible measurements and optional failed feature count validate and render
   Object.assign(v,{bodies_visible_ok:540,bodies_visible:540,bodies_ok:1,bodies_total:1000,failed_features:0});
   validateSnapshot('project',s);
   const cards=[{reg:{kind:'project',key:'railcore',title:'RailCore'},history:[s]}];
-  let html=renderPublic(cards);
-  assert.match(html,/Shape: visible bodies verified 540 of 540/);
-  assert.match(html,/Editable history: features kept 50 of 100/);
-  assert.match(html,/data-status="shape"><strong>1/);
+  let html=renderHome(cards);
+  assert.match(html,/Shape: 540 of 540 visible bodies match the original within 0\.1 mm/);
+  assert.match(html,/Editable history: 74 of 100 features/);
+  assert.match(html,/<span class="pill partial">Partial history<\/span>/);
   assert.doesNotMatch(renderDetail(galleryCards(cards)[0]),/Bodies within 0.1 mm|1\/1000/);
-  assert.match(renderDetail(galleryCards(cards)[0]),/visible bodies verified 540 of 540/);
+  assert.match(renderDetail(galleryCards(cards)[0]),/540 of 540 visible bodies match the original within 0\.1 mm/);
   delete v.bodies_visible; delete v.bodies_visible_ok;
-  html=renderPublic(cards);
-  assert.match(html,/Shape: not measured yet/);
-  assert.match(html,/data-status="unmeasured"><strong>1/);
-  assert.doesNotMatch(html,/Shape: bodies verified/);
+  html=renderHome(cards);
+  assert.match(html,/Shape: 1 of 1,000 bodies match the original within 0\.1 mm/);
+  assert.doesNotMatch(html,/not measured|visible bodies/);
   for (const count of [-1,1.5,2**32,'1']) {
     v.failed_features=count;
     assert.throws(()=>validateSnapshot('project',s),/failed_features/);
@@ -65,8 +67,8 @@ test('all project registrations produce one card per model, with multi and singl
   const cards=[{reg:{kind:'project',key:'one',title:'Many models'},history:[multi]},
     {reg:{kind:'project',key:'two',title:'One model'},history:[project()]}];
   assert.equal(galleryCards(cards).length,3);
-  const html=renderPublic(cards);
-  for(const title of ['Many models · Synthetic','Many models · Second','One model · Synthetic']) assert.ok(html.includes(title));
+  const html=renderHome(cards);
+  for(const title of ['Many models Synthetic','Many models Second','One model Synthetic']) assert.ok(html.includes(`>${title}</a></h3>`));
 });
 
 test('fixture crops take priority over renders; metadata uses generated_at and version or commit', () => {
@@ -74,13 +76,16 @@ test('fixture crops take priority over renders; metadata uses generated_at and v
     {recipe:'A01a',program:'Inventor',status:'full',render:'img/a.png'},
     {recipe:'A01b',program:'Inventor',status:'geometry only',thumb:'img/thumb/b.png',render:'img/b.png'}]};
   assert.equal(fixtureCards(score)[0].render,'/scoreboard/img/thumb/b.png');
-  let html=renderPublic([], '',score);
-  assert.match(html,/Checked <time[^>]*>20 Nov[^<]*<\/time> · Dutchman build 12345678/);
+  assert.equal(renderFixtures(score).includes('src="/scoreboard/img/thumb/b.png"'),true);
+  let html=renderFixtures(score);
+  assert.match(html,/Checked 20 Nov[^<]* ET · Dutchman build 12345678/);
   assert.doesNotMatch(html,/not published/);
   score.dutchman.version='0.3.0-rc.9';
-  assert.match(renderPublic([], '',score),/Dutchman 0.3.0-rc.9/);
+  assert.match(renderFixtures(score),/Dutchman 0.3.0-rc.9/);
   score.rows[1].thumb='../private.png';
   assert.equal(fixtureCards(score)[0].render,'/scoreboard/img/a.png');
+  assert.match(renderFixtures(score),/src="\/scoreboard\/img\/b\.png"/);
+  assert.doesNotMatch(renderFixtures(score),/private\.png/);
 });
 
 test('deploy gate lists every missing headline render and fails closed for malformed inputs', () => {

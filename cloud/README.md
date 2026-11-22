@@ -128,6 +128,22 @@ Input is either one producer snapshot (`models` at the top level), or an array o
 exits nonzero and lists every project/model card with no picture. It checks
 paths, not asset availability.
 
+### Live check around every deploy
+
+From a machine with Playwright Chromium, record the live page before deploying and
+compare after:
+
+```sh
+python3 cloud/scripts/check-live.py save /tmp/before.json
+# deploy (below)
+python3 cloud/scripts/check-live.py compare /tmp/before.json
+```
+
+The comparison fails when a measure a card showed before is gone or now says "not
+measured", when a Gallery card has no picture (or the Gallery says "No preview" or
+"Picture coming"), or when the scoreboard table is clipped at 1440 px. On a failure,
+roll back with `npx wrangler@4 rollback` and fix first.
+
 Run these commands on aurora, which holds the API token and both progress secrets. The
 API token file must authorize this Worker, its custom domain, and D1. The command
 below uses aurora's `~/.secrets/cloudflare-dutchman-token`, the token that already
