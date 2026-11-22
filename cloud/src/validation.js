@@ -175,7 +175,11 @@ export function validateSnapshot(kind, s) {
       "variants",
       "models",
       "dutchman",
-    ], ["dutchman"]);
+      "project",
+    ], ["dutchman", "project"]);
+    // The producer names its project (e.g. "railcore"); the card key stays authoritative.
+    if ("project" in s && (typeof s.project !== "string" || !/^[A-Za-z0-9._-]{1,60}$/.test(s.project)))
+      throw Error("project: a short name (letters, digits, . _ -)");
     if ("dutchman" in s) {
       obj(s.dutchman, "dutchman", ["version", "commit"]);
       str(s.dutchman.version, "dutchman.version", true);
@@ -214,7 +218,7 @@ export function validateSnapshot(kind, s) {
       obj(m.variants, `${p}.variants`, ["main", "stacked"], ["stacked"]);
       for (const [k, v] of Object.entries(m.variants)) {
         const q = `${p}.variants.${k}`;
-        const extra = ["placed", "placements", "parts_with_history", "parts_total", "headline", "note", "bodies_visible_ok", "bodies_visible", "failed_features"];
+        const extra = ["placed", "placements", "parts_with_history", "parts_total", "headline", "note", "bodies_visible_ok", "bodies_visible", "failed_features", "unplaced"];
         obj(
           v,
           q,
@@ -223,6 +227,11 @@ export function validateSnapshot(kind, s) {
         );
         counts(v, q, ["mapped", "total", "rebuilt"]);
         if ("failed_features" in v) num(v.failed_features, `${q}.failed_features`);
+        // Parts that could not be placed (the producer's count; never more than the placements).
+        if ("unplaced" in v) {
+          num(v.unplaced, `${q}.unplaced`);
+          if ("placements" in v && v.unplaced > v.placements) throw Error(`${q}.unplaced: more than placements`);
+        }
         // Optional, from the convert lead's report: placements, parts that carry a timeline, which
         // number the card leads with, and a plain note. Each pair comes together or not at all.
         for (const [a, b] of [["placed", "placements"], ["parts_with_history", "parts_total"], ["bodies_visible_ok", "bodies_visible"]]) {

@@ -101,3 +101,10 @@ test('deploy gate lists every missing headline render and fails closed for malfo
   result=run({...project(),models:[{name:'Ready',render:'designs/Test/Ready.png'}]});
   assert.equal(result.status,0);
 });
+test('project snapshots accept the producer project name and an unplaced count', () => {
+  const s=project(); s.project='railcore'; Object.assign(s.models[0].variants.main,{placed:5,placements:6,unplaced:1});
+  assert.doesNotThrow(()=>validateSnapshot('project',s));
+  s.models[0].variants.main.unplaced=7; assert.throws(()=>validateSnapshot('project',s),/unplaced/);
+  s.models[0].variants.main.unplaced=-1; assert.throws(()=>validateSnapshot('project',s));
+  s.models[0].variants.main.unplaced=1; s.project='rail core/../x'; assert.throws(()=>validateSnapshot('project',s),/project/);
+});
