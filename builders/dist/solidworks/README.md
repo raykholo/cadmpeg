@@ -29,6 +29,8 @@ Before saving, the builder blanks author information and related summary fields,
 
 Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “SolidWorks Fixture Builder” and give your SolidWorks version and build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
 
+If your launcher offers to upload the run for you, it sends the same zip straight to your private contributor page (your link stays on your machine) and shows the receipt: how many recipes were built, failed, not scripted, or skipped because they already built on this version. Sending the same run twice records it once. Files stay private unless you choose **CC0**.
+
 Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharing link to **Dutchy in a DM**, with the same version and builder note. Keep your portal link private. Do not describe a scripted batch as made by hand or agree to a statement that does not describe your run.
 
 
