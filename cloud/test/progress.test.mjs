@@ -45,7 +45,7 @@ test("project source shape, null bodies, repeated ordinal, unlinked blockers, an
   );
   const html = render({ kind: "project", title: "RailCore" }, [s, next], {});
   assert.equal((html.match(/<section>/g) || []).length, 1);
-  assert.match(html, /awaiting measurement/);
+  assert.match(html, /Shape: not measured yet/); assert.doesNotMatch(html, /Bodies within 0\.1 mm/);
   assert.match(html, /With open fixes: 80\/100/);
   assert.doesNotMatch(html, /href=""|null\/null/);
 });
