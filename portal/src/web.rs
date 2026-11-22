@@ -16941,7 +16941,7 @@ esac
         assert_eq!(j["counts"]["not_scripted"], 1);
         assert_eq!(j["counts"]["skipped_built"], 2);
         assert_eq!(j["builder"], "2026.11.21.2");
-        assert_eq!(j["app_version"], "34.4.0");
+        assert_eq!(j["app_version"], "2026 build 4-0");
         assert_eq!(j["consent"], "private");
         assert_eq!(j["already_recorded"], false);
         assert_eq!(j["uploads"].as_array().unwrap().len(), 1);
@@ -17154,7 +17154,7 @@ esac
         assert_eq!(j["flow"], "solidworks-2026");
         assert_eq!(j["program"], "SolidWorks 2026");
         assert_eq!(j["builder"], "2026.11.21.2");
-        assert_eq!(j["app_version"], "34.4.0");
+        assert_eq!(j["app_version"], "2026 build 4-0");
         assert_eq!(j["consent"], "private");
         assert_eq!(j["built"], 2);
         assert_eq!(j["failed"], 1);
