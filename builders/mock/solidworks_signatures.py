@@ -25,6 +25,11 @@ IsCircle / CircleParams, ISelectData.View, IModelDocExtension.SelectByID2, DXF v
 from the same two interop assemblies; every member exists in both (2017 and 2024). The one 2024-only value
 in the area, swDxfFormat_R2018, is not used (R2000 is). help.solidworks.com was not readable in round 7, so
 the source of each is the interop dump named in builders/solidworks-api-audit.md, "Round 7".
+Round 9 (helix and spiral, W01): IModelDoc2.InsertHelix, IFeatureManager.InsertVariablePitchHelix /
+AddVariablePitchHelixFirstPitchAndDiameter / AddVariablePitchHelixSegment / EndVariablePitchHelix, IHelixFeatureData
+(DefinedBy, Height, Pitch, Revolution, StartingAngle, ReverseDirection, Clockwise, Taper, TaperAngle, TaperOutward,
+VariablePitch, PitchCount, GetRegionParameterAtIndex), IModelDoc2.SketchAddConstraints and ISketchArc.GetCenterPoint2
+were read from the SolidWorks 2024 interop (swconst 32.1.0); see builders/solidworks-api-audit.md, "Round 9".
 Property signatures include index arguments; puts append the assigned value.
 This table is intentionally independent of the emitter and mock implementations.
 """
@@ -53,7 +58,14 @@ METHODS = {
         # Round 4: IModelDoc2.InsertSketchForEdgeFlange (FlangeEdge, DAngle, FlipDir)
         # returns the sketch feature; EditUndo2 and InsertSheetMetalBreakCorner are Subs.
         'InsertSketchForEdgeFlange': 'ODB', 'EditUndo2': 'I', 'InsertSheetMetalBreakCorner': 'ID',
+        # Round 9: InsertHelix(Reversed, Clockwised, Tapered, Outward, Helixdef, Height, Pitch, Revolution, TaperAngle,
+        # Startangle) is a Sub (metres and radians); SketchAddConstraints(IDString) is a Sub ("sgATPIERCE" = Pierce).
+        'InsertHelix': 'BBBBIDDDDD', 'SketchAddConstraints': 'S',
     },
+    # Round 9: ISketchArc.GetCenterPoint2() -> ISketchPoint (a circle is an ISketchArc).
+    'ISketchArc': {'GetCenterPoint2': ''},
+    # Round 9: IHelixFeatureData (IFeature.GetDefinition of a helix); the region at an index is read by reference.
+    'IHelixFeatureData': {'GetRegionParameterAtIndex': 'IO'},
     'IPartDoc': {'GetBodies2': 'IB'},
     'IAssemblyDoc': {'GetComponentByName': 'S', 'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
                      'FixComponent': '', 'UnfixComponent': '',
@@ -98,6 +110,11 @@ METHODS = {
         'InsertMirrorFeature': 'BBBB',
         'InsertProtrusionBlend2': 'BBB DIIDD BBB DDIBBBI'.replace(' ', ''),
         'InsertProtrusionSwept3': 'BBIBBIIBDDIIBBBDB',
+        # Round 9. InsertVariablePitchHelix(Reversed, Clockwise, Helixdef, Startangle) -> Boolean;
+        # AddVariablePitchHelixFirstPitchAndDiameter(FirstPitch, FirstDiameter) -> Boolean;
+        # AddVariablePitchHelixSegment(Height, Diameter, Pitch) -> Boolean; EndVariablePitchHelix() -> IFeature.
+        'InsertVariablePitchHelix': 'BBID', 'AddVariablePitchHelixFirstPitchAndDiameter': 'DD',
+        'AddVariablePitchHelixSegment': 'DDD', 'EndVariablePitchHelix': '',
         # Round 4 (sheet metal).
         # InsertSheetMetalBaseFlange2: Thickness, ThickenDir, Radius, ExtrudeDist1,
         # ExtrudeDist2, FlipExtruDir, EndCondition1, EndCondition2, DirToUse, PCBA,
@@ -182,6 +199,11 @@ PROPERTIES = {
     'ICurve': {'CircleParams': ('', None)},
     'IView': {'ModelToViewTransform': ('', None), 'ScaleDecimal': ('', 'D'), 'UseSheetScale': ('', 'I')},
     'ISketchPoint': {'X': ('', 'D'), 'Y': ('', 'D')},
+    # Round 9: IHelixFeatureData read-backs (metres, radians, revolutions).
+    'IHelixFeatureData': {name: ('', typ) for name, typ in (
+        ('DefinedBy', 'I'), ('Height', 'D'), ('Pitch', 'D'), ('Revolution', 'D'), ('StartingAngle', 'D'),
+        ('ReverseDirection', 'B'), ('Clockwise', 'B'), ('Taper', 'B'), ('TaperAngle', 'D'), ('TaperOutward', 'B'),
+        ('VariablePitch', 'B'), ('PitchCount', 'I'))},
     'ICustomBendAllowance': {'Type': ('', 'I'), 'KFactor': ('', 'D')},
     'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D'), 'BendAllowanceType': ('', 'I'),
                                'KFactor': ('', 'D')},
@@ -205,6 +227,7 @@ PROPERTIES = {
 VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDoc'),
     ('IModelDoc2', 'ClearSelection2'), ('IModelDoc2', 'InsertFeatureShell'),
     ('IModelDoc2', 'EditSketch'), ('IModelDoc2', 'GraphicsRedraw2'),
+    ('IModelDoc2', 'InsertHelix'), ('IModelDoc2', 'SketchAddConstraints'),
     ('ISketchManager', 'InsertSketch'), ('ISketchManager', 'Insert3DSketch'),
     ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent'),
     ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner'),

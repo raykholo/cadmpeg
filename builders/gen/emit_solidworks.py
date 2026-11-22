@@ -65,6 +65,12 @@ SW_CONSTANTS = {
     # swViewEntityType_e Edge 1; swUserPreferenceIntegerValue_e swDxfVersion 0 (the DXF export
     # version); swDxfFormat_e R2000 3 (R2018 = 8 exists only in 2024, so R2000, which the recipe allows).
     'swDocPART': 1, 'swViewEntityType_Edge': 1, 'swDxfVersion': 0, 'swDxfFormat_R2000': 3,
+    # Round 9 (helix and spiral, W01). swconst 32.1.0 (SolidWorks 2024): swHelixDefinedBy_e PitchAndRevolution 0,
+    # HeightAndRevolution 1, HeightAndPitch 2, Spiral 3; swRefPlaneReferenceConstraints_e Parallel 1, Perpendicular 2,
+    # Coincident 4, Distance 8, Angle 16, Tangent 32.
+    'swHelixDefinedBy_PitchAndRevolution': 0, 'swHelixDefinedBy_HeightAndRevolution': 1,
+    'swHelixDefinedBy_HeightAndPitch': 2, 'swHelixDefinedBy_Spiral': 3,
+    'swRefPlaneReferenceConstraint_Perpendicular': 2, 'swRefPlaneReferenceConstraint_Coincident': 4,
 }
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal", "drawing"})
@@ -156,7 +162,7 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.6'
+BUILDER_VERSION = '2026.11.22.7'
 LAST_PUBLISHED = '2026.11.22.6'
 
 
@@ -371,6 +377,82 @@ def arc_middle(ent):
     if length < TOL:
         raise NotScripted('semicircular arc requires a through-point')
     return [c[i]+mid[i]*ent['r']/length for i in range(3)]
+
+
+HELIX_DEFINED = {'pitch_revolution': swHelixDefinedBy_PitchAndRevolution, 'height_revolution': swHelixDefinedBy_HeightAndRevolution,
+                 'height_pitch': swHelixDefinedBy_HeightAndPitch}
+HELIX_KEYS = {'name', 'sketch', 'kind', 'defined_by', 'pitch', 'revolutions', 'height', 'start_angle', 'direction', 'reverse', 'axis',
+              'taper', 'taper_angle', 'regions'}
+
+
+def helix_plan(p):
+    """Everything InsertHelix or the variable-pitch calls need (metres, radians), and what the definition must read back as.
+
+    The recipe's numbers are millimetres, degrees and revolutions. Anything this adapter cannot build faithfully is NotScripted."""
+    unknown = sorted(set(p) - HELIX_KEYS)
+    if unknown:
+        raise NotScripted('helix_spiral: unsupported parameter ' + ', '.join(unknown))
+    kind, defined = p.get('kind'), p.get('defined_by')
+    if kind not in ('helix', 'spiral'):
+        raise NotScripted('helix_spiral: kind must be helix or spiral, got ' + repr(kind))
+    if p.get('direction') not in ('clockwise', 'counterclockwise'):
+        raise NotScripted('helix_spiral: direction must be clockwise or counterclockwise, got ' + repr(p.get('direction')))
+    number = lambda key: float(p[key]) if isinstance(p.get(key), (int, float)) and not isinstance(p.get(key), bool) else None
+    plan = dict(kind=kind, reverse=bool(p.get('reverse', False)), clockwise=p['direction'] == 'clockwise',
+                start=math.radians(number('start_angle') or 0.0), tapered=False, outward=False, taper=0.0,
+                height=0.0, pitch=0.0, revolutions=0.0, regions=[], expect={})
+    if kind == 'spiral':
+        if defined != 'pitch_revolution' or p.get('taper_angle') is not None or p.get('taper') is not None:
+            raise NotScripted('helix_spiral: a spiral is defined by pitch and revolution, without taper')
+        if not (number('pitch') or 0) > 0 or not (number('revolutions') or 0) > 0:
+            raise NotScripted('helix_spiral: a spiral needs a positive pitch and revolutions')
+        plan.update(defined=swHelixDefinedBy_Spiral, pitch=number('pitch')*MM, revolutions=number('revolutions'))
+        plan['expect'] = dict(Pitch=plan['pitch'], Revolution=plan['revolutions'])
+        return plan
+    if defined == 'variable_pitch':
+        regions = p.get('regions')
+        if p.get('taper_angle') is not None or p.get('taper') is not None:
+            raise NotScripted('helix_spiral: a variable-pitch helix with taper is not implemented')
+        if not isinstance(regions, list) or len(regions) < 2 or any(
+                not isinstance(r, dict) or any(not isinstance(r.get(k), (int, float)) or isinstance(r.get(k), bool) for k in ('revolutions', 'pitch', 'diameter'))
+                for r in regions):
+            raise NotScripted('helix_spiral: variable pitch needs at least two regions with revolutions, pitch and diameter')
+        revolutions = [float(r['revolutions']) for r in regions]
+        if number('revolutions') not in (None, revolutions[-1]):
+            raise NotScripted('helix_spiral: variable pitch revolutions must equal the last region revolutions')
+        if revolutions[0] != 0 or any(b <= a for a, b in zip(revolutions, revolutions[1:])) \
+                or any(float(r['pitch']) <= 0 or float(r['diameter']) <= 0 for r in regions):
+            raise NotScripted('helix_spiral: variable-pitch regions must start at revolutions 0, rise, and have positive pitch and diameter')
+        # Defined by pitch and revolution: each later region's "Height" argument carries its revolutions.
+        plan.update(defined=swHelixDefinedBy_PitchAndRevolution, revolutions=revolutions[-1],
+                    regions=[(float(r['revolutions']), float(r['pitch'])*MM, float(r['diameter'])*MM) for r in regions])
+        return plan
+    if defined not in HELIX_DEFINED:
+        raise NotScripted('helix_spiral: defined_by ' + repr(defined) + ' is not implemented')
+    height, pitch, revolutions = number('height'), number('pitch'), number('revolutions')
+    if defined == 'pitch_revolution':
+        needed = pitch, revolutions
+    elif defined == 'height_revolution':
+        needed = height, revolutions
+    else:
+        needed = height, pitch
+    if any(v is None or v <= 0 for v in needed):
+        raise NotScripted('helix_spiral: ' + defined + ' needs positive ' + ' and '.join(
+            {'pitch_revolution': ('pitch', 'revolutions'), 'height_revolution': ('height', 'revolutions'), 'height_pitch': ('height', 'pitch')}[defined]))
+    if defined == 'pitch_revolution':
+        height = pitch*revolutions
+    elif defined == 'height_revolution':
+        pitch = height/revolutions
+    else:
+        revolutions = height/pitch
+    plan.update(defined=HELIX_DEFINED[defined], height=height*MM, pitch=pitch*MM, revolutions=revolutions)
+    plan['expect'] = dict(Height=plan['height'], Pitch=plan['pitch'], Revolution=revolutions)
+    if p.get('taper_angle') is not None or p.get('taper') is not None:
+        angle = number('taper_angle')
+        if p.get('taper') not in ('outward', 'inward') or angle is None or not 0 < angle < 90:
+            raise NotScripted('helix_spiral: taper needs taper outward or inward and a taper_angle between 0 and 90 degrees')
+        plan.update(tapered=True, outward=p['taper'] == 'outward', taper=math.radians(angle))
+    return plan
 
 
 def api_interface(obj, name):
@@ -717,7 +799,8 @@ def preflight(design):
                 if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))) \
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
-            elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state'):
+            elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state',
+                                                              'helix_spiral', 'plane_normal_to_curve'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] in ('configuration', 'display_state'):
                 state_preflight(op, design['ops'][:position])
@@ -729,6 +812,8 @@ def preflight(design):
                     raise NotScripted('sketch3d: only line and point entities are implemented')
             if op['op'] in ('work_plane', 'mirror'):
                 plane_parameters(op['params'].get('plane', 'XY'))
+            if op['op'] in ('helix_spiral', 'plane_normal_to_curve'):
+                helix_preflight(op, design['ops'][:position])
         if kind == 'hole':
             if not all(k in op for k in ('at', 'on_face', 'hole_type', 'dia')):
                 raise NotScripted('hole: requires explicit positions, planar support face, type and diameter')
@@ -775,6 +860,8 @@ def preflight(design):
             raise NotScripted('multiple fillet radius groups are not implemented')
         if kind == 'sketch':
             plane_parameters(op.get('plane', 'XY'))
+            if op.get('on_plane') or op.get('pierce'):
+                helix_sketch_preflight(op, design['ops'][:position])
             for ent in op.get('entities', []):
                 typ = ent.get('type', ent.get('kind', next(iter(ent), '')))
                 if typ not in ('rect_center', 'rect_2pt', 'circle', 'line', 'point', 'arc'):
@@ -801,6 +888,48 @@ def preflight(design):
             refs = op.get('profiles', [op.get('profile', 'last'), op.get('path', 'last')])
             if any(isinstance(r, (dict, list)) for r in refs):
                 raise NotScripted('explicit sketch-region references require a contour adapter')
+
+
+def named_op(previous, name, op_name):
+    """The earlier app_specific op of that kind with params.name == name, or None."""
+    return next((o for o in previous if o['kind'] == 'app_specific' and o.get('op') == op_name
+                 and o.get('params', {}).get('name') == name), None)
+
+
+def helix_preflight(op, previous):
+    """helix_spiral and plane_normal_to_curve: every reference is an earlier op and the geometry is one this adapter builds."""
+    params = op.get('params', {})
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))):
+        raise NotScripted(op['op'] + ': needs an identifier name')
+    if op['op'] == 'helix_spiral':
+        helix_plan(params)
+        source = next((o for o in previous if o['kind'] == 'sketch' and o.get('name') == params.get('sketch')), None)
+        if source is None:
+            raise NotScripted('helix_spiral: the sketch ' + repr(params.get('sketch')) + ' is not an earlier sketch')
+        base = plane_parameters(source.get('plane', 'XY'))[0] if not source.get('on_face') and not source.get('three_d') and not source.get('on_plane') else None
+        circles = [e for e in source.get('entities', []) if e.get('type', e.get('kind', next(iter(e), ''))) == 'circle']
+        if base is None or len(circles) != 1 or len(source.get('entities', [])) != 1:
+            raise NotScripted('helix_spiral: the sketch must be one circle on a default plane')
+        if params.get('axis') != 'XYZ'[PLANE_NORMAL[base]]:
+            raise NotScripted('helix_spiral: the axis of a helix is the normal of its sketch plane (%s for %s), not %s'
+                              % ('XYZ'[PLANE_NORMAL[base]], base, params.get('axis')))
+        return
+    if named_op(previous, params.get('curve'), 'helix_spiral') is None:
+        raise NotScripted('plane_normal_to_curve: the curve ' + repr(params.get('curve')) + ' is not an earlier helix_spiral')
+    start = params.get('start_point')
+    if params.get('at') != 'start' or not isinstance(start, list) or len(start) != 3 \
+            or any(not isinstance(v, (int, float)) or isinstance(v, bool) for v in start):
+        raise NotScripted('plane_normal_to_curve: only at start with an explicit start_point [x, y, z] is implemented')
+
+
+def helix_sketch_preflight(op, previous):
+    """A circle sketched on the plane normal to a helix, optionally with a Pierce relation to that helix."""
+    if op.get('on_plane') and (named_op(previous, op['on_plane'], 'plane_normal_to_curve') is None or op.get('on_face') or op.get('three_d')):
+        raise NotScripted('sketch on_plane: ' + repr(op['on_plane']) + ' is not an earlier plane_normal_to_curve')
+    if op.get('pierce') and (not op.get('on_plane') or named_op(previous, op['pierce'], 'helix_spiral') is None):
+        raise NotScripted('sketch pierce: needs on_plane and an earlier helix_spiral')
+    if op.get('on_plane') and any(e.get('type', e.get('kind', next(iter(e), ''))) != 'circle' for e in op.get('entities', [])):
+        raise NotScripted('sketch on_plane: only circles are implemented')
 
 
 SHEET_FLANGE_KEYS = {'edges', 'height', 'angle', 'direction', 'height_datum', 'bend_position', 'bend_radius',
@@ -1348,6 +1477,7 @@ class Builder:
         self.width_dimension = None
         self.state_checks = []
         self.drawing_interface = None
+        self.curves = set()
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -1463,6 +1593,179 @@ class Builder:
             with (self.folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
                 stream.write(json.dumps(entry) + '\n')
 
+    def log(self, label, text):
+        if self.folder is not None:
+            log_line(self.folder, label, text)
+
+    def select_feature(self, feature, append, mark, label, by_name_type=None):
+        """Select a tree feature and CONFIRM it by the selection count, not by Select2's return value.
+
+        Round 9: Select2 may return False yet select (as Select4 does on SolidWorks 2026), or select nothing; the
+        fallback selects the feature by name and type (for a helix, REFERENCECURVES) with SelectByID2."""
+        doc = self.doc
+        manager = doc.SelectionManager
+        before = manager.GetSelectedObjectCount2(-1) if append else 0
+        selected = feature.Select2(append, mark)
+        after = manager.GetSelectedObjectCount2(-1)
+        if selected or after == before + 1:
+            if not selected:
+                record_mitigation('feature-select2-false-but-selected', primary_failed=True, always=True)
+                mitigations['feature-select2-false-but-selected']['fallback_ok'] += 1
+            return
+        if by_name_type:
+            record_mitigation('feature-select-by-name', primary_failed=True, always=True)
+            doc.Extension.SelectByID2(feature.Name, by_name_type, 0.0, 0.0, 0.0, append, mark, None, 0)
+            if manager.GetSelectedObjectCount2(-1) == before + 1:
+                mitigations['feature-select-by-name']['fallback_ok'] += 1
+                return
+        raise RuntimeError(label + ' selection failed' + selection_summary(doc))
+
+    def select_start_point(self, point):
+        """Select the point at a model position (the helix start) as the second selection, confirmed by the count."""
+        doc = self.doc
+        manager = doc.SelectionManager
+        tried = []
+        for index, kind in enumerate(('VERTEX', 'POINT', 'EXTSKETCHPOINT')):
+            before = manager.GetSelectedObjectCount2(-1)
+            returned = doc.Extension.SelectByID2('', kind, float(point[0]), float(point[1]), float(point[2]), True, 1, None, 0)
+            grew = manager.GetSelectedObjectCount2(-1) - before
+            tried.append('%s returned %s, selected %d' % (kind, bool(returned), grew))
+            if grew == 1:
+                if index:
+                    record_mitigation('start-point-select-type', primary_failed=True, always=True)
+                    mitigations['start-point-select-type']['fallback_ok'] += 1
+                return kind
+        raise RuntimeError('the helix start point could not be selected at (%s) mm (%s)%s'
+                           % (', '.join('%.6g' % (v/MM) for v in point), '; '.join(tried), selection_summary(doc)))
+
+    def new_feature_after(self, before_name, api, wanted, candidate=None, detail=''):
+        """The feature an API call just created, or an explicit failure when it created none of the wanted kind."""
+        feature = candidate if candidate is not None else newest_feature(self.doc)
+        kind = str(feature.GetTypeName2()) if feature is not None else 'nothing'
+        name = '' if feature is None else feature.Name
+        shown = repr(name)
+        if feature is None or name == before_name or not re.search(wanted, kind, re.I):
+            set_step(api)
+            raise RuntimeError('%s created no %s feature (the newest feature is %s %s)%s%s'
+                               % (api, wanted.replace('|', ' or '), kind, shown, detail, selection_summary(self.doc)))
+        return feature
+
+    def feature_name(self):
+        feature = newest_feature(self.doc)
+        return '' if feature is None else feature.Name
+
+    def helix_readback(self, feature, plan, label):
+        """Log the definition SolidWorks shows for the helix (Height, Pitch, Revolution ...), then fail if it differs."""
+        data = feature.GetDefinition()
+        if data is None:
+            self.log('helix read-back', label + ': the helix definition is unavailable (IFeature.GetDefinition returned nothing)')
+            return
+        values = {}
+        for member in ('DefinedBy', 'Height', 'Pitch', 'Revolution', 'StartingAngle', 'ReverseDirection', 'Clockwise', 'Taper',
+                       'TaperAngle', 'TaperOutward', 'VariablePitch'):
+            try:
+                values[member] = getattr(data, member)
+            except Exception:
+                values[member] = None
+        count = 'n/a'
+        if plan['regions']:
+            try:
+                count = str(int(data.PitchCount))
+            except Exception:
+                count = 'unreadable'
+        number = lambda key, scale=1.0: 'unreadable' if values[key] is None else '%.9g' % (float(values[key])*scale)
+        text = ('%s: DefinedBy=%s Height=%s mm Pitch=%s mm Revolution=%s StartingAngle=%s deg Clockwise=%s ReverseDirection=%s Taper=%s '
+                'TaperAngle=%s deg TaperOutward=%s VariablePitch=%s PitchCount=%s'
+                % (label, values['DefinedBy'], number('Height', 1000), number('Pitch', 1000), number('Revolution'),
+                   number('StartingAngle', 180/math.pi), values['Clockwise'], values['ReverseDirection'], values['Taper'],
+                   number('TaperAngle', 180/math.pi), values['TaperOutward'], values['VariablePitch'], count))
+        self.log('helix read-back', text)
+        problems = []
+        for member, wanted in sorted(plan['expect'].items()):
+            if values[member] is not None and abs(float(values[member]) - wanted) > (1e-6 if member == 'Revolution' else 1e-9):
+                problems.append('%s %.9g, expected %.9g' % (member, float(values[member]) * (1 if member == 'Revolution' else 1000), wanted * (1 if member == 'Revolution' else 1000)))
+        if plan['regions'] and values['VariablePitch'] is not None and not values['VariablePitch']:
+            problems.append('VariablePitch False, expected a variable-pitch helix')
+        if problems:
+            raise RuntimeError('the %s SolidWorks built differs from the recipe: %s (%s)' % (label, '; '.join(problems), text))
+
+    def helix_spiral(self, p):
+        """IModelDoc2.InsertHelix (constant pitch, taper, spiral) or the IFeatureManager variable-pitch sequence."""
+        doc, fm = self.doc, self.doc.FeatureManager
+        plan = helix_plan(p)
+        label = '%s %s' % (p['kind'], p['name'])
+        doc.ClearSelection2(True)
+        self.select_feature(check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built'), False, 0, 'helix sketch')
+        before_name = self.feature_name()
+        if plan['regions']:
+            regions = plan['regions']
+            # swconst: PitchAndRevolution; every later region's Height argument carries its (cumulative) revolutions.
+            self.false_call('InsertVariablePitchHelix', fm.InsertVariablePitchHelix(plan['reverse'], plan['clockwise'], plan['defined'], plan['start']))
+            self.false_call('AddVariablePitchHelixFirstPitchAndDiameter', fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2]))
+            for revolutions, pitch, diameter in regions[1:]:
+                self.false_call('AddVariablePitchHelixSegment', fm.AddVariablePitchHelixSegment(revolutions, diameter, pitch))
+            candidate = fm.EndVariablePitchHelix()
+            feature = self.new_feature_after(before_name, 'EndVariablePitchHelix', 'helix|spiral', candidate)
+        else:
+            doc.InsertHelix(plan['reverse'], plan['clockwise'], plan['tapered'], plan['outward'], plan['defined'], plan['height'],
+                            plan['pitch'], plan['revolutions'], plan['taper'], plan['start'])
+            feature = self.new_feature_after(before_name, 'InsertHelix', 'helix|spiral')
+        self.helix_readback(feature, plan, label)
+        self.curves.add(p['name'])
+        self.refs[p['name']] = feature
+        return feature
+
+    def false_call(self, name, returned):
+        """A Boolean API call that returned False: note it and go on; the created feature and its read-back decide."""
+        if returned is False:
+            record_mitigation('variable-helix-call-returned-false', always=True)
+            self.log('helix', name + ' returned False; continuing, the helix feature and its read-back decide')
+
+    def plane_normal_to_curve(self, p):
+        """A reference plane perpendicular to the curve (mark 0) through its start point (mark 1)."""
+        doc = self.doc
+        curve = check(self.refs.get(p['curve']), 'curve ' + p['curve'] + ' was not built')
+        start = xyz(p['start_point'])
+        doc.ClearSelection2(True)
+        self.select_feature(curve, False, 0, 'helix (curve for the plane)', 'REFERENCECURVES')
+        self.select_start_point(start)
+        summary = selection_summary(doc)
+        before_name = self.feature_name()
+        doc.FeatureManager.InsertRefPlane(swRefPlaneReferenceConstraint_Perpendicular, 0.0, swRefPlaneReferenceConstraint_Coincident, 0.0, 0, 0.0)
+        feature = self.new_feature_after(before_name, 'InsertRefPlane', 'RefPlane', None, ' (perpendicular to the helix, coincident with its start; before the call)' + summary)
+        self.refs[p['name']] = feature
+        return feature
+
+    def profile_centre(self, c):
+        """The circle centre in the tilted profile plane: it must lie in that plane (sketch z = 0); log where it is."""
+        self.log('profile circle', 'centre in the profile plane sketch (m) = %.9g, %.9g, %.9g' % tuple(c[:3]))
+        if abs(c[2]) > 1e-6:
+            raise RuntimeError('the profile plane does not contain the helix start: its sketch z is %.9g m at the circle centre' % c[2])
+        return (c[0], c[1], 0.0)
+
+    def pierce(self, segment, curve):
+        """Add a Pierce relation between the circle centre and the helix. The centre is already placed at the helix start by
+        the plane transform, so a relation that cannot be added is logged and skipped, never fatal."""
+        doc = self.doc
+        try:
+            doc.ClearSelection2(True)
+            centre = check(segment.GetCenterPoint2(), 'the circle centre point is unavailable')
+            data = doc.SelectionManager.CreateSelectData()
+            data.Mark = 0
+            centre.Select4(False, data)
+            curve.Select2(True, 0)
+            held = doc.SelectionManager.GetSelectedObjectCount2(-1)
+            if held != 2:
+                raise RuntimeError('the selection holds %d entities, expected the centre and the helix' % held)
+            doc.SketchAddConstraints('sgATPIERCE')
+            self.log('pierce', 'Pierce relation added between the circle centre and the helix')
+        except Exception as exc:
+            record_mitigation('pierce-relation-skipped', primary_failed=True, always=True)
+            mitigations['pierce-relation-skipped']['fallback_ok'] += 1
+            self.log('pierce', 'Pierce relation not added (%s); the centre stays where the plane transform put it, on the helix start' % safe_error(exc))
+        finally:
+            doc.ClearSelection2(True)
+
     def sketch(self, op):
         doc = self.doc
         self.three_d = op.get('three_d', False)
@@ -1471,6 +1774,11 @@ class Builder:
         self.profile_plane = None
         if op.get('three_d'):
             doc.SketchManager.Insert3DSketch(True)
+        elif op.get('on_plane'):
+            # Round 9: the plane normal to a helix, which is tilted off every principal plane.
+            self.sketch_plane = 'on_plane'
+            self.select_feature(check(self.refs.get(op['on_plane']), 'profile plane ' + op['on_plane'] + ' was not built'),
+                                False, 0, 'profile plane')
         elif op.get('on_face'):
             self.sketch_plane = 'face'
             select(doc, resolve(doc, op['on_face']))
@@ -1513,10 +1821,14 @@ class Builder:
                         self.width_dimension = width
             elif kind == 'circle':
                 c = self.point(ent['c']); r = ent['r']*MM
+                if op.get('on_plane'):
+                    c = self.profile_centre(c)
                 segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
                 if op.get('dims', True):
                     # AddDimension2 creates the circle's diameter dimension.
                     self.dimension(segment, 2*r, (c[0]+r, c[1]+r, c[2]))
+                if op.get('pierce'):
+                    self.pierce(segment, check(self.refs.get(op['pierce']), 'pierce curve ' + op['pierce'] + ' was not built'))
             elif kind == 'line':
                 p, q = self.point(ent['a']), self.point(ent['b'])
                 segment = check(create_entity(sm, 'CreateLine', *p, *q), 'line creation failed')
@@ -2646,6 +2958,10 @@ class Builder:
                     feature = self.sketch(dict(params, three_d=True))
                     # Container names are references used by subsequent features.
                     self.refs[params['name']] = feature
+                elif op['op'] == 'helix_spiral':
+                    feature = self.helix_spiral(params)
+                elif op['op'] == 'plane_normal_to_curve':
+                    feature = self.plane_normal_to_curve(params)
                 elif op['op'] == 'configuration':
                     feature = self.configuration(params)
                 elif op['op'] == 'display_state':
@@ -2698,7 +3014,11 @@ class Builder:
                     True, True, False, 0, 0, 0, True, True, True, 0)
             elif kind == 'sweep':
                 check(self.reference(op['profile']).Select2(False, 1), 'sweep profile selection failed')
-                check(self.reference(op['path']).Select2(True, 4), 'sweep path selection failed')
+                if op['path'] in self.curves:
+                    # Round 9: a helix path is a reference curve; confirm it by the selection count (REFERENCECURVES by name).
+                    self.select_feature(self.reference(op['path']), True, 4, 'sweep path', 'REFERENCECURVES')
+                else:
+                    check(self.reference(op['path']).Select2(True, 4), 'sweep path selection failed')
                 # Documented legacy signature, supported by SolidWorks 2018+.
                 feature = fm.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0,
                     False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
@@ -5432,6 +5752,218 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
         fallbackSuccesses("fillet-variable-featuredata") = fallbackSuccesses("fillet-variable-featuredata") + 1
     End If
 End Function
+
+Private Function YesNo(ByVal value As Boolean) As String
+    If value Then
+        YesNo = "True"
+    Else
+        YesNo = "False"
+    End If
+End Function
+
+Private Sub SelectFeature(ByVal target As Object, ByVal append As Boolean, ByVal mark As Long, ByVal label As String, ByVal byNameType As String)
+    ' Round 9: confirm a tree feature's selection by the selection count, not by Select2's return value; the fallback
+    ' selects it by name and type (a helix is REFERENCECURVES) with SelectByID2.
+    Dim before As Long, after As Long, selected As Boolean
+    If append Then before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    selected = target.Select2(append, mark)
+    after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    If selected Or after = before + 1 Then
+        If Not selected Then
+            RecordMitigation "feature-select2-false-but-selected", True, True
+            fallbackSuccesses("feature-select2-false-but-selected") = fallbackSuccesses("feature-select2-false-but-selected") + 1
+        End If
+        Exit Sub
+    End If
+    If Len(byNameType) > 0 Then
+        RecordMitigation "feature-select-by-name", True, True
+        doc.Extension.SelectByID2 target.Name, byNameType, 0#, 0#, 0#, append, mark, Nothing, 0
+        If doc.SelectionManager.GetSelectedObjectCount2(-1) = before + 1 Then
+            fallbackSuccesses("feature-select-by-name") = fallbackSuccesses("feature-select-by-name") + 1
+            Exit Sub
+        End If
+    End If
+    Err.Raise 5, , label & " selection failed" & SelectionSummary()
+End Sub
+
+Private Sub SelectStartPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double)
+    ' The helix start as the second selection: SelectByID2 at its coordinates, by the first point type that selects.
+    Dim kinds As Variant, i As Long, before As Long, grew As Long, returned As Boolean, tried As String
+    kinds = Array("VERTEX", "POINT", "EXTSKETCHPOINT")
+    For i = 0 To UBound(kinds)
+        before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        returned = doc.Extension.SelectByID2("", CStr(kinds(i)), x, y, z, True, 1, Nothing, 0)
+        grew = doc.SelectionManager.GetSelectedObjectCount2(-1) - before
+        tried = tried & CStr(kinds(i)) & " returned " & YesNo(returned) & ", selected " & CStr(grew) & "; "
+        If grew = 1 Then
+            If i > 0 Then
+                RecordMitigation "start-point-select-type", True, True
+                fallbackSuccesses("start-point-select-type") = fallbackSuccesses("start-point-select-type") + 1
+            End If
+            Exit Sub
+        End If
+    Next i
+    Err.Raise 5, , "The helix start point could not be selected at (" & NumberList(Array(x * 1000#, y * 1000#, z * 1000#)) & ") mm (" & tried & ")" & SelectionSummary()
+End Sub
+
+Private Function NewFeatureAfter(ByVal beforeName As String, ByVal apiName As String, ByVal wanted As String, ByVal candidate As Object, ByVal detail As String) As Object
+    ' The feature an API call just created, or an explicit failure when it created none of the wanted kind.
+    Dim made As Object, typeName As String, found As Boolean, piece As Variant, shown As String
+    If candidate Is Nothing Then
+        Set made = NewestFeature()
+    Else
+        Set made = candidate
+    End If
+    If made Is Nothing Then Err.Raise 5, , apiName & " created no " & wanted & " feature (the part has no features)"
+    typeName = made.GetTypeName2()
+    shown = made.Name
+    For Each piece In Split(LCase$(wanted), "|")
+        If InStr(1, LCase$(typeName), CStr(piece), vbBinaryCompare) > 0 Then found = True
+    Next piece
+    If shown = beforeName Or Not found Then
+        step = currentIdentity & ": " & apiName
+        Err.Raise 5, , apiName & " created no " & Replace(wanted, "|", " or ") & " feature (the newest feature is " & typeName & " '" & shown & "')" & detail & SelectionSummary()
+    End If
+    Set NewFeatureAfter = made
+End Function
+
+Private Function NewestName() As String
+    Dim made As Object
+    Set made = NewestFeature()
+    If Not made Is Nothing Then NewestName = made.Name
+End Function
+
+Private Sub NoteFalseCall(ByVal callName As String, ByVal returned As Boolean)
+    If returned Then Exit Sub
+    RecordMitigation "variable-helix-call-returned-false", False, True
+    AppendLog currentFolder, currentIdentity, "helix", 0, 0, callName & " returned False; continuing, the helix feature and its read-back decide"
+End Sub
+
+Private Sub HelixReadBack(ByVal helix As Object, ByVal expected As Variant, ByVal label As String, ByVal wantVariable As Boolean)
+    ' Log the definition SolidWorks shows (Height, Pitch, Revolution ...), then fail if it differs from the recipe.
+    ' expected = Array(height m, pitch m, revolutions); -1 means not checked.
+    Dim helixData As Object, text As String, problems As String, pitchCount As String, variableFlag As Boolean
+    Set helixData = helix.GetDefinition()
+    If helixData Is Nothing Then
+        AppendLog currentFolder, currentIdentity, "helix read-back", 0, 0, label & ": the helix definition is unavailable (IFeature.GetDefinition returned nothing)"
+        Exit Sub
+    End If
+    pitchCount = "n/a"
+    If wantVariable Then
+        pitchCount = "unreadable"
+        On Error Resume Next
+        pitchCount = CStr(helixData.PitchCount)
+        If Err.Number <> 0 Then pitchCount = "unreadable"
+        Err.Clear
+        On Error GoTo 0
+    End If
+    variableFlag = helixData.VariablePitch
+    text = label & ": DefinedBy=" & CStr(helixData.DefinedBy) & " Height=" & NumberList(Array(helixData.Height * 1000#)) & " mm Pitch=" & NumberList(Array(helixData.Pitch * 1000#)) & _
+        " mm Revolution=" & NumberList(Array(helixData.Revolution)) & " StartingAngle=" & NumberList(Array(helixData.StartingAngle * 180# / 3.14159265358979)) & _
+        " deg Clockwise=" & YesNo(helixData.Clockwise) & " ReverseDirection=" & YesNo(helixData.ReverseDirection) & " Taper=" & YesNo(helixData.Taper) & _
+        " TaperAngle=" & NumberList(Array(helixData.TaperAngle * 180# / 3.14159265358979)) & " deg TaperOutward=" & YesNo(helixData.TaperOutward) & _
+        " VariablePitch=" & YesNo(variableFlag) & " PitchCount=" & pitchCount
+    AppendLog currentFolder, currentIdentity, "helix read-back", 0, 0, text
+    If expected(0) >= 0# Then
+        If Abs(helixData.Height - expected(0)) > 0.000000001 Then problems = problems & "; Height " & NumberList(Array(helixData.Height * 1000#)) & ", expected " & NumberList(Array(expected(0) * 1000#))
+    End If
+    If expected(1) >= 0# Then
+        If Abs(helixData.Pitch - expected(1)) > 0.000000001 Then problems = problems & "; Pitch " & NumberList(Array(helixData.Pitch * 1000#)) & ", expected " & NumberList(Array(expected(1) * 1000#))
+    End If
+    If expected(2) >= 0# Then
+        If Abs(helixData.Revolution - expected(2)) > 0.000001 Then problems = problems & "; Revolution " & NumberList(Array(helixData.Revolution)) & ", expected " & NumberList(Array(expected(2)))
+    End If
+    If wantVariable And Not variableFlag Then problems = problems & "; VariablePitch False, expected a variable-pitch helix"
+    If Len(problems) > 0 Then Err.Raise 5, , "The " & label & " SolidWorks built differs from the recipe:" & Mid$(problems, 2) & " (" & text & ")"
+End Sub
+
+Private Function BuildHelix(ByVal sketchFeature As Object, ByVal defined As Long, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal tapered As Boolean, ByVal outward As Boolean, ByVal height As Double, ByVal pitch As Double, ByVal revolutions As Double, ByVal taper As Double, ByVal startAngle As Double, ByVal expected As Variant, ByVal label As String) As Object
+    ' IModelDoc2.InsertHelix (a Sub; metres and radians) with the circle sketch selected; then find the new feature.
+    Dim beforeName As String, made As Object
+    doc.ClearSelection2 True
+    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+    beforeName = NewestName()
+    doc.InsertHelix reverse, clockwise, tapered, outward, defined, height, pitch, revolutions, taper, startAngle
+    Set made = NewFeatureAfter(beforeName, "InsertHelix", "helix|spiral", Nothing, "")
+    HelixReadBack made, expected, label, False
+    Set BuildHelix = made
+End Function
+
+Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal startAngle As Double, ByVal regions As Variant, ByVal label As String) As Object
+    ' regions = Array(revolutions, pitch, diameter, ...) per region, metres. Defined by pitch and revolution; every later
+    ' region's Height argument carries its cumulative revolutions.
+    Dim beforeName As String, candidate As Object, made As Object, i As Long
+    doc.ClearSelection2 True
+    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+    beforeName = NewestName()
+    NoteFalseCall "InsertVariablePitchHelix", doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, swHelixDefinedBy_PitchAndRevolution, startAngle)
+    NoteFalseCall "AddVariablePitchHelixFirstPitchAndDiameter", doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(regions(1), regions(2))
+    For i = 1 To (UBound(regions) + 1) \ 3 - 1
+        NoteFalseCall "AddVariablePitchHelixSegment", doc.FeatureManager.AddVariablePitchHelixSegment(regions(3 * i), regions(3 * i + 2), regions(3 * i + 1))
+    Next i
+    Set candidate = doc.FeatureManager.EndVariablePitchHelix()
+    Set made = NewFeatureAfter(beforeName, "EndVariablePitchHelix", "helix|spiral", candidate, "")
+    HelixReadBack made, Array(-1#, -1#, -1#), label, True
+    Set BuildVariableHelix = made
+End Function
+
+Private Function PlaneNormalToCurve(ByVal curveFeature As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Object
+    ' A reference plane perpendicular to the curve (mark 0) and coincident with its start point (mark 1).
+    Dim beforeName As String, made As Object, summary As String
+    doc.ClearSelection2 True
+    SelectFeature curveFeature, False, 0, "Helix (curve for the plane)", "REFERENCECURVES"
+    SelectStartPoint x, y, z
+    summary = SelectionSummary()
+    beforeName = NewestName()
+    Set made = doc.FeatureManager.InsertRefPlane(swRefPlaneReferenceConstraint_Perpendicular, 0#, swRefPlaneReferenceConstraint_Coincident, 0#, 0, 0#)
+    Set made = NewFeatureAfter(beforeName, "InsertRefPlane", "RefPlane", Nothing, " (perpendicular to the helix, coincident with its start; before the call)" & summary)
+    Set PlaneNormalToCurve = made
+End Function
+
+Private Sub StartSketchOnFeature(ByVal planeFeature As Object)
+    ' A sketch on a plane that is not a principal plane (the plane normal to a helix).
+    doc.ClearSelection2 True
+    sketchPlane = "on_plane"
+    Require planeFeature, "Profile plane was not built"
+    SelectFeature planeFeature, False, 0, "Profile plane", ""
+    doc.SketchManager.InsertSketch True
+    Require doc.SketchManager.ActiveSketch, "Sketch not active after InsertSketch"
+End Sub
+
+Private Sub ProfileCentre(ByRef p As Variant)
+    ' The circle centre in the tilted profile plane must lie in that plane (sketch z = 0); log where it is.
+    AppendLog currentFolder, currentIdentity, "profile circle", 0, 0, "centre in the profile plane sketch (m) = " & NumberList(Array(CDbl(p(0)), CDbl(p(1)), CDbl(p(2))))
+    If Abs(CDbl(p(2))) > 0.000001 Then Err.Raise 5, , "The profile plane does not contain the helix start: its sketch z is " & NumberList(Array(CDbl(p(2)))) & " m at the circle centre"
+    p(2) = 0#
+End Sub
+
+Private Sub PierceCircle(ByVal circleSegment As Object, ByVal curveFeature As Object)
+    ' A Pierce relation between the circle centre and the helix. The centre is already at the helix start (plane
+    ' transform), so a relation that cannot be added is logged and skipped, never fatal.
+    Dim centrePoint As Object, selectData As Object, held As Long, reason As String
+    On Error GoTo Skipped
+    doc.ClearSelection2 True
+    Set centrePoint = circleSegment.GetCenterPoint2()
+    If centrePoint Is Nothing Then Err.Raise 5, , "The circle centre point is unavailable"
+    Set selectData = doc.SelectionManager.CreateSelectData()
+    selectData.Mark = 0
+    centrePoint.Select4 False, selectData
+    curveFeature.Select2 True, 0
+    held = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    If held <> 2 Then Err.Raise 5, , "The selection holds " & CStr(held) & " entities, expected the centre and the helix"
+    doc.SketchAddConstraints "sgATPIERCE"
+    AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation added between the circle centre and the helix"
+    On Error Resume Next
+    doc.ClearSelection2 True
+    Exit Sub
+Skipped:
+    reason = Err.Description
+    On Error Resume Next
+    RecordMitigation "pierce-relation-skipped", True, True
+    fallbackSuccesses("pierce-relation-skipped") = fallbackSuccesses("pierce-relation-skipped") + 1
+    AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation not added (" & reason & "); the centre stays where the plane transform put it, on the helix start"
+    doc.ClearSelection2 True
+End Sub
 '''
 
 
@@ -5534,6 +6066,7 @@ def equation_rhs(expression):
 def _vb_ops(ops, helpers):
     lines = []
     parameters = {}
+    curves = set()
     for index, op in enumerate(ops):
         kind = op['kind']
         if kind == 'app_specific' and op['op'] == 'sketch3d':
@@ -5546,6 +6079,8 @@ def _vb_ops(ops, helpers):
             plane, offset = helpers['plane_parameters'](op.get('plane', 'XY'))
             if op.get('three_d'):
                 lines.append('    doc.SketchManager.Insert3DSketch True')
+            elif op.get('on_plane'):
+                lines.append('    StartSketchOnFeature Ref(' + _vb(op['on_plane']) + ')')
             else:
                 lines.append('    StartSketch ' + _vb(plane) + ', ' + (_vb_geom(op['on_face']) if op.get('on_face') else 'Nothing') + ', ' + _vb(offset*.001))
             for ent in op.get('entities', []):
@@ -5571,9 +6106,13 @@ def _vb_ops(ops, helpers):
                         lines.append('    Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#')
                 elif typ == 'circle':
                     local('c', 'p')
+                    if op.get('on_plane'):
+                        lines.append('    ProfileCentre p')
                     lines.append('    Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), ' + _vb(ent['r']*.001) + ')')
                     if op.get('dims', True):
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.002) + ', p(0) + 0.01, p(1) + 0.01, p(2)')
+                    if op.get('pierce'):
+                        lines.append('    PierceCircle segment, Ref(' + _vb(op['pierce']) + ')')
                 elif typ == 'line':
                     local('a', 'p'); local('b', 'q')
                     lines.append('    Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))')
@@ -5732,6 +6271,24 @@ def _vb_ops(ops, helpers):
             lines += ['    Set support = ' + expression,
                       '    support.MaterialPropertyValues = DoubleValues(Array(' + ', '.join(map(_vb, (*rgb,.3,.8,.3,.3,0,0))) + '))',
                       '    doc.GraphicsRedraw2', '    Set feature = lastFeature']
+        elif kind == 'app_specific' and op['op'] == 'helix_spiral':
+            params = op['params']
+            plan = helpers['helix_plan'](params)
+            label = _vb('%s %s' % (params['kind'], params['name']))
+            if plan['regions']:
+                flat = [v for region in plan['regions'] for v in (region[0], region[1], region[2])]
+                lines.append('    Set feature = BuildVariableHelix(Ref(' + _vb(params['sketch']) + '), ' + ', '.join(map(_vb, [plan['reverse'], plan['clockwise'], plan['start']]))
+                             + ', Array(' + ', '.join(_vb(float(v)) for v in flat) + '), ' + label + ')')
+            else:
+                expected = [plan['expect'].get(k, -1.0) for k in ('Height', 'Pitch', 'Revolution')]
+                arguments = [plan['defined'], plan['reverse'], plan['clockwise'], plan['tapered'], plan['outward'], plan['height'], plan['pitch'],
+                             plan['revolutions'], plan['taper'], plan['start']]
+                lines.append('    Set feature = BuildHelix(Ref(' + _vb(params['sketch']) + '), ' + ', '.join(_vb(a if isinstance(a, (bool, int)) else float(a)) for a in arguments)
+                             + ', Array(' + ', '.join(_vb(float(v)) for v in expected) + '), ' + label + ')')
+            curves.add(params['name'])
+        elif kind == 'app_specific' and op['op'] == 'plane_normal_to_curve':
+            params = op['params']
+            lines.append('    Set feature = PlaneNormalToCurve(Ref(' + _vb(params['curve']) + '), ' + ', '.join(_vb(float(v)*.001) for v in params['start_point']) + ')')
         elif kind == 'app_specific':
             params = op['params']
             value = dict(base=params['plane'], offset=params.get('offset',0)) if op['op'] == 'work_plane' else params['plane']
@@ -5777,6 +6334,10 @@ def _vb_ops(ops, helpers):
             lines.append('    Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)')
         elif kind == 'sweep':
             for key, mark in [('profile', 1), ('path', 4)]:
+                if key == 'path' and op[key] in curves:
+                    # Round 9: a helix path is a reference curve; confirm the selection by its count (REFERENCECURVES by name).
+                    lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"']
+                    continue
                 lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    If Not feature.Select2(' + _vb(mark == 4) + ', ' + str(mark) + ') Then Err.Raise 5, , "Sweep selection failed"']
             lines.append('    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)')
         elif kind == 'revolve':
@@ -5792,7 +6353,10 @@ def _vb_ops(ops, helpers):
             lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs')
         elif kind in ('fillet', 'chamfer'):
             lines.append('    If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()')
-        lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
+        if kind == 'app_specific' and op['op'] in ('helix_spiral', 'plane_normal_to_curve'):
+            lines.append('    Remember ' + _vb(op['params']['name']) + ', feature')
+        else:
+            lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
     guarded = []
     for line in lines:
         if '= doc.SketchManager.Create' in line:
