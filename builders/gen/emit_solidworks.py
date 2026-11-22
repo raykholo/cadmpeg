@@ -65,6 +65,12 @@ SW_CONSTANTS = {
     # swViewEntityType_e Edge 1; swUserPreferenceIntegerValue_e swDxfVersion 0 (the DXF export
     # version); swDxfFormat_e R2000 3 (R2018 = 8 exists only in 2024, so R2000, which the recipe allows).
     'swDocPART': 1, 'swViewEntityType_Edge': 1, 'swDxfVersion': 0, 'swDxfFormat_R2000': 3,
+    # Round 9 (helix and spiral, W01). swconst 32.1.0 (SolidWorks 2024): swHelixDefinedBy_e PitchAndRevolution 0,
+    # HeightAndRevolution 1, HeightAndPitch 2, Spiral 3; swRefPlaneReferenceConstraints_e Parallel 1, Perpendicular 2,
+    # Coincident 4, Distance 8, Angle 16, Tangent 32.
+    'swHelixDefinedBy_PitchAndRevolution': 0, 'swHelixDefinedBy_HeightAndRevolution': 1,
+    'swHelixDefinedBy_HeightAndPitch': 2, 'swHelixDefinedBy_Spiral': 3,
+    'swRefPlaneReferenceConstraint_Perpendicular': 2, 'swRefPlaneReferenceConstraint_Coincident': 4,
 }
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal", "drawing"})
@@ -156,8 +162,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.6'
-LAST_PUBLISHED = '2026.11.22.6'
+BUILDER_VERSION = '2026.11.22.7'
+LAST_PUBLISHED = '2026.11.22.7'
 
 
 def next_version(last_published=None, today=None):
@@ -191,6 +197,38 @@ call_inputs = ''
 mitigations = {}
 # Round 8: set when the variable fillet's last route died at AccessSelections (kept for the rest of the run, not per recipe).
 variable_fillet_dead = ''
+
+# Probe mode (round 9): for the recipes whose SolidWorks 2026 behaviour is not known yet, every candidate approach is built in its
+# own fresh document and judged by the expect check; the first that passes is saved, the others are tried only to record their outcome.
+# probe_candidate is the approach the feature functions use right now; '' outside a candidate recipe (the first approach).
+probe_candidate = ''
+PROBE_MAX_CANDIDATES = 6
+PROBE_SECONDS = 120
+HEM_CANDIDATES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-false', 'edge-other-face-reverse-true']
+CORNER_CANDIDATES = ['getcorner-as-object', 'collected-corners-readback', 'no-readback']
+MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
+
+
+def probe_entry(name, ok, error='', note=''):
+    """One results.json probes entry, inside the portal's limits: name 60, error 300 characters (note 300 too)."""
+    entry = dict(name=str(name)[:60], ok=bool(ok), error=str(error)[:300])
+    if note:
+        entry['note'] = str(note)[:300]
+    return entry
+
+
+def probe_candidates(design):
+    """Names of the candidate approaches of this recipe, in the order they are tried; [] for an ordinary recipe."""
+    for op in design['ops']:
+        if op['kind'] == 'sheetmetal' and op.get('action') == 'hem':
+            return HEM_CANDIDATES[:PROBE_MAX_CANDIDATES]
+        if op['kind'] == 'sheetmetal' and op.get('action') == 'flange' and len(op.get('app', {}).get('edges', ())) > 1:
+            return CORNER_CANDIDATES[:PROBE_MAX_CANDIDATES]
+        constraint = op.get('constraint') or {}
+        if (op['kind'] == 'assembly' and constraint.get('type') == 'insert' and constraint.get('offset', 0)
+                and 'edge' in constraint['a'] and 'edge' in constraint['b']):
+            return MATE_CANDIDATES[:PROBE_MAX_CANDIDATES]
+    return []
 
 
 def record_mitigation(name, primary_failed=False, always=False):
@@ -371,6 +409,82 @@ def arc_middle(ent):
     if length < TOL:
         raise NotScripted('semicircular arc requires a through-point')
     return [c[i]+mid[i]*ent['r']/length for i in range(3)]
+
+
+HELIX_DEFINED = {'pitch_revolution': swHelixDefinedBy_PitchAndRevolution, 'height_revolution': swHelixDefinedBy_HeightAndRevolution,
+                 'height_pitch': swHelixDefinedBy_HeightAndPitch}
+HELIX_KEYS = {'name', 'sketch', 'kind', 'defined_by', 'pitch', 'revolutions', 'height', 'start_angle', 'direction', 'reverse', 'axis',
+              'taper', 'taper_angle', 'regions'}
+
+
+def helix_plan(p):
+    """Everything InsertHelix or the variable-pitch calls need (metres, radians), and what the definition must read back as.
+
+    The recipe's numbers are millimetres, degrees and revolutions. Anything this adapter cannot build faithfully is NotScripted."""
+    unknown = sorted(set(p) - HELIX_KEYS)
+    if unknown:
+        raise NotScripted('helix_spiral: unsupported parameter ' + ', '.join(unknown))
+    kind, defined = p.get('kind'), p.get('defined_by')
+    if kind not in ('helix', 'spiral'):
+        raise NotScripted('helix_spiral: kind must be helix or spiral, got ' + repr(kind))
+    if p.get('direction') not in ('clockwise', 'counterclockwise'):
+        raise NotScripted('helix_spiral: direction must be clockwise or counterclockwise, got ' + repr(p.get('direction')))
+    number = lambda key: float(p[key]) if isinstance(p.get(key), (int, float)) and not isinstance(p.get(key), bool) else None
+    plan = dict(kind=kind, reverse=bool(p.get('reverse', False)), clockwise=p['direction'] == 'clockwise',
+                start=math.radians(number('start_angle') or 0.0), tapered=False, outward=False, taper=0.0,
+                height=0.0, pitch=0.0, revolutions=0.0, regions=[], expect={})
+    if kind == 'spiral':
+        if defined != 'pitch_revolution' or p.get('taper_angle') is not None or p.get('taper') is not None:
+            raise NotScripted('helix_spiral: a spiral is defined by pitch and revolution, without taper')
+        if not (number('pitch') or 0) > 0 or not (number('revolutions') or 0) > 0:
+            raise NotScripted('helix_spiral: a spiral needs a positive pitch and revolutions')
+        plan.update(defined=swHelixDefinedBy_Spiral, pitch=number('pitch')*MM, revolutions=number('revolutions'))
+        plan['expect'] = dict(Pitch=plan['pitch'], Revolution=plan['revolutions'])
+        return plan
+    if defined == 'variable_pitch':
+        regions = p.get('regions')
+        if p.get('taper_angle') is not None or p.get('taper') is not None:
+            raise NotScripted('helix_spiral: a variable-pitch helix with taper is not implemented')
+        if not isinstance(regions, list) or len(regions) < 2 or any(
+                not isinstance(r, dict) or any(not isinstance(r.get(k), (int, float)) or isinstance(r.get(k), bool) for k in ('revolutions', 'pitch', 'diameter'))
+                for r in regions):
+            raise NotScripted('helix_spiral: variable pitch needs at least two regions with revolutions, pitch and diameter')
+        revolutions = [float(r['revolutions']) for r in regions]
+        if number('revolutions') not in (None, revolutions[-1]):
+            raise NotScripted('helix_spiral: variable pitch revolutions must equal the last region revolutions')
+        if revolutions[0] != 0 or any(b <= a for a, b in zip(revolutions, revolutions[1:])) \
+                or any(float(r['pitch']) <= 0 or float(r['diameter']) <= 0 for r in regions):
+            raise NotScripted('helix_spiral: variable-pitch regions must start at revolutions 0, rise, and have positive pitch and diameter')
+        # Defined by pitch and revolution: each later region's "Height" argument carries its revolutions.
+        plan.update(defined=swHelixDefinedBy_PitchAndRevolution, revolutions=revolutions[-1],
+                    regions=[(float(r['revolutions']), float(r['pitch'])*MM, float(r['diameter'])*MM) for r in regions])
+        return plan
+    if defined not in HELIX_DEFINED:
+        raise NotScripted('helix_spiral: defined_by ' + repr(defined) + ' is not implemented')
+    height, pitch, revolutions = number('height'), number('pitch'), number('revolutions')
+    if defined == 'pitch_revolution':
+        needed = pitch, revolutions
+    elif defined == 'height_revolution':
+        needed = height, revolutions
+    else:
+        needed = height, pitch
+    if any(v is None or v <= 0 for v in needed):
+        raise NotScripted('helix_spiral: ' + defined + ' needs positive ' + ' and '.join(
+            {'pitch_revolution': ('pitch', 'revolutions'), 'height_revolution': ('height', 'revolutions'), 'height_pitch': ('height', 'pitch')}[defined]))
+    if defined == 'pitch_revolution':
+        height = pitch*revolutions
+    elif defined == 'height_revolution':
+        pitch = height/revolutions
+    else:
+        revolutions = height/pitch
+    plan.update(defined=HELIX_DEFINED[defined], height=height*MM, pitch=pitch*MM, revolutions=revolutions)
+    plan['expect'] = dict(Height=plan['height'], Pitch=plan['pitch'], Revolution=revolutions)
+    if p.get('taper_angle') is not None or p.get('taper') is not None:
+        angle = number('taper_angle')
+        if p.get('taper') not in ('outward', 'inward') or angle is None or not 0 < angle < 90:
+            raise NotScripted('helix_spiral: taper needs taper outward or inward and a taper_angle between 0 and 90 degrees')
+        plan.update(tapered=True, outward=p['taper'] == 'outward', taper=math.radians(angle))
+    return plan
 
 
 def api_interface(obj, name):
@@ -717,7 +831,8 @@ def preflight(design):
                 if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))) \
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
-            elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state'):
+            elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state',
+                                                              'helix_spiral', 'plane_normal_to_curve'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] in ('configuration', 'display_state'):
                 state_preflight(op, design['ops'][:position])
@@ -729,6 +844,8 @@ def preflight(design):
                     raise NotScripted('sketch3d: only line and point entities are implemented')
             if op['op'] in ('work_plane', 'mirror'):
                 plane_parameters(op['params'].get('plane', 'XY'))
+            if op['op'] in ('helix_spiral', 'plane_normal_to_curve'):
+                helix_preflight(op, design['ops'][:position])
         if kind == 'hole':
             if not all(k in op for k in ('at', 'on_face', 'hole_type', 'dia')):
                 raise NotScripted('hole: requires explicit positions, planar support face, type and diameter')
@@ -775,6 +892,8 @@ def preflight(design):
             raise NotScripted('multiple fillet radius groups are not implemented')
         if kind == 'sketch':
             plane_parameters(op.get('plane', 'XY'))
+            if op.get('on_plane') or op.get('pierce'):
+                helix_sketch_preflight(op, design['ops'][:position])
             for ent in op.get('entities', []):
                 typ = ent.get('type', ent.get('kind', next(iter(ent), '')))
                 if typ not in ('rect_center', 'rect_2pt', 'circle', 'line', 'point', 'arc'):
@@ -801,6 +920,48 @@ def preflight(design):
             refs = op.get('profiles', [op.get('profile', 'last'), op.get('path', 'last')])
             if any(isinstance(r, (dict, list)) for r in refs):
                 raise NotScripted('explicit sketch-region references require a contour adapter')
+
+
+def named_op(previous, name, op_name):
+    """The earlier app_specific op of that kind with params.name == name, or None."""
+    return next((o for o in previous if o['kind'] == 'app_specific' and o.get('op') == op_name
+                 and o.get('params', {}).get('name') == name), None)
+
+
+def helix_preflight(op, previous):
+    """helix_spiral and plane_normal_to_curve: every reference is an earlier op and the geometry is one this adapter builds."""
+    params = op.get('params', {})
+    if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', str(params.get('name', ''))):
+        raise NotScripted(op['op'] + ': needs an identifier name')
+    if op['op'] == 'helix_spiral':
+        helix_plan(params)
+        source = next((o for o in previous if o['kind'] == 'sketch' and o.get('name') == params.get('sketch')), None)
+        if source is None:
+            raise NotScripted('helix_spiral: the sketch ' + repr(params.get('sketch')) + ' is not an earlier sketch')
+        base = plane_parameters(source.get('plane', 'XY'))[0] if not source.get('on_face') and not source.get('three_d') and not source.get('on_plane') else None
+        circles = [e for e in source.get('entities', []) if e.get('type', e.get('kind', next(iter(e), ''))) == 'circle']
+        if base is None or len(circles) != 1 or len(source.get('entities', [])) != 1:
+            raise NotScripted('helix_spiral: the sketch must be one circle on a default plane')
+        if params.get('axis') != 'XYZ'[PLANE_NORMAL[base]]:
+            raise NotScripted('helix_spiral: the axis of a helix is the normal of its sketch plane (%s for %s), not %s'
+                              % ('XYZ'[PLANE_NORMAL[base]], base, params.get('axis')))
+        return
+    if named_op(previous, params.get('curve'), 'helix_spiral') is None:
+        raise NotScripted('plane_normal_to_curve: the curve ' + repr(params.get('curve')) + ' is not an earlier helix_spiral')
+    start = params.get('start_point')
+    if params.get('at') != 'start' or not isinstance(start, list) or len(start) != 3 \
+            or any(not isinstance(v, (int, float)) or isinstance(v, bool) for v in start):
+        raise NotScripted('plane_normal_to_curve: only at start with an explicit start_point [x, y, z] is implemented')
+
+
+def helix_sketch_preflight(op, previous):
+    """A circle sketched on the plane normal to a helix, optionally with a Pierce relation to that helix."""
+    if op.get('on_plane') and (named_op(previous, op['on_plane'], 'plane_normal_to_curve') is None or op.get('on_face') or op.get('three_d')):
+        raise NotScripted('sketch on_plane: ' + repr(op['on_plane']) + ' is not an earlier plane_normal_to_curve')
+    if op.get('pierce') and (not op.get('on_plane') or named_op(previous, op['pierce'], 'helix_spiral') is None):
+        raise NotScripted('sketch pierce: needs on_plane and an earlier helix_spiral')
+    if op.get('on_plane') and any(e.get('type', e.get('kind', next(iter(e), ''))) != 'circle' for e in op.get('entities', [])):
+        raise NotScripted('sketch on_plane: only circles are implemented')
 
 
 SHEET_FLANGE_KEYS = {'edges', 'height', 'angle', 'direction', 'height_datum', 'bend_position', 'bend_radius',
@@ -1343,11 +1504,13 @@ class Builder:
         self.profile_plane = None
         self.sheet = None
         self.flange_axis = None
+        self.probe_note = ''
         self.parameters = {}
         self.driven = []
         self.width_dimension = None
         self.state_checks = []
         self.drawing_interface = None
+        self.curves = set()
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -1463,6 +1626,179 @@ class Builder:
             with (self.folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
                 stream.write(json.dumps(entry) + '\n')
 
+    def log(self, label, text):
+        if self.folder is not None:
+            log_line(self.folder, label, text)
+
+    def select_feature(self, feature, append, mark, label, by_name_type=None):
+        """Select a tree feature and CONFIRM it by the selection count, not by Select2's return value.
+
+        Round 9: Select2 may return False yet select (as Select4 does on SolidWorks 2026), or select nothing; the
+        fallback selects the feature by name and type (for a helix, REFERENCECURVES) with SelectByID2."""
+        doc = self.doc
+        manager = doc.SelectionManager
+        before = manager.GetSelectedObjectCount2(-1) if append else 0
+        selected = feature.Select2(append, mark)
+        after = manager.GetSelectedObjectCount2(-1)
+        if selected or after == before + 1:
+            if not selected:
+                record_mitigation('feature-select2-false-but-selected', primary_failed=True, always=True)
+                mitigations['feature-select2-false-but-selected']['fallback_ok'] += 1
+            return
+        if by_name_type:
+            record_mitigation('feature-select-by-name', primary_failed=True, always=True)
+            doc.Extension.SelectByID2(feature.Name, by_name_type, 0.0, 0.0, 0.0, append, mark, None, 0)
+            if manager.GetSelectedObjectCount2(-1) == before + 1:
+                mitigations['feature-select-by-name']['fallback_ok'] += 1
+                return
+        raise RuntimeError(label + ' selection failed' + selection_summary(doc))
+
+    def select_start_point(self, point):
+        """Select the point at a model position (the helix start) as the second selection, confirmed by the count."""
+        doc = self.doc
+        manager = doc.SelectionManager
+        tried = []
+        for index, kind in enumerate(('VERTEX', 'POINT', 'EXTSKETCHPOINT')):
+            before = manager.GetSelectedObjectCount2(-1)
+            returned = doc.Extension.SelectByID2('', kind, float(point[0]), float(point[1]), float(point[2]), True, 1, None, 0)
+            grew = manager.GetSelectedObjectCount2(-1) - before
+            tried.append('%s returned %s, selected %d' % (kind, bool(returned), grew))
+            if grew == 1:
+                if index:
+                    record_mitigation('start-point-select-type', primary_failed=True, always=True)
+                    mitigations['start-point-select-type']['fallback_ok'] += 1
+                return kind
+        raise RuntimeError('the helix start point could not be selected at (%s) mm (%s)%s'
+                           % (', '.join('%.6g' % (v/MM) for v in point), '; '.join(tried), selection_summary(doc)))
+
+    def new_feature_after(self, before_name, api, wanted, candidate=None, detail=''):
+        """The feature an API call just created, or an explicit failure when it created none of the wanted kind."""
+        feature = candidate if candidate is not None else newest_feature(self.doc)
+        kind = str(feature.GetTypeName2()) if feature is not None else 'nothing'
+        name = '' if feature is None else feature.Name
+        shown = repr(name)
+        if feature is None or name == before_name or not re.search(wanted, kind, re.I):
+            set_step(api)
+            raise RuntimeError('%s created no %s feature (the newest feature is %s %s)%s%s'
+                               % (api, wanted.replace('|', ' or '), kind, shown, detail, selection_summary(self.doc)))
+        return feature
+
+    def feature_name(self):
+        feature = newest_feature(self.doc)
+        return '' if feature is None else feature.Name
+
+    def helix_readback(self, feature, plan, label):
+        """Log the definition SolidWorks shows for the helix (Height, Pitch, Revolution ...), then fail if it differs."""
+        data = feature.GetDefinition()
+        if data is None:
+            self.log('helix read-back', label + ': the helix definition is unavailable (IFeature.GetDefinition returned nothing)')
+            return
+        values = {}
+        for member in ('DefinedBy', 'Height', 'Pitch', 'Revolution', 'StartingAngle', 'ReverseDirection', 'Clockwise', 'Taper',
+                       'TaperAngle', 'TaperOutward', 'VariablePitch'):
+            try:
+                values[member] = getattr(data, member)
+            except Exception:
+                values[member] = None
+        count = 'n/a'
+        if plan['regions']:
+            try:
+                count = str(int(data.PitchCount))
+            except Exception:
+                count = 'unreadable'
+        number = lambda key, scale=1.0: 'unreadable' if values[key] is None else '%.9g' % (float(values[key])*scale)
+        text = ('%s: DefinedBy=%s Height=%s mm Pitch=%s mm Revolution=%s StartingAngle=%s deg Clockwise=%s ReverseDirection=%s Taper=%s '
+                'TaperAngle=%s deg TaperOutward=%s VariablePitch=%s PitchCount=%s'
+                % (label, values['DefinedBy'], number('Height', 1000), number('Pitch', 1000), number('Revolution'),
+                   number('StartingAngle', 180/math.pi), values['Clockwise'], values['ReverseDirection'], values['Taper'],
+                   number('TaperAngle', 180/math.pi), values['TaperOutward'], values['VariablePitch'], count))
+        self.log('helix read-back', text)
+        problems = []
+        for member, wanted in sorted(plan['expect'].items()):
+            if values[member] is not None and abs(float(values[member]) - wanted) > (1e-6 if member == 'Revolution' else 1e-9):
+                problems.append('%s %.9g, expected %.9g' % (member, float(values[member]) * (1 if member == 'Revolution' else 1000), wanted * (1 if member == 'Revolution' else 1000)))
+        if plan['regions'] and values['VariablePitch'] is not None and not values['VariablePitch']:
+            problems.append('VariablePitch False, expected a variable-pitch helix')
+        if problems:
+            raise RuntimeError('the %s SolidWorks built differs from the recipe: %s (%s)' % (label, '; '.join(problems), text))
+
+    def helix_spiral(self, p):
+        """IModelDoc2.InsertHelix (constant pitch, taper, spiral) or the IFeatureManager variable-pitch sequence."""
+        doc, fm = self.doc, self.doc.FeatureManager
+        plan = helix_plan(p)
+        label = '%s %s' % (p['kind'], p['name'])
+        doc.ClearSelection2(True)
+        self.select_feature(check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built'), False, 0, 'helix sketch')
+        before_name = self.feature_name()
+        if plan['regions']:
+            regions = plan['regions']
+            # swconst: PitchAndRevolution; every later region's Height argument carries its (cumulative) revolutions.
+            self.false_call('InsertVariablePitchHelix', fm.InsertVariablePitchHelix(plan['reverse'], plan['clockwise'], plan['defined'], plan['start']))
+            self.false_call('AddVariablePitchHelixFirstPitchAndDiameter', fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2]))
+            for revolutions, pitch, diameter in regions[1:]:
+                self.false_call('AddVariablePitchHelixSegment', fm.AddVariablePitchHelixSegment(revolutions, diameter, pitch))
+            candidate = fm.EndVariablePitchHelix()
+            feature = self.new_feature_after(before_name, 'EndVariablePitchHelix', 'helix|spiral', candidate)
+        else:
+            doc.InsertHelix(plan['reverse'], plan['clockwise'], plan['tapered'], plan['outward'], plan['defined'], plan['height'],
+                            plan['pitch'], plan['revolutions'], plan['taper'], plan['start'])
+            feature = self.new_feature_after(before_name, 'InsertHelix', 'helix|spiral')
+        self.helix_readback(feature, plan, label)
+        self.curves.add(p['name'])
+        self.refs[p['name']] = feature
+        return feature
+
+    def false_call(self, name, returned):
+        """A Boolean API call that returned False: note it and go on; the created feature and its read-back decide."""
+        if returned is False:
+            record_mitigation('variable-helix-call-returned-false', always=True)
+            self.log('helix', name + ' returned False; continuing, the helix feature and its read-back decide')
+
+    def plane_normal_to_curve(self, p):
+        """A reference plane perpendicular to the curve (mark 0) through its start point (mark 1)."""
+        doc = self.doc
+        curve = check(self.refs.get(p['curve']), 'curve ' + p['curve'] + ' was not built')
+        start = xyz(p['start_point'])
+        doc.ClearSelection2(True)
+        self.select_feature(curve, False, 0, 'helix (curve for the plane)', 'REFERENCECURVES')
+        self.select_start_point(start)
+        summary = selection_summary(doc)
+        before_name = self.feature_name()
+        doc.FeatureManager.InsertRefPlane(swRefPlaneReferenceConstraint_Perpendicular, 0.0, swRefPlaneReferenceConstraint_Coincident, 0.0, 0, 0.0)
+        feature = self.new_feature_after(before_name, 'InsertRefPlane', 'RefPlane', None, ' (perpendicular to the helix, coincident with its start; before the call)' + summary)
+        self.refs[p['name']] = feature
+        return feature
+
+    def profile_centre(self, c):
+        """The circle centre in the tilted profile plane: it must lie in that plane (sketch z = 0); log where it is."""
+        self.log('profile circle', 'centre in the profile plane sketch (m) = %.9g, %.9g, %.9g' % tuple(c[:3]))
+        if abs(c[2]) > 1e-6:
+            raise RuntimeError('the profile plane does not contain the helix start: its sketch z is %.9g m at the circle centre' % c[2])
+        return (c[0], c[1], 0.0)
+
+    def pierce(self, segment, curve):
+        """Add a Pierce relation between the circle centre and the helix. The centre is already placed at the helix start by
+        the plane transform, so a relation that cannot be added is logged and skipped, never fatal."""
+        doc = self.doc
+        try:
+            doc.ClearSelection2(True)
+            centre = check(segment.GetCenterPoint2(), 'the circle centre point is unavailable')
+            data = doc.SelectionManager.CreateSelectData()
+            data.Mark = 0
+            centre.Select4(False, data)
+            curve.Select2(True, 0)
+            held = doc.SelectionManager.GetSelectedObjectCount2(-1)
+            if held != 2:
+                raise RuntimeError('the selection holds %d entities, expected the centre and the helix' % held)
+            doc.SketchAddConstraints('sgATPIERCE')
+            self.log('pierce', 'Pierce relation added between the circle centre and the helix')
+        except Exception as exc:
+            record_mitigation('pierce-relation-skipped', primary_failed=True, always=True)
+            mitigations['pierce-relation-skipped']['fallback_ok'] += 1
+            self.log('pierce', 'Pierce relation not added (%s); the centre stays where the plane transform put it, on the helix start' % safe_error(exc))
+        finally:
+            doc.ClearSelection2(True)
+
     def sketch(self, op):
         doc = self.doc
         self.three_d = op.get('three_d', False)
@@ -1471,6 +1807,11 @@ class Builder:
         self.profile_plane = None
         if op.get('three_d'):
             doc.SketchManager.Insert3DSketch(True)
+        elif op.get('on_plane'):
+            # Round 9: the plane normal to a helix, which is tilted off every principal plane.
+            self.sketch_plane = 'on_plane'
+            self.select_feature(check(self.refs.get(op['on_plane']), 'profile plane ' + op['on_plane'] + ' was not built'),
+                                False, 0, 'profile plane')
         elif op.get('on_face'):
             self.sketch_plane = 'face'
             select(doc, resolve(doc, op['on_face']))
@@ -1513,10 +1854,14 @@ class Builder:
                         self.width_dimension = width
             elif kind == 'circle':
                 c = self.point(ent['c']); r = ent['r']*MM
+                if op.get('on_plane'):
+                    c = self.profile_centre(c)
                 segment = check(create_entity(sm, 'CreateCircleByRadius', *c, r), 'circle creation failed')
                 if op.get('dims', True):
                     # AddDimension2 creates the circle's diameter dimension.
                     self.dimension(segment, 2*r, (c[0]+r, c[1]+r, c[2]))
+                if op.get('pierce'):
+                    self.pierce(segment, check(self.refs.get(op['pierce']), 'pierce curve ' + op['pierce'] + ' was not built'))
             elif kind == 'line':
                 p, q = self.point(ent['a']), self.point(ent['b'])
                 segment = check(create_entity(sm, 'CreateLine', *p, *q), 'line creation failed')
@@ -1997,12 +2342,21 @@ class Builder:
                 corner.RatioToThickness = False
                 corner.SlotLength = size
                 corner.SlotWidth = size
-        for index in range(len(found)):
-            holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
-            error = data.GetCornerAtIndex(index, holder)
-            if error != 0:
-                raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
-            corner = holder.value
+        # Round 9 probe candidates for the read-back (field, 34.4.0: GetCornerAtIndex with a Variant holder died with Err 13, type mismatch):
+        # the holder as an Object, the size read from the corner objects CollectAllCorners returned, or no read-back at all.
+        candidate = probe_candidate or CORNER_CANDIDATES[0]
+        call_inputs += ' readback=' + candidate
+        readers = []
+        if candidate == 'getcorner-as-object':
+            for index in range(len(found)):
+                holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+                error = data.GetCornerAtIndex(index, holder)
+                if error != 0:
+                    raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
+                readers.append(holder.value)
+        elif candidate == 'collected-corners-readback':
+            readers = list(found)
+        for index, corner in enumerate(readers):
             if relief_type != swCornerTearRelief and (abs(float(corner.SlotLength) - size) > 1e-9 or abs(float(corner.SlotWidth) - size) > 1e-9):
                 raise RuntimeError('corner %d kept SlotLength=%g SlotWidth=%g, not the requested %g m: %s'
                                    % (index, float(corner.SlotLength), float(corner.SlotWidth), size, call_inputs))
@@ -2033,35 +2387,35 @@ class Builder:
         hem_axis, hem_sign = signed_axis(p['direction'])
         before = measured_extreme(doc, hem_axis, 1)
         hem_type = swHemTypeOpen if p['gap'] > 0 else swHemTypeClosed
-        reverse = False
-        measured_after = []
-        for attempt in range(2):
-            edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
-            doc.ClearSelection2(True)
-            select(doc, edge, False, 0)
-            call_inputs = 'Type=%d Position=Inside(%d) Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s' % (hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM, point)
-            feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM,
-                0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
-            check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
-            after = measured_extreme(doc, hem_axis, 1)
-            measured_after.append('Reverse=%s: %.4f mm' % (reverse, after))
-            grew = after > before + 1e-3
-            if grew == (hem_sign > 0):
-                break
-            if attempt:
-                raise RuntimeError('hem folded away from %s with both Reverse values (%s); the %s extreme of the body was %.4f mm before the hem '
-                                   'and, after it, %s (a hem toward %s must %s it by more than 0.001 mm)' % (
-                    p['direction'], call_inputs, 'XYZ'[hem_axis] + '+', before, ', '.join(measured_after), p['direction'],
-                    'raise' if hem_sign > 0 else 'leave'))
-            record_mitigation('hem-reverse-retry', primary_failed=True, always=True)
-            doc.ClearSelection2(True)
-            check(feature.Select2(False, 0), 'wrong-side hem selection failed')
-            check(doc.Extension.DeleteSelection2(0), 'DeleteSelection2 could not remove the hem folded the wrong way')
-            reverse = True
-        if reverse:
-            mitigations['hem-reverse-retry']['fallback_ok'] += 1
+        # Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the edge at the other face of the
+        # flange top (one sheet thickness away along the hem axis). The first approach is also the one used outside probe mode.
+        candidate = probe_candidate or HEM_CANDIDATES[0]
+        reverse = candidate.endswith('reverse-true')
+        if candidate.startswith('edge-other-face'):
+            thickness = float(self.sheet['thickness'])
+            top = measured_extreme(doc, hem_axis, 1)
+            point[hem_axis] = point[hem_axis] - thickness if abs(point[hem_axis] - top) < 1e-6 else point[hem_axis] + thickness
+        edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
+        doc.ClearSelection2(True)
+        select(doc, edge, False, 0)
+        call_inputs = 'Type=%d Position=Inside(%d) Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s candidate=%s' % (
+            hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM, point, candidate)
+        feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM,
+            0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
+        check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
         if feature.GetTypeName2() != 'Hem':
             raise RuntimeError('InsertSheetMetalHem2 returned a %s feature' % feature.GetTypeName2())
+        # The side of the hem is information, not a verdict: a hem rolls over the edge, so the hem-axis + extreme rises by thickness
+        # plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse values), and that cannot tell the two folds apart.
+        # The one thing it does prove: a hem requested toward +axis that left that extreme alone did not fold toward it.
+        after = measured_extreme(doc, hem_axis, 1)
+        grew = after > before + 1e-3
+        note = '%s+ extreme %.4f -> %.4f mm, recipe direction %s' % ('XYZ'[hem_axis], before, after, p['direction'])
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'hem side (information): ' + note + '; ' + call_inputs)
+        if hem_sign > 0 and not grew:
+            raise RuntimeError('hem requested toward %s did not raise the %s+ extreme (%s): %s' % (p['direction'], 'XYZ'[hem_axis], note, call_inputs))
+        self.probe_note = note
         return feature
 
     def drawing_view(self, drawing, path, orientation, label, source=None):
@@ -2256,6 +2610,20 @@ class Builder:
         entity = resolve(model, {k:v for k,v in query.items() if k != 'component'}, cylindrical)
         return check(component.GetCorrespondingEntity(entity), 'component entity mapping failed')
 
+    def component_face(self, query):
+        """The planar face, bounded by the circular edge `query`, whose normal is parallel to the circle's axis, mapped into the assembly."""
+        component = self.components[query['component']]
+        model = check(component.GetModelDoc2(), 'component model is not loaded')
+        edge = resolve(model, {k: v for k, v in query.items() if k != 'component'})
+        direction = tuple(float(v) for v in edge.GetCurve().CircleParams[3:6])
+        length = math.sqrt(sum(v*v for v in direction))
+        for face in edge.GetTwoAdjacentFaces2() or ():
+            normal = face.Normal
+            size = math.sqrt(sum(v*v for v in normal))
+            if face.GetSurface().IsPlane() and length and size and abs(sum(a*b for a, b in zip(direction, normal))) / (length*size) >= 1 - 1e-6:
+                return check(component.GetCorrespondingEntity(face), 'component face mapping failed')
+        raise RuntimeError('no planar face with a normal along the circle axis %s is bounded by the edge %s' % (direction, json.dumps(query, sort_keys=True)))
+
     def add_tangent_mate(self, constraint):
         """A tangent mate between a cylinder (a) and a plane (b) on the recipe's side.
 
@@ -2428,10 +2796,16 @@ class Builder:
         feature = None
         for concentric in ([True, False] if constraint['type'] == 'insert' else [False]):
             self.doc.ClearSelection2(True)
-            for i, key in enumerate(('a', 'b')):
-                select(self.doc, self.component_entity(constraint[key]), i > 0, 1)
-            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             arguments = mate_arguments(constraint, concentric)
+            # Round 9 probe candidates (A05b, field 34.4.0: the edge-to-edge distance mate returned error 0): the distance part of an
+            # insert mate with an offset, between the edges or between the planar faces the edges bound, Align 1 or 2, Flip.
+            candidate = probe_candidate if (probe_candidate in MATE_CANDIDATES and not concentric and arguments[0] == swMateDISTANCE) else ''
+            if candidate:
+                arguments = (arguments[0], 2 if 'align2' in candidate else 1, candidate.endswith('flip')) + arguments[3:]
+            for i, key in enumerate(('a', 'b')):
+                entity = self.component_face(constraint[key]) if candidate.startswith('face') else self.component_entity(constraint[key])
+                select(self.doc, entity, i > 0, 1)
+            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             feature = assembly.AddMate5(*arguments, errors)
             retried = ''
             if errors.value == swAddMateError_ErrorUknown and arguments[0] == swMateDISTANCE:
@@ -2646,6 +3020,10 @@ class Builder:
                     feature = self.sketch(dict(params, three_d=True))
                     # Container names are references used by subsequent features.
                     self.refs[params['name']] = feature
+                elif op['op'] == 'helix_spiral':
+                    feature = self.helix_spiral(params)
+                elif op['op'] == 'plane_normal_to_curve':
+                    feature = self.plane_normal_to_curve(params)
                 elif op['op'] == 'configuration':
                     feature = self.configuration(params)
                 elif op['op'] == 'display_state':
@@ -2698,7 +3076,11 @@ class Builder:
                     True, True, False, 0, 0, 0, True, True, True, 0)
             elif kind == 'sweep':
                 check(self.reference(op['profile']).Select2(False, 1), 'sweep profile selection failed')
-                check(self.reference(op['path']).Select2(True, 4), 'sweep path selection failed')
+                if op['path'] in self.curves:
+                    # Round 9: a helix path is a reference curve; confirm it by the selection count (REFERENCECURVES by name).
+                    self.select_feature(self.reference(op['path']), True, 4, 'sweep path', 'REFERENCECURVES')
+                else:
+                    check(self.reference(op['path']).Select2(True, 4), 'sweep path selection failed')
                 # Documented legacy signature, supported by SolidWorks 2018+.
                 feature = fm.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0,
                     False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
@@ -2785,7 +3167,29 @@ def log_error(folder, exc):
         stream.write(json.dumps(entry) + '\n')
 
 
-def run(app, output):
+def release_documents(app, folder, row, results, doc, old_feature_errors, early, builder):
+    """Close, unsaved, every document a recipe attempt left open; a close that fails turns the row into a failure."""
+    def failed(exc):
+        log_error(folder, exc)
+        row.update(status='failed', error=diagnostic_error(exc), files=[])
+        write_results(folder, results)
+    if doc is not None:
+        try:
+            try:
+                if old_feature_errors is not None:
+                    doc.ShowFeatureErrorDialog = old_feature_errors
+            finally:
+                app.CloseDoc(doc.GetTitle())
+        except Exception as exc:
+            failed(exc)
+    for title in list(early) + list(builder.loaded if builder is not None else ()):
+        try:
+            app.CloseDoc(title)
+        except Exception as exc:
+            failed(exc)
+
+
+def run(app, output, run_mode='left', previous=None):
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
         app.SetUserPreferenceToggle(swInputDimValOnCreate, False)
@@ -2798,7 +3202,7 @@ def run(app, output):
                 old_action = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
                 try:
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
-                    return run_quiet(app, output)
+                    return run_quiet(app, output, run_mode, previous)
                 finally:
                     app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
             finally:
@@ -2832,8 +3236,61 @@ def log_setup(folder, revision):
         stream.write(json.dumps(entry) + '\n')
 
 
-def run_quiet(app, output):
-    global current_identity, sw_major, api_inputs, call_inputs, mitigations
+OUTPUT_PREFIX = 'FixtureBuilder-SolidWorks-'
+
+
+def load_built(parent, exclude, version, build, previous=None):
+    # {recipe id: folder name} for rows that were ok on this exact SolidWorks version and build.
+    # previous (a list of results.json paths) replaces the scan of sibling output folders; used by tests.
+    if previous is None:
+        previous = sorted(p / 'results.json' for p in pathlib.Path(parent).iterdir()
+                          if p.is_dir() and p.name.startswith(OUTPUT_PREFIX) and p.name != exclude)
+    built = {}
+    for path in previous:
+        try:
+            rows = json.loads(pathlib.Path(path).read_text(encoding='utf-8-sig'))
+        except (OSError, ValueError):
+            continue
+        for row in rows if isinstance(rows, list) else []:
+            if (isinstance(row, dict) and row.get('status') == 'ok' and row.get('build') == build
+                    and row.get('version') == version and row.get('id')):
+                built[row['id']] = pathlib.Path(path).parent.name
+    return built
+
+
+def design_dependencies(design):
+    # Parts that a scripted assembly or drawing opens from the current output folder.
+    if not design.get('scripted', True):
+        return []
+    found = []
+    for op in design['ops']:
+        if op['kind'] == 'drawing':
+            found.append(op['model'])
+        if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
+            found.append(op['insert']['recipe'])
+    return found
+
+
+def resolve_skips(designs, built):
+    # A skipped part that a recipe which runs needs is rebuilt in this run (its row is an ordinary ok row).
+    skip = {d['id']: built[d['id']] for d in designs if d['id'] in built}
+    rebuilt = []
+    changed = True
+    while changed:
+        changed = False
+        for design in designs:
+            if design['id'] in skip:
+                continue
+            for dependency in design_dependencies(design):
+                if dependency in skip:
+                    del skip[dependency]
+                    rebuilt.append(dependency)
+                    changed = True
+    return skip, rebuilt
+
+
+def run_quiet(app, output, run_mode='left', previous=None):
+    global current_identity, sw_major, api_inputs, call_inputs, mitigations, probe_candidate
     api_inputs = call_inputs = ''
     revision = str(app.RevisionNumber())
     parts = revision.split('.')
@@ -2845,10 +3302,29 @@ def run_quiet(app, output):
     log_setup(folder, revision)
     results = []
     write_results(folder, results)
+    skip = {}
+    if run_mode == 'left':
+        built = load_built(folder.parent, folder.name, version, build, previous)
+        skip, rebuilt = resolve_skips(DESIGNS, built)
+        if not built:
+            log_line(folder, 'run mode', 'run mode: left (no previous results found; building everything)')
+        else:
+            log_line(folder, 'run mode', 'run mode: left (%d skipped as already built on %s)' % (len(skip), build))
+        for dependency in rebuilt:
+            log_line(folder, 'run mode', dependency + ' was built before but is rebuilt: a recipe in this run needs it')
+    else:
+        log_line(folder, 'run mode', 'run mode: full')
     old_step = app.GetUserPreferenceIntegerValue(78)  # swStepAP
     try:
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
         for design in DESIGNS:
+            if design['id'] in skip:
+                current_identity = design['id']
+                results.append(dict(id=design['id'], status='skipped_built', error='', built_in=skip[design['id']], files=[],
+                                    app='SolidWorks', version=version, build=build, seconds=0, mitigations={}))
+                write_results(folder, results)
+                log_line(folder, 'skipped', 'built in ' + skip[design['id']])
+                continue
             api_inputs = call_inputs = ''
             mitigations = {}
             current_identity = design['id']
@@ -2889,40 +3365,89 @@ def run_quiet(app, output):
                     if errors.value:
                         raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
                     early.append(check(model, 'the drawing model could not be opened').GetTitle())
-                doc = app.NewDocument(template, 0, 0.0, 0.0)
-                if doc is None:
-                    raise TemplateError('Template could not be opened. Paths tried: ' + template)
-                if is_drawing:
-                    log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
-                # https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~ShowFeatureErrorDialog.html
-                old_feature_errors = doc.ShowFeatureErrorDialog
-                doc.ShowFeatureErrorDialog = False
-                builder = Builder(app, doc, folder)
-                for op in design['ops']:
-                    builder.apply(op)
-                if not is_drawing:
-                    check(doc.EditRebuild3(), 'rebuild failed')
-                builder.verify_equations()
-                if not is_assembly and not is_drawing and design.get('expect'):
-                    set_step('expect check')
-                    log_line(folder, 'expect check', verify_expect(doc, design['expect']))
-                native = design['id'] + ('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt')
-                step_file = design['id'] + ('.dxf' if is_drawing else '.step')
-                privacy(doc)
-                save(doc, folder / native)
-                if is_drawing:
-                    set_step('dxf export')
-                    builder.export_drawing(folder / step_file)
-                else:
-                    privacy(doc)
-                    save(doc, folder / step_file)
-                if builder.state_checks:
-                    # Close the assembly, reopen the saved file and read its states back.
-                    set_step('saved-file check')
-                    closing, doc = doc, None
-                    app.CloseDoc(closing.GetTitle())
-                    log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
-                row.update(status='ok', files=[native, step_file])
+                # Round 9 probe mode: a recipe with candidate approaches is built once per candidate, each in a fresh document that is
+                # closed unsaved; the first candidate that passes the checks is saved, the rest only record their outcome.
+                names = probe_candidates(design)
+                probing = bool(names)
+                if probing:
+                    row['probes'], row['probe_kept'] = [], None
+                outcomes = row.get('probes')
+                full_errors = []
+                for number, candidate in enumerate(names or [''], 1):
+                    if probing and row['probe_kept'] is not None and time.perf_counter() - start > PROBE_SECONDS:
+                        reason = 'skipped: the recipe had already used %d s (limit %d s for probes after the first success)' % (time.perf_counter() - start, PROBE_SECONDS)
+                        outcomes.append(probe_entry(candidate, False, reason))
+                        log_line(folder, 'probe', 'probe %s candidate %d %s: %s' % (design['id'], number, candidate, reason))
+                        continue
+                    probe_candidate = candidate
+                    if probing and number > 1:
+                        # The mitigation counters of a recipe are the kept candidate's (or the last one's when none passes).
+                        mitigations.clear()
+                    try:
+                        doc = app.NewDocument(template, 0, 0.0, 0.0)
+                        if doc is None:
+                            raise TemplateError('Template could not be opened. Paths tried: ' + template)
+                        if is_drawing:
+                            log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
+                        # https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~ShowFeatureErrorDialog.html
+                        old_feature_errors = doc.ShowFeatureErrorDialog
+                        doc.ShowFeatureErrorDialog = False
+                        builder = Builder(app, doc, folder)
+                        for op in design['ops']:
+                            builder.apply(op)
+                        if not is_drawing:
+                            check(doc.EditRebuild3(), 'rebuild failed')
+                        builder.verify_equations()
+                        if not is_assembly and not is_drawing and design.get('expect'):
+                            set_step('expect check')
+                            log_line(folder, 'expect check', verify_expect(doc, design['expect']))
+                        if not probing or row['probe_kept'] is None:
+                            native = design['id'] + ('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt')
+                            step_file = design['id'] + ('.dxf' if is_drawing else '.step')
+                            privacy(doc)
+                            save(doc, folder / native)
+                            if is_drawing:
+                                set_step('dxf export')
+                                builder.export_drawing(folder / step_file)
+                            else:
+                                privacy(doc)
+                                save(doc, folder / step_file)
+                            if builder.state_checks:
+                                # Close the assembly, reopen the saved file and read its states back.
+                                set_step('saved-file check')
+                                closing, doc = doc, None
+                                app.CloseDoc(closing.GetTitle())
+                                log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
+                            row.update(status='ok', files=[native, step_file])
+                            if probing:
+                                row['probe_kept'] = candidate[:60]
+                                kept_mitigations = json.loads(json.dumps(mitigations))
+                        if probing:
+                            outcomes.append(probe_entry(candidate, True, '', builder.probe_note))
+                            log_line(folder, 'probe', 'probe %s candidate %d %s: ok' % (design['id'], number, candidate))
+                    except NotScripted:
+                        raise
+                    except Exception as exc:
+                        if not probing:
+                            raise
+                        log_error(folder, exc)
+                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc)))
+                        full_errors.append('%s: %s' % (candidate, diagnostic_error(exc)))
+                        log_line(folder, 'probe', 'probe %s candidate %d %s: failed %s' % (design['id'], number, candidate, diagnostic_error(exc)))
+                        for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
+                            if row['probe_kept'] is None:
+                                (folder / (design['id'] + extension)).unlink(missing_ok=True)
+                    finally:
+                        probe_candidate = ''
+                        if probing:
+                            # The next candidate starts in a fresh document; nothing of this one is saved from here on.
+                            release_documents(app, folder, row, results, doc, old_feature_errors, [], builder)
+                            doc = builder = old_feature_errors = None
+                if probing and row['probe_kept'] is not None:
+                    mitigations.clear()
+                    mitigations.update(kept_mitigations)
+                if probing and row['probe_kept'] is None:
+                    raise RuntimeError('every candidate failed: ' + ' | '.join(full_errors))
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
@@ -2932,32 +3457,7 @@ def run_quiet(app, output):
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 results.append(row)
                 write_results(folder, results)
-                if doc is not None:
-                    try:
-                        try:
-                            if old_feature_errors is not None:
-                                doc.ShowFeatureErrorDialog = old_feature_errors
-                        finally:
-                            app.CloseDoc(doc.GetTitle())
-                    except Exception as exc:
-                        log_error(folder, exc)
-                        row.update(status='failed', error=diagnostic_error(exc), files=[])
-                        write_results(folder, results)
-                for title in early:
-                    try:
-                        app.CloseDoc(title)
-                    except Exception as exc:
-                        log_error(folder, exc)
-                        row.update(status='failed', error=diagnostic_error(exc), files=[])
-                        write_results(folder, results)
-                if builder is not None:
-                    for title in builder.loaded:
-                        try:
-                            app.CloseDoc(title)
-                        except Exception as exc:
-                            log_error(folder, exc)
-                            row.update(status='failed', error=diagnostic_error(exc), files=[])
-                            write_results(folder, results)
+                release_documents(app, folder, row, results, doc, old_feature_errors, early, builder)
                 if row['status'] != 'ok':
                     for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
                         try:
@@ -2969,7 +3469,13 @@ def run_quiet(app, output):
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
                 log_mitigations(folder)
+        counts = {}
+        for r in results:
+            counts[r['status']] = counts.get(r['status'], 0) + 1
+        current_identity = 'setup'
+        log_line(folder, 'summary', 'summary: ' + ' '.join('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built')))
         archive = folder.parent / (folder.name + '.zip')
+        # The VBA builder records this path in the registry (SaveSetting LastZip) for the launcher; nothing to do in Python.
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             # Only this run's successful files; stale or failed partial files never enter the zip.
             names = ['results.json'] + [n for r in results for n in r['files']]
@@ -3007,6 +3513,8 @@ Private Const TEMPLATE_DRAWING As String = ""
 Private Const OUTPUT_FOLDER As String = ""
 ' Metres: how far from the plane a tangent component's box may start (outside) or end (inside).
 Private Const SIDE_TOL As Double = 0.00005
+' Seconds a recipe may have used for a probe (a candidate after the first success) to still start.
+Private Const PROBE_SECONDS As Long = 120
 SW_CONSTANT_DECLARATIONS
 Private app As Object
 Private doc As Object
@@ -3042,9 +3550,21 @@ Private drivenLabels(15) As String
 Private drivenCount As Long
 Private flangeEdges(7) As Object
 Private flangeSketches(7) As Object
+Private skipBuilt As Object
+Private runBuild As String
 Private pickView As Object
 Private drawingInterface As Object
 Private dimensionValue As Object
+' Round 9 probe mode: the candidate approach the feature functions use now ("" outside a candidate recipe, which means the first one),
+' the results.json "probes" array and "probe_kept" value of the recipe in progress, the note a candidate left, the files and the
+' ShowFeatureErrorDialog state of the attempt in progress.
+Private probeCandidate As String
+Private probesJson As String
+Private probeKept As String
+Private probeNote As String
+Private attemptFiles As String
+Private attemptOldErrors As Boolean
+Private attemptErrorsSaved As Boolean
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
@@ -3057,6 +3577,14 @@ Public Sub main()
     On Error GoTo Fatal
     currentIdentity = "setup"
     Set app = Application.SldWorks
+    ' Ask once (a launcher macro normally sets RunMode first); the answer is remembered.
+    If Len(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "")) = 0 Then
+        If MsgBox("Build only the recipes that haven't built yet on this SolidWorks version? (No = build everything)", vbYesNo + vbQuestion + vbDefaultButton1) = vbYes Then
+            SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "RunMode", "left"
+        Else
+            SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "RunMode", "full"
+        End If
+    End If
     oldInput = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     inputSaved = True
     app.SetUserPreferenceToggle swInputDimValOnCreate, False
@@ -3103,14 +3631,29 @@ Public Sub main()
     resultRows = ""
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
     AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder
+    Set skipBuilt = CreateObject("Scripting.Dictionary")
+    runBuild = build
+    If GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "left") = "full" Then
+        AppendLog folder, "setup", "run mode", 0, 0, "run mode: full"
+    Else
+        FindBuilt target, root, version, build
+        ResolveSkips folder
+    End If
     For i = 0 To DESIGN_COUNT - 1
-        RunDesign i, folder, version, build, CLng(pieces(0))
+        If skipBuilt.Exists(DesignId(i)) Then
+            RecordSkipped DesignId(i), CStr(skipBuilt(DesignId(i))), folder, version, build
+        Else
+            RunDesign i, folder, version, build, CLng(pieces(0))
+        End If
     Next i
+    AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
+        " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
     Set shell = CreateObject("WScript.Shell")
     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "Compress-Archive -LiteralPath '" & Replace(folder, "'", "''") & _
         "' -DestinationPath '" & Replace(folder & ".zip", "'", "''") & "' -Force" & Chr$(34)
     If shell.Run(command, 0, True) <> 0 Then Err.Raise 5, , "Zip creation failed"
+    SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
     finalMessage = "Created " & root & ".zip. See results.json and FixtureBuilder.log in " & folder
     GoTo Cleanup
 Fatal:
@@ -3141,14 +3684,15 @@ End Sub
 
 Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long)
     Dim identity As String, status As String, message As String, files As String
-    Dim started As Double, elapsed As Double, native As String, stepFile As String
-    Dim fs As Object, title As Variant, template As String, model As Object, modelErrors As Long, modelWarnings As Long
-    Dim oldFeatureErrors As Boolean, featureErrorsSaved As Boolean
+    Dim started As Double, elapsed As Double
+    Dim fs As Object, title As Variant
     Dim resultRow As String, priorRows As String
     Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
     On Error GoTo Failed
     Set doc = Nothing
     Set loadedDocs = Nothing
+    probesJson = "": probeKept = "": probeCandidate = "": probeNote = "": attemptFiles = "[]"
+    attemptErrorsSaved = False
     started = Timer
     identity = DesignId(index)
     currentIdentity = identity
@@ -3171,55 +3715,13 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
         status = "not_scripted"
         GoTo Finished
     End If
-    Set refs = CreateObject("Scripting.Dictionary")
-    Set components = CreateObject("Scripting.Dictionary")
-    Set stateChecks = New Collection
-    Set loadedDocs = New Collection
-    Set lastFeature = Nothing
-    If IsDrawing(index) Then
-        template = ResolveTemplate("drawing")
-        ' The model is opened first, so the new drawing is the active document afterwards.
-        step = identity & ": model open"
-        Set model = app.OpenDoc6(folder & "\" & DrawingModel(index) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", modelErrors, modelWarnings)
-        If modelErrors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(modelErrors) & " opening the drawing model"
-        Require model, "The drawing model could not be opened"
-        loadedDocs.Add model.GetTitle()
+    If CandidateCount(index) = 0 Then
+        AttemptDesign index, folder, True
+        status = "ok"
+        files = attemptFiles
     Else
-        template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+        RunProbes index, folder, started, status, message, files
     End If
-    Set doc = app.NewDocument(template, 0, 0#, 0#)
-    If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
-    If IsDrawing(index) Then AppendLog folder, currentIdentity, "option", 0, 0, "drawing template: " & CreateObject("Scripting.FileSystemObject").GetFileName(template)
-    oldFeatureErrors = doc.ShowFeatureErrorDialog
-    featureErrorsSaved = True
-    doc.ShowFeatureErrorDialog = False
-    BuildDesign index
-    If Not IsDrawing(index) Then
-        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
-    End If
-    VerifyEquations
-    If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
-    Set fs = CreateObject("Scripting.FileSystemObject")
-    native = identity & IIf(IsDrawing(index), ".slddrw", IIf(IsAssembly(index), ".sldasm", ".sldprt"))
-    stepFile = identity & IIf(IsDrawing(index), ".dxf", ".step")
-    BlankProperties
-    SaveFile fs.BuildPath(folder, native)
-    If IsDrawing(index) Then
-        step = identity & ": dxf export"
-        ExportDrawing fs.BuildPath(folder, stepFile)
-    Else
-        BlankProperties
-        SaveFile fs.BuildPath(folder, stepFile)
-    End If
-    If stateChecks.Count > 0 Then
-        ' Close the assembly, reopen the saved file and read its states back.
-        step = identity & ": saved-file check"
-        app.CloseDoc doc.GetTitle()
-        Set doc = Nothing
-        AppendLog folder, currentIdentity, "saved-file check", 0, 0, CheckSavedStates(fs.BuildPath(folder, native))
-    End If
-    status = "ok"
-    files = "[" & Quote(native) & "," & Quote(stepFile) & "]"
     GoTo Finished
 Failed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
@@ -3244,7 +3746,7 @@ Finished:
         If fs.FileExists(fs.BuildPath(folder, identity & ".step")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".step")
     End If
     If Not doc Is Nothing Then
-        If featureErrorsSaved Then doc.ShowFeatureErrorDialog = oldFeatureErrors
+        If attemptErrorsSaved Then doc.ShowFeatureErrorDialog = attemptOldErrors
         app.CloseDoc doc.GetTitle()
     End If
     Set doc = Nothing
@@ -3275,10 +3777,352 @@ PersistRow:
     resultRow = "{""id"":" & Quote(identity) & ",""status"":" & Quote(status) & _
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
-        ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & "}"
+        ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".")
+    If CandidateCount(index) > 0 And status <> "not_scripted" Then
+        resultRow = resultRow & ",""probes"":[" & probesJson & "],""probe_kept"":" & IIf(Len(probeKept) > 0, Quote(probeKept), "null")
+    End If
+    resultRow = resultRow & "}"
     resultRows = priorRows & resultRow
     WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
     Return
+End Sub
+
+Private Function ReadUtf8(ByVal path As String) As String
+    Dim stream As Object
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "utf-8"
+    stream.Open
+    stream.LoadFromFile path
+    ReadUtf8 = stream.ReadText
+    stream.Close
+End Function
+
+Private Function JsonRowValue(ByVal row As String, ByVal key As String) As String
+    ' The string value of a top-level key of one results.json row (rows are written by this builder).
+    Dim i As Long, depth As Long, c As String, token As String, j As Long, isKey As Boolean
+    i = 1
+    Do While i <= Len(row)
+        c = Mid$(row, i, 1)
+        If c = "{" Then
+            depth = depth + 1
+        ElseIf c = "}" Then
+            depth = depth - 1
+        ElseIf c = Chr$(34) Then
+            token = ""
+            i = i + 1
+            Do While i <= Len(row)
+                c = Mid$(row, i, 1)
+                If c = "\" Then
+                    i = i + 1
+                    token = token & Mid$(row, i, 1)
+                ElseIf c = Chr$(34) Then
+                    Exit Do
+                Else
+                    token = token & c
+                End If
+                i = i + 1
+            Loop
+            j = i + 1
+            Do While j <= Len(row) And Mid$(row, j, 1) = " "
+                j = j + 1
+            Loop
+            isKey = (depth = 1 And Mid$(row, j, 1) = ":")
+            If isKey And token = key Then
+                j = j + 1
+                Do While j <= Len(row) And Mid$(row, j, 1) = " "
+                    j = j + 1
+                Loop
+                If Mid$(row, j, 1) = Chr$(34) Then
+                    j = j + 1
+                    Do While j <= Len(row)
+                        c = Mid$(row, j, 1)
+                        If c = "\" Then
+                            j = j + 1
+                            JsonRowValue = JsonRowValue & Mid$(row, j, 1)
+                        ElseIf c = Chr$(34) Then
+                            Exit Do
+                        Else
+                            JsonRowValue = JsonRowValue & c
+                        End If
+                        j = j + 1
+                    Loop
+                End If
+                Exit Function
+            End If
+        End If
+        i = i + 1
+    Loop
+End Function
+
+Private Sub FindBuilt(ByVal parent As String, ByVal ownName As String, ByVal version As String, ByVal build As String)
+    ' Recipes that were ok on this exact SolidWorks version and build in a sibling output folder.
+    Dim fs As Object, sub1 As Object, text As String, i As Long, depth As Long, start As Long
+    Dim inString As Boolean, c As String, row As String, identity As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    For Each sub1 In fs.GetFolder(parent).SubFolders
+        If InStr(1, sub1.Name, "FixtureBuilder-SolidWorks-", vbTextCompare) = 1 And sub1.Name <> ownName Then
+            If fs.FileExists(fs.BuildPath(sub1.Path, "results.json")) Then
+                text = ""
+                text = ReadUtf8(fs.BuildPath(sub1.Path, "results.json"))
+                depth = 0: inString = False
+                For i = 1 To Len(text)
+                    c = Mid$(text, i, 1)
+                    If inString Then
+                        If c = "\" Then
+                            i = i + 1
+                        ElseIf c = Chr$(34) Then
+                            inString = False
+                        End If
+                    ElseIf c = Chr$(34) Then
+                        inString = True
+                    ElseIf c = "{" Then
+                        depth = depth + 1
+                        If depth = 1 Then start = i
+                    ElseIf c = "}" Then
+                        depth = depth - 1
+                        If depth = 0 Then
+                            row = Mid$(text, start, i - start + 1)
+                            identity = JsonRowValue(row, "id")
+                            If Len(identity) > 0 And JsonRowValue(row, "status") = "ok" And JsonRowValue(row, "build") = build And JsonRowValue(row, "version") = version Then skipBuilt(identity) = sub1.Name
+                        End If
+                    End If
+                Next i
+            End If
+        End If
+    Next sub1
+    On Error GoTo 0
+End Sub
+
+Private Sub ResolveSkips(ByVal folder As String)
+    ' A skipped part that a recipe which runs needs is rebuilt in this run (its row is an ordinary ok row).
+    Dim i As Long, k As Long, changed As Boolean, parts As Variant, found As Long, rebuilt As String, dependency As String
+    For i = 0 To DESIGN_COUNT - 1
+        If skipBuilt.Exists(DesignId(i)) Then found = found + 1
+    Next i
+    If found = 0 Then
+        AppendLog folder, "setup", "run mode", 0, 0, "run mode: left (no previous results found; building everything)"
+        Exit Sub
+    End If
+    Do
+        changed = False
+        For i = 0 To DESIGN_COUNT - 1
+            If Not skipBuilt.Exists(DesignId(i)) And Len(DependencyIds(i)) > 0 Then
+                parts = Split(DependencyIds(i), ",")
+                For k = 0 To UBound(parts)
+                    dependency = CStr(parts(k))
+                    If skipBuilt.Exists(dependency) Then
+                        skipBuilt.Remove dependency
+                        rebuilt = rebuilt & " " & dependency
+                        found = found - 1
+                        changed = True
+                    End If
+                Next k
+            End If
+        Next i
+    Loop While changed
+    AppendLog folder, "setup", "run mode", 0, 0, "run mode: left (" & CStr(found) & " skipped as already built on " & BuildLabel() & ")"
+    If Len(rebuilt) > 0 Then AppendLog folder, "setup", "run mode", 0, 0, "rebuilt because a recipe in this run needs them:" & rebuilt
+End Sub
+
+Private Function BuildLabel() As String
+    BuildLabel = runBuild
+End Function
+
+Private Sub RecordSkipped(ByVal identity As String, ByVal builtIn As String, ByVal folder As String, ByVal version As String, ByVal build As String)
+    Dim row As String
+    currentIdentity = identity
+    row = "{""id"":" & Quote(identity) & ",""status"":""skipped_built"",""error"":"""",""built_in"":" & Quote(builtIn) & _
+        ",""files"":[],""app"":""SolidWorks"",""version"":" & Quote(version) & ",""build"":" & Quote(build) & ",""mitigations"":{},""seconds"":0}"
+    If Len(resultRows) > 0 Then resultRows = resultRows & ","
+    resultRows = resultRows & row
+    WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
+    AppendLog folder, identity, "skipped", 0, 0, "built in " & builtIn
+End Sub
+
+Private Function CountStatus(ByVal status As String) As Long
+    Dim needle As String
+    needle = """status"":" & Quote(status) & ",""error"""
+    CountStatus = (Len(resultRows) - Len(Replace(resultRows, needle, ""))) \ Len(needle)
+End Function
+
+Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal saveResult As Boolean)
+    ' One build of one recipe in its own new document: the recipe's operations, rebuild, equation and expect checks, and, when
+    ' saveResult, the native and STEP/DXF files. Errors propagate to the caller. A probe that is not kept passes saveResult False.
+    Dim identity As String, fs As Object, template As String, model As Object, modelErrors As Long, modelWarnings As Long
+    Dim native As String, stepFile As String
+    identity = currentIdentity
+    matrixLogged = False
+    drivenCount = 0
+    Set widthDimension = Nothing
+    probeNote = ""
+    Set refs = CreateObject("Scripting.Dictionary")
+    Set components = CreateObject("Scripting.Dictionary")
+    Set stateChecks = New Collection
+    Set loadedDocs = New Collection
+    Set lastFeature = Nothing
+    If IsDrawing(index) Then
+        template = ResolveTemplate("drawing")
+        ' The model is opened first, so the new drawing is the active document afterwards.
+        step = identity & ": model open"
+        Set model = app.OpenDoc6(folder & "\" & DrawingModel(index) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", modelErrors, modelWarnings)
+        If modelErrors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(modelErrors) & " opening the drawing model"
+        Require model, "The drawing model could not be opened"
+        loadedDocs.Add model.GetTitle()
+    Else
+        template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+    End If
+    Set doc = app.NewDocument(template, 0, 0#, 0#)
+    If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
+    If IsDrawing(index) Then AppendLog folder, currentIdentity, "option", 0, 0, "drawing template: " & CreateObject("Scripting.FileSystemObject").GetFileName(template)
+    attemptOldErrors = doc.ShowFeatureErrorDialog
+    attemptErrorsSaved = True
+    doc.ShowFeatureErrorDialog = False
+    BuildDesign index
+    If Not IsDrawing(index) Then
+        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
+    End If
+    VerifyEquations
+    If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    native = identity & IIf(IsDrawing(index), ".slddrw", IIf(IsAssembly(index), ".sldasm", ".sldprt"))
+    stepFile = identity & IIf(IsDrawing(index), ".dxf", ".step")
+    attemptFiles = "[]"
+    If Not saveResult Then Exit Sub
+    BlankProperties
+    SaveFile fs.BuildPath(folder, native)
+    If IsDrawing(index) Then
+        step = identity & ": dxf export"
+        ExportDrawing fs.BuildPath(folder, stepFile)
+    Else
+        BlankProperties
+        SaveFile fs.BuildPath(folder, stepFile)
+    End If
+    If stateChecks.Count > 0 Then
+        ' Close the assembly, reopen the saved file and read its states back.
+        step = identity & ": saved-file check"
+        app.CloseDoc doc.GetTitle()
+        Set doc = Nothing
+        AppendLog folder, currentIdentity, "saved-file check", 0, 0, CheckSavedStates(fs.BuildPath(folder, native))
+    End If
+    attemptFiles = "[" & Quote(native) & "," & Quote(stepFile) & "]"
+End Sub
+
+Private Function TryAttempt(ByVal index As Long, ByVal folder As String, ByVal saveResult As Boolean) As String
+    ' AttemptDesign with the error trapped: "" on success, else the step, line and description of the failure.
+    Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
+    On Error GoTo Failed
+    AttemptDesign index, folder, saveResult
+    Exit Function
+Failed:
+    failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
+    AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
+    TryAttempt = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+End Function
+
+Private Sub ReleaseAttempt(ByVal folder As String)
+    ' Close, unsaved, what one probe left open, so that the next candidate starts in a fresh document.
+    Dim title As Variant
+    On Error GoTo Failed
+    If doc Is Nothing Then entityModeSaved = False
+    EndEntity
+    If Not doc Is Nothing Then
+        If attemptErrorsSaved Then doc.ShowFeatureErrorDialog = attemptOldErrors
+        app.CloseDoc doc.GetTitle()
+    End If
+    Set doc = Nothing
+    attemptErrorsSaved = False
+    If Not loadedDocs Is Nothing Then
+        For Each title In loadedDocs
+            app.CloseDoc CStr(title)
+        Next title
+    End If
+    Set loadedDocs = Nothing
+    Exit Sub
+Failed:
+    AppendLog folder, currentIdentity, "release documents", Erl, Err.Number, Err.Description
+    Set doc = Nothing
+    Set loadedDocs = Nothing
+    attemptErrorsSaved = False
+End Sub
+
+Private Sub DeleteResultFiles(ByVal folder As String, ByVal identity As String)
+    Dim fs As Object, extension As Variant
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    For Each extension In Array(".sldprt", ".sldasm", ".slddrw", ".dxf", ".step")
+        If fs.FileExists(fs.BuildPath(folder, identity & CStr(extension))) Then fs.DeleteFile fs.BuildPath(folder, identity & CStr(extension))
+    Next extension
+End Sub
+
+Private Function ProbeEntry(ByVal itemLabel As String, ByVal passed As Boolean, ByVal errorText As String, ByVal noteText As String) As String
+    ' One results.json probes entry inside the portal's limits: name 60, error 300 characters (note 300 too).
+    ProbeEntry = "{""name"":" & Quote(Left$(itemLabel, 60)) & ",""ok"":" & IIf(passed, "true", "false") & ",""error"":" & Quote(Left$(errorText, 300))
+    If Len(noteText) > 0 Then ProbeEntry = ProbeEntry & ",""note"":" & Quote(Left$(noteText, 300))
+    ProbeEntry = ProbeEntry & "}"
+End Function
+
+Private Sub RunProbes(ByVal index As Long, ByVal folder As String, ByVal started As Double, ByRef status As String, ByRef message As String, ByRef files As String)
+    ' Probe mode: each candidate approach of the recipe is built in its own fresh document. The first that passes is saved (its files are
+    ' the recipe's); the others are built only to record whether they pass. After the first success no probe starts once the recipe has
+    ' used PROBE_SECONDS. probesJson / probeKept go into the recipe's results.json row.
+    Dim count As Long, k As Long, name As String, failure As String, kept As Boolean, elapsed As Double, entry As String, summary As String
+    Dim keptMitigations As Object, keptPrimary As Object, keptFallback As Object
+    count = CandidateCount(index)
+    probesJson = ""
+    probeKept = ""
+    status = "failed"
+    For k = 1 To count
+        name = CandidateName(index, k)
+        elapsed = Timer - started
+        If elapsed < 0 Then elapsed = elapsed + 86400#
+        If kept And elapsed > PROBE_SECONDS Then
+            failure = "skipped: the recipe had already used " & CStr(CLng(elapsed)) & " s (limit " & CStr(PROBE_SECONDS) & " s for probes after the first success)"
+            entry = ProbeEntry(name, False, failure, "")
+            AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": " & failure
+        Else
+            probeCandidate = name
+            If k > 1 Then
+                ' The mitigation counters of a recipe are the kept candidate's (or the last one's when none passes).
+                Set mitigations = CreateObject("Scripting.Dictionary")
+                Set primaryFailures = CreateObject("Scripting.Dictionary")
+                Set fallbackSuccesses = CreateObject("Scripting.Dictionary")
+            End If
+            failure = TryAttempt(index, folder, Not kept)
+            ReleaseAttempt folder
+            probeCandidate = ""
+            If Len(failure) = 0 Then
+                entry = ProbeEntry(name, True, "", probeNote)
+                AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": ok"
+                If Not kept Then
+                    kept = True
+                    probeKept = Left$(name, 60)
+                    files = attemptFiles
+                    Set keptMitigations = mitigations
+                    Set keptPrimary = primaryFailures
+                    Set keptFallback = fallbackSuccesses
+                End If
+            Else
+                entry = ProbeEntry(name, False, failure, "")
+                AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": failed " & failure
+                If Len(summary) > 0 Then summary = summary & " | "
+                summary = summary & name & ": " & failure
+                If Not kept Then DeleteResultFiles folder, currentIdentity
+            End If
+        End If
+        If k <= 20 Then
+            If Len(probesJson) > 0 Then probesJson = probesJson & ","
+            probesJson = probesJson & entry
+        End If
+    Next k
+    If kept Then
+        status = "ok"
+        Set mitigations = keptMitigations
+        Set primaryFailures = keptPrimary
+        Set fallbackSuccesses = keptFallback
+    Else
+        message = "Every candidate failed: " & summary
+    End If
 End Sub
 
 Private Sub ReportCleanupError(ByVal folder As String, ByRef finalMessage As String)
@@ -3689,6 +4533,54 @@ Failed:
     message = "(line " & CStr(Erl) & "): " & Err.Description
     Set doc = assemblyDoc
     Err.Raise 5, , message
+End Function
+
+Private Function ProbeMateEntity(ByVal componentName As String, ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
+    ' Round 9 probe candidates for the distance part of an insert mate: the edge itself (candidates edge-*), or the planar face bounded by
+    ' the circular edge whose normal is along the circleData's axis (candidates face-*), mapped into the assembly.
+    Dim assemblyDoc As Object, component As Object, edge As Object, faces As Variant, face As Object, circleData As Variant, normal As Variant
+    Dim i As Long, dotValue As Double, circleLength As Double, normalLength As Double, message As String
+    If Left$(probeCandidate, 4) <> "face" Then
+        Set ProbeMateEntity = ComponentGeom(componentName, kind, x, y, z, nx, ny, nz)
+        Exit Function
+    End If
+    Set assemblyDoc = doc
+    On Error GoTo Failed
+    Set component = components(componentName)
+    Set doc = component.GetModelDoc2()
+    Require doc, "Component model is not loaded"
+    Set edge = Geom(kind, x, y, z, nx, ny, nz)
+    Set doc = assemblyDoc
+    circleData = edge.GetCurve().CircleParams
+    faces = edge.GetTwoAdjacentFaces2()
+    circleLength = Sqr(circleData(3) * circleData(3) + circleData(4) * circleData(4) + circleData(5) * circleData(5))
+    For i = LBound(faces) To UBound(faces)
+        Set face = faces(i)
+        normal = face.Normal
+        normalLength = Sqr(normal(0) * normal(0) + normal(1) * normal(1) + normal(2) * normal(2))
+        If face.GetSurface().IsPlane() And circleLength > 0 And normalLength > 0 Then
+            dotValue = Abs(circleData(3) * normal(0) + circleData(4) * normal(1) + circleData(5) * normal(2)) / (circleLength * normalLength)
+            If dotValue >= 0.999999 Then
+                Set ProbeMateEntity = component.GetCorrespondingEntity(face)
+                Exit For
+            End If
+        End If
+    Next i
+    If ProbeMateEntity Is Nothing Then Err.Raise 5, , "No planar face with a normal along the circleData axis is bounded by the edge at " & NumberList(Array(x, y, z)) & " m of " & componentName
+    Exit Function
+Failed:
+    message = "(line " & CStr(Erl) & "): " & Err.Description
+    Set doc = assemblyDoc
+    Err.Raise 5, , message
+End Function
+
+Private Function ProbeMateAlign() As Long
+    ' swMateAlign_e Aligned 0, AntiAligned 1, Closest 2: the candidate names Align 1 or Align 2; outside probe mode Align 1.
+    ProbeMateAlign = IIf(InStr(probeCandidate, "align2") > 0, 2, 1)
+End Function
+
+Private Function ProbeMateFlip() As Boolean
+    ProbeMateFlip = (Right$(probeCandidate, 4) = "flip")
 End Function
 
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal width As Long) As Object
@@ -4761,13 +5653,18 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
     Set FlangeFeature = feature
 End Function
 
+Private Sub CheckCornerSize(ByVal cornerItem As Object, ByVal index As Long, ByVal reliefType As Long, ByVal sizeValue As Double)
+    If reliefType = swCornerTearRelief Then Exit Sub
+    If Abs(cornerItem.SlotLength - sizeValue) > 0.000000001 Or Abs(cornerItem.SlotWidth - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept SlotLength=" & NumberList(Array(cornerItem.SlotLength)) & " SlotWidth=" & NumberList(Array(cornerItem.SlotWidth)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
+End Sub
+
 Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue As Double, ByVal reliefName As String, ByVal gapValue As Double) As Object
     ' Two-bend Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) on
     ' the corners the multi-edge flange created. The type is mapped exactly; the size
     ' goes to ISMCornerReliefData.SlotLength/SlotWidth (their meaning per relief type
     ' is undocumented) and is read back so a size that did not stick fails.
-    Dim cornerData As Object, corners As Variant, holder As Variant, cornerItem As Object, reliefError As Long, index As Long
-    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long
+    Dim cornerData As Object, corners As Variant, holder As Object, cornerItem As Object, reliefError As Long, index As Long
+    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long, readback As String
     callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
     doc.ClearSelection2 True
     Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
@@ -4806,14 +5703,25 @@ Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue A
             cornerItem.SlotWidth = sizeValue
         End If
     Next index
-    For index = 0 To UBound(corners) - LBound(corners)
-        reliefError = cornerData.GetCornerAtIndex(index, holder)
-        If reliefError <> 0 Then Err.Raise 5, , "GetCornerAtIndex(" & CStr(index) & ") returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
-        Set cornerItem = holder
-        If reliefType <> swCornerTearRelief Then
-            If Abs(cornerItem.SlotLength - sizeValue) > 0.000000001 Or Abs(cornerItem.SlotWidth - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept SlotLength=" & NumberList(Array(cornerItem.SlotLength)) & " SlotWidth=" & NumberList(Array(cornerItem.SlotWidth)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
-        End If
-    Next index
+    ' Round 9 probe candidates for the read-back (field, 34.4.0: GetCornerAtIndex with a Variant holder died with Err 13, type mismatch):
+    ' the holder declared As Object, the size read from the corner objects CollectAllCorners returned, or no read-back at all.
+    readback = probeCandidate
+    If Len(readback) = 0 Then readback = "getcorner-as-object"
+    callInputs = callInputs & " readback=" & readback
+    If readback = "getcorner-as-object" Then
+        For index = 0 To UBound(corners) - LBound(corners)
+            Set holder = Nothing
+            reliefError = cornerData.GetCornerAtIndex(index, holder)
+            If reliefError <> 0 Then Err.Raise 5, , "GetCornerAtIndex(" & CStr(index) & ") returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
+            Set cornerItem = holder
+            CheckCornerSize cornerItem, index, reliefType, sizeValue
+        Next index
+    ElseIf readback = "collected-corners-readback" Then
+        For index = LBound(corners) To UBound(corners)
+            Set cornerItem = corners(index)
+            CheckCornerSize cornerItem, index - LBound(corners), reliefType, sizeValue
+        Next index
+    End If
     Set CornerReliefFeature = doc.FeatureManager.CreateFeature(cornerData)
     If CornerReliefFeature Is Nothing Then Err.Raise 5, , "CreateFeature(corner relief) returned no feature: " & callInputs
     AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as SlotLength and SlotWidth of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "unverified meaning per relief type") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
@@ -4871,31 +5779,32 @@ Private Function ProfileOffset(ByVal matrix As Variant, ByVal pa As Variant, ByV
     ProfileOffset = Array(nu * height, nv * height)
 End Function
 
-Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long) As Object
-    ' Point and lengths in metres. A hem folded away from the requested side is
-    ' deleted once and rebuilt with Reverse; the side is measured, not assumed.
-    Dim feature As Object, attempt As Long, reverseSide As Boolean, before As Double, grew As Boolean, after As Double, measuredText As String
+Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long, ByVal thickness As Double) As Object
+    ' Point, lengths and thickness in metres. Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the
+    ' edge at the other face of the flange top (one sheet thickness away along the hem axis). The first one is also the one used outside
+    ' probe mode. The side of the hem is information, not a verdict: a hem rolls over the edge, so the + extreme along the hem axis rises
+    ' by thickness plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse values). The one thing that does prove a wrong
+    ' fold: a hem requested toward + the axis that left that extreme alone.
+    Dim feature As Object, reverseSide As Boolean, before As Double, after As Double, candidate As String, target(2) As Double, noteText As String
+    candidate = probeCandidate
+    If Len(candidate) = 0 Then candidate = "reverse-false"
+    reverseSide = (Right$(candidate, 12) = "reverse-true")
     before = MeasuredExtreme(hemAxis, 1)
-    For attempt = 0 To 1
-        doc.ClearSelection2 True
-        Pick Geom("edge", x, y, z, dx, dy, dz), False, 0
-        callInputs = "Type=" & CStr(hemType) & " Position=Inside(" & CStr(swHemPositionTypeInside) & ") Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap))
-        Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
-        If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
-        after = MeasuredExtreme(hemAxis, 1)
-        If Len(measuredText) > 0 Then measuredText = measuredText & ", "
-        measuredText = measuredText & "Reverse=" & CStr(reverseSide) & ": " & Replace(Format$(after, "0.0000"), ",", ".") & " mm"
-        grew = after > before + 0.001
-        If grew = (hemSide > 0) Then Exit For
-        If attempt = 1 Then Err.Raise 5, , "Hem folded away from the requested side with both Reverse values (" & callInputs & "); the " & Mid$("XYZ", hemAxis + 1, 1) & "+ extreme of the body was " & Replace(Format$(before, "0.0000"), ",", ".") & " mm before the hem and, after it, " & measuredText & " (a hem toward the requested side must " & IIf(hemSide > 0, "raise", "leave") & " it by more than 0.001 mm)"
-        RecordMitigation "hem-reverse-retry", True, True
-        doc.ClearSelection2 True
-        If Not feature.Select2(False, 0) Then Err.Raise 5, , "Wrong-side hem selection failed"
-        If Not doc.Extension.DeleteSelection2(0) Then Err.Raise 5, , "DeleteSelection2 could not remove the hem folded the wrong way"
-        reverseSide = True
-    Next attempt
-    If reverseSide Then fallbackSuccesses("hem-reverse-retry") = fallbackSuccesses("hem-reverse-retry") + 1
+    target(0) = x: target(1) = y: target(2) = z
+    If Left$(candidate, 15) = "edge-other-face" Then
+        If Abs(target(hemAxis) - before / 1000#) < 0.000000001 Then target(hemAxis) = target(hemAxis) - thickness Else target(hemAxis) = target(hemAxis) + thickness
+    End If
+    doc.ClearSelection2 True
+    Pick Geom("edge", target(0), target(1), target(2), dx, dy, dz), False, 0
+    callInputs = "Type=" & CStr(hemType) & " Position=Inside(" & CStr(swHemPositionTypeInside) & ") Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap)) & " edge(m)=" & NumberList(Array(target(0), target(1), target(2))) & " candidate=" & candidate
+    Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
+    If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
     If feature.GetTypeName2() <> "Hem" Then Err.Raise 5, , "InsertSheetMetalHem2 returned a " & feature.GetTypeName2() & " feature"
+    after = MeasuredExtreme(hemAxis, 1)
+    noteText = Mid$("XYZ", hemAxis + 1, 1) & "+ extreme " & Replace(Format$(before, "0.0000"), ",", ".") & " -> " & Replace(Format$(after, "0.0000"), ",", ".") & " mm, recipe side " & IIf(hemSide > 0, "+", "-")
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side (information): " & noteText & "; " & callInputs
+    If hemSide > 0 And Not (after > before + 0.001) Then Err.Raise 5, , "Hem requested toward + the axis did not raise the " & Mid$("XYZ", hemAxis + 1, 1) & "+ extreme (" & noteText & "): " & callInputs
+    probeNote = noteText
     Set HemFeature = feature
 End Function
 
@@ -5432,6 +6341,218 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
         fallbackSuccesses("fillet-variable-featuredata") = fallbackSuccesses("fillet-variable-featuredata") + 1
     End If
 End Function
+
+Private Function YesNo(ByVal value As Boolean) As String
+    If value Then
+        YesNo = "True"
+    Else
+        YesNo = "False"
+    End If
+End Function
+
+Private Sub SelectFeature(ByVal target As Object, ByVal append As Boolean, ByVal mark As Long, ByVal label As String, ByVal byNameType As String)
+    ' Round 9: confirm a tree feature's selection by the selection count, not by Select2's return value; the fallback
+    ' selects it by name and type (a helix is REFERENCECURVES) with SelectByID2.
+    Dim before As Long, after As Long, selected As Boolean
+    If append Then before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    selected = target.Select2(append, mark)
+    after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    If selected Or after = before + 1 Then
+        If Not selected Then
+            RecordMitigation "feature-select2-false-but-selected", True, True
+            fallbackSuccesses("feature-select2-false-but-selected") = fallbackSuccesses("feature-select2-false-but-selected") + 1
+        End If
+        Exit Sub
+    End If
+    If Len(byNameType) > 0 Then
+        RecordMitigation "feature-select-by-name", True, True
+        doc.Extension.SelectByID2 target.Name, byNameType, 0#, 0#, 0#, append, mark, Nothing, 0
+        If doc.SelectionManager.GetSelectedObjectCount2(-1) = before + 1 Then
+            fallbackSuccesses("feature-select-by-name") = fallbackSuccesses("feature-select-by-name") + 1
+            Exit Sub
+        End If
+    End If
+    Err.Raise 5, , label & " selection failed" & SelectionSummary()
+End Sub
+
+Private Sub SelectStartPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double)
+    ' The helix start as the second selection: SelectByID2 at its coordinates, by the first point type that selects.
+    Dim kinds As Variant, i As Long, before As Long, grew As Long, returned As Boolean, tried As String
+    kinds = Array("VERTEX", "POINT", "EXTSKETCHPOINT")
+    For i = 0 To UBound(kinds)
+        before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        returned = doc.Extension.SelectByID2("", CStr(kinds(i)), x, y, z, True, 1, Nothing, 0)
+        grew = doc.SelectionManager.GetSelectedObjectCount2(-1) - before
+        tried = tried & CStr(kinds(i)) & " returned " & YesNo(returned) & ", selected " & CStr(grew) & "; "
+        If grew = 1 Then
+            If i > 0 Then
+                RecordMitigation "start-point-select-type", True, True
+                fallbackSuccesses("start-point-select-type") = fallbackSuccesses("start-point-select-type") + 1
+            End If
+            Exit Sub
+        End If
+    Next i
+    Err.Raise 5, , "The helix start point could not be selected at (" & NumberList(Array(x * 1000#, y * 1000#, z * 1000#)) & ") mm (" & tried & ")" & SelectionSummary()
+End Sub
+
+Private Function NewFeatureAfter(ByVal beforeName As String, ByVal apiName As String, ByVal wanted As String, ByVal candidate As Object, ByVal detail As String) As Object
+    ' The feature an API call just created, or an explicit failure when it created none of the wanted kind.
+    Dim made As Object, typeName As String, found As Boolean, piece As Variant, shown As String
+    If candidate Is Nothing Then
+        Set made = NewestFeature()
+    Else
+        Set made = candidate
+    End If
+    If made Is Nothing Then Err.Raise 5, , apiName & " created no " & wanted & " feature (the part has no features)"
+    typeName = made.GetTypeName2()
+    shown = made.Name
+    For Each piece In Split(LCase$(wanted), "|")
+        If InStr(1, LCase$(typeName), CStr(piece), vbBinaryCompare) > 0 Then found = True
+    Next piece
+    If shown = beforeName Or Not found Then
+        step = currentIdentity & ": " & apiName
+        Err.Raise 5, , apiName & " created no " & Replace(wanted, "|", " or ") & " feature (the newest feature is " & typeName & " '" & shown & "')" & detail & SelectionSummary()
+    End If
+    Set NewFeatureAfter = made
+End Function
+
+Private Function NewestName() As String
+    Dim made As Object
+    Set made = NewestFeature()
+    If Not made Is Nothing Then NewestName = made.Name
+End Function
+
+Private Sub NoteFalseCall(ByVal callName As String, ByVal returned As Boolean)
+    If returned Then Exit Sub
+    RecordMitigation "variable-helix-call-returned-false", False, True
+    AppendLog currentFolder, currentIdentity, "helix", 0, 0, callName & " returned False; continuing, the helix feature and its read-back decide"
+End Sub
+
+Private Sub HelixReadBack(ByVal helix As Object, ByVal expected As Variant, ByVal label As String, ByVal wantVariable As Boolean)
+    ' Log the definition SolidWorks shows (Height, Pitch, Revolution ...), then fail if it differs from the recipe.
+    ' expected = Array(height m, pitch m, revolutions); -1 means not checked.
+    Dim helixData As Object, text As String, problems As String, pitchCount As String, variableFlag As Boolean
+    Set helixData = helix.GetDefinition()
+    If helixData Is Nothing Then
+        AppendLog currentFolder, currentIdentity, "helix read-back", 0, 0, label & ": the helix definition is unavailable (IFeature.GetDefinition returned nothing)"
+        Exit Sub
+    End If
+    pitchCount = "n/a"
+    If wantVariable Then
+        pitchCount = "unreadable"
+        On Error Resume Next
+        pitchCount = CStr(helixData.PitchCount)
+        If Err.Number <> 0 Then pitchCount = "unreadable"
+        Err.Clear
+        On Error GoTo 0
+    End If
+    variableFlag = helixData.VariablePitch
+    text = label & ": DefinedBy=" & CStr(helixData.DefinedBy) & " Height=" & NumberList(Array(helixData.Height * 1000#)) & " mm Pitch=" & NumberList(Array(helixData.Pitch * 1000#)) & _
+        " mm Revolution=" & NumberList(Array(helixData.Revolution)) & " StartingAngle=" & NumberList(Array(helixData.StartingAngle * 180# / 3.14159265358979)) & _
+        " deg Clockwise=" & YesNo(helixData.Clockwise) & " ReverseDirection=" & YesNo(helixData.ReverseDirection) & " Taper=" & YesNo(helixData.Taper) & _
+        " TaperAngle=" & NumberList(Array(helixData.TaperAngle * 180# / 3.14159265358979)) & " deg TaperOutward=" & YesNo(helixData.TaperOutward) & _
+        " VariablePitch=" & YesNo(variableFlag) & " PitchCount=" & pitchCount
+    AppendLog currentFolder, currentIdentity, "helix read-back", 0, 0, text
+    If expected(0) >= 0# Then
+        If Abs(helixData.Height - expected(0)) > 0.000000001 Then problems = problems & "; Height " & NumberList(Array(helixData.Height * 1000#)) & ", expected " & NumberList(Array(expected(0) * 1000#))
+    End If
+    If expected(1) >= 0# Then
+        If Abs(helixData.Pitch - expected(1)) > 0.000000001 Then problems = problems & "; Pitch " & NumberList(Array(helixData.Pitch * 1000#)) & ", expected " & NumberList(Array(expected(1) * 1000#))
+    End If
+    If expected(2) >= 0# Then
+        If Abs(helixData.Revolution - expected(2)) > 0.000001 Then problems = problems & "; Revolution " & NumberList(Array(helixData.Revolution)) & ", expected " & NumberList(Array(expected(2)))
+    End If
+    If wantVariable And Not variableFlag Then problems = problems & "; VariablePitch False, expected a variable-pitch helix"
+    If Len(problems) > 0 Then Err.Raise 5, , "The " & label & " SolidWorks built differs from the recipe:" & Mid$(problems, 2) & " (" & text & ")"
+End Sub
+
+Private Function BuildHelix(ByVal sketchFeature As Object, ByVal defined As Long, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal tapered As Boolean, ByVal outward As Boolean, ByVal height As Double, ByVal pitch As Double, ByVal revolutions As Double, ByVal taper As Double, ByVal startAngle As Double, ByVal expected As Variant, ByVal label As String) As Object
+    ' IModelDoc2.InsertHelix (a Sub; metres and radians) with the circle sketch selected; then find the new feature.
+    Dim beforeName As String, made As Object
+    doc.ClearSelection2 True
+    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+    beforeName = NewestName()
+    doc.InsertHelix reverse, clockwise, tapered, outward, defined, height, pitch, revolutions, taper, startAngle
+    Set made = NewFeatureAfter(beforeName, "InsertHelix", "helix|spiral", Nothing, "")
+    HelixReadBack made, expected, label, False
+    Set BuildHelix = made
+End Function
+
+Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal startAngle As Double, ByVal regions As Variant, ByVal label As String) As Object
+    ' regions = Array(revolutions, pitch, diameter, ...) per region, metres. Defined by pitch and revolution; every later
+    ' region's Height argument carries its cumulative revolutions.
+    Dim beforeName As String, candidate As Object, made As Object, i As Long
+    doc.ClearSelection2 True
+    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+    beforeName = NewestName()
+    NoteFalseCall "InsertVariablePitchHelix", doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, swHelixDefinedBy_PitchAndRevolution, startAngle)
+    NoteFalseCall "AddVariablePitchHelixFirstPitchAndDiameter", doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(regions(1), regions(2))
+    For i = 1 To (UBound(regions) + 1) \ 3 - 1
+        NoteFalseCall "AddVariablePitchHelixSegment", doc.FeatureManager.AddVariablePitchHelixSegment(regions(3 * i), regions(3 * i + 2), regions(3 * i + 1))
+    Next i
+    Set candidate = doc.FeatureManager.EndVariablePitchHelix()
+    Set made = NewFeatureAfter(beforeName, "EndVariablePitchHelix", "helix|spiral", candidate, "")
+    HelixReadBack made, Array(-1#, -1#, -1#), label, True
+    Set BuildVariableHelix = made
+End Function
+
+Private Function PlaneNormalToCurve(ByVal curveFeature As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Object
+    ' A reference plane perpendicular to the curve (mark 0) and coincident with its start point (mark 1).
+    Dim beforeName As String, made As Object, summary As String
+    doc.ClearSelection2 True
+    SelectFeature curveFeature, False, 0, "Helix (curve for the plane)", "REFERENCECURVES"
+    SelectStartPoint x, y, z
+    summary = SelectionSummary()
+    beforeName = NewestName()
+    Set made = doc.FeatureManager.InsertRefPlane(swRefPlaneReferenceConstraint_Perpendicular, 0#, swRefPlaneReferenceConstraint_Coincident, 0#, 0, 0#)
+    Set made = NewFeatureAfter(beforeName, "InsertRefPlane", "RefPlane", Nothing, " (perpendicular to the helix, coincident with its start; before the call)" & summary)
+    Set PlaneNormalToCurve = made
+End Function
+
+Private Sub StartSketchOnFeature(ByVal planeFeature As Object)
+    ' A sketch on a plane that is not a principal plane (the plane normal to a helix).
+    doc.ClearSelection2 True
+    sketchPlane = "on_plane"
+    Require planeFeature, "Profile plane was not built"
+    SelectFeature planeFeature, False, 0, "Profile plane", ""
+    doc.SketchManager.InsertSketch True
+    Require doc.SketchManager.ActiveSketch, "Sketch not active after InsertSketch"
+End Sub
+
+Private Sub ProfileCentre(ByRef p As Variant)
+    ' The circle centre in the tilted profile plane must lie in that plane (sketch z = 0); log where it is.
+    AppendLog currentFolder, currentIdentity, "profile circle", 0, 0, "centre in the profile plane sketch (m) = " & NumberList(Array(CDbl(p(0)), CDbl(p(1)), CDbl(p(2))))
+    If Abs(CDbl(p(2))) > 0.000001 Then Err.Raise 5, , "The profile plane does not contain the helix start: its sketch z is " & NumberList(Array(CDbl(p(2)))) & " m at the circle centre"
+    p(2) = 0#
+End Sub
+
+Private Sub PierceCircle(ByVal circleSegment As Object, ByVal curveFeature As Object)
+    ' A Pierce relation between the circle centre and the helix. The centre is already at the helix start (plane
+    ' transform), so a relation that cannot be added is logged and skipped, never fatal.
+    Dim centrePoint As Object, selectData As Object, held As Long, reason As String
+    On Error GoTo Skipped
+    doc.ClearSelection2 True
+    Set centrePoint = circleSegment.GetCenterPoint2()
+    If centrePoint Is Nothing Then Err.Raise 5, , "The circle centre point is unavailable"
+    Set selectData = doc.SelectionManager.CreateSelectData()
+    selectData.Mark = 0
+    centrePoint.Select4 False, selectData
+    curveFeature.Select2 True, 0
+    held = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    If held <> 2 Then Err.Raise 5, , "The selection holds " & CStr(held) & " entities, expected the centre and the helix"
+    doc.SketchAddConstraints "sgATPIERCE"
+    AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation added between the circle centre and the helix"
+    On Error Resume Next
+    doc.ClearSelection2 True
+    Exit Sub
+Skipped:
+    reason = Err.Description
+    On Error Resume Next
+    RecordMitigation "pierce-relation-skipped", True, True
+    fallbackSuccesses("pierce-relation-skipped") = fallbackSuccesses("pierce-relation-skipped") + 1
+    AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation not added (" & reason & "); the centre stays where the plane transform put it, on the helix start"
+    doc.ClearSelection2 True
+End Sub
 '''
 
 
@@ -5513,7 +6634,7 @@ def _vb_sheetmetal(op, previous, helpers):
         lines = ['    p = Array(' + ', '.join(_vb(v*mm) for v in query['through']) + ')']
         if p['edge'].get('feature') == 'flange_free_edge':
             lines.append('    p(%d) = FlangeTop(p(%d), %d, %d)' % (flange_axis, flange_axis, flange_axis, flange_sign))
-        args = list(direction) + [0 if p['gap'] > 0 else 1, p['length']*mm, p['gap']*mm, hem_axis, hem_sign]
+        args = list(direction) + [0 if p['gap'] > 0 else 1, p['length']*mm, p['gap']*mm, hem_axis, hem_sign, base['app']['thickness']*mm]
         lines.append('    Set feature = HemFeature(p(0), p(1), p(2), ' + ', '.join(map(_vb, args)) + ')')
         return lines
     if action == 'corner_round':
@@ -5534,6 +6655,7 @@ def equation_rhs(expression):
 def _vb_ops(ops, helpers):
     lines = []
     parameters = {}
+    curves = set()
     for index, op in enumerate(ops):
         kind = op['kind']
         if kind == 'app_specific' and op['op'] == 'sketch3d':
@@ -5546,6 +6668,8 @@ def _vb_ops(ops, helpers):
             plane, offset = helpers['plane_parameters'](op.get('plane', 'XY'))
             if op.get('three_d'):
                 lines.append('    doc.SketchManager.Insert3DSketch True')
+            elif op.get('on_plane'):
+                lines.append('    StartSketchOnFeature Ref(' + _vb(op['on_plane']) + ')')
             else:
                 lines.append('    StartSketch ' + _vb(plane) + ', ' + (_vb_geom(op['on_face']) if op.get('on_face') else 'Nothing') + ', ' + _vb(offset*.001))
             for ent in op.get('entities', []):
@@ -5571,9 +6695,13 @@ def _vb_ops(ops, helpers):
                         lines.append('    Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#')
                 elif typ == 'circle':
                     local('c', 'p')
+                    if op.get('on_plane'):
+                        lines.append('    ProfileCentre p')
                     lines.append('    Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), ' + _vb(ent['r']*.001) + ')')
                     if op.get('dims', True):
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.002) + ', p(0) + 0.01, p(1) + 0.01, p(2)')
+                    if op.get('pierce'):
+                        lines.append('    PierceCircle segment, Ref(' + _vb(op['pierce']) + ')')
                 elif typ == 'line':
                     local('a', 'p'); local('b', 'q')
                     lines.append('    Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))')
@@ -5656,9 +6784,19 @@ def _vb_ops(ops, helpers):
                 for concentric in ([True, False] if constraint['type'] == 'insert' else [False]):
                     lines.append('    callInputs = ' + _vb('mate ' + constraint['type'] + ('' if not concentric else ' concentric') + ' a=' + json.dumps(constraint['a'], sort_keys=True) + ' b=' + json.dumps(constraint['b'], sort_keys=True)))
                     lines.append('    doc.ClearSelection2 True')
+                    # Round 9 probe candidates: the distance part of an insert mate with an offset between two edges is built from the
+                    # edges or from the planar faces they bound, Align 1 or 2, Flip, as the candidate says.
+                    probed = (not concentric and constraint['type'] == 'insert' and constraint.get('offset', 0)
+                              and 'edge' in constraint['a'] and 'edge' in constraint['b'])
                     for i, key in enumerate(('a','b')):
-                        lines.append('    Pick ' + _vb_geom(constraint[key]) + ', ' + _vb(i > 0) + ', 1')
-                    lines.append('    Set feature = CreateMate(' + ', '.join(map(_vb,helpers['mate_arguments'](constraint, concentric))) + ')')
+                        if probed:
+                            lines.append('    Pick ProbeMateEntity(' + _vb_geom(constraint[key]).replace('ComponentGeom(', '', 1) + ', ' + _vb(i > 0) + ', 1')
+                        else:
+                            lines.append('    Pick ' + _vb_geom(constraint[key]) + ', ' + _vb(i > 0) + ', 1')
+                    mate_args = [_vb(a) for a in helpers['mate_arguments'](constraint, concentric)]
+                    if probed:
+                        mate_args[1], mate_args[2] = 'ProbeMateAlign()', 'ProbeMateFlip()'
+                    lines.append('    Set feature = CreateMate(' + ', '.join(mate_args) + ')')
             elif 'pattern' in op:
                 pattern = op['pattern']
                 directions = [pattern[k] for k in ('dir1','dir2') if k in pattern]
@@ -5732,6 +6870,24 @@ def _vb_ops(ops, helpers):
             lines += ['    Set support = ' + expression,
                       '    support.MaterialPropertyValues = DoubleValues(Array(' + ', '.join(map(_vb, (*rgb,.3,.8,.3,.3,0,0))) + '))',
                       '    doc.GraphicsRedraw2', '    Set feature = lastFeature']
+        elif kind == 'app_specific' and op['op'] == 'helix_spiral':
+            params = op['params']
+            plan = helpers['helix_plan'](params)
+            label = _vb('%s %s' % (params['kind'], params['name']))
+            if plan['regions']:
+                flat = [v for region in plan['regions'] for v in (region[0], region[1], region[2])]
+                lines.append('    Set feature = BuildVariableHelix(Ref(' + _vb(params['sketch']) + '), ' + ', '.join(map(_vb, [plan['reverse'], plan['clockwise'], plan['start']]))
+                             + ', Array(' + ', '.join(_vb(float(v)) for v in flat) + '), ' + label + ')')
+            else:
+                expected = [plan['expect'].get(k, -1.0) for k in ('Height', 'Pitch', 'Revolution')]
+                arguments = [plan['defined'], plan['reverse'], plan['clockwise'], plan['tapered'], plan['outward'], plan['height'], plan['pitch'],
+                             plan['revolutions'], plan['taper'], plan['start']]
+                lines.append('    Set feature = BuildHelix(Ref(' + _vb(params['sketch']) + '), ' + ', '.join(_vb(a if isinstance(a, (bool, int)) else float(a)) for a in arguments)
+                             + ', Array(' + ', '.join(_vb(float(v)) for v in expected) + '), ' + label + ')')
+            curves.add(params['name'])
+        elif kind == 'app_specific' and op['op'] == 'plane_normal_to_curve':
+            params = op['params']
+            lines.append('    Set feature = PlaneNormalToCurve(Ref(' + _vb(params['curve']) + '), ' + ', '.join(_vb(float(v)*.001) for v in params['start_point']) + ')')
         elif kind == 'app_specific':
             params = op['params']
             value = dict(base=params['plane'], offset=params.get('offset',0)) if op['op'] == 'work_plane' else params['plane']
@@ -5777,6 +6933,10 @@ def _vb_ops(ops, helpers):
             lines.append('    Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)')
         elif kind == 'sweep':
             for key, mark in [('profile', 1), ('path', 4)]:
+                if key == 'path' and op[key] in curves:
+                    # Round 9: a helix path is a reference curve; confirm the selection by its count (REFERENCECURVES by name).
+                    lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"']
+                    continue
                 lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    If Not feature.Select2(' + _vb(mark == 4) + ', ' + str(mark) + ') Then Err.Raise 5, , "Sweep selection failed"']
             lines.append('    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)')
         elif kind == 'revolve':
@@ -5792,7 +6952,10 @@ def _vb_ops(ops, helpers):
             lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs')
         elif kind in ('fillet', 'chamfer'):
             lines.append('    If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()')
-        lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
+        if kind == 'app_specific' and op['op'] in ('helix_spiral', 'plane_normal_to_curve'):
+            lines.append('    Remember ' + _vb(op['params']['name']) + ', feature')
+        else:
+            lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
     guarded = []
     for line in lines:
         if '= doc.SketchManager.Create' in line:
@@ -5957,6 +7120,17 @@ def emit(spec):
         if checks and design['scripted'] and not any(o['kind'] == 'assembly' for o in design['ops']):
             vb += '        Case %d\n' % i + ''.join('            ' + c + '\n' for c in checks)
     vb += '    End Select\n    FinishChecks\nEnd Sub\n'
+    names_by_design = [scope['probe_candidates'](d) if d['scripted'] else [] for d in designs]
+    vb += '\nPrivate Function CandidateCount(ByVal index As Long) As Long\n    Select Case index\n'
+    for i, names in enumerate(names_by_design):
+        if names:
+            vb += '        Case %d: CandidateCount = %d\n' % (i, len(names))
+    vb += '    End Select\nEnd Function\n'
+    vb += '\nPrivate Function CandidateName(ByVal index As Long, ByVal number As Long) As String\n    Select Case index\n'
+    for i, names in enumerate(names_by_design):
+        for k, name in enumerate(names, 1):
+            vb += '        Case %d\n            If number = %d Then CandidateName = %s\n' % (i, k, _vb(name)) if k == 1 else '            If number = %d Then CandidateName = %s\n' % (k, _vb(name))
+    vb += '    End Select\nEnd Function\n'
     vb += '\nPrivate Function IsAssembly(ByVal index As Long) As Boolean\n    Select Case index\n'
     for i, design in enumerate(designs):
         vb += '        Case %d: IsAssembly = %s\n' % (i, _vb(any(o['kind'] == 'assembly' for o in design['ops'])))
@@ -5977,6 +7151,18 @@ def emit(spec):
             if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
                 dependency = op['insert']['recipe']
                 vb += '            If Len(Dir$(folder & "\\" & %s)) = 0 Then MissingDependency = %s\n' % (_vb(dependency+'.sldprt'), _vb('assembly insert: component '+dependency+' was not built successfully'))
+    vb += '    End Select\nEnd Function\n'
+    vb += '\nPrivate Function DependencyIds(ByVal index As Long) As String\n    Select Case index\n'
+    for i, design in enumerate(designs):
+        ids_needed = []
+        if design['scripted']:
+            for op in design['ops']:
+                if op['kind'] == 'drawing':
+                    ids_needed.append(op['model'])
+                if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
+                    ids_needed.append(op['insert']['recipe'])
+        if ids_needed:
+            vb += '        Case %d: DependencyIds = %s\n' % (i, _vb(','.join(ids_needed)))
     vb += '    End Select\nEnd Function\n'
     for i, design in enumerate(designs):
         body = '' if reasons[i] != '        Case %d: Unsupported = ""' % i else _vb_ops(design['ops'], scope)

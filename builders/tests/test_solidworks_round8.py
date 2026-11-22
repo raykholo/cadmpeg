@@ -125,7 +125,7 @@ class CornerReliefTests(Round4Base):
         order = [n for n in names[first:first + 10] if n in ('CollectAllCorners', 'GetBodyScope', 'SetBodyScope', 'GetBodies2')]
         self.assertEqual(order[:4], ['CollectAllCorners', 'GetBodies2', 'GetBodyScope', 'SetBodyScope'])
         self.assertEqual(order[4], 'CollectAllCorners')
-        self.assertEqual(names.count('SetBodyScope'), len(CORNERS))
+        self.assertEqual(names.count('SetBodyScope'), 3 * len(CORNERS))
 
     def test_without_the_defect_nothing_is_retried(self):
         rows, app, entries = self.build(('S03a',), '34.4.0')
@@ -141,7 +141,7 @@ class CornerReliefTests(Round4Base):
                      'SetBodyScope(the solid body) returned 0', 'CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more'):
             self.assertIn(text, row['error'])
         self.assertEqual(row['mitigations']['corner-relief-body-scope'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
-        self.assertEqual([c[0] for c in app.calls].count('InitializeCornerRelief'), 2)
+        self.assertEqual([c[0] for c in app.calls].count('InitializeCornerRelief'), 6)
 
     def test_two_bodies_leave_no_body_to_choose(self):
         original = sw.Document.GetBodies2
@@ -171,24 +171,27 @@ class HemTests(Round4Base):
         self.assertEqual({c[2] for c in hems}, {0})
 
     def test_outside_position_replays_the_field_failures_and_names_the_numbers(self):
+        # Round 9: the Y+ side test is information, not a verdict (probe mode); the Outside hem of the field run is caught by the expect
+        # check, which every candidate fails: the volume was exactly 500 mm3 above the expected one.
         with patch.dict(self.scope, {'swHemPositionTypeInside': 1}):
             rows, app, entries = self.build(HEMS, '34.4.0', hem_outside_defect=True)
-        for design_id in ('S04a', 'S04b', 'S04g'):
+        for design_id, expected in (('S04a', '16970.80'), ('S04b', '17027.88'), ('S04f', '16970.80')):
             row = rows[design_id]
             self.assertEqual(row['status'], 'failed', row)
-            self.assertIn('hem folded away from -Y with both Reverse values', row['error'])
-            self.assertIn('Position=Inside(1) Reverse=True', row['error'])
-            self.assertIn('extreme of the body was', row['error'])
-            self.assertIn('Reverse=False: ', row['error'])
-        # S04f folded the requested way with the first call; the field volume was exactly 500 mm3 above the expected one.
-        self.assertEqual(rows['S04f']['status'], 'failed')
+            self.assertEqual([p['ok'] for p in row['probes']], [False] * 4)
+            for probe in row['probes']:
+                self.assertIn('expected ' + expected, probe['error'])
+                self.assertIn('mm3', probe['error'])
         self.assertIn('volume 17470.8000 mm3, expected 16970.80', rows['S04f']['error'])
+        # S04g has no volume in its expect.json: nothing in the checks can tell, so the candidates pass and the log carries the numbers.
+        self.assertEqual(rows['S04g']['status'], 'ok')
+        self.assertIn('Position=Inside(1)', ' '.join(e['Err.Description'] for e in entries if e['recipe'] == 'S04g'))
 
     def test_the_macro_carries_the_value_and_the_measured_numbers(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn('Private Const swHemPositionTypeInside As Long = 0', macro)
         self.assertIn('Position=Inside(" & CStr(swHemPositionTypeInside) & ")', macro)
-        self.assertIn('extreme of the body was', macro)
+        self.assertIn('hem side (information)', macro)
 
 
 class CornerRoundTests(Round4Base):
@@ -294,13 +297,16 @@ class DistanceMateTests(Round4Base):
         self.assertEqual(row['status'], 'ok', row)
         self.assertEqual(row['mitigations']['distance-mate-no-limits'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
         distance = [c for c in self.calls(app, 'AddMate5') if c[1] == 5]
-        self.assertEqual([(c[2], c[3], c[4], c[5], c[6]) for c in distance],
+        # Round 9: the first candidate (edge distance, Align 1) makes the two calls; the other four candidates repeat them.
+        self.assertEqual([(c[2], c[3], c[4], c[5], c[6]) for c in distance[:2]],
                          [(1, False, 0.002, 0.002, 0.002), (1, False, 0.002, 0.0, 0.0)])
+        self.assertEqual(len(distance), 10)
 
     def test_a_plain_run_makes_one_call(self):
         rows, app, entries = self.build(self.IDS, '34.4.0')
         self.assertEqual(rows['A05b']['status'], 'ok')
-        self.assertEqual(len([c for c in self.calls(app, 'AddMate5') if c[1] == 5]), 1)
+        # One call per candidate (round 9 probe mode); the kept candidate's counters are the row's.
+        self.assertEqual(len([c for c in self.calls(app, 'AddMate5') if c[1] == 5]), 5)
         self.assertNotIn('distance-mate-no-limits', rows['A05b']['mitigations'])
 
     def test_when_both_calls_fail_the_detailed_error_keeps_both(self):

@@ -33,7 +33,11 @@ if [[ ! -d $classes ]]; then
   mkdir -p "$classes"
   cp "$work/"*.class "$classes/"
 fi
-timeout --kill-after=5s 90s java -Xmx768m -cp "$classes:$cache/antlr-4.9.3.jar" ParseVba "${1:-builders/dist/solidworks/FixtureBuilder.bas}"
+# No argument: check the builder and the launcher; an argument checks that one file.
+if [[ $# -gt 0 ]]; then files=("$1"); else files=(builders/dist/solidworks/FixtureBuilder.bas builders/dist/solidworks/FixtureLauncher.bas); fi
+for f in "${files[@]}"; do
+  timeout --kill-after=5s 90s java -Xmx768m -cp "$classes:$cache/antlr-4.9.3.jar" ParseVba "$f"
+done
 key=$(cat builders/ci/roslyn/* builders/ci/NuGet.Config | sha256sum | cut -d' ' -f1)
 roslyn="$cache/roslyn-8.0.408-$key"
 if [[ ! -d $roslyn ]]; then

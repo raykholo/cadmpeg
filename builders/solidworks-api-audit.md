@@ -1086,3 +1086,69 @@ enum tables for hem position, break corner type and hem type were corrected. Tes
 
 S03a-f and S05a (corner relief with body scope), S04a/b/f/g (hem side and volume), S07a-c (volumes), A08a/b (configurations), D05a (drawing).
 Unverified and likely to still fail: A05b (distance mate) and P04d/e (variable fillet).
+
+## Round 9 (helix and spiral, W01a-h), builder 2026.11.22.7
+
+W01 (a tube swept along a helix, a spiral, a tapered helix and a variable-pitch helix) is scripted. New operations: `app_specific` /
+`helix_spiral`, `app_specific` / `plane_normal_to_curve`, and a sketch with `on_plane` and `pierce`; the sweep takes the helix as its path.
+Every member and value below was read from the SolidWorks 2024 interop (SolidWorks.Interop.sldworks, swconst 32.1.0); the mock's enum table
+carries the same values and is not their source.
+
+### Calls and values
+
+| Call | Signature | Use |
+|---|---|---|
+| `IModelDoc2.InsertHelix` | `(Reversed, Clockwised, Tapered, Outward As Boolean, Helixdef As Long, Height, Pitch, Revolution, TaperAngle, Startangle As Double)`, a Sub | W01a-g; metres and radians; the circle sketch is selected first |
+| `IFeatureManager.InsertVariablePitchHelix` | `(Reversed, Clockwise As Boolean, Helixdef As Long, Startangle As Double) As Boolean` | W01h |
+| `IFeatureManager.AddVariablePitchHelixFirstPitchAndDiameter` | `(FirstPitch, FirstDiameter As Double) As Boolean` | W01h region 1 |
+| `IFeatureManager.AddVariablePitchHelixSegment` | `(Height, Diameter, Pitch As Double) As Boolean` | W01h region 2 |
+| `IFeatureManager.EndVariablePitchHelix` | `() As Feature` | W01h |
+| `IHelixFeatureData` (from `IFeature.GetDefinition`) | `DefinedBy, Height, Pitch, Revolution, StartingAngle, ReverseDirection, Clockwise, Taper, TaperAngle, TaperOutward, VariablePitch, PitchCount` | read-back, logged |
+| `IFeatureManager.InsertRefPlane` | `(Perpendicular 2, 0, Coincident 4, 0, 0, 0)` | the plane normal to the helix at its start |
+| `IModelDocExtension.SelectByID2` | type `VERTEX`, `POINT` or `EXTSKETCHPOINT` at the start point (mark 1); `REFERENCECURVES` by name | selections |
+| `IModelDoc2.SketchAddConstraints` | `("sgATPIERCE")`, a Sub | Pierce relation of the circle centre to the helix |
+| `ISketchArc.GetCenterPoint2` | `() As SketchPoint` | the point the Pierce relation is made from |
+
+`swHelixDefinedBy_e`: PitchAndRevolution 0, HeightAndRevolution 1, HeightAndPitch 2, Spiral 3. `swRefPlaneReferenceConstraints_e`: Parallel 1,
+Perpendicular 2, Coincident 4, Distance 8, Angle 16, Tangent 32. `InsertHelix` returns nothing, so the new feature is found as the newest
+feature, must differ from the one before the call and its type name must contain "helix" or "spiral"; otherwise the recipe fails with
+"InsertHelix created no helix feature (the newest feature is ...)".
+
+### What each variant calls
+
+a, b, c: `InsertHelix(Reversed, Clockwised, False, False, 0, 0.02, 0.005, 4, 0, 0)`, with Reversed for b and Clockwised False for c. d: Helixdef 1 (height 0.02,
+revolutions 4). e: Helixdef 2 (height 0.02, pitch 0.005). f: Helixdef 3 (a spiral: pitch 0.005, revolutions 4, no height, no taper). g: Tapered True, Outward True,
+TaperAngle 10 degrees in radians. h: `InsertVariablePitchHelix(False, True, 0, 0)`, `AddVariablePitchHelixFirstPitchAndDiameter(0.005, 0.02)`,
+`AddVariablePitchHelixSegment(4, 0.02, 0.008)`, `EndVariablePitchHelix`.
+
+After each helix the definition is read back and logged (log step `helix read-back`): DefinedBy, Height, Pitch, Revolution (and StartingAngle,
+Clockwise, ReverseDirection, Taper, TaperAngle, TaperOutward, VariablePitch, PitchCount). **W01h's Height is in that line**, which is the number the fixtures
+lead asked for. For a, b, c, d, e, f, g the Height, Pitch and Revolution that the recipe fixes must read back equal (1e-9 m, 1e-6 revolutions), else the
+recipe fails with both values; the line is logged first. For h only `VariablePitch` False fails.
+
+### The profile plane and the profile circle
+
+The plane is made with the helix selected (mark 0, `Select2`, by name as `REFERENCECURVES` when that selects nothing) and its start point selected
+(mark 1, `SelectByID2` at the recipe's start point), then `InsertRefPlane(2, 0, 4, 0, 0, 0)`. The circle's centre is not assumed to be at the sketch
+origin or the plane exactly normal to Z: the recipe's model point is carried into the sketch by `ModelToSketchTransform` (with the existing
+zero-point and matrix mitigations), its sketch z must be 0 within 1e-6 m (else the recipe fails: the plane does not contain the helix start), and the
+centre is logged (step `profile circle`). A Pierce relation between the centre and the helix is added as well.
+
+### Mitigations (all logged on every revision)
+
+`feature-select2-false-but-selected` (Select2 returned False but the count grew), `feature-select-by-name` (Select2 selected nothing; SelectByID2 by
+name), `start-point-select-type` (the first point type did not select), `variable-helix-call-returned-false` (a Boolean variable-pitch call returned
+False; the feature and its read-back decide), `pierce-relation-skipped` (the Pierce relation failed; the centre is already at the helix start).
+
+### Not verified against SolidWorks (what the first field run shows)
+
+1. Which `SelectByID2` type selects a helix end point (the order tried is VERTEX, POINT, EXTSKETCHPOINT); the failure text names what each returned.
+2. Whether `Select2(False, 0)` on the helix is what the plane's Perpendicular reference wants (fallback: by name as REFERENCECURVES).
+3. A sweep whose path is a reference curve selected with `Select2(True, 4)`; the sweep call is the existing `InsertProtrusionSwept3`.
+4. The variable-pitch sequence: the Helixdef (PitchAndRevolution is used) and whether the `Height` argument of `AddVariablePitchHelixSegment` takes
+   the cumulative revolutions (used) or a height. The read-back's Height and Revolution show which.
+5. Spiral direction (Outward is not passed for a spiral); a spiral that winds inward fails the size check, not a call.
+6. That the type name of a helix feature contains "helix" (`swTnHelix`), else the first helix fails with the actual name.
+7. The Pierce relation string `sgATPIERCE`.
+
+Tests: `builders/tests/test_solidworks_round9.py`.

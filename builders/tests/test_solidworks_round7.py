@@ -23,7 +23,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 from builders.tests.test_solidworks_round4 import Round4Base
 
 BUILT = ('D04a', 'D05a')
-STILL_NOT = ('S02i', 'S04c', 'S04d', 'S04e', *(f'W01{v}' for v in 'abcdefgh'))
+STILL_NOT = ('S02i', 'S04c', 'S04d', 'S04e')
 AUDIT = Path(__file__).resolve().parents[1] / 'solidworks-api-audit.md'
 NEW_MEMBERS = {
     'IDrawingDoc': ('GetCurrentSheet', 'CreateDrawViewFromModelView3', 'CreateUnfoldedViewAt3', 'ActivateView', 'GetFirstView'),
@@ -42,7 +42,7 @@ class ScopeTests(Round4Base):
         by_id = {d['id']: d for d in self.designs}
         self.assertTrue(by_id['D05a']['scripted'])
         self.scope['preflight'](by_id['D05a'])
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 95)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 103)
         self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), list(STILL_NOT))
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for design_id in STILL_NOT:
@@ -80,16 +80,16 @@ class ScopeTests(Round4Base):
         for design_id in ('S04c', 'S04d', 'S04e'):
             self.assertEqual(rows[design_id]['status'], 'not_scripted')
             self.assertEqual(rows[design_id]['files'], [])
-        self.assertEqual(len(self.calls(app, 'InsertSheetMetalHem2')), 2)
+        self.assertEqual(len(self.calls(app, 'InsertSheetMetalHem2')), 8)  # four candidates each (round 9 probe mode)
         self.assertNotIn(('CreateDefinition', 0), app.calls)
 
     def test_version_is_the_one_being_published(self):
-        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.22.6')
+        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.22.7')
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(emitter.BUILDER_VERSION, emitter.LAST_PUBLISHED)
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.22.6')
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.22.7')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.6"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.7"', macro)
 
 
 class DrawingBuildTests(Round4Base):
@@ -456,7 +456,7 @@ class MacroTests(Round4Base):
         add = self.procedure('AddDrawingDimension')
         for text in ('ActivateView(', 'AddDimension2(', 'GetDimension2(0)', 'SelectEntity(', 'drawing-select-entity-via-view'):
             self.assertIn(text, add)
-        run = self.procedure('RunDesign')
+        run = self.procedure('AttemptDesign')
         self.assertLess(run.index('OpenDoc6('), run.index('app.NewDocument('))
         self.assertLess(run.index('SaveFile fs.BuildPath(folder, native)'), run.index('ExportDrawing'))
         self.assertIn('".slddrw"', run)
@@ -495,7 +495,7 @@ class MacroTests(Round4Base):
         self.assertIn('identity & ".dxf"', run)
 
 
-VERSION = '2026.11.22.6'
+VERSION = '2026.11.22.7'
 FOLDER = 'FixtureBuilder-SolidWorks-' + VERSION
 DOCS = Path(__file__).resolve().parents[1] / 'docs' / 'solidworks.md'
 

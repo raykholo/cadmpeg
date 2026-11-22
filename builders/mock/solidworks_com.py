@@ -56,7 +56,14 @@ ENUMS = {
     'swComponentVisibilityState_e': {'swComponentHidden': 0, 'swComponentVisible': 1},
     'swSelectType_e': {'swSelFACES': 2},
     'swSelectOption_e': {'swSelectOptionDefault': 0, 'swSelectOptionExtensive': 1},
-    'swRefPlaneReferenceConstraints_e': {'swRefPlaneReferenceConstraint_Distance': 8},
+    # Round 9: all six values (swconst 32.1.0): Parallel 1, Perpendicular 2, Coincident 4, Distance 8, Angle 16, Tangent 32.
+    'swRefPlaneReferenceConstraints_e': {'swRefPlaneReferenceConstraint_Parallel': 1, 'swRefPlaneReferenceConstraint_Perpendicular': 2,
+        'swRefPlaneReferenceConstraint_Coincident': 4, 'swRefPlaneReferenceConstraint_Distance': 8,
+        'swRefPlaneReferenceConstraint_Angle': 16, 'swRefPlaneReferenceConstraint_Tangent': 32},
+    # Round 9: swHelixDefinedBy_e, SolidWorks 2024 interop (swconst 32.1.0). The members are PitchAndRevolution 0,
+    # HeightAndRevolution 1, HeightAndPitch 2, Spiral 3.
+    'swHelixDefinedBy_e': {'swHelixDefinedBy_PitchAndRevolution': 0, 'swHelixDefinedBy_HeightAndRevolution': 1,
+                           'swHelixDefinedBy_HeightAndPitch': 2, 'swHelixDefinedBy_Spiral': 3},
     'swEndConditions_e': {'swEndCondBlind': 0, 'swEndCondThroughAll': 1, 'swEndCondMidPlane': 6},
     'swStartConditions_e': {'swStartSketchPlane': 0},
     'swFeatureFilletOptions_e': {'swFeatureFilletPropagate': 1, 'swFeatureFilletUniformRadius': 2,
@@ -169,6 +176,7 @@ ENUM_ARGUMENTS = {
     'AddMate5': {0: 'swMateType_e', 1: 'swMateAlign_e', 13: 'swMateWidthOptions_e'},
     'GetBodies2': {0: 'swBodyType_e'},
     'SelectByRay': {7: 'swSelectType_e', 10: 'swSelectOption_e'},
+    'InsertHelix': {4: 'swHelixDefinedBy_e'}, 'InsertVariablePitchHelix': {2: 'swHelixDefinedBy_e'},
     'InsertRefPlane': {0: 'swRefPlaneReferenceConstraints_e',
         2: 'swRefPlaneReferenceConstraints_e', 4: 'swRefPlaneReferenceConstraints_e'},
     'FeatureExtrusion3': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 20: 'swStartConditions_e'},
@@ -307,6 +315,9 @@ class Feature:
     def __init__(self, app, kind, next_feature=None):
         self.app, self.kind, self.next = app, kind, next_feature
         self.ConstructionGeometry = False
+        # Round 9: IFeature.Name; unique per feature, like the tree's "Helix/Spiral1".
+        app.feature_serial = getattr(app, 'feature_serial', 0) + 1
+        self.Name = '%s%d' % (kind, app.feature_serial)
 
     def GetTypeName2(self):
         return self.kind
@@ -316,12 +327,22 @@ class Feature:
 
     def Select2(self, append, mark):
         self.app.record('Select2', self.kind, append, mark)
+        # Round 9 failure injection: Select2 returns False although the feature is selected (the SolidWorks 2026
+        # behaviour of Select4), or returns False and selects nothing (so the by-name fallback is needed).
+        if self.kind in self.app.select2_nothing_kinds:
+            return False
         if not append:
             self.app.selections = []
         self.app.selections = getattr(self.app, 'selections', []) + [(self, mark)]
         if hasattr(self, 'plane'):
             self.app.currentdoc.SketchManager.ActiveSketch.__dict__['plane'] = self.plane
-        return True
+        tilted_plane = self.kind == 'RefPlane' and isinstance(getattr(self, 'plane', None), tuple) and self.plane[0] == 'matrix'
+        return not (self.app.select2_false_but_selects and (self.kind == 'Helix' or tilted_plane))
+
+    def GetCenterPoint2(self):
+        # ISketchArc.GetCenterPoint2: the circle's centre point, which Select4 can select (Pierce relation).
+        self.app.record('GetCenterPoint2')
+        return Feature(self.app, 'Point')
 
     def Select4(self, append, data):
         self.app.record('Select4', self.kind, append, getattr(data, 'Mark', 0))
@@ -612,6 +633,21 @@ for _name in ('GapDistance', 'BendAngle', 'OffsetType', 'OffsetDistance', 'Offse
     setattr(EdgeFlangeFeatureData, _name, _property())
 
 
+class HelixFeatureData:
+    """IHelixFeatureData as SolidWorks shows it after a helix is built (metres, radians, revolutions)."""
+    def __init__(self, app, **values):
+        self.app = app
+        values.update(app.helix_readback_overrides)
+        for name in ('DefinedBy', 'Height', 'Pitch', 'Revolution', 'StartingAngle', 'ReverseDirection', 'Clockwise',
+                     'Taper', 'TaperAngle', 'TaperOutward', 'VariablePitch', 'PitchCount'):
+            setattr(self, name, values[name])
+        self.regions = values.get('regions', [])
+
+    def GetRegionParameterAtIndex(self, index, parameter):
+        self.app.record('GetRegionParameterAtIndex', index)
+        return 0 <= index < len(self.regions)
+
+
 class MathTransform:
     def __init__(self, app, values):
         self.app, self.ArrayData = app, values
@@ -717,6 +753,7 @@ class SketchManager:
         self.app = app
         self.ActiveSketch = Sketch(app)
         self.AddToDB = False
+        self.pending_circles = []
 
     def Insert3DSketch(self, update):
         self.app.record('Insert3DSketch', update)
@@ -724,7 +761,10 @@ class SketchManager:
 
     def InsertSketch(self, update):
         self.app.record('InsertSketch', update)
-        self.app.currentdoc.latest = Feature(self.app, 'Sketch')
+        sketch = Feature(self.app, 'Sketch')
+        # Round 9: the circles (radius, metres) the closed sketch holds; a helix is built from the first one.
+        sketch.circles, self.pending_circles = list(self.pending_circles), []
+        self.app.currentdoc.latest = sketch
 
     def CreateCornerRectangle(self, x1, y1, z1, x2, y2, z2):
         self.app.record('CreateCornerRectangle', x1, y1, z1, x2, y2, z2)
@@ -732,6 +772,7 @@ class SketchManager:
 
     def CreateCircleByRadius(self, x, y, z, radius):
         self.app.record('CreateCircleByRadius', x, y, z, radius)
+        self.pending_circles.append(radius)
         return Feature(self.app, 'Circle')
 
     def CreateLine(self, x1, y1, z1, x2, y2, z2):
@@ -795,6 +836,30 @@ class FeatureManager:
     def InsertRefPlane(self, constraint1, distance, constraint2, distance2, constraint3, distance3):
         self.app.record('InsertRefPlane', constraint1, distance, constraint2, distance2, constraint3, distance3)
         feature = Feature(self.app, 'RefPlane')
+        if (constraint1, constraint2) == (2, 4):
+            # Round 9: a plane perpendicular to the selected curve (mark 0) through the selected point (mark 1).
+            selected = getattr(self.app, 'selections', [])
+            helix = next((e for e, m in selected if e.kind == 'Helix' and m == 0), None)
+            point = next((e for e, m in selected if e.kind == 'Point' and m == 1 and hasattr(e, 'coordinates')), None)
+            if helix is None or point is None or (distance, distance2, constraint3, distance3) != (0, 0, 0, 0):
+                raise AssertionError('InsertRefPlane perpendicular/coincident needs the helix at mark 0 and its start point at mark 1')
+            if self.app.plane_not_created:
+                return None
+            start, tangent = helix.start, helix.tangent
+            if math.dist(start, point.coordinates) > 1e-5:
+                raise AssertionError('the selected point %r is not the helix start %r' % (point.coordinates, start))
+            # Right-handed frame (u, v, n) with n the curve tangent, so the plane is perpendicular to the curve.
+            n = tangent
+            u = (n[1], -n[0], 0.0)
+            length = math.sqrt(sum(c*c for c in u))
+            u = tuple(c/length for c in u)
+            v = (n[1]*u[2]-n[2]*u[1], n[2]*u[0]-n[0]*u[2], n[0]*u[1]-n[1]*u[0])
+            axes = (u, v, n)
+            rotation = [axes[j][i] for i in range(3) for j in range(3)]
+            translation = [-sum(o*a for o, a in zip(start, axis)) for axis in axes]
+            feature.plane = ('matrix', tuple(rotation + translation + [1.0, 0.0, 0.0, 0.0]))
+            self.app.currentdoc.latest = feature
+            return types.SimpleNamespace()
         plane = self.app.currentdoc.SketchManager.ActiveSketch.plane
         if isinstance(plane, tuple):
             plane = plane[0]
@@ -802,6 +867,56 @@ class FeatureManager:
         self.app.currentdoc.latest = feature
         # InsertRefPlane returns IRefPlane, not IFeature.
         return types.SimpleNamespace()
+
+    def helix_feature(self, defined, height, pitch, revolution, reverse, clockwise, start_angle, taper_angle=0.0, tapered=False,
+                      outward=False, radius=0.01, variable=None):
+        feature = Feature(self.app, 'Helix')
+        rise = (pitch if pitch else 0.0) / (2 * math.pi)
+        if defined == 3:
+            norm = math.hypot(rise, radius)
+            feature.tangent = (rise / norm, 0.0, radius / norm)
+        else:
+            norm = math.hypot(rise, radius)
+            feature.tangent = (0.0, (-1.0 if reverse else 1.0) * rise / norm, (1.0 if clockwise else -1.0) * radius / norm)
+        feature.start = (radius * math.cos(start_angle), 0.0, -radius * math.sin(start_angle))
+        feature.definition = HelixFeatureData(
+            self.app, DefinedBy=defined, Height=height, Pitch=pitch, Revolution=revolution, StartingAngle=start_angle,
+            ReverseDirection=reverse, Clockwise=clockwise, Taper=tapered, TaperAngle=taper_angle, TaperOutward=outward,
+            VariablePitch=variable is not None, PitchCount=len(variable) if variable else 0, regions=variable or [])
+        self.app.currentdoc.latest = feature
+        return feature
+
+    def _helix_circle(self):
+        sketches = [e for e, _ in getattr(self.app, 'selections', []) if e.kind == 'Sketch']
+        if len(sketches) != 1 or not getattr(sketches[0], 'circles', None):
+            raise AssertionError('a helix needs exactly one selected sketch holding the circle')
+        return sketches[0].circles[0]
+
+    def InsertVariablePitchHelix(self, reverse, clockwise, defined, start_angle):
+        self.app.record('InsertVariablePitchHelix', reverse, clockwise, defined, start_angle)
+        self.variable = dict(reverse=reverse, clockwise=clockwise, defined=defined, start=start_angle,
+                             radius=self._helix_circle(), regions=[])
+        return not self.app.variable_helix_refused
+
+    def AddVariablePitchHelixFirstPitchAndDiameter(self, pitch, diameter):
+        self.app.record('AddVariablePitchHelixFirstPitchAndDiameter', pitch, diameter)
+        self.variable['regions'].append((0.0, diameter, pitch))
+        return True
+
+    def AddVariablePitchHelixSegment(self, height, diameter, pitch):
+        self.app.record('AddVariablePitchHelixSegment', height, diameter, pitch)
+        self.variable['regions'].append((height, diameter, pitch))
+        return True
+
+    def EndVariablePitchHelix(self):
+        self.app.record('EndVariablePitchHelix')
+        v, regions = self.variable, self.variable['regions']
+        # Steady change of pitch between regions: height = sum of mean pitch x revolutions of each region.
+        revolutions = regions[-1][0]
+        height = sum((a[2] + b[2]) / 2 * (b[0] - a[0]) for a, b in zip(regions, regions[1:]))
+        return self.helix_feature(v['defined'], self.app.variable_height_shown if self.app.variable_height_shown is not None else height,
+                                  regions[0][2], revolutions, v['reverse'], v['clockwise'], v['start'], radius=v['radius'],
+                                  variable=[tuple(r) for r in regions])
 
     def FeatureExtrusion3(self, *args):
         feature = self.feature('FeatureExtrusion3', args, 23)
@@ -944,7 +1059,7 @@ class FeatureManager:
         feature.kind = 'Hem'
         doc = self.app.currentdoc
         # Hem side double: Reverse=False folds toward -Y, Reverse=True grows +Y.
-        if args[2]:
+        if args[2] or self.app.hem_grows_both_ways:
             doc.grow = {1: args[4]*1000 + 4}
         # Round 8 field defect (34.4.0): a hem with Position Outside (1), which is what 1 means in swHemPositionTypes_e, grew
         # +Y with both Reverse values (S04a/b/g) and carried 500 mm3 more material (S04f).
@@ -1023,6 +1138,20 @@ class Extension:
 
     def SelectByID2(self, name, typ, x, y, z, append, mark, callout, option):
         self.app.record('SelectByID2', name, typ, x, y, z, append, mark, option)
+        if typ in ('VERTEX', 'POINT', 'EXTSKETCHPOINT', 'DATUMPOINT'):
+            # Round 9: a point by its coordinates (the start of a helix). Which types SolidWorks accepts is unknown.
+            if typ not in self.app.point_select_types:
+                return False
+            point = Feature(self.app, 'Point')
+            point.coordinates = (x, y, z)
+            self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(point, mark)]
+            return not self.app.select_by_id2_returns_false
+        if typ == 'REFERENCECURVES':
+            helix = next((f for f in self.app.currentdoc.tree if f.kind == 'Helix' and f.Name == name), None)
+            if helix is None:
+                return False
+            self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(helix, mark)]
+            return True
         view = next((v for v in getattr(self.app.currentdoc, 'views', ()) if v.name == name), None)
         if typ != 'DRAWINGVIEW' or view is None:
             return False
@@ -1395,6 +1524,29 @@ class Document:
         self.app.record('InsertFeatureShell', thickness, outward)
         self.latest = Feature(self.app, 'Shell')
 
+    def InsertHelix(self, reverse, clockwise, tapered, outward, defined, height, pitch, revolution, taper_angle, start_angle):
+        self.app.record('InsertHelix', reverse, clockwise, tapered, outward, defined, height, pitch, revolution, taper_angle, start_angle)
+        radius = self.FeatureManager._helix_circle()
+        if self.app.helix_not_created:
+            return
+        if defined == 0:
+            height = pitch * revolution
+        elif defined == 1:
+            pitch = height / revolution
+        elif defined == 2:
+            revolution = height / pitch
+        self.FeatureManager.helix_feature(defined, height, pitch, revolution, reverse, clockwise, start_angle, taper_angle,
+                                          tapered, outward, radius)
+
+    def SketchAddConstraints(self, constraint):
+        self.app.record('SketchAddConstraints', constraint)
+        if self.app.pierce_fails:
+            raise RuntimeError('SketchAddConstraints failed')
+        kinds = sorted(e.kind for e, _ in getattr(self.app, 'selections', []))
+        if constraint != 'sgATPIERCE' or kinds != ['Helix', 'Point']:
+            raise AssertionError('a Pierce relation needs the circle centre and the helix selected, got %r' % kinds)
+        self.app.pierced = True
+
     def InsertAxis2(self, automatic):
         self.app.record('InsertAxis2', automatic)
         self.latest = Feature(self.app, 'RefAxis')
@@ -1465,10 +1617,34 @@ class Edge(Feature):
     def GetCurve(self):
         return Curve(self.app, self.point, self.tangent)
 
+    def GetTwoAdjacentFaces2(self):
+        # A circular edge between a cylinder wall and the planar end face whose normal is the circle's axis (round 9, A05b).
+        self.app.record('GetTwoAdjacentFaces2')
+        axis = self.GetCurve().CircleParams[3:6]
+        wall = Face(self.app, self.point, tuple(self.point[:2]) + (0,), cylinder=((0.0, 0.0, 0.0), tuple(axis), math.hypot(*self.point[:2])))
+        end = Face(self.app, self.point, tuple(axis))
+        return (wall, end)
+
 
 class Curve:
     def __init__(self, app, point, tangent):
         self.app, self.point, self.tangent = app, point, tangent
+
+    @property
+    def CircleParams(self):
+        if '_circle' in self.__dict__:
+            return self.__dict__['_circle']
+        # ICurve.CircleParams: centre xyz, axis xyz, radius. The mock circle is about the axis through the origin that is
+        # perpendicular to both the tangent and the radial direction of the edge point.
+        radial = (self.point[0], self.point[1], 0.0)
+        axis = (radial[1]*self.tangent[2] - radial[2]*self.tangent[1], radial[2]*self.tangent[0] - radial[0]*self.tangent[2],
+                radial[0]*self.tangent[1] - radial[1]*self.tangent[0])
+        size = math.sqrt(sum(v*v for v in axis)) or 1.0
+        return (0.0, 0.0, self.point[2], axis[0]/size, axis[1]/size, axis[2]/size, math.hypot(radial[0], radial[1]))
+
+    @CircleParams.setter
+    def CircleParams(self, value):
+        self.__dict__['_circle'] = value
 
     def Evaluate2(self, parameter, derivatives):
         return tuple(self.point) + tuple(self.tangent)
@@ -1483,6 +1659,10 @@ class Surface:
     def IsCylinder(self):
         self.app.record('IsCylinder')
         return self.cylinder is not None
+
+    def IsPlane(self):
+        self.app.record('IsPlane')
+        return self.cylinder is None
 
 
 class Face(Feature):
@@ -1523,7 +1703,8 @@ class Body:
 
     def GetMassProperties(self, density):
         self.app.record('GetMassProperties', density)
-        volume = (self.geometry()['volume'] + getattr(self.app.currentdoc, 'volume_extra', 0.0)) * 1e-9
+        volume = (self.geometry()['volume'] + getattr(self.app.currentdoc, 'volume_extra', 0.0)
+                  + self.app.candidate_volume_extra.get(self.app.current_candidate(), 0.0)) * 1e-9
         return (0.0, 0.0, 0.0, volume, 0.0, volume*density) + (0.0,)*6
 
     def GetExtremePoint(self, x, y, z, outx, outy, outz):
@@ -1866,7 +2047,24 @@ class Application:
         self.corner_relief_needs_body_scope = self.corner_relief_scope_ignored = self.hem_outside_defect = False
         self.distance_mate_limits_error = self.show_configuration_false_when_active = False
         self.fillet_access_selections_disconnects = False
+        # Round 9 failure injection (helix, W01): InsertHelix / InsertVariablePitchHelix create nothing; the plane is not
+        # created; Select2 of a Helix or of the plane normal to it returns False but selects, or returns False and selects nothing;
+        # which point selection types SolidWorks accepts; SelectByID2 returns False although it selects; the Pierce
+        # relation raises; overrides of what the helix definition reads back; the Height a variable-pitch helix shows.
+        self.helix_not_created = self.plane_not_created = self.variable_helix_refused = False
+        self.select2_false_but_selects = self.select_by_id2_returns_false = self.pierce_fails = False
+        self.select2_nothing_kinds = set()
+        self.point_select_types = {'VERTEX', 'POINT', 'EXTSKETCHPOINT', 'DATUMPOINT'}
+        self.helix_readback_overrides = {}
+        self.variable_height_shown = None
+        self.pierced = False
         self.drawing_models = {}
+        # Round 9 (probe mode): see record(). candidate_volume_extra maps a candidate to mm3 added to every mass-property read while it
+        # runs; hem_grows_both_ways: a hem raises the hem-axis + extreme by thickness plus gap whichever Reverse value is used (field S04a/b/g).
+        self.candidate_failures = {}
+        self.candidate_volume_extra = {}
+        self.current_candidate = lambda: ''
+        self.hem_grows_both_ways = False
         self.selected_view = None
         self.dxf_version_at_save = None
         self.preferences = {78: 203, 306: 3, 0: 7}
@@ -1887,6 +2085,11 @@ class Application:
         if name == 'SetUserPreferenceIntegerValue' and args[0] == 78 and args[1] not in (203, 214, 242):
             raise ValueError('unknown STEP application protocol')
         self.calls.append((name,) + args)
+        # Round 9 probe mode: per-candidate failure injection. candidate_failures maps a candidate name to {call name: error text};
+        # the call raises while that candidate runs (current_candidate is bound to the builder's probe_candidate by prepare_topology).
+        failing = self.candidate_failures.get(self.current_candidate(), {})
+        if name in failing:
+            raise RuntimeError(failing[name])
 
     def RevisionNumber(self):
         self.record('RevisionNumber')
@@ -2010,8 +2213,16 @@ def prepare_topology(scope, app):
         size = expect.get('size')
         default_box = [[0, 0, 0], list(size)] if size else [[None]*3, [None]*3]
         bbox = [[(expect.get('bbox') or default_box)[side][i] for i in range(3)] for side in (0, 1)]
-        bbox = [[low[i] if bbox[0][i] is None else bbox[0][i] for i in range(3)],
-                [high[i] if bbox[1][i] is None else bbox[1][i] for i in range(3)]]
+        # Round 9 (W01f, W01g): an entry with a size and a bbox of nulls (or one null side) is a correct kernel's box too.
+        def side(axis_index, which):
+            given, other = bbox[which][axis_index], bbox[1 - which][axis_index]
+            if given is not None:
+                return given
+            if size and size[axis_index] is not None:
+                extent = size[axis_index] * (-1 if which == 0 else 1)
+                return other + extent if other is not None else extent / 2
+            return (low if which == 0 else high)[axis_index]
+        bbox = [[side(i, 0) for i in range(3)], [side(i, 1) for i in range(3)]]
         geometry[design['id']] = dict(volume=float(expect.get('volume', 1000.0)), bbox=bbox)
     # A tangent mate's cylinder (selector a): a Z-axis pin face of radius 2.5 mm through the origin.
     for design in scope['DESIGNS']:
@@ -2022,6 +2233,19 @@ def prepare_topology(scope, app):
                 for face in faces:
                     if face.point == p and face.Normal == n:
                         face.cylinder = ((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), .0025)
+    # Round 9 (probe mode): the edge at the other face of a flange top that a hem may be picked on, one sheet thickness from the recipe's.
+    for design in scope['DESIGNS']:
+        sheet = next((o['app'] for o in design['ops'] if o['kind'] == 'sheetmetal' and o.get('action') == 'base_flange'), None)
+        for op in design['ops']:
+            if op['kind'] == 'sheetmetal' and op.get('action') == 'hem' and sheet:
+                query = op['app']['edge']['edge']
+                hem_axis = {'X': 0, 'Y': 1, 'Z': 2}[op['app']['direction'][-1]]
+                other = list(query['through'])
+                other[hem_axis] -= sheet['thickness']
+                p, n = scope['xyz'](other), scope['axis'](query['dir'])
+                if not any(e.point == p and e.tangent == n for e in edges):
+                    edges.append(Edge(app, p, n))
+    app.current_candidate = lambda: scope.get('probe_candidate', '')
     app.bodies = [Body(edges, faces)]
     app.geometry = lambda: geometry.get(scope.get('current_identity'))
     # Round 7: the wire model of every model a drawing is of, from that recipe's own ops.
@@ -2041,7 +2265,8 @@ def _interfaces(obj):
     if isinstance(obj, Feature):
         if obj.kind == 'Mate': return ('IMate2',)
         if obj.kind == 'Line': return ('ISketchSegment', 'ISketchLine')
-        if obj.kind in ('Circle', 'Arc', 'CenterLine'): return ('ISketchSegment',)
+        if obj.kind == 'Circle': return ('ISketchSegment', 'ISketchArc')
+        if obj.kind in ('Arc', 'CenterLine'): return ('ISketchSegment',)
         if obj.kind == 'Point': return ('ISketchPoint',)
         return ('IFeature',)
     return obj._interfaces
@@ -2089,7 +2314,7 @@ for _class, _owners in (
     (SimpleFilletFeatureData2, ('ISimpleFilletFeatureData2',)),
     (CornerReliefFeatureData, ('ICornerReliefFeatureData',)), (EquationMgr, ('IEquationMgr',)),
     (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
-    (Surface, ('ISurface',)),
+    (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)),
     (DrawingDocument, ('IModelDoc2', 'IDrawingDoc')), (DrawingView, ('IView',)), (Sheet, ('ISheet',)),
     (DrawingDisplayDimension, ('IDisplayDimension',)), (DrawingEdge, ('IEdge', 'IEntity')), (ViewCurve, ('ICurve',)),
 ):
@@ -2154,6 +2379,6 @@ for _class, _owners in (
     (SMCornerReliefData, ('ISMCornerReliefData',)), (CornerReliefFeatureData, ('ICornerReliefFeatureData',)),
     (EquationMgr, ('IEquationMgr',)),
     (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
-    (Surface, ('ISurface',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)),
+    (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)),
 ):
     _install_properties(_class, _owners)

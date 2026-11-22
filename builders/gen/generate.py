@@ -39,6 +39,9 @@ def generate(output_dir=None, coverage_only=False):
             print(f'warning: {app} emitter pending; skipped', file=sys.stderr)
             continue
         outputs = emitter.emit(spec)
+        if app == 'solidworks':
+            launcher = core.load_emitter('solidworks_launcher')
+            outputs = {**outputs, **launcher.emit(outputs['builders/dist/solidworks/FixtureBuilder.bas'], emitter.BUILDER_VERSION)}
         for relative, content in outputs.items():
             path = Path(relative)
             # Existing emitters return repo-relative paths; also accept dist-relative.
@@ -50,7 +53,8 @@ def generate(output_dir=None, coverage_only=False):
             if not isinstance(content, str):
                 raise ValueError('emitter output must be text: '+relative)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content, encoding='utf-8')
+            # Bytes, not write_text: latest.json's sha256 is of exactly these bytes (no newline translation).
+            target.write_bytes(content.encode('utf-8'))
             written.append(target)
         guide = destination/app/'README.md'
         guide.write_bytes((core.BUILDERS/'docs'/(app+'.md')).read_bytes())

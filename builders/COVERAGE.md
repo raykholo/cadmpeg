@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 167 | 138 | 29 |
-| SolidWorks | 107 | 88 | 19 |
+| SolidWorks | 107 | 96 | 11 |
 | Fusion | 155 | 94 | 61 |
 | Solid Edge | 97 | 95 | 2 |
 | Onshape | 106 | 14 | 92 |
@@ -181,14 +181,14 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | — | — | — |
 | D06a | scripted | — | — | — | — |
 | D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | — | — | — |
-| W01a | — | not yet: The operation vocabulary has no helix, spiral or plane-normal-to-curve operation; SolidCraft cannot take f, g and h d… | — | — | — |
-| W01b | — | not yet: The operation vocabulary has no helix, spiral or plane-normal-to-curve operation; SolidCraft cannot take f, g and h d… | — | — | — |
-| W01c | — | not yet: The operation vocabulary has no helix, spiral or plane-normal-to-curve operation; SolidCraft cannot take f, g and h d… | — | — | — |
-| W01d | — | not yet: The operation vocabulary has no helix, spiral or plane-normal-to-curve operation; SolidCraft cannot take f, g and h d… | — | — | — |
-| W01e | — | not yet: The operation vocabulary has no helix, spiral or plane-normal-to-curve operation; SolidCraft cannot take f, g and h d… | — | — | — |
-| W01f | — | not yet: The operation vocabulary has no helix, spiral or plane-normal-to-curve operation; SolidCraft cannot take f, g and h d… | — | — | — |
-| W01g | — | not yet: The operation vocabulary has no helix, spiral or plane-normal-to-curve operation; SolidCraft cannot take f, g and h d… | — | — | — |
-| W01h | — | not yet: The operation vocabulary has no helix, spiral or plane-normal-to-curve operation; SolidCraft cannot take f, g and h d… | — | — | — |
+| W01a | — | scripted | — | — | — |
+| W01b | — | scripted | — | — | — |
+| W01c | — | scripted | — | — | — |
+| W01d | — | scripted | — | — | — |
+| W01e | — | scripted | — | — | — |
+| W01f | — | scripted | — | — | — |
+| W01g | — | scripted | — | — | — |
+| W01h | — | scripted | — | — | — |
 | F01a | — | — | scripted | — | — |
 | F01b | — | — | scripted | — | — |
 | F02a | — | — | scripted | — | — |
