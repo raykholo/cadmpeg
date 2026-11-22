@@ -71,7 +71,7 @@ SIGNATURES['Relations3d'].update({'AddAxial':(3,'AxialRelation',()),'AddTangent'
 SIGNATURES['Ground']={'Delete':(0,None,())}
 SIGNATURES['Flanges']={'Add':(16,'Flange',())}
 SIGNATURES['MultiEdgeFlanges']={'Add':(26,'Flange',())}
-SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'BodyVolume':(1,'Double',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'OffsetWidth':(3,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
+SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'BodyVolume':(1,'Double',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset','NormalsAligned'},'AxialRelation':{'NormalsAligned'}})
@@ -126,7 +126,7 @@ def try_section_shapes(member,args,invoke,log):
 # Non-measured enum values remain symbolic; the runtime resolves the installed enum.
 ENUM_NAMES={
  'FlangeFeatureConstants': {'seFlangeBendReliefRound','seFlangeBendReliefSquare'},
- 'FeaturePropertyConstants': {'igFlangeCenterOfEdge','igFlangeStartFromEndEdge','igFlangeFromBothEndsOfEdge','igOutsideDimension','igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection'},
+ 'FeaturePropertyConstants': {'igFlangeCenterOfEdge','igFlangeStartFromEndEdge','igFlangeEndFromEndEdge','igFlangeFromBothEndsOfEdge','igOutsideDimension','igInsideDimension','igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection'},
  'SheetMetalGlobalConstants': {'seSheetMetalGlobalMaterialThickness','seSheetMetalGlobalBendRadius','seSheetMetalGlobalNeutralFactor'},
  'ReferenceElementConstants': {'igReverseNormalSide','igNormalSide','igPivotStart'},
  'PatternOffsetTypeConstants': {'sePatternFixedOffset'},
@@ -427,11 +427,15 @@ class Node:
                 if direction=='+Z' and model.values['high'][2]<=high[2]+1e-7 or direction=='-Z' and model.values['low'][2]>=low[2]-1e-7:
                     raise RuntimeError(label+': flange did not grow in requested direction '+direction)
             return None
-        if self.kind == 'helpers' and name == 'OffsetWidth':
-            edge,first,second=args
-            span=max(hi-lo for lo,hi in zip(edge.values['low'],edge.values['high']))
-            if span-first-second<=0:raise RuntimeError('Flange offsets leave no width')
-            return span-first-second
+        if self.kind == 'helpers' and name in ('FlangeExtent','FlangeWidth1','FlangeWidth2'):
+            # Real z87 run: this edge starts at its high end. The from-end types count from the edge's own start (138)
+            # or end (139) vertex; the both-ends type (140) takes the start-vertex offset first.
+            edge,kind=args[0],args[1];starts_low=edge.values.get('starts_low',False)
+            if name=='FlangeExtent':return 140 if kind=='offset' else (138 if starts_low else 139)
+            first,second=args[2],args[3]
+            swap=kind=='offset' and not starts_low
+            if name=='FlangeWidth1':return second if swap else first
+            return first if swap else second
         if self.kind == 'helpers' and name == 'FlangeDiagnostic':
             model,direction,edge,side,height,radius,neutral,angle=args
             self.app.flange_before=(model.values['low'][:],model.values['high'][:],direction)
@@ -542,23 +546,31 @@ class Node:
             for edge in edges:
                 if edge not in model.values.get('edges',[]):raise RuntimeError('Flange edge is not on the base body')
             if side not in (1,2) or height<=0:raise TypeError('invalid flange side/length')
-            extent,width=args[16],args[17]
-            if extent not in ('FeaturePropertyConstants.igFlangeFullEdge','FeaturePropertyConstants.igFlangeCenterOfEdge'):raise TypeError('unsupported flange extent')
-            if extent.endswith('CenterOfEdge') and (width is None or width<=0):raise TypeError('partial width needs a positive width')
-            if extent.endswith('FullEdge') and width is not None:raise TypeError('full edge takes no width')
+            extent,width,width2=args[16],args[17],args[18]
+            full='FeaturePropertyConstants.igFlangeFullEdge'
+            # Real z87 run: the partial extents are the from-end types 138/139 (offset, width) and 140 (two offsets).
+            if extent not in (full,138,139,140):raise TypeError('unsupported flange extent')
+            if extent==full and (width is not None or width2 is not None):raise TypeError('full edge takes no width')
+            if extent!=full and (width is None or width<0 or width2 is None or width2<0):raise TypeError('partial extent needs both numbers')
+            if extent in (138,139) and width2<=0:raise TypeError('partial width needs a positive width')
+            dim_side=args[6]
+            if dim_side not in (None,'FeaturePropertyConstants.igOutsideDimension','FeaturePropertyConstants.igInsideDimension'):raise TypeError('DimSide takes the outside or inside dimension value')
             edge=edges[0]
             length=max(hi-lo for lo,hi in zip(edge.values['low'],edge.values['high']))
-            fraction=min(1.0,width/length) if width is not None else 1.0
+            fraction=1.0 if extent==full else (width2/length if extent in (138,139) else 1-(width+width2)/length)
             # Analytic flange using an outside height and 90 degree annular bend: subtract both base and upright
             # outside setbacks. Non-right angles have an approximate positive effect.
             thickness=model.values['thickness'];radius=.001;angle=args[15] if args[15] is not None else math.pi/2
             delta=fraction*length*(thickness*(height-2*(radius+thickness))+(math.pi/2)*(radius*thickness+thickness**2/2))
             feature=self.created_feature(name,model,'Flange',delta*count)
-            feature.values.update(edge=edge,edges=list(edges),height=height,side=side,angle=angle,width=width,extent=extent,relief=args[7])
+            feature.values.update(edge=edge,edges=list(edges),height=height,side=side,angle=angle,width=width,width2=width2,extent=extent,relief=args[7],dim_side=dim_side)
             if feature.values['volume_effect']>0:
                 side=self.app.flange_side_override or side
-                if side==2:model.values['high'][2]=max(model.values['high'][2],height)
-                else:model.values['low'][2]=min(model.values['low'][2],-height)
+                # The height is measured to the flange top; unless the outside dimension is chosen the top sits one
+                # sheet thickness higher (real run: 20 on a 2 sheet rose to z 22).
+                top=height if dim_side=='FeaturePropertyConstants.igOutsideDimension' else height+thickness
+                if side==2:model.values['high'][2]=max(model.values['high'][2],top)
+                else:model.values['low'][2]=min(model.values['low'][2],-top)
             return feature
         if self.parent is not None and self.parent.kind=='Model':
             if self.kind in ('ExtrudedProtrusions',) and name.startswith('Add'):self.parent.values['nonbox']=True

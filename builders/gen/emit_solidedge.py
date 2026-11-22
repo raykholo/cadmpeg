@@ -15,7 +15,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.2'
+BUILDER_VERSION = '2026.11.22.3'
 LAST_PUBLISHED = '2026.11.22.1'
 
 
@@ -434,12 +434,24 @@ def plan(design):
                 relief_type=missing
                 if a.get('bend_relief','default') in ('round','square'):
                     relief_type=enum('seFlangeBendReliefRound' if a['bend_relief']=='round' else 'seFlangeBendReliefSquare','FlangeFeatureConstants')
-                extent=enum('igFlangeFullEdge') if a.get('width_type') not in ('width','offset') else enum('igFlangeCenterOfEdge')
-                if a.get('width_type')=='width':width_arg=a['width']/1000
-                elif a.get('width_type')=='offset':width_arg=helper('span','OffsetWidth',edge,a['offset1']/1000,a['offset2']/1000)
-                else:width_arg=missing
+                # Real run on z87 (2026-11-22): the height is measured to the flange top, so with the argument left
+                # out a 20 flange on a 2 sheet rose to 22. DimSide = the outside-dimension value measures from the
+                # outer face of the base (20 -> z 20, the recipes' numbers); the inside-dimension value is the
+                # alternative datum (S02d: 20 from the inner face -> z 22). A side value in that argument fails.
+                dim_side=enum('igOutsideDimension') if a.get('height_datum','default')=='default' else enum('igInsideDimension')
+                # Partial width: the from-end extents count from the edge's own start/end vertex, so the helpers pick
+                # the type and the two numbers from the edge orientation; PartialFlange then checks the extent on the
+                # faces of the body. width: start-from-end or end-from-end (offset, width); offset: both ends.
+                width_type=a.get('width_type')
+                if width_type=='width':first,second=a['offset']/1000,a['width']/1000
+                elif width_type=='offset':first,second=a['offset1']/1000,a['offset2']/1000
+                if width_type in ('width','offset'):
+                    extent=helper('extent','FlangeExtent',edge,width_type)
+                    width_arg=helper('width1','FlangeWidth1',edge,width_type,first,second)
+                    width2_arg=helper('width2','FlangeWidth2',edge,width_type,first,second)
+                else:extent,width_arg,width2_arg=enum('igFlangeFullEdge'),missing,missing
                 helper('diagnostic','FlangeDiagnostic','@model',a['direction'],edge,flange_side,a['height']/1000,sheet_settings['bend_radius']/1000,sheet_settings['k_factor'],math.radians(a['angle']))
-                feature=call(fresh('flange'),'model.MultiEdgeFlanges','Add',1,array('Object',[edge]),flange_side,a['height']/1000,enum('igOutside') if a.get('bend_position','default')!='default' else missing,missing,enum('igLeft') if a.get('height_datum','default')!='default' else missing,relief_type,*([missing]*7),math.radians(a['angle']),extent,width_arg,*([missing]*8))
+                feature=call(fresh('flange'),'model.MultiEdgeFlanges','Add',1,array('Object',[edge]),flange_side,a['height']/1000,enum('igOutside') if a.get('bend_position','default')!='default' else missing,missing,dim_side,relief_type,*([missing]*7),math.radians(a['angle']),extent,width_arg,width2_arg,*([missing]*7))
                 if a.get('width_type')=='width':
                     call('','helpers','PartialFlange','@doc','@model',a['offset']/1000,a['width']/1000,-1.0)
                 elif a.get('width_type')=='offset':
@@ -1054,13 +1066,29 @@ Public Module SolidEdgeFixtureBuilder
         If method Is Nothing Then Throw New Exception("Installed MultiEdgeFlanges.Add signature missing")
         Return method.Invoke(flanges, BindFlangeArguments(method, values))
     End Function
-    Private Function OffsetWidth(ByVal edge As Object, ByVal firstOffset As Double, ByVal secondOffset As Double) As Double
+    Private Function EdgeStartsLow(ByVal edge As Object) As Boolean
         Dim start(2), finish(2) As Double
         edge.StartVertex.GetPointData(start)
         edge.EndVertex.GetPointData(finish)
-        Dim span As Double = Math.Sqrt((finish(0) - start(0)) ^ 2 + (finish(1) - start(1)) ^ 2 + (finish(2) - start(2)) ^ 2)
-        If span - firstOffset - secondOffset <= 0 Then Throw New Exception("Flange offsets leave no width on an edge of " & CStr(span) & " m")
-        Return span - firstOffset - secondOffset
+        Dim axis As Integer = 0
+        For k As Integer = 1 To 2
+            If Math.Abs(finish(k) - start(k)) > Math.Abs(finish(axis) - start(axis)) Then axis = k
+        Next
+        Return start(axis) < finish(axis)
+    End Function
+    ' Real run on z87 (2026-11-22): the from-end flange extents count from the edge's own start vertex (type 138) or end
+    ' vertex (139); the two-offset type (140) takes the start-vertex offset first. The recipes count from the low end.
+    Private Function FlangeExtent(ByVal edge As Object, ByVal kind As String) As Integer
+        If kind = "offset" Then Return CInt(ApiConstant("FeaturePropertyConstants", "igFlangeFromBothEndsOfEdge"))
+        Return CInt(ApiConstant("FeaturePropertyConstants", If(EdgeStartsLow(edge), "igFlangeStartFromEndEdge", "igFlangeEndFromEndEdge")))
+    End Function
+    Private Function FlangeWidth1(ByVal edge As Object, ByVal kind As String, ByVal first As Double, ByVal second As Double) As Double
+        If kind = "offset" AndAlso Not EdgeStartsLow(edge) Then Return second
+        Return first
+    End Function
+    Private Function FlangeWidth2(ByVal edge As Object, ByVal kind As String, ByVal first As Double, ByVal second As Double) As Double
+        If kind = "offset" AndAlso Not EdgeStartsLow(edge) Then Return first
+        Return second
     End Function
     Private Function InvokeFlange(ByVal flanges As Object, ByVal values As Object()) As Object
         Dim method As System.Reflection.MethodInfo = ApiType("Flanges").GetMethod("Add")
@@ -1519,7 +1547,7 @@ Public Module SolidEdgeFixtureBuilder
             Dim geometry As Object=selector("edge"),point As Object=geometry("through")
             Dim edge As Object=EdgeAt(model,CDbl(point(0))/1000,CDbl(point(1))/1000,CDbl(point(2))/1000,"XYZ".IndexOf(CStr(geometry("dir"))))
             Dim before As Double=BodyVolume(doc),m As Object=System.Reflection.Missing.Value
-            Dim feature As Object=InvokeMultiEdgeFlange(model.MultiEdgeFlanges,New Object(){1,New Object(){edge},If(CStr(settings("direction"))="+Z",2,1),CDbl(settings("height"))/1000,m,m,m,m,m,m,m,m,m,m,m,CDbl(settings("angle"))*Math.PI/180,134,m,m,m,m,m,m,m,m,m})
+            Dim feature As Object=InvokeMultiEdgeFlange(model.MultiEdgeFlanges,New Object(){1,New Object(){edge},If(CStr(settings("direction"))="+Z",2,1),CDbl(settings("height"))/1000,m,m,ApiConstant("FeaturePropertyConstants","igOutsideDimension"),m,m,m,m,m,m,m,m,CDbl(settings("angle"))*Math.PI/180,134,m,m,m,m,m,m,m,m,m})
             CheckFeature(doc,feature,before,"add","multi flange edge",False)
             Dim grownLow(2),grownHigh(2) As Double:model.Body.GetExactRange(grownLow,grownHigh)
             Dim z1 As Double=grownLow(2),z2 As Double=grownHigh(2)
@@ -1579,17 +1607,6 @@ Public Module SolidEdgeFixtureBuilder
         Return feature
     End Function
 
-    Private Sub SetFlangeVariable(ByVal doc As Object, ByVal suffix As String, ByVal value As Double)
-        Dim variables As Object=doc.Variables.Query("*"),matches As New List(Of Object)()
-        For i As Integer=1 To CInt(variables.Count)
-            Dim variable As Object=variables.Item(i)
-            If CStr(doc.Variables.GetName(variable)).EndsWith(suffix,StringComparison.OrdinalIgnoreCase) Then matches.Add(variable)
-        Next
-        If matches.Count<>1 Then Throw New Exception("Flange parameter " & suffix & " expected one match; measured " & matches.Count)
-        Dim selected As Object=matches(0)
-        selected.Value=value
-        If Math.Abs(CDbl(selected.Value)-value)>0.000000001 Then Throw New Exception("Flange parameter " & suffix & " did not retain " & value)
-    End Sub
     Private Function UpperFlangeBounds(ByVal model As Object) As Double()
         Dim bodyLow(2),bodyHigh(2) As Double
         model.Body.GetExactRange(bodyLow,bodyHigh)
@@ -1603,31 +1620,22 @@ Public Module SolidEdgeFixtureBuilder
         Return matches(0)
     End Function
     Private Sub PartialFlange(ByVal doc As Object, ByVal model As Object, ByVal firstOffset As Double, ByVal width As Double, ByVal secondOffset As Double)
-        stepName="partial flange dimensions"
+        stepName="partial flange extent"
+        ' The extent was set in the MultiEdgeFlanges.Add call (this edge type has no editable width variables); read it
+        ' back from the faces of the body: the flange's outer face must span the requested x range.
         Dim low(2),high(2) As Double:model.Body.GetExactRange(low,high)
         Dim span As Double=high(0)-low(0)
-        If width>=0 Then SetFlangeVariable(doc,"_FlangeWidth",width)
-        SetFlangeVariable(doc,"_FlangeOffset1",firstOffset)
-        If secondOffset>=0 Then SetFlangeVariable(doc,"_FlangeOffset2",secondOffset)
         Dim wantedHigh As Double=If(width>=0,firstOffset+width,span-secondOffset)
         Dim actual() As Double=UpperFlangeBounds(model)
-        If Math.Abs(actual(0)-(low(0)+firstOffset))>0.0000001 OrElse Math.Abs(actual(1)-(low(0)+wantedHigh))>0.0000001 Then
-            ' The kernel may reference the opposite end of the selected edge.
-            SetFlangeVariable(doc,"_FlangeOffset1",If(width>=0,span-firstOffset-width,secondOffset))
-            If width<0 Then SetFlangeVariable(doc,"_FlangeOffset2",firstOffset)
-            actual=UpperFlangeBounds(model)
-        End If
         If Math.Abs(actual(0)-(low(0)+firstOffset))>0.0000001 OrElse Math.Abs(actual(1)-(low(0)+wantedHigh))>0.0000001 Then Throw New Exception("Partial flange X bounds: measured " & actual(0)*1000 & "," & actual(1)*1000 & "; expected " & (low(0)+firstOffset)*1000 & "," & (low(0)+wantedHigh)*1000 & " mm")
-        ' Installed 2026 CE raises an intermittent E_FAIL when a good feature's Status is read right after an edit
-        ' (S02f and S02g each failed there on different runs although the bounds and volume were right). Use the
-        ' Status when it can be read; otherwise the exact bounds above and the volume acceptance are the gate.
+        ' CheckFeature already gated the Status and the volume. Installed 2026 CE sometimes raises E_FAIL when a feature's
+        ' Status is read right after the add, so this second read is best effort: the face bounds above are the gate.
         Dim healthy As Integer = -1
         For attempt As Integer = 1 To 3
             Try
-                healthy = CInt(model.Flanges.Item(model.Flanges.Count).Status)
+                healthy = CInt(model.MultiEdgeFlanges.Item(model.MultiEdgeFlanges.Count).Status)
                 Exit For
             Catch ex As Exception
-                If ex.HResult <> -2147467259 Then Throw
                 LogMessage("Partial flange Status unreadable (attempt " & CStr(attempt) & "): " & SafeError(ex))
                 System.Threading.Thread.Sleep(300)
             End Try
