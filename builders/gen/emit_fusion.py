@@ -7,20 +7,107 @@ import copy
 import json
 import re
 try:
-    from . import version_guard
+    from . import core, version_guard
 except ImportError:
-    import version_guard
+    import core, version_guard
 
 # The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py. The date is
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.21.1'
+BUILDER_VERSION = '2026.11.22.1'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
                            "thread", "assembly", "app_specific"})
+
+
+# The recipes every program shares (families P, S, A, X, E and the shared part of D) come from the Inventor
+# spec, which is the full common list; the Fusion spec only holds the Fusion-only families (F, M, D). Which of
+# them Fusion can make is decided HERE, not by the program lists in the booklet, so the builder does not wait
+# for the booklet to name Fusion. None means "Fusion makes it"; a string is the plain reason Fusion does not.
+# A key is a recipe id (every twin) or one design id (P05e); a design key wins. Every common recipe must have
+# a row (test_fusion_common checks it), so a new recipe in the spec forces a decision.
+COMMON_SOURCE = 'inventor'
+COMMON_FAMILIES = 'PSAXED'
+COMMON_ACTIONS = frozenset({'parameter', 'mirror', 'sketch3d', 'appearance', 'work_plane', 'split',
+                            'interpolation_spline_sketch'})
+SHEET_METAL = ("Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat "
+               "pattern (it is still in preview, and this builder uses released calls only)")
+JOINTS = ("Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the "
+          "%s rather than make it")
+DRAWINGS = "Fusion's public API cannot create drawing documents or views"
+COMMON = {
+    # P: every part recipe. Fusion makes all of them with its own features.
+    **dict.fromkeys('P%02d' % n for n in range(1, 17)),
+    # X: extra features. Only the coil has no Fusion call.
+    **dict.fromkeys('X%02d' % n for n in range(1, 16)),
+    'X10': ("Fusion's published API reference lists coil features for reading but has no call to create one "
+            "from a pitch and a number of turns"),
+    # E: extents, bodies and splits.
+    'E01': None, 'E02': None, 'E03': None,
+    'E03b': ("Fusion's Split Body keeps both halves; Inventor's trim split keeps one side, and deleting the other "
+             "half in a second feature is not the same single feature"),
+    'E03c': ("Fusion's Split Body keeps both halves; Inventor's trim split keeps one side, and deleting the other "
+             "half in a second feature is not the same single feature"),
+    'E03e': "The split tool is a surface the recipe makes from a sketch; this script does not build surface bodies",
+    # S: sheet metal.
+    # A: assemblies.
+    'A01': None, 'A07': None, 'A10': None,
+    'A01e': "Fusion has no way to suppress a component",
+    'A02': JOINTS % 'mate', 'A03': JOINTS % 'flush constraint', 'A04': JOINTS % 'angle constraint',
+    'A05': JOINTS % 'insert constraint', 'A06': JOINTS % 'tangent constraint',
+    'A08': "Fusion has no model states (its configurations are a different feature)",
+    'A09': "Fusion has no view representations; hiding the part would change the design itself",
+    # D: the shared parts and drawings.
+    'D04': None, 'D05': DRAWINGS, 'D06': None, 'D07': DRAWINGS,
+}
+COMMON.update({'S%02d' % n: SHEET_METAL for n in range(1, 16)})
+# Fusion's own Appearance Library names for the plain colours the recipes ask for. Looked up by exact name at run time.
+APPEARANCES = {'red': 'Paint - Enamel Glossy (Red)', 'blue': 'Paint - Enamel Glossy (Blue)',
+               'green': 'Paint - Enamel Glossy (Green)'}
+
+
+def common_rows(spec, common=True):
+    """Common recipes from the shared spec, with this builder's capability decision applied."""
+    if not (common and isinstance(spec, dict) and spec.get('schema_version') and spec.get('app') == 'fusion'):
+        return []
+    own = {r['id'] for r in spec['recipes']}
+    shared = core.load_spec(COMMON_SOURCE)
+    return [r for r in shared['recipes'] if r['id'][0] in COMMON_FAMILIES and r['id'] not in own]
+
+
+def design_ids(spec):
+    """Every design id this builder reports for the spec (its own and the common ones), in order."""
+    return [row["id"] for row in _rows(spec)]
+
+
+def _rows(spec, common=True):
+    recipes = spec.get('recipes', spec) if isinstance(spec, dict) else spec
+    extra = common_rows(spec, common)
+    rows = _recipes({'recipes': list(recipes) + extra}) if extra else _recipes(spec)
+    ids = {r['id'] for r in extra}
+    ops_of = {row['id']: row['ops'] for row in rows}
+    for row in rows:
+        recipe_id = row['id'][:-1]
+        if recipe_id not in ids:
+            continue
+        # An inserted part becomes a component built from that part's own recipe, placed at the origin (the
+        # recipes' "off to the side" default placement is the origin too: the ring's own geometry is off to the side).
+        for op in row['ops']:
+            insert = op.get('insert') if op.get('type') == 'assembly' else None
+            if (insert and set(insert) == {'recipe', 'at', 'grounded', 'name'} and insert['recipe'] in ops_of
+                    and insert['at'] in ([0, 0, 0], 'off_to_side_default')):
+                op.pop('insert')
+                op['component'] = dict(name=insert['name'], ops=copy.deepcopy(ops_of[insert['recipe']]),
+                                       grounded=insert['grounded'])
+        reason = COMMON.get(row['id'], COMMON.get(recipe_id))
+        if recipe_id not in COMMON and row['id'] not in COMMON:
+            reason = 'Not yet assessed for Fusion'
+        if reason:
+            row.update(scripted=False, why_not=reason, ops=[])
+    return rows
 
 
 def _recipes(spec):
@@ -71,16 +158,18 @@ def _recipes(spec):
     return rows
 
 
-def emit(spec):
+def emit(spec, common=True):
     version_guard.check_version_date(BUILDER_VERSION, LAST_PUBLISHED)
-    rows = _recipes(spec)
+    rows = _rows(spec, common)
     if len({row["id"] for row in rows}) != len(rows):
         raise ValueError("Duplicate Fusion recipe ID")
     for row in rows:
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", row["id"]):
             raise ValueError("Unsafe Fusion recipe ID")
     data = "RECIPES = json.loads(" + repr(json.dumps(rows, sort_keys=True)) + ")\n"
-    common = (RUNTIME_HEADER + data + GEOMETRY + RUNTIME_FOOTER).replace('@@BUILDER_VERSION@@', BUILDER_VERSION)
+    shared = ("COMMON_SOURCE = %r\nCOMMON_ACTIONS = %r\nAPPEARANCES = %r\n"
+              % (COMMON_SOURCE, tuple(sorted(COMMON_ACTIONS)), APPEARANCES))
+    common = (RUNTIME_HEADER + data + shared + GEOMETRY + RUNTIME_FOOTER).replace('@@BUILDER_VERSION@@', BUILDER_VERSION)
     manifest = json.dumps({"autodeskProduct": "Fusion", "type": "script",
                            "id": "a71935ba-8ac8-42db-9d58-9510a9a53436", "author": "",
                            "description": {"": "Build local fixture archives and STEP files"},
@@ -234,6 +323,14 @@ def build(design, recipe, adsk, component=None):
         if len(found) != 1:
             raise RuntimeError('Coordinate face selection was not unique')
         return found[0].createForAssemblyContext(owner) if owner else found[0]
+    def world_offset(base, offset):
+        # A recipe offset is along the world axis of the base plane; Fusion offsets along the plane's own
+        # normal, which for the XZ plane points the other way. Read the normal rather than assume it.
+        if isinstance(base, str) and base in ('XY', 'XZ', 'YZ'):
+            normal = plane_at(base).geometry.normal
+            along = getattr(normal, 'xyz'[{'XY': 2, 'XZ': 1, 'YZ': 0}[base]])
+            return offset if along > 0 else -offset
+        return offset
     def plane_at(plane):
         if isinstance(plane, str):
             return {'XY':root.xYConstructionPlane, 'XZ':root.xZConstructionPlane,
@@ -243,10 +340,21 @@ def build(design, recipe, adsk, component=None):
         key = json.dumps(plane, sort_keys=True)
         if key not in planes:
             inp = root.constructionPlanes.createInput()
-            if not inp.setByOffset(plane_at(plane['base']), V(plane['offset'])):
+            if not inp.setByOffset(plane_at(plane['base']), V(world_offset(plane['base'], plane['offset']))):
                 raise RuntimeError('Offset plane input failed')
             planes[key] = root.constructionPlanes.add(inp)
         return planes[key]
+    def face_holds(face, point):
+        evaluator = face.evaluator
+        ok, uv = evaluator.getParameterAtPoint(point)
+        if not ok or not evaluator.isParameterOnFace(uv):
+            return False
+        ok, actual = evaluator.getPointAtParameter(uv)
+        return bool(ok) and actual.distanceTo(point) <= 1e-5
+    def one_profile(sketch):
+        if sketch.profiles.count != 1:
+            raise RuntimeError('Loft and sweep need a sketch with exactly one closed profile')
+        return sketch.profiles.item(0)
     def operation(spec):
         return {'new':fusion.FeatureOperations.NewBodyFeatureOperation,
                 'join':fusion.FeatureOperations.JoinFeatureOperation,
@@ -334,7 +442,7 @@ def build(design, recipe, adsk, component=None):
             inp = root.constructionPlanes.createInput()
             method = settings['method']
             if method == 'offset':
-                ok = inp.setByOffset(plane_at(settings['base']), V(settings['offset']))
+                ok = inp.setByOffset(plane_at(settings['base']), V(world_offset(settings['base'], settings['offset'])))
             elif method == 'angle':
                 ok = inp.setByAngle(edge_at(settings['edge']),
                     core.ValueInput.createByString(str(settings['angle'])+' deg'),
@@ -446,6 +554,10 @@ def build(design, recipe, adsk, component=None):
                     for item in made:
                         item.deleteMe()
                     point.isFixed = True
+            for selector in spec.get('project', []):
+                # Project a model edge into the sketch: the projected curve is part of the sketch geometry.
+                if not obj.project(edge_at(selector)).count:
+                    raise RuntimeError('Edge projection made no sketch curve')
             for entity in spec['entities']:
                 if entity['type'] == 'rectangle':
                     corners = [sketch_point(v) for v in entity['corners']]
@@ -497,6 +609,34 @@ def build(design, recipe, adsk, component=None):
                     line.isConstruction = entity.get('construction', False)
                     locate(line.startSketchPoint, a)
                     locate(line.endSketchPoint, b)
+                elif entity['type'] == 'spline':
+                    spline = obj.sketchCurves.sketchFittedSplines.add(
+                        collection([sketch_point(v) for v in entity['points']]))
+                    if entity['closed']:
+                        spline.isClosed = True
+                    for index, value in enumerate(entity['points']):
+                        locate(spline.fitPoints.item(index), sketch_point(value))
+                elif entity['type'] == 'arc_three':
+                    a, through, b = [sketch_point(entity[key]) for key in ('a', 'through', 'b')]
+                    arc = obj.sketchCurves.sketchArcs.addByThreePoints(a, through, b)
+                    locate(arc.startSketchPoint, a)
+                    locate(arc.endSketchPoint, b)
+                    dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(through.x/2, through.y/2, 0))
+                    dim.parameter.expression = str(entity['r']) + ' mm'
+                elif entity['type'] == 'arc_center':
+                    centre, a, b = [sketch_point(entity[key]) for key in ('c', 'a', 'b')]
+                    # Fusion arcs run counter-clockwise from start to end; keep the minor arc between a and b.
+                    cross = (a.x-centre.x)*(b.y-centre.y)-(a.y-centre.y)*(b.x-centre.x)
+                    if abs(cross) < 1e-9:
+                        raise RuntimeError('Arc ends are opposite each other; the arc is ambiguous')
+                    start, end = (a, b) if cross > 0 else (b, a)
+                    arc = obj.sketchCurves.sketchArcs.addByCenterStartEnd(centre, start, end)
+                    # Both ends sit on dimensioned points of the neighbouring curves (or get their own origin
+                    # dimensions); the radius is the one remaining freedom.
+                    locate(arc.startSketchPoint, start)
+                    locate(arc.endSketchPoint, end)
+                    dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(centre.x+1, centre.y+1, 0))
+                    dim.parameter.expression = str(entity['r']) + ' mm'
                 elif entity['type'] == 'arc':
                     a, through, b = [sketch_point(entity[key]) for key in ('a', 'through', 'b')]
                     arc = obj.sketchCurves.sketchArcs.addByThreePoints(a, through, b)
@@ -508,9 +648,91 @@ def build(design, recipe, adsk, component=None):
                     point = obj.sketchPoints.add(position)
                     locate(point, position)
                     placed_points.setdefault(id(obj), []).append(point)
+            for corner in spec.get('fillets', []):
+                # Sketch fillet: find the two lines that meet at the corner and round it.
+                where = sketch_point(corner['at'])
+                meeting = []
+                for line in obj.sketchCurves.sketchLines:
+                    for end, other in (('startSketchPoint', 'endSketchPoint'), ('endSketchPoint', 'startSketchPoint')):
+                        if getattr(line, end).geometry.distanceTo(where) < 1e-6:
+                            meeting.append((line, getattr(line, other).geometry))
+                if len(meeting) != 2:
+                    raise RuntimeError('Sketch fillet corner does not join exactly two lines')
+                near = lambda far: core.Point3D.create(where.x+(far.x-where.x)*.1/max(where.distanceTo(far), 1e-9),
+                                                       where.y+(far.y-where.y)*.1/max(where.distanceTo(far), 1e-9), 0)
+                arc = obj.sketchCurves.sketchArcs.addFillet(meeting[0][0], near(meeting[0][1]),
+                                                            meeting[1][0], near(meeting[1][1]), corner['r']/10)
+                dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(where.x, where.y, 0))
+                dim.parameter.expression = str(corner['r']) + ' mm'
             if not obj.isFullyConstrained:
                 raise RuntimeError('Sketch is not fully constrained')
             sketches.append(obj)
+        elif kind == 'Sketch3D':
+            # A sketch whose lines leave the sketch plane: Fusion sketches take 3D points for lines.
+            obj = root.sketches.add(root.xYConstructionPlane)
+            lines = obj.sketchCurves.sketchLines
+            previous = None
+            for entity in spec['entities']:
+                end = P(entity['b'])
+                previous = lines.addByTwoPoints(previous.endSketchPoint if previous else P(entity['a']), end)
+            sketches.append(obj)
+        elif kind == 'Loft':
+            lofts = root.features.loftFeatures
+            inp = lofts.createInput(operation(spec))
+            for name in spec['profiles']:
+                inp.loftSections.add(one_profile(named[name]))
+            inp.isSolid = True
+            obj = lofts.add(inp)
+        elif kind == 'Sweep':
+            sweeps = root.features.sweepFeatures
+            # One curve with chaining picks up the whole connected path.
+            path = root.features.createPath(named[spec['path']].sketchCurves.item(0), True)
+            inp = sweeps.createInput(one_profile(named[spec['profile']]), path, operation(spec))
+            obj = sweeps.add(inp)
+        elif kind == 'Mirror':
+            mirrors = root.features.mirrorFeatures
+            inp = mirrors.createInput(collection([named[n] for n in spec['features']]), plane_at(spec['plane']))
+            obj = mirrors.add(inp)
+        elif kind == 'Split':
+            if root.bRepBodies.count != 1:
+                raise RuntimeError('Split needs exactly one body')
+            if spec['method'] == 'solid':
+                splits = root.features.splitBodyFeatures
+                inp = splits.createInput(root.bRepBodies.item(0), plane_at(spec['tool']), True)
+            else:
+                splits = root.features.splitFaceFeatures
+                inp = splits.createInput(collection([face_at(f) for f in spec['faces']]), plane_at(spec['tool']), True)
+            obj = splits.add(inp)
+        elif kind == 'ComponentPattern':
+            pattern = spec['pattern']
+            features = root.features.rectangularPatternFeatures
+            d1, d2 = pattern['dir1'], pattern.get('dir2')
+            spacing = lambda d: V(-d['spacing'] if d.get('flip') else d['spacing'])
+            inp = features.createInput(collection([occurrences[pattern['component']]]), axis_at(d1['axis']),
+                core.ValueInput.createByReal(d1['count']), spacing(d1),
+                fusion.PatternDistanceType.SpacingPatternDistanceType)
+            if d2 and d2['count'] > 1:
+                inp.directionTwoEntity = axis_at(d2['axis'])
+                inp.quantityTwo = core.ValueInput.createByReal(d2['count'])
+                inp.distanceTwo = spacing(d2)
+            obj = features.add(inp)
+        elif kind == 'Appearance':
+            library = None
+            for candidate in core.Application.get().materialLibraries:
+                if 'Appearance' in candidate.name:
+                    if candidate.appearances.itemByName(spec['appearance']):
+                        library = candidate
+                        break
+            if not library:
+                raise RuntimeError('Appearance not found in the Fusion libraries: ' + spec['appearance'])
+            obj = design.appearances.addByCopy(library.appearances.itemByName(spec['appearance']), spec['appearance'])
+            if spec['target'] == 'part':
+                for body in root.bRepBodies:
+                    body.appearance = obj
+            elif 'component' in spec['target']:
+                occurrences[spec['target']['component']].appearance = obj
+            else:
+                face_at(spec['target']).appearance = obj
         elif kind == 'Extrude':
             inp = root.features.extrudeFeatures.createInput(selected_profiles(spec.get('profile', 'last')), operation(spec))
             start = spec.get('start', 'profile')
@@ -520,11 +742,27 @@ def build(design, recipe, adsk, component=None):
                 inp.startExtent = fusion.FromEntityStartDefinition.create(face_at(spec['start_face']), V(spec.get('start_offset', 0)))
             if start != 'profile' and not inp.startExtent:
                 raise RuntimeError('Extrude start input failed')
-            direction = (fusion.ExtentDirections.NegativeExtentDirection if spec['direction'] == '-'
+            heading = spec['direction']
+            if 'axis' in spec:
+                # The recipe's direction is along the world axis it names. Fusion's positive direction is the
+                # sketch normal, so read which way that points and turn the direction round if it opposes the axis.
+                x, y = sketches[-1].xDirection, sketches[-1].yDirection
+                normal = [x.y*y.z-x.z*y.y, x.z*y.x-x.x*y.z, x.x*y.y-x.y*y.x]
+                along = normal['XYZ'.index(spec['axis'])]
+                if abs(abs(along)-1) > 1e-6:
+                    raise RuntimeError('Extrude axis is not the sketch normal')
+                if along < 0:
+                    heading = '-' if heading == '+' else '+'
+            if spec['extent'] == 'between':
+                inp.startExtent = fusion.FromEntityStartDefinition.create(plane_at(spec['from_plane']), V(0))
+                if not inp.startExtent:
+                    raise RuntimeError('Extrude start plane failed')
+            direction = (fusion.ExtentDirections.NegativeExtentDirection if heading == '-'
                          else fusion.ExtentDirections.PositiveExtentDirection)
             extent = (fusion.ThroughAllExtentDefinition.create() if spec['extent'] == 'through_all'
-                      else fusion.ToEntityExtentDefinition.create(plane_at(spec['to_plane']), False)
-                      if spec['extent'] == 'to_face' else fusion.DistanceExtentDefinition.create(core.ValueInput.createByString(spec['distance_expression'])
+                      else fusion.ToEntityExtentDefinition.create(
+                          face_at(spec['to_face']) if 'to_face' in spec else plane_at(spec['to_plane']), False)
+                      if spec['extent'] in ('to_face', 'between') else fusion.DistanceExtentDefinition.create(core.ValueInput.createByString(spec['distance_expression'])
                            if 'distance_expression' in spec else V(spec['distance'])))
             taper = core.ValueInput.createByString(str(spec.get('taper', 0))+' deg')
             if spec['direction'] == 'sym':
@@ -541,7 +779,8 @@ def build(design, recipe, adsk, component=None):
                 raise NotScripted('Revolve last profile is ambiguous; explicit region selection is required')
             inp = root.features.revolveFeatures.createInput(sketches[-1].profiles.item(0),
                 axis_at(spec['axis']), operation(spec))
-            angle = core.ValueInput.createByString(str(spec['angle_degrees']/2 if spec['direction'] == 'sym' else spec['angle_degrees'])+' deg')
+            turn = spec['angle_degrees']/2 if spec['direction'] == 'sym' else spec['angle_degrees']
+            angle = core.ValueInput.createByString(str(-turn if spec['direction'] == '-' else turn)+' deg')
             if spec['direction'] == 'two_sides':
                 ok = inp.setTwoSideAngleExtent(angle, core.ValueInput.createByString(str(spec['angle2'])+' deg'))
             elif spec['extent'] == 'to_face':
@@ -611,13 +850,57 @@ def build(design, recipe, adsk, component=None):
             elif spec['chamfer_type'] == 'two_distances':
                 ok = inp.chamferEdgeSets.addTwoDistancesChamferEdgeSet(edges,
                     V(spec['distance_one']), V(spec['distance_two']), spec['flip'], True)
+            elif spec.get('ref_face'):
+                obj = None
             else:
                 ok = inp.chamferEdgeSets.addDistanceAndAngleChamferEdgeSet(edges,
                     V(spec['distance']), core.ValueInput.createByString(str(spec['angle_degrees'])+' deg'),
                     spec['flip'], True)
-            if not ok:
-                raise RuntimeError('Chamfer edge set failed')
-            obj = root.features.chamferFeatures.add(inp)
+            if spec['chamfer_type'] == 'distance_angle' and spec.get('ref_face'):
+                # Fusion's distance-and-angle chamfer has no face argument, only a flip. The recipe says which
+                # face the distance runs along (the reference face, or the other face of the edge when flipped),
+                # so build it, measure how far the chamfer pulled that face back from the edge, and flip once if
+                # that is not the distance. A result that matches neither is an error, never accepted.
+                edge = edge_at(spec['edges'][0])
+                ref_point = P(spec['ref_face']['face']['contains'])
+                holders = [f for f in edge.faces if face_holds(f, ref_point)]
+                others = [f for f in edge.faces if not face_holds(f, ref_point)]
+                if len(holders) != 1 or len(others) != 1:
+                    raise RuntimeError('Chamfer reference face is not one of the two faces of the edge')
+                target = others[0] if spec['flip'] else holders[0]
+                axes = 'xyz'
+                span = lambda f: (lambda box: [getattr(box.maxPoint, k)-getattr(box.minPoint, k) for k in axes])(f.boundingBox)
+                before = span(target)
+                inside = target.pointOnFace
+                distance = spec['distance']/10
+                for flip in (False, True):
+                    ok = inp.chamferEdgeSets.addDistanceAndAngleChamferEdgeSet(edges, V(spec['distance']),
+                        core.ValueInput.createByString(str(spec['angle_degrees'])+' deg'), flip, True)
+                    if not ok:
+                        raise RuntimeError('Chamfer edge set failed')
+                    obj = root.features.chamferFeatures.add(inp)
+                    after = [f for body in root.bRepBodies for f in body.faces if face_holds(f, inside)]
+                    if len(after) != 1:
+                        raise RuntimeError('Chamfer target face was not found afterwards')
+                    shrink = max(a-b for a, b in zip(before, span(after[0])))
+                    if abs(shrink-distance) <= 1e-5:
+                        break
+                    obj.deleteMe()
+                    obj = None
+                    inp = root.features.chamferFeatures.createInput2()
+                    edges = collection([edge_at(e) for e in spec['edges']])
+                    edge = edge_at(spec['edges'][0])
+                    holders = [f for f in edge.faces if face_holds(f, ref_point)]
+                    others = [f for f in edge.faces if not face_holds(f, ref_point)]
+                    target = others[0] if spec['flip'] else holders[0]
+                    before = span(target)
+                    inside = target.pointOnFace
+                if obj is None:
+                    raise RuntimeError('Chamfer distance does not run along the requested face either way round')
+            else:
+                if not ok:
+                    raise RuntimeError('Chamfer edge set failed')
+                obj = root.features.chamferFeatures.add(inp)
         elif kind in ('Pattern_rect', 'Pattern_circ'):
             target = spec['feature']
             if target == 'body' and root.bRepBodies.count != 1:
@@ -627,13 +910,15 @@ def build(design, recipe, adsk, component=None):
             if kind == 'Pattern_rect':
                 features = root.features.rectangularPatternFeatures
                 d1, d2 = spec['dir1'], spec.get('dir2')
+                # flip: the pattern runs along the negative axis, which Fusion takes as a negative spacing.
+                spacing = lambda d: V(-d['spacing'] if d.get('flip') else d['spacing'])
                 inp = features.createInput(entities, axis_at(d1['axis']),
-                    core.ValueInput.createByReal(d1['count']), V(d1['spacing']),
+                    core.ValueInput.createByReal(d1['count']), spacing(d1),
                     fusion.PatternDistanceType.SpacingPatternDistanceType)
                 if d2:
                     inp.directionTwoEntity = axis_at(d2['axis'])
                     inp.quantityTwo = core.ValueInput.createByReal(d2['count'])
-                    inp.distanceTwo = V(d2['spacing'])
+                    inp.distanceTwo = spacing(d2)
             else:
                 features = root.features.circularPatternFeatures
                 inp = features.createInput(entities, axis_at(spec['axis']))
@@ -644,7 +929,10 @@ def build(design, recipe, adsk, component=None):
         elif kind == 'Shell':
             features = root.features.shellFeatures
             inp = features.createInput(collection([face_at(f) for f in spec['remove_faces']]), False)
-            inp.insideThickness = V(spec['thickness'])
+            if spec.get('direction', 'inside') == 'outside':
+                inp.outsideThickness = V(spec['thickness'])
+            else:
+                inp.insideThickness = V(spec['thickness'])
             obj = features.add(inp)
         elif kind == 'Thread':
             features = root.features.threadFeatures
@@ -717,9 +1005,9 @@ def translate(ops):
     """Validate supported semantics before opening a document; never approximate."""
     features = []
     allowed = {
-        'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression'},
+        'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets'},
         'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper',
-                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset'},
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},
@@ -728,9 +1016,11 @@ def translate(ops):
         'chamfer': {'edge', 'mode', 'd1', 'd2', 'angle', 'flip', 'ref_face'},
         'pattern_rect': {'feature', 'dir1', 'dir2', 'object_type'},
         'pattern_circ': {'feature', 'axis', 'count', 'angle', 'object_type'},
-        'shell': {'remove_faces', 'thickness'},
+        'shell': {'remove_faces', 'thickness', 'direction'},
+        'loft': {'profiles'},
+        'sweep': {'profile', 'path'},
         'thread': {'face', 'spec'},
-        'assembly': {'component', 'activate', 'grounded', 'visible', 'body'},
+        'assembly': {'component', 'activate', 'grounded', 'visible', 'body', 'pattern'},
         'app_specific': {'app', 'op', 'params'},
     }
     def reject(message):
@@ -743,6 +1033,21 @@ def translate(ops):
             reject('Face selection requires an unscoped point and axial local normal')
         return selector
     def plane(value):
+        if isinstance(value, dict) and set(value) == {'normal', 'origin'}:
+            # A plane given by its normal axis and a point: the base plane of that normal, offset along it.
+            axis = value['normal']
+            origin = value['origin']
+            if axis not in ('X', 'Y', 'Z') or len(origin) != 3:
+                reject('Plane normal must be a world axis with an XYZ origin')
+            at = 'XYZ'.index(axis)
+            if any(origin[i] for i in range(3) if i != at):
+                reject('Plane origin must lie on the normal axis')
+            base = {'X': 'YZ', 'Y': 'XZ', 'Z': 'XY'}[axis]
+            if not origin[at]:
+                return base
+            if axis == 'Y':
+                reject('Offset plane with a Y normal is not implemented (the XZ plane normal sign is not pinned)')
+            return {'base': base, 'offset': origin[at]}
         if isinstance(value, str) and value in ('XY', 'XZ', 'YZ'):
             return value
         if isinstance(value, dict) and set(value) == {'base', 'offset'} and value['base'] in ('XY', 'XZ', 'YZ'):
@@ -758,6 +1063,8 @@ def translate(ops):
         if not isinstance(value, dict) or set(value) != {'line'}:
             reject('Axis must be a world axis or an exact sketch line')
     names = set()
+    support_of = {}     # sketch name -> its support, so an extrude can check its axis
+    last_support = None
     for op in ops:
         kind = op.get('type', op.get('op'))
         if kind not in allowed:
@@ -782,7 +1089,7 @@ def translate(ops):
                 t = e['type']
                 fields = {'rect_center':{'c','w','h'}, 'rect_2pt':{'p1','p2'},
                           'circle':{'c','r'}, 'point':{'p'}, 'line':{'a','b','construction'},
-                          'arc':{'a','b','through'}}
+                          'arc':{'a','b','through','c','r'}}
                 if t not in fields or set(e)-fields[t]-{'type'}:
                     reject('Sketch entity settings are not implemented: ' + t)
                 def xyz(point):
@@ -808,8 +1115,26 @@ def translate(ops):
                     e = dict(type='point', model_point=xyz(e['p']))
                 elif t == 'circle':
                     e['c'] = xyz(e['c'])
+                elif t == 'arc' and 'c' in e:
+                    if 'through' in e or 'r' not in e:
+                        reject('A centre arc needs a, b, c and r')
+                    start, end, centre = xyz(e['a']), xyz(e['b']), xyz(e['c'])
+                    e = dict(type='arc_center', a=start, b=end, c=centre, r=e['r'])
                 elif t == 'arc' and op.get('dims', False):
-                    reject('Driving dimensions for three-point sketch arcs are not implemented')
+                    # A dimensioned three-point arc: both ends are located like any point, and its radius (the
+                    # circle through the three points) is the one remaining dimension.
+                    if 'through' not in e:
+                        reject('A three-point arc needs a, through and b')
+                    p, q, w = xyz(e['a']), xyz(e['through']), xyz(e['b'])
+                    side = lambda u, v: math.dist(u, v)
+                    cross = [(q[1]-p[1])*(w[2]-p[2])-(q[2]-p[2])*(w[1]-p[1]),
+                             (q[2]-p[2])*(w[0]-p[0])-(q[0]-p[0])*(w[2]-p[2]),
+                             (q[0]-p[0])*(w[1]-p[1])-(q[1]-p[1])*(w[0]-p[0])]
+                    area = math.sqrt(sum(c*c for c in cross))/2
+                    if area < 1e-9:
+                        reject('The three points of an arc are in line')
+                    radius = side(p, q)*side(q, w)*side(w, p)/(4*area)
+                    e = dict(type='arc_three', a=p, through=q, b=w, r=round(radius, 9))
                 else:
                     for key in ('a','b','through'):
                         if key in e:
@@ -817,7 +1142,19 @@ def translate(ops):
                 entities.append(e)
             if not entities:
                 reject('Sketch has no supported entities')
+            last_support = support
+            if op.get('name'):
+                support_of[op['name']] = support
             result = dict(type='Sketch', plane=support, entities=entities)
+            for item in op.get('project', []):
+                edge(item)
+            if 'project' in op:
+                result['project'] = op['project']
+            for corner in op.get('fillets', []):
+                if set(corner) != {'at', 'r'} or len(corner['at']) != 3 or corner['r'] <= 0:
+                    reject('A sketch fillet needs a corner point and a radius')
+            if 'fillets' in op:
+                result['fillets'] = op['fillets']
             if 'width_expression' in op:
                 result['width_expression'] = op['width_expression']
         elif kind == 'extrude':
@@ -847,10 +1184,18 @@ def translate(ops):
             if op.get('op', 'new') not in ('new', 'join', 'cut', 'intersect'):
                 reject('Extrude operation is not implemented')
             extent = op.get('extent', 'distance')
-            if extent not in ('distance', 'through_all', 'to_face'):
+            if extent not in ('distance', 'through_all', 'to_face', 'between'):
                 reject('Extrude extent is not implemented')
-            if extent == 'to_face' and 'to_plane' not in op:
-                reject('Extrude to-face requires a supported target plane')
+            if extent == 'to_face' and 'to_plane' not in op and 'to_face' not in op:
+                reject('Extrude to-face requires a supported target plane or face')
+            if extent == 'to_face' and 'to_face' in op:
+                face(op['to_face'])
+            if extent == 'between':
+                if not ('from_plane' in op and 'to_plane' in op) or start != 'profile':
+                    reject('Extrude between needs a from plane and a to plane')
+                plane(op['from_plane'])
+                if op.get('direction', '+') != '+':
+                    reject('Extrude between runs from the first plane to the second')
             if extent != 'distance' and op.get('direction', '+') in ('sym','two_sides'):
                 reject('Two-sided or symmetric non-distance extrudes are not implemented')
             if op.get('symmetric_measure','each_side') not in ('each_side','whole'):
@@ -860,13 +1205,36 @@ def translate(ops):
             if op.get('direction','+') in ('sym','two_sides') and 'distance_expression' in op:
                 reject('Extrude expression is implemented for one-sided distance only')
             result = dict(op, type='Extrude', direction=op.get('direction','+'), extent=extent)
+            if 'axis' in op:
+                # The recipe names the world axis the extrude runs along. A sketch on a face extrudes along that
+                # face's outward normal; say so only when the two agree, and turn the direction round when the
+                # face looks the other way. Anything else would be a guess.
+                axis = op['axis']
+                support = last_support
+                if axis not in ('X', 'Y', 'Z'):
+                    reject('Extrude axis must be a world axis')
+                if isinstance(support, dict) and 'face' in support:
+                    normal = support['face']['normal']
+                    flipped = normal[0] == '-'
+                    plane_axis = normal[-1]
+                elif support in ('XY', 'XZ', 'YZ') or (isinstance(support, dict) and 'base' in support):
+                    flipped, plane_axis = False, {'XY': 'Z', 'XZ': 'Y', 'YZ': 'X'}[support.get('base') if isinstance(support, dict) else support]
+                else:
+                    reject('Extrude axis needs a sketch on a face or a base plane')
+                if plane_axis != axis:
+                    reject('Extrude axis ' + axis + ' is not along the sketch normal ' + plane_axis)
+                if result['direction'] not in ('+', '-'):
+                    reject('Extrude axis needs a one-sided direction')
+                # Which way the sketch normal points in the world is read from the sketch when it runs.
             if 'to_plane' in op:
                 result['to_plane'] = plane(op['to_plane'])
+            if 'from_plane' in op:
+                result['from_plane'] = plane(op['from_plane'])
         elif kind == 'revolve':
             axis(op.get('axis','Z'))
             if op.get('profile', 'last') != 'last' or op.get('op','new') not in ('new','join','cut','intersect'):
                 reject('Revolve profile or operation is not implemented')
-            if op.get('direction','+') not in ('+','one_side','two_sides','sym'):
+            if op.get('direction','+') not in ('+','-','one_side','two_sides','sym'):
                 reject('Revolve direction is not implemented')
             extent = op.get('extent','angle')
             if extent not in ('angle','full','to_face'):
@@ -925,16 +1293,20 @@ def translate(ops):
                           radius_at=[op.get('r_start',{}).get('at'),op.get('r_end',{}).get('at')])
         elif kind == 'chamfer':
             edge(op['edge'])
-            if op.get('ref_face') not in (None,'default'):
-                reject('Fusion chamfer edge sets expose flip but no explicit reference-face assignment')
             mode = op.get('mode','distance')
+            if op.get('ref_face') not in (None,'default'):
+                # Fusion has no reference-face argument; the run picks the face by measuring (see Chamfer).
+                if mode != 'distance_angle':
+                    reject('A chamfer reference face is only used with distance and angle')
+                face(op['ref_face'])
             if mode not in ('distance','two_distances','distance_angle'):
                 reject('Chamfer mode is not implemented')
             result = dict(type='Chamfer', edges=[op['edge']],
                           chamfer_type={'distance':'equal_distance','two_distances':'two_distances',
                                         'distance_angle':'distance_angle'}[mode],
                           distance=op['d1'], distance_one=op['d1'], distance_two=op.get('d2'),
-                          angle_degrees=op.get('angle'),flip=op.get('flip',False))
+                          angle_degrees=op.get('angle'),flip=op.get('flip',False),
+                          ref_face=op.get('ref_face') if op.get('ref_face') != 'default' else None)
         elif kind in ('pattern_rect','pattern_circ'):
             target = op['feature']
             object_type = op.get('object_type','features')
@@ -951,7 +1323,7 @@ def translate(ops):
                 for key in ('dir1','dir2'):
                     if key in op:
                         direction = op[key]
-                        if set(direction) != {'axis','count','spacing'} or direction['axis'] not in ('X','Y','Z'):
+                        if set(direction)-{'flip'} != {'axis','count','spacing'} or direction['axis'] not in ('X','Y','Z'):
                             reject('Rectangular pattern requires axial count/spacing directions')
             else:
                 if op['axis'] not in ('X','Y','Z'):
@@ -961,7 +1333,9 @@ def translate(ops):
             for value in op['remove_faces']:
                 face(value)
             if not op['remove_faces'] or op['thickness'] <= 0:
-                reject('Shell requires removal faces and positive inward thickness')
+                reject('Shell requires removal faces and positive thickness')
+            if op.get('direction', 'inside') not in ('inside', 'outside'):
+                reject('Shell direction must be inside or outside')
             result = dict(op, type='Shell')
         elif kind == 'thread':
             face(op['face'])
@@ -971,6 +1345,13 @@ def translate(ops):
             if settings.get('hand','right') not in ('right','left'):
                 reject('Thread hand is not implemented')
             result = dict(op, type='Thread')
+        elif kind in ('loft', 'sweep'):
+            wanted = op['profiles'] if kind == 'loft' else [op['profile'], op['path']]
+            if kind == 'loft' and len(wanted) < 2:
+                reject('A loft needs at least two profile sketches')
+            if any(not isinstance(n, str) or n not in names for n in wanted):
+                reject('Loft and sweep refer to earlier named sketches')
+            result = dict(op, type=kind.capitalize())
         elif kind == 'assembly':
             component = op.get('component')
             if isinstance(component, dict):
@@ -978,6 +1359,17 @@ def translate(ops):
                     reject('Assembly insertion of linked/external designs requires cloud DataFiles and is not implemented locally')
                 result = dict(type='Component', component=component,
                               recipe=translate(component['ops']))
+                names.add(component['name'])
+            elif 'pattern' in op:
+                pattern = op['pattern']
+                if (set(pattern) - {'component', 'dir1', 'dir2'} or pattern.get('component') not in names
+                        or 'dir1' not in pattern):
+                    reject('A component pattern needs an earlier inserted component and a first direction')
+                for key in ('dir1', 'dir2'):
+                    if key in pattern and (set(pattern[key]) - {'flip'} != {'axis', 'count', 'spacing'}
+                                           or pattern[key]['axis'] not in ('X', 'Y', 'Z')):
+                        reject('A component pattern needs axial count/spacing directions')
+                result = dict(type='ComponentPattern', pattern=pattern)
             elif op.get('activate') == 'root':
                 result = dict(type='ActivateRoot')
             elif isinstance(component, str):
@@ -988,7 +1380,8 @@ def translate(ops):
                 reject('Assembly constraints, occurrence patterns, suppression, and non-root activation are not implemented')
         elif kind == 'app_specific':
             action, params = op['op'], op['params']
-            if op.get('app') != 'fusion':
+            # The shared recipes were written against Inventor; these actions mean the same in Fusion.
+            if op.get('app') != 'fusion' and not (op.get('app') == COMMON_SOURCE and action in COMMON_ACTIONS):
                 reject('App-specific operation is for another app')
             if action == 'construction_plane':
                 method = params.get('method')
@@ -1033,6 +1426,55 @@ def translate(ops):
                 result = dict(type='JointOrigin',params=params)
             elif action == 'parameter' and set(params) == {'name','value','units'}:
                 result = dict(type='Parameter', params=params)
+            elif action == 'mirror':
+                if set(params) != {'features', 'plane'} or not params['features'] or any(
+                        not isinstance(n, str) or n not in names for n in params['features']):
+                    reject('Mirror needs earlier named features and a mirror plane')
+                result = dict(type='Mirror', features=params['features'], plane=plane(params['plane']))
+            elif action == 'sketch3d':
+                if set(params) - {'name', 'entities', 'dims'} or not params.get('name'):
+                    reject('3D sketch settings are not implemented')
+                lines = params['entities']
+                if not lines or any(e.get('type') != 'line' or set(e) - {'type', 'a', 'b'} or len(e['a']) != 3
+                                    or len(e['b']) != 3 for e in lines):
+                    reject('Only 3D sketch polylines of lines with XYZ ends are implemented')
+                if any(lines[i]['b'] != lines[i+1]['a'] for i in range(len(lines)-1)):
+                    reject('A 3D sketch polyline must be one connected chain')
+                result = dict(type='Sketch3D', entities=lines, name=params['name'])
+                names.add(params['name'])
+            elif action == 'work_plane':
+                if set(params) != {'plane', 'offset'} or params['plane'] not in ('XY', 'XZ', 'YZ'):
+                    reject('A work plane is an offset from a base plane')
+                result = dict(type='ConstructionPlane', params=dict(method='offset', base=params['plane'],
+                                                                    offset=params['offset']))
+            elif action == 'split':
+                method = params.get('method')
+                if method not in ('solid', 'face') or isinstance(params.get('tool'), str):
+                    reject('Fusion splits a body or faces with a plane; a trim split or a surface tool is not the same feature')
+                if set(params) - {'method', 'tool', 'faces'} or ((method == 'face') != ('faces' in params)):
+                    reject('Split settings are not implemented')
+                plane(params['tool'])
+                for selected in params.get('faces', []):
+                    face(selected)
+                result = dict(type='Split', method=method, tool=plane(params['tool']), faces=params.get('faces', []))
+            elif action == 'interpolation_spline_sketch':
+                if (set(params) != {'plane', 'points', 'closed', 'dims'} or not params['dims']
+                        or any(len(point) != 3 for point in params['points']) or len(params['points']) < 3):
+                    reject('A dimensioned fit-point spline needs a plane and XYZ points')
+                support = plane(params['plane'])
+                last_support = support
+                result = dict(type='Sketch', plane=support,
+                              entities=[dict(type='spline', points=params['points'], closed=bool(params['closed']))])
+            elif action == 'appearance':
+                color = params.get('color')
+                target = params.get('target')
+                if set(params) != {'target', 'color'} or color not in APPEARANCES:
+                    reject('Appearance needs a target and a colour with a known Fusion library appearance')
+                if isinstance(target, dict) and set(target) == {'component'} and isinstance(target['component'], str):
+                    pass
+                elif target != 'part':
+                    face(target)
+                result = dict(type='Appearance', target=target, appearance=APPEARANCES[color])
             else:
                 reject('Native Fusion ' + str(action) + ' feature/history semantics are not implemented')
         if op.get('name'):
