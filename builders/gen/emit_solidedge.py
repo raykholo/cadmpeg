@@ -15,8 +15,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.1'
-LAST_PUBLISHED = '2026.11.21.1'
+BUILDER_VERSION = '2026.11.22.2'
+LAST_PUBLISHED = '2026.11.22.1'
 
 
 def next_version(last_published=None, today=None):
@@ -25,6 +25,37 @@ def next_version(last_published=None, today=None):
 
 def check_version_date(version=None, today=None, last_published=None):
     return version_guard.check_version_date(version or BUILDER_VERSION, last_published or LAST_PUBLISHED, today)
+
+
+# Common recipes (families X, E, D) are not in this app's spec file: they are shared with the other programs and
+# live in those programs' spec files. This table is the Solid Edge selection, owned here so it does not depend on
+# any program list in the specs: recipe id -> the spec that holds its definition. Every design of a listed recipe
+# is emitted; a design Solid Edge cannot express exactly is listed in NOT_EXPRESSIBLE with a plain reason and is
+# reported as not scripted. The answer keys come with the definition unchanged.
+COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15 E01 E02 E03 D04 D05 D06 D07'.split()] +
+                      [(r, 'fusion') for r in 'D01 D02 D03 D08 D09'.split()])
+
+_R_REGION = 'Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch, so this region selection cannot be made'
+_R_PROJECT = 'The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge in the sketch, and drawing a line over the edge instead is a different sketch'
+_R_SPLINE = 'A closed, smooth interpolation spline through points has no confirmed Solid Edge call; a spline closed by repeating its first point makes a corner at the join, so the shape would differ'
+_R_COIL = 'Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helical tools take different inputs, so this feature cannot be reproduced exactly'
+_R_FLIP = 'Solid Edge takes a pattern direction from the reference plane axes and has no confirmed way to flip one direction on its own'
+_R_SPLIT = 'Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its face with a plane or surface tool'
+_R_BODY = 'An ordered Solid Edge part joins an overlapping protrusion into its one body, so a second separate solid body is not made'
+_R_INTERSECT = 'Solid Edge has no Intersect operation for an extruded protrusion that keeps only the overlap with the existing body'
+_R_TWOSIDE = 'The finite extrusion call takes one distance and a side or a symmetric pair; two independent distances (10 up, 4 down) are not exposed'
+_R_TAPER = 'The finite extrusion call has no draft angle, so the tapered extent cannot be set'
+_R_DRAFT = 'Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checked against an installed Solid Edge, and the Fusion-only drawings also need model recipes (F01a, F04a, F10a) that this program does not have'
+
+NOT_EXPRESSIBLE = {}
+for _id, _why in [('X01c', _R_REGION), ('X02b', _R_REGION), ('X02c', _R_REGION), ('X03a', _R_REGION), ('X03b', _R_REGION), ('X03c', _R_REGION),
+                  ('X04a', _R_PROJECT), ('X04b', _R_PROJECT), ('X05a', _R_REGION), ('X05b', _R_REGION), ('X07b', _R_REGION), ('X09a', _R_SPLINE),
+                  ('X10a', _R_COIL), ('X10b', _R_COIL), ('X10c', _R_COIL), ('X10d', _R_COIL), ('X10e', _R_COIL), ('X10f', _R_COIL), ('X10g', _R_COIL),
+                  ('X12b', _R_FLIP), ('X12c', _R_FLIP), ('E01c', _R_TWOSIDE), ('E01f', _R_TAPER), ('E02a', _R_BODY), ('E02d', _R_INTERSECT),
+                  ('E03a', _R_SPLIT), ('E03b', _R_SPLIT), ('E03c', _R_SPLIT), ('E03d', _R_SPLIT), ('E03e', _R_SPLIT)]:
+    NOT_EXPRESSIBLE[_id] = _why
+# Picks that together take every region of the sketch are the same as extruding the profile.
+WHOLE_PROFILE_PICKS = frozenset('X01a X01b X02a'.split())
 
 
 SUPPORTED_OPS = frozenset(('sketch extrude revolve hole fillet fillet_variable chamfer pattern_rect pattern_circ shell sweep loft').split())
@@ -40,6 +71,9 @@ def enum(name, group='FeaturePropertyConstants'):
 
 def reason(design):
     # Eligibility comes from the actual operation semantics, not stale lane flags.
+    if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
+    seen_extrude=False
+    if any(o['type']=='drawing' for o in design['ops']):return _R_DRAFT
     for o in design['ops']:
         t = o['type']
         if t == 'assembly':
@@ -69,14 +103,25 @@ def reason(design):
         if t == 'sketch':
             if any(e['type'] not in ('rect_center','rect_2pt','circle','arc','line','point') for e in o['entities']):
                 return 'Sketch entity mapping not implemented'
+            if o.get('project'):return _R_PROJECT
+            if o.get('fillets') and not (len(o['entities'])==1 and o['entities'][0]['type']=='rect_center' and o.get('plane')=='XY'):return 'Sketch fillets are mapped for a single centred rectangle on XY only'
+            for e in o['entities']:
+                if e['type']=='arc' and 'through' in e and (o.get('plane','XY')!='XY' or o.get('on_face')):return 'Three-point arcs are mapped on the XY plane only'
         if t == 'fillet_variable' and o.get('intermediate_points'):
             return 'Rounds.AddVariable supports vertex radii; intermediate edge points require splitting the edge first'
+        if t=='extrude' and o.get('surface'):return 'Surface extrusions are not mapped'
+        if t=='extrude' and o.get('taper'):return _R_TAPER
+        if t=='extrude' and isinstance(o.get('profile'),(dict,list)) and design.get('id') not in WHOLE_PROFILE_PICKS:return _R_REGION
+        if t=='extrude' and o.get('op')=='new':
+            if seen_extrude:return _R_BODY
+        if t=='extrude':seen_extrude=True
         if t in ('extrude','revolve') and o.get('op') not in ('new','join','cut'):
             return 'Ordered '+t+' boolean operation not implemented: '+o.get('op','missing')
-        if t=='extrude' and (o.get('extent')=='between' or o.get('direction')=='two_sides'):
-            return 'Ordered extrusion between/two independent sides is not implemented'
+        if t=='extrude' and o.get('direction')=='two_sides':return _R_TWOSIDE
+        if t=='extrude' and o.get('extent')=='between':return 'The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later features, so this base feature cannot be made'
+        if t=='extrude' and o.get('extent')=='to_face' and 'to_face' not in o:return 'The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later features, so this base feature cannot be made'
         if t=='extrude' and o.get('op')=='new' and o.get('extent')!='distance':
-            return 'A base Ordered extrusion requires a finite distance'
+            return 'The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later features, so this base feature cannot be made'
         if t=='hole' and not o.get('through_all') and 'depth' not in o:
             return 'Ordered hole to-face extent mapping is not implemented'
         if t == 'extrude' and o.get('distance_expression') and not any(x['type']=='app_specific' and x['op']=='parameter' for x in design['ops']):
@@ -158,6 +203,43 @@ def assembly_plan(design):
     return commands
 
 
+def arc_points(entity):
+    """(centre, start, end) of an arc, counter-clockwise from start to end as the sketch call needs."""
+    if 'through' not in entity:return entity['c'],entity['a'],entity['b']
+    (ax,ay,z),(bx,by,_),(cx,cy,_)=entity['a'],entity['through'],entity['b']
+    d=2*(ax*(by-cy)+bx*(cy-ay)+cx*(ay-by))
+    if abs(d)<1e-12:raise ValueError('arc points are collinear')
+    ux=((ax*ax+ay*ay)*(by-cy)+(bx*bx+by*by)*(cy-ay)+(cx*cx+cy*cy)*(ay-by))/d
+    uy=((ax*ax+ay*ay)*(cx-bx)+(bx*bx+by*by)*(ax-cx)+(cx*cx+cy*cy)*(bx-ax))/d
+    counter_clockwise=(bx-ax)*(cy-by)-(by-ay)*(cx-bx)>0
+    centre=[round(ux,9),round(uy,9),z]
+    return (centre,entity['a'],entity['b']) if counter_clockwise else (centre,entity['b'],entity['a'])
+
+
+def filleted_rectangle(rect,fillets):
+    """A centred rectangle with sketch fillets at named corners, as lines and tangent arcs."""
+    cx,cy,z=rect['c'];w,h=rect['w']/2,rect['h']/2
+    corners=[(cx-w,cy-h),(cx+w,cy-h),(cx+w,cy+h),(cx-w,cy+h)]
+    radii=[0]*4
+    for f in fillets:
+        match=[i for i,c in enumerate(corners) if abs(c[0]-f['at'][0])<1e-9 and abs(c[1]-f['at'][1])<1e-9]
+        if len(match)!=1:raise ValueError('sketch fillet does not name one rectangle corner')
+        radii[match[0]]=f['r']
+    def unit(a,b):
+        n=math.hypot(b[0]-a[0],b[1]-a[1]);return ((b[0]-a[0])/n,(b[1]-a[1])/n)
+    arrive,leave,arcs=[],[],[]
+    for i,c in enumerate(corners):
+        before,after=corners[i-1],corners[(i+1)%4];r=radii[i]
+        ub,ua=unit(c,before),unit(c,after)
+        arrive.append([c[0]+r*ub[0],c[1]+r*ub[1],z]);leave.append([c[0]+r*ua[0],c[1]+r*ua[1],z])
+        arcs.append([c[0]+r*(ub[0]+ua[0]),c[1]+r*(ub[1]+ua[1]),z])
+    result=[]
+    for i in range(4):
+        if radii[i]:result.append(dict(type='arc',c=arcs[i],a=arrive[i],b=leave[i]))
+        result.append(dict(type='line',a=leave[i],b=arrive[(i+1)%4]))
+    return result
+
+
 def plan(design):
     """Calls emitted verbatim in VB and checked by the strict recording mock.
 
@@ -204,7 +286,14 @@ def plan(design):
             return helper('face','FaceAt','@model',*[p/1000 for p in f['contains']],*v)
         e=selector['edge']
         return helper('edge','EdgeAt','@model',*[p/1000 for p in e['through']], 'XYZ'.index(e['dir'][-1]))
+    planes={}
     def plane(spec, on_face=None):
+        if isinstance(spec,dict) and not on_face and 'angle' not in spec:
+            key=json.dumps(spec,sort_keys=True)
+            if key not in planes:planes[key]=plane_new(spec,on_face)
+            return planes[key]
+        return plane_new(spec,on_face)
+    def plane_new(spec, on_face=None):
         if on_face:
             base=select(on_face)
             return call(fresh('plane'),'doc.RefPlanes','AddParallelByDistance',base,0,enum('igNormalSide','ReferenceElementConstants'))
@@ -228,7 +317,11 @@ def plan(design):
         ps=call(fresh('ps'),'doc.ProfileSets','Add')
         p=call(fresh('profile'),ps[1:]+'.Profiles','Add',rp)
         chain=[]
-        for entity in o['entities']:
+        # Several closed loops in one profile (two rectangles, a hole circle in a rectangle) or construction lines
+        # are not one chain: they take the plain closed-profile check and are never linked end to end.
+        multi_loop=sum(e['type'] in ('rect_center','rect_2pt','circle') for e in o['entities'])>1 or any(e.get('construction') for e in o['entities'])
+        entities=filleted_rectangle(o['entities'][0],o['fillets']) if o.get('fillets') else o['entities']
+        for entity in entities:
             kind=entity['type']; receiver=p[1:]
             if kind.startswith('rect_'):
                 if kind=='rect_center':
@@ -256,13 +349,15 @@ def plan(design):
                     call(fresh('dimension'),receiver+'.Dimensions','AddCircularDiameter',e)
             elif kind=='line':
                 e=call(fresh('line'),receiver+'.Lines2d','AddBy2Points',*ptargs(p,entity['a'],entity['b']))
-                if o.get('open'):chain.append((e,kind))
+                if entity.get('construction'):call('',e[1:],'Construction',True,action='set')
+                if o.get('open') and not multi_loop:chain.append((e,kind))
                 else:call('',receiver+'.Relations2d','AddFix',e)
-                if o.get('dims'):
+                if o.get('dims') and not entity.get('construction'):
                     call('',receiver+'.Dimensions','Constraint',False,action='set')
                     call(fresh('dimension'),receiver+'.Dimensions','AddLength',e)
             elif kind=='arc':
-                e=call(fresh('arc'),receiver+'.Arcs2d','AddByCenterStartEnd',*ptargs(p,entity['c'],entity['a'],entity['b']))
+                centre,start,end=arc_points(entity)
+                e=call(fresh('arc'),receiver+'.Arcs2d','AddByCenterStartEnd',*ptargs(p,centre,start,end))
                 if o.get('open'):chain.append((e,kind))
                 else:call('',receiver+'.Relations2d','AddFix',e)
                 if o.get('dims'):
@@ -277,7 +372,7 @@ def plan(design):
             call('',p[1:]+'.Relations2d','AddFix',chain[0][0])
         # Single-chain validation is essential: End(8) alone sweeps only the
         # first disconnected segment on the installed 2026 kernel.
-        call(fresh('validation'),p[1:],'End',12 if o.get('open') else 1,action='validate')
+        call(fresh('validation'),p[1:],'End',12 if o.get('open') and not multi_loop else 1,action='validate')
         call('',p[1:],'Visible',False,action='set')
         profile_planes[p]=rp
         spec=o.get('plane','XY')
@@ -285,7 +380,7 @@ def plan(design):
         profile_axes[p]='XYZ'.index(normal)
         # Periodic sections permit (0,0); polygon sections need a traverse point
         # on the boundary, expressed in that profile's own coordinates.
-        first=o['entities'][0]
+        first=entities[0]
         origin=None
         if first['type']=='rect_center':
             origin=first['c'].copy()
@@ -353,7 +448,7 @@ def plan(design):
                     width=a.get('bend_relief_width','default');depth=a.get('bend_relief_depth','default')
                     call('','helpers','FlangeRelief',feature,a.get('bend_relief','default'),-1.0 if width=='default' else width/1000,-1.0 if depth=='default' else depth/1000)
         elif t=='extrude':
-            p=names[o.get('profile','last')]; side=3 if o.get('direction') in ('sym','symmetric','both') or o.get('symmetric') else 1 if o.get('direction')=='-' else 2
+            p=names[o['profile']] if isinstance(o.get('profile','last'),str) else names['last']; side=3 if o.get('direction') in ('sym','symmetric','both') or o.get('symmetric') else 1 if o.get('direction')=='-' else 2
             rp=profile_planes[p]
             side={'side':[rp,'XYZ'.index(o['axis']) if 'axis' in o else profile_axes[p],side]}
             op=o['op'];extent=o['extent'];collection='model.ExtrudedCutouts' if op=='cut' else 'model.ExtrudedProtrusions'
@@ -371,9 +466,9 @@ def plan(design):
             line=call(fresh('axisline'),p[1:]+'.Lines2d','AddBy2Points',*ptargs(p,*axispoints))
             axis=call(fresh('axis'),p[1:],'SetAxisOfRevolution',line)
             if o['op']=='new':
-                call('model','doc.Models','AddFiniteRevolvedProtrusion',1,array('Profile',[p]),axis,2,math.radians(o['angle']))
+                call('model','doc.Models','AddFiniteRevolvedProtrusion',1,array('Profile',[p]),axis,1 if o.get('direction')=='-' else 2,math.radians(o['angle']))
                 feature=call(fresh('feature'),'model.RevolvedProtrusions','Item',1)
-            else:feature=call(fresh('feature'),'model.'+('RevolvedCutouts' if o['op']=='cut' else 'RevolvedProtrusions'),'AddFinite',p,axis,1,2,math.radians(o['angle']))
+            else:feature=call(fresh('feature'),'model.'+('RevolvedCutouts' if o['op']=='cut' else 'RevolvedProtrusions'),'AddFinite',p,axis,1,1 if o.get('direction')=='-' else 2,math.radians(o['angle']))
         elif t=='hole':
             p,rp=sketch(dict(plane='XY',on_face=o['on_face'],entities=[dict(type='point',p=o['at'])]),hole=True)
             data=call(fresh('holedata'),'doc.HoleDataCollection','Add',enum({'simple':'igRegularHole','counterbore':'igCounterboreHole','countersink':'igCountersinkHole'}[o['hole_type']]),o['dia']/1000,o.get('cb_dia',0)/1000,o.get('cb_depth',0)/1000,o.get('cs_dia',0)/1000,math.radians(o.get('cs_angle',0)),0 if o.get('tip','flat')=='flat' else math.radians(o.get('tip_angle',118)))
@@ -455,10 +550,32 @@ def plan(design):
     return commands
 
 
+def common_designs():
+    """The designs of COMMON_RECIPES, in family order X, E, D, taken from the specs that define them."""
+    try:
+        from . import core as _core
+    except ImportError:
+        import core as _core
+    found={}
+    for source in sorted(set(COMMON_RECIPES.values())):
+        found[source]={}
+        for d in _core.iter_recipes(_core.load_spec(source)):
+            found[source].setdefault(d['recipe_id'],[]).append(d)
+    result=[]
+    for family in 'XED':
+        for recipe in sorted(r for r in COMMON_RECIPES if r[0]==family):
+            source=COMMON_RECIPES[recipe]
+            for d in found[source].get(recipe,[]):
+                d=json.loads(json.dumps(d).replace('"app": "'+source+'"','"app": "solidedge"'))
+                d['app']='solidedge'
+                result.append(d)
+    return result
+
+
 def designs(spec):
     return [dict(d, why_not=reason(d), scripted=not bool(reason(d)), plan=plan(d),
                  progid='SolidEdge.AssemblyDocument' if any(o['type']=='assembly' for o in d['ops']) else 'SolidEdge.SheetMetalDocument' if any(o['type']=='sheetmetal' for o in d['ops']) else 'SolidEdge.PartDocument',
-                 suffix='.asm' if any(o['type']=='assembly' for o in d['ops']) else '.psm' if any(o['type']=='sheetmetal' for o in d['ops']) else '.par') for d in iter_recipes(spec)]
+                 suffix='.asm' if any(o['type']=='assembly' for o in d['ops']) else '.psm' if any(o['type']=='sheetmetal' for o in d['ops']) else '.par') for d in list(iter_recipes(spec))+common_designs()]
 
 
 def vb_literal(value):

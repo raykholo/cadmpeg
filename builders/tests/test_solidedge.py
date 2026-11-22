@@ -17,6 +17,7 @@ from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,a
 from builders.mock.solidedge_com import Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
+SCRIPTED_COMMON=('X01a X01b X02a X06a X06b X06c X07a X08a X08b X11a X11b X12a X13a X13b X14a X14b X15a X15b E01a E01b E02b E02c E02e D04a D06a').split()
 
 class SolidEdgeTests(unittest.TestCase):
     @classmethod
@@ -40,8 +41,8 @@ class SolidEdgeTests(unittest.TestCase):
         from test_spec import booklet_rows
         expected=list(booklet_rows('solidedge'))
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
-        self.assertEqual(len(self.designs),97)
-        self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED)
+        self.assertEqual(len(self.designs),97+75)
+        self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
         for original,d in zip(core.iter_recipes(self.spec),self.designs):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(original['why_not'],d['why_not'])
             if not d['scripted']:self.assertTrue(d['why_not']);self.assertFalse(d['plan'])
@@ -49,8 +50,8 @@ class SolidEdgeTests(unittest.TestCase):
     def test_complete_batch_native_types_units_and_archive(self):
         app=Application();rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])
-        self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED)
-        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED))
+        self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED+SCRIPTED_COMMON)
+        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED+SCRIPTED_COMMON))
         for kind in ('SolidEdge.PartDocument','SolidEdge.SheetMetalDocument','SolidEdge.AssemblyDocument'):
             self.assertIn(('Documents.Add',kind),app.calls)
         self.assertIn(('Lines2d.AddBy2Points',-.01,-.015,.01,-.015),app.calls)
@@ -61,7 +62,7 @@ class SolidEdgeTests(unittest.TestCase):
         archive=next(Path(self.tmp.name).glob('*.zip'))
         with zipfile.ZipFile(archive) as z:
             self.assertEqual(json.loads(z.read(archive.stem+'/results.json')),rows)
-            self.assertEqual(len(z.namelist()),2*len(SCRIPTED)+2)
+            self.assertEqual(len(z.namelist()),2*len(SCRIPTED+SCRIPTED_COMMON)+2)
 
     def test_expect_mismatch_fails_before_save_with_measured_numbers(self):
         d=copy.deepcopy(self.by_id['P01a']);d['expect']['volume']=7200
@@ -365,6 +366,79 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual([c[3][2]['array'] for c in mirrors],['Object'])
         self.assertEqual(mirrors[0][3][1],2)
 
+    def test_common_recipes_come_from_the_emitter_table_not_from_program_lists(self):
+        from builders.gen.emit_solidedge import COMMON_RECIPES,NOT_EXPRESSIBLE
+        common=[d for d in self.designs if d['recipe_id'] in COMMON_RECIPES]
+        self.assertEqual(len(common),75)
+        self.assertEqual({d['recipe_id'][0]:sum(1 for x in common if x['id'][0]==d['recipe_id'][0] and x['recipe_id']==d['recipe_id']) for d in common}.keys(),{'X','E','D'})
+        self.assertEqual({f:sum(1 for d in common if d['id'][0]==f) for f in 'XED'},{'X':39,'E':16,'D':20})
+        self.assertEqual({r['id'] for r in self.spec['recipes']}&set(COMMON_RECIPES),set())
+        for d in common:
+            self.assertEqual(d['app'],'solidedge');self.assertNotIn('"app": "inventor"',json.dumps(d['ops']));self.assertNotIn('"app": "fusion"',json.dumps(d['ops']))
+            if d['id'] in NOT_EXPRESSIBLE:self.assertFalse(d['scripted']);self.assertEqual(d['why_not'],NOT_EXPRESSIBLE[d['id']])
+            if not d['scripted']:self.assertTrue(d['why_not'].strip());self.assertFalse(d['plan'])
+        self.assertEqual(set(NOT_EXPRESSIBLE)-{d['id'] for d in common},set())
+
+    def test_three_point_arcs_run_counter_clockwise_whichever_way_they_were_drawn(self):
+        a=self.execute_design(self.by_id['X06a']).calls;b=self.execute_design(self.by_id['X06b']).calls
+        arc=lambda calls:next(c for c in calls if c[0]=='Arcs2d.AddByCenterStartEnd')
+        self.assertEqual(arc(a),arc(b));self.assertEqual(arc(a)[1:3],(0,0));self.assertEqual(arc(a)[3:5],(.01,0));self.assertEqual(arc(a)[5:7],(-.01,0))
+        slot=self.execute_design(self.by_id['X06c']).calls
+        self.assertEqual(len([c for c in slot if c[0]=='Arcs2d.AddByCenterStartEnd']),2)
+        from builders.gen.emit_solidedge import arc_points
+        self.assertEqual(arc_points(dict(a=[1,0,0],through=[0,1,0],b=[-1,0,0]))[1:],([1,0,0],[-1,0,0]))
+        self.assertEqual(arc_points(dict(a=[-1,0,0],through=[0,1,0],b=[1,0,0]))[1:],([1,0,0],[-1,0,0]))
+
+    def test_sketch_fillets_become_trimmed_lines_and_a_tangent_arc(self):
+        from builders.gen.emit_solidedge import filleted_rectangle
+        parts=filleted_rectangle(dict(type='rect_center',c=[0,0,0],w=20,h=30),[dict(at=[10,15,0],r=3)])
+        self.assertEqual([x['type'] for x in parts],['line','line','arc','line','line'])
+        arc=next(x for x in parts if x['type']=='arc')
+        self.assertEqual((arc['c'],arc['a'],arc['b']),([7,12,0],[10,12,0],[7,15,0]))
+        with self.assertRaises(ValueError):filleted_rectangle(dict(type='rect_center',c=[0,0,0],w=20,h=30),[dict(at=[1,1,0],r=3)])
+        for rid,radius in (('X08a',.003),('X08b',.005)):
+            calls=self.execute_design(self.by_id[rid]).calls
+            self.assertEqual(len([c for c in calls if c[0]=='Arcs2d.AddByCenterStartEnd']),1);self.assertEqual(len([c for c in calls if c[0]=='Lines2d.AddBy2Points']),4)
+
+    def test_construction_lines_and_several_loops_use_the_closed_profile_check(self):
+        calls=self.execute_design(self.by_id['X07a']).calls
+        self.assertEqual(len([c for c in calls if c==('Line.Construction',True)]),2)
+        for rid in ('X01a','X01b','X02a','X07a'):
+            ends=[c for c in self.by_id[rid]['plan'] if c[2]=='End'];self.assertEqual([e[3] for e in ends],[[1]],rid)
+        self.assertEqual([c[3] for c in self.by_id['X06a']['plan'] if c[2]=='End'],[[12]])
+        self.assertTrue(any(c[2]=='AddCircularDiameter' for c in self.by_id['X02a']['plan']))
+
+    def test_region_picks_that_cannot_be_made_are_not_scripted_and_whole_picks_are(self):
+        for rid in ('X01c','X02b','X02c','X03a','X03b','X03c','X05a','X05b','X07b'):self.assertFalse(self.by_id[rid]['scripted'],rid);self.assertIn('region',self.by_id[rid]['why_not'])
+        for rid in ('X01a','X01b','X02a'):self.assertTrue(self.by_id[rid]['scripted'])
+        self.assertEqual(self.by_id['X01a']['plan'],self.by_id['X01b']['plan'])
+
+    def test_revolve_direction_and_to_face_post_and_pattern_and_mirror_dispatch(self):
+        sides={rid:next(c for c in self.execute_design(self.by_id[rid]).calls if c[0]=='Models.AddFiniteRevolvedProtrusion')[4] for rid in ('X13a','X13b')}
+        self.assertEqual(sides,{'X13a':2,'X13b':1})
+        calls=self.execute_design(self.by_id['X11a']).calls
+        self.assertTrue(any(c[0]=='ExtrudedProtrusions.AddFromTo' for c in calls))
+        self.assertTrue(any(c[0]=='helpers.FaceAt' and c[-3:]==(0,1,0) for c in calls))
+        calls=self.execute_design(self.by_id['X12a']).calls
+        self.assertTrue(any(c[0]=='Patterns.AddByRectangular' and c[4:6]==(3,2) for c in calls))
+        a,b=self.execute_design(self.by_id['X14a']).calls,self.execute_design(self.by_id['X14b']).calls
+        self.assertEqual(len(next(c for c in a if c[0]=='MirrorCopies.Add')[3]),2);self.assertEqual(len(next(c for c in b if c[0]=='MirrorCopies.Add')[3]),1)
+        chamfer=[c for c in self.execute_design(self.by_id['X15a']).calls if c[0] in ('Chamfers.AddEqualSetback','Rounds.Add')]
+        self.assertEqual([c[0] for c in chamfer],['Chamfers.AddEqualSetback','Rounds.Add']);self.assertEqual([c[0] for c in self.execute_design(self.by_id['X15b']).calls if c[0] in ('Chamfers.AddEqualSetback','Rounds.Add')],['Rounds.Add'])
+
+    def test_work_planes_are_shared_and_extents_on_later_features(self):
+        calls=self.execute_design(self.by_id['E01a']).calls
+        self.assertEqual(sorted(c[2] for c in calls if c[0]=='RefPlanes.AddParallelByDistance'),[.003,.012])
+        self.assertEqual(next(c for c in self.execute_design(self.by_id['E01b']).calls if c[0]=='Models.AddFiniteExtrudedProtrusion')[3],3)
+        for rid,member in (('E02b','ExtrudedProtrusions.AddFinite'),('E02c','ExtrudedCutouts.AddFinite'),('E02e','ExtrudedCutouts.AddThroughAll')):
+            self.assertTrue(any(c[0]==member for c in self.execute_design(self.by_id[rid]).calls),rid)
+        for rid in ('E01c','E01d','E01e','E01f','E02a','E02d','E03a','E03b','E03c','E03d','E03e'):self.assertFalse(self.by_id[rid]['scripted'],rid)
+
+    def test_l_bracket_and_sloped_plate_parts_for_the_drawing_recipes(self):
+        for rid in ('D04a','D06a'):
+            calls=self.execute_design(self.by_id[rid]).calls
+            self.assertTrue(any(c[0]=='Holes.AddThroughAll' for c in calls),rid)
+
     def test_new_assembly_native_relationships_and_states(self):
         for rid in ('A05a','A05b'):
             p=self.by_id[rid]['plan']
@@ -655,7 +729,7 @@ class SolidEdgeTests(unittest.TestCase):
 
     def test_results_log_privacy_cleanup_and_alerts_on_failure(self):
         app=Application();app.fail_member='Models.AddFiniteExtrudedProtrusion';rows=run(self.designs,app,self.tmp.name)
-        self.assertEqual([len(s) for s in app.snapshots],list(range(1,98)))
+        self.assertEqual([len(s) for s in app.snapshots],list(range(1,len(self.designs)+1)))
         for r in rows:
             if r['status']=='failed':self.assertLess(app.calls.index(('log',r['id'])),app.calls.index(('results',r['id'])))
         self.assertEqual(app.opened,app.closed);self.assertTrue(app.alerts)
@@ -731,13 +805,13 @@ class SolidEdgeTests(unittest.TestCase):
         from builders.gen import emit_solidedge as e
         d=datetime.date
         self.assertRegex(e.BUILDER_VERSION,r'^\d{4}\.\d{2}\.\d{2}\.\d+$')
-        self.assertEqual(e.check_version_date('2026.11.21.1',today=d(2026,11,21),last_published=None),d(2026,11,21))
-        with self.assertRaisesRegex(ValueError,'future'):e.check_version_date('2026.11.22.1',today=d(2026,11,21))
+        self.assertEqual(e.check_version_date('2026.11.21.1',today=d(2026,11,21),last_published='2026.11.21.1'),d(2026,11,21))
+        with self.assertRaisesRegex(ValueError,'future'):e.check_version_date('2026.11.22.1',today=d(2026,11,21),last_published='2026.11.21.1')
         with self.assertRaisesRegex(ValueError,'future'):e.check_version_date('2026.12.01.1',today=d(2026,11,30),last_published='2026.11.30.1')
         e.check_version_date('2026.11.30.2',today=d(2026,11,21),last_published='2026.11.30.1')
         with self.assertRaisesRegex(ValueError,'backwards'):e.check_version_date('2026.11.21.1',today=d(2026,11,21),last_published='2026.11.21.2')
         # next_version(None) continues from LAST_PUBLISHED (the shared guard's rule).
-        self.assertEqual(e.next_version(None,d(2026,11,21)),'2026.11.21.2')
+        self.assertEqual(e.next_version(None,d(2026,11,21)),'2026.11.22.2')
         self.assertEqual(e.next_version('2026.11.21.1',d(2026,11,21)),'2026.11.21.2')
         self.assertEqual(e.next_version('2026.11.21.2',d(2026,11,22)),'2026.11.22.1')
         self.assertEqual(e.next_version('2026.11.22.2',d(2026,11,21)),'2026.11.22.3')

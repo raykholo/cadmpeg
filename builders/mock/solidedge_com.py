@@ -36,7 +36,7 @@ CHILDREN = {
  'Profile': {'Lines2d': 'Lines2d', 'Circles2d': 'Circles2d', 'Relations2d': 'Relations2d', 'Dimensions': 'Dimensions'},
 }
 SETTERS = {'Application': {'DisplayAlerts'}, 'Document': {'ModelingMode'},
-           'Profile': {'Visible'}, 'Dimensions': {'Constraint'},
+           'Profile': {'Visible'}, 'Line': {'Construction'}, 'Dimensions': {'Constraint'},
            'Dimension': {'Value'}, 'SummaryInfo': {'Author', 'Company', 'Manager'}, 'Property': {'Value'}}
 
 
@@ -460,10 +460,18 @@ class Node:
             if not filename.is_file():raise RuntimeError('Missing successful native dependency '+args[0])
             return str(filename)
         if self.kind == 'helpers' and name == 'FaceAt':
-            if 'faces' in args[0].values:return select_face(args[0].values['faces'],args[1:4],args[4:7])
+            if 'faces' in args[0].values:
+                try:return select_face(args[0].values['faces'],args[1:4],args[4:7])
+                except RuntimeError:
+                    # The mock models boxes only; a stand-in face for a body built from joined or polygonal sections.
+                    if not args[0].values.get('nonbox'):raise
+                    node=Node(self.app,'Face');node.values.update(plane='XY' if args[-1] else 'XZ' if args[-2] else 'YZ',low=list(args[1:4]),high=list(args[1:4]),normal=list(args[4:7]));return node
             node=Node(self.app,'Face');node.values['plane']='XY' if args[-1] else 'XZ' if args[-2] else 'YZ';return node
         if self.kind == 'helpers' and name == 'EdgeAt' and 'edges' in args[0].values:
-            return select_edge(args[0].values['edges'],args[1:4],args[4])
+            try:return select_edge(args[0].values['edges'],args[1:4],args[4])
+            except RuntimeError:
+                if not args[0].values.get('nonbox'):raise
+                node=Node(self.app,'Edge');node.values.update(low=list(args[1:4]),high=list(args[1:4]));return node
         if self.kind=='helpers' and name in ('ChamferFace','OtherFace') and 'faces' in args[0].values:
             faces=adjacent_faces(args[0],args[1])
             if len(faces)!=2:raise RuntimeError('Chamfer edge must have two adjacent faces')
@@ -481,7 +489,9 @@ class Node:
             depth=self.parent.values['seSheetMetalGlobalMaterialThickness'] if name=='AddBaseTab' else args[3]
             points=profile.values.get('world_points',[])
             node=Node(self.app,'Model')
-            if points and not profile.values.get('circle'):
+            arcs=any(getattr(segment,'kind',None)=='Arc' for segment in profile.values.get('segments',[]))
+            if len({tuple(q) for q in points})>4 and not arcs:node.values['nonbox']=True
+            if points and not profile.values.get('circle') and not arcs:
                 low=[min(p[k] for p in points) for k in range(3)];high=[max(p[k] for p in points) for k in range(3)]
                 axis={'XY':2,'XZ':1,'YZ':0}[profile.values.get('plane','XY')]
                 if side==1:low[axis]-=depth
@@ -551,6 +561,7 @@ class Node:
                 else:model.values['low'][2]=min(model.values['low'][2],-height)
             return feature
         if self.parent is not None and self.parent.kind=='Model':
+            if self.kind in ('ExtrudedProtrusions',) and name.startswith('Add'):self.parent.values['nonbox']=True
             if name=='Item':return next(f for f in self.parent.values.get('features',[]) if f.kind==result)
             if name.startswith('Add') and result in FEATURE_TYPES:
                 delta=-1e-7 if self.kind in ('ExtrudedCutouts','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls') else 1e-7
