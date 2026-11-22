@@ -17180,10 +17180,10 @@ esac
         );
         for u in &uploads {
             assert_eq!(u.consent, "private");
-            assert_eq!(u.app_version.as_deref(), Some("34.4.0"));
+            assert_eq!(u.app_version.as_deref(), Some("2026 build 4-0"));
             assert_eq!(
                 u.note.as_deref(),
-                Some("Fixture Builder 2026.11.21.2, SolidWorks 2026 version 34.4.0")
+                Some("Fixture Builder 2026.11.21.2, SolidWorks 2026 version 2026 build 4-0")
             );
             assert!(st
                 .data_dir
