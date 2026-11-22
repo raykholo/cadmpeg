@@ -634,6 +634,22 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/builders/{app}/{file}/", get(builder_subfolder_guide))
         .route("/builders/{app}/{file}/{leaf}", get(builder_subfolder_file))
         .route(
+            "/favicon.ico",
+            get(|| async { icon("image/x-icon", FAVICON_ICO) }),
+        )
+        .route(
+            "/favicon.svg",
+            get(|| async { icon("image/svg+xml", FAVICON_SVG) }),
+        )
+        .route(
+            "/favicon-32.png",
+            get(|| async { icon("image/png", FAVICON_32) }),
+        )
+        .route(
+            "/apple-touch-icon.png",
+            get(|| async { icon("image/png", APPLE_TOUCH_ICON) }),
+        )
+        .route(
             "/og.png",
             get(|| async {
                 (
@@ -1517,6 +1533,22 @@ async fn healthz(State(st): St) -> Response {
         Ok(true) => (StatusCode::OK, "ok").into_response(),
         _ => (StatusCode::SERVICE_UNAVAILABLE, "database").into_response(),
     }
+}
+
+/// The Dutchman ship mark as favicon files (from the Dutchman app's own logo artwork, Apache-2.0).
+const FAVICON_ICO: &[u8] = include_bytes!("../assets/favicon.ico");
+const FAVICON_SVG: &[u8] = include_bytes!("../assets/favicon.svg");
+const FAVICON_32: &[u8] = include_bytes!("../assets/favicon-32.png");
+const APPLE_TOUCH_ICON: &[u8] = include_bytes!("../assets/apple-touch-icon.png");
+
+fn icon(content_type: &'static str, bytes: &'static [u8]) -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        bytes,
+    )
 }
 
 /// The social preview card (assets/og-card.html, rendered to PNG). Our own drawing.
@@ -20329,5 +20361,33 @@ esac
             StatusCode::NOT_FOUND
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn favicon_files_are_public_and_every_page_links_them() {
+        let st = pair_state();
+        for (path, kind) in [
+            ("/favicon.ico", "image/x-icon"),
+            ("/favicon.svg", "image/svg+xml"),
+            ("/favicon-32.png", "image/png"),
+            ("/apple-touch-icon.png", "image/png"),
+        ] {
+            let r = owner_call(&st, path, None).await;
+            assert_eq!(r.status(), StatusCode::OK, "{path}");
+            assert_eq!(r.headers()[header::CONTENT_TYPE], kind, "{path}");
+            let body = axum::body::to_bytes(r.into_body(), 2_000_000)
+                .await
+                .unwrap();
+            assert!(body.len() > 100, "{path}");
+            if path == "/favicon.ico" {
+                assert_eq!(&body[..4], &[0, 0, 1, 0]);
+            }
+        }
+        for path in ["/", "/builders/"] {
+            let html = owner_text(owner_call(&st, path, None).await).await;
+            assert!(html.contains(crate::html::ICON_TAGS), "{path}");
+        }
+        assert!(include_str!("../../recipes.html").contains(crate::html::ICON_TAGS));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 }

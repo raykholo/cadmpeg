@@ -394,6 +394,9 @@ pub fn fixture_page(title: &str, head: &str, top_right: &str, body: &str) -> Str
     page_shell(title, head, top_right, body, false, false, true)
 }
 
+/// The favicon tags every page carries; the files are served by the routes in web.rs.
+pub const ICON_TAGS: &str = r#"<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png">"#;
+
 fn page_shell(
     title: &str,
     head: &str,
@@ -414,12 +417,13 @@ fn page_shell(
         r#"<br>Recipes: Dutchman CAD fixture recipes, © Dutchman contributors, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Files you send stay private; CC0 1.0 only if you tick the public dedication"#
     };
     format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>{t}</title>{head}
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>{t}</title>{icons}{head}
 {fonts}
 <script>{upload_js}</script><style>{CSS}{WIDE}</style></head><body class="{cls}"><div class="wrap"><header class="top"><span><b>CAD Fixture Recipes</b> <span class="muted">· portal</span></span><span>{top_right}</span></header>
 {body}<footer class="foot">Fixtures, part of <a href="https://github.com/dutchman-cad">Dutchman CAD</a> · <a href="https://github.com/dutchman-cad/fixtures">About the project</a> · <a href="https://discord.gg/yTcseBEdeu">Discord</a>{recipe_footer}</footer></div></body></html>"#,
         upload_js = include_str!("upload.js"),
         t = esc(title),
+        icons = ICON_TAGS,
         cls = if wide { "wide" } else { "" }
     )
 }

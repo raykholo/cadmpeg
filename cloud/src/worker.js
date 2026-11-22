@@ -5,6 +5,7 @@ import { card, crossings } from "./progress.js";
 import { render, renderDetail, galleryCards } from "./render.js";
 import { renderHome, renderShowcase, renderFixtures } from "./pages.js";
 import { publicDemo } from "./showcase.js";
+import { iconResponse } from "./icons.js";
 // Progress pages live on their own host; the volunteer portal is fixtures.* (the name we announce; Ray 11-21).
 // portal.* was its name for a while, so its GET links are moved permanently to the same path on the right host.
 const PROGRESS_HOST = "progress.dutchmancad.xyz";
@@ -107,6 +108,8 @@ export default {
   async fetch(req, env) {
     const u = new URL(req.url),
       path = u.pathname;
+    const icon = iconResponse(path, req.method);
+    if (icon) return icon;
     const to = moved(u, req.method);
     if (to) return Response.redirect(to, 301);
     if (u.hostname === PROGRESS_HOST && (["/", "/tracker", "/gallery", "/fixtures"].includes(path) || path.startsWith("/d/")) &&

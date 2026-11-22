@@ -334,3 +334,23 @@ test("old and wrong-host links move permanently; API calls are served on every h
   const api = await worker.fetch(new Request("https://portal.dutchmancad.xyz/api/progress/cards"), env);
   assert.equal(api.status, 401);
 });
+test("every host answers the favicon files itself and the progress pages link them", async (t) => {
+  const { DB } = setup(t);
+  const env = { DB, PUSH_SECRET: "push", READ_SECRET: "read" };
+  const want = { "/favicon.ico": "image/x-icon", "/favicon.svg": "image/svg+xml", "/favicon-32.png": "image/png", "/apple-touch-icon.png": "image/png" };
+  for (const host of ["progress", "fixtures", "portal"]) {
+    for (const [path, type] of Object.entries(want)) {
+      const r = await worker.fetch(new Request(`https://${host}.dutchmancad.xyz${path}`), env);
+      assert.equal(r.status, 200, `${host}${path}`);
+      assert.equal(r.headers.get("content-type"), type);
+      assert.ok((await r.arrayBuffer()).byteLength > 100);
+    }
+  }
+  const ico = new Uint8Array(await (await worker.fetch(new Request("https://progress.dutchmancad.xyz/favicon.ico"), env)).arrayBuffer());
+  assert.deepEqual([...ico.slice(0, 4)], [0, 0, 1, 0]);
+  for (const path of ["/", "/gallery", "/fixtures"]) {
+    const html = await (await worker.fetch(new Request(`https://progress.dutchmancad.xyz${path}`), env)).text();
+    assert.match(html, /<link rel="icon" href="\/favicon\.ico"/, path);
+    assert.match(html, /<link rel="apple-touch-icon" href="\/apple-touch-icon\.png">/, path);
+  }
+});

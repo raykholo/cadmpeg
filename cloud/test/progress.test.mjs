@@ -86,7 +86,7 @@ test("pair HTML escapes names and loss links; no external assets", () => {
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /Support/);
   assert.match(html, /prefers-color-scheme:dark/);
-  assert.doesNotMatch(html, /<script|fonts.googleapis|<img|<link/);
+  assert.doesNotMatch(html, /<script|fonts.googleapis|<img|<link(?! rel="(icon|apple-touch-icon)" href="\/)/);
 });
 
 test("pair rename preserves identity; project special model names and exact thresholds", () => {
