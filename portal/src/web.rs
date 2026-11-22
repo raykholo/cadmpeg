@@ -8583,6 +8583,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn daily_pair_cap_is_ten_until_a_pair_is_accepted_then_two_hundred() {
+        let st = pair_state();
+        let discord = |n: u32| format!("{:017}", 10_000_000_000_000_000u64 + n as u64);
+        let seed = |who: &str, statuses: &[&str], age: i64| {
+            let c = st.conn().unwrap();
+            for (i, status) in statuses.iter().enumerate() {
+                c.execute("INSERT INTO pairs(discord_user_id,source,program,native_ext,native_sha256,native_size,status,created,updated) VALUES(?1,'discord','Creo','prt',?2,3,?3,?4,?4)",
+                    rusqlite::params![who, format!("seed-{who}-{age}-{status}-{i}"), status, crate::db::now() - age]).unwrap();
+            }
+        };
+        let post = |who: String, version: usize| {
+            let st = st.clone();
+            async move {
+                let native = format!(r#"{{"format":"creo","version":"{version}"}}"#);
+                let body = pair_body(
+                    &[("native", "part.prt", &native)],
+                    &[("discord_user_id", who.as_str())],
+                );
+                let response = pair_call(
+                    &st,
+                    "POST",
+                    "/api/bot/pairs",
+                    Some("bot-secret"),
+                    "multipart/form-data; boundary=pairs-boundary",
+                    axum::body::Body::from(body),
+                )
+                .await;
+                let status = response.status();
+                (status, pair_json(response).await)
+            }
+        };
+        // Pending, refused, unknown and waiting pairs never make someone accepted.
+        let new = discord(1);
+        seed(
+            &new,
+            &[
+                "new", "fail", "unknown", "large", "public", "new", "fail", "unknown", "large",
+                "new",
+            ],
+            3600,
+        );
+        let (status, body) = post(new.clone(), 1).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        let text = body.to_string();
+        assert!(text.contains("limit of 10 pairs"), "{text}");
+        // An accepted pair lifts the cap: the 11th and on go through, up to 200.
+        let trusted = discord(2);
+        seed(&trusted, &["partial"], 5 * 3600);
+        seed(&trusted, &["new"; 9], 5 * 3600);
+        for version in 2..=191 {
+            let (status, body) = post(trusted.clone(), version).await;
+            assert_eq!(status, StatusCode::CREATED, "post {version}: {body}");
+        }
+        let (status, body) = post(trusted.clone(), 192).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+        let message = body["error"]
+            .as_str()
+            .or(body["message"].as_str())
+            .unwrap_or_default()
+            .to_string();
+        assert!(
+            message.starts_with("Thank you, that's a lot of fixtures today!"),
+            "{message}"
+        );
+        assert!(message.contains("limit of 200 pairs"), "{message}");
+        assert!(message.contains(" UTC (in about 19 hours)"), "{message}");
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn pairs_accept_complete_bodies_and_split_initial_boundaries() {
         let st = pair_state();
         for (version, cut) in [(1, None), (2, Some(1)), (3, Some(10))] {
