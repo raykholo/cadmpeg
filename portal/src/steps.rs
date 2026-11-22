@@ -112,9 +112,11 @@ impl Kind {
         match self {
             Kind::Inventor => &['P', 'X', 'E', 'S', 'A', 'D'],
             Kind::SolidWorks => &['P', 'S', 'A', 'D', 'W'],
-            Kind::Creo | Kind::Catia | Kind::Nx | Kind::SolidEdge | Kind::Alibre => {
-                &['P', 'S', 'A']
-            }
+            Kind::SolidEdge => &['P', 'S', 'A', 'X', 'E'],
+            Kind::Creo | Kind::Catia | Kind::Nx | Kind::Alibre => &['P', 'S', 'A'],
+            // The booklet gives Fusion and Onshape tool tables for the common P, S, A, X, E recipes
+            // (`Booklet::mapping`), but their portal flows stay their own F/D/M and O recipes until
+            // the ordering and scoreboard rules for the added files are decided.
             Kind::Fusion => &['F', 'D', 'M'],
             Kind::Onshape => &['O'],
         }
@@ -1021,7 +1023,13 @@ mod tests {
                     );
                 }
                 for id in ["S08a", "X01a", "F01a", "D01a"] {
-                    assert!(!is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()));
+                    // Solid Edge makes the X and E recipes too.
+                    let valid = key.starts_with("solidedge") && id == "X01a";
+                    assert_eq!(
+                        is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()),
+                        valid,
+                        "{key}:{id}"
+                    );
                 }
                 assert_eq!(
                     deps(&b, &Step::parse(&format!("{key}:A05a")).unwrap())

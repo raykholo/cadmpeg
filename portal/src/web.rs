@@ -3648,7 +3648,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
                 esc(&p.fid(s))
             ));
         }
-        if s.app.kind.mapped() {
+        if s.app.kind.mapped() || uses_common_table(s.app.kind, r) {
             items.extend(map_items(b, s.app.kind, r));
         } else {
             items.extend(
@@ -3795,7 +3795,7 @@ fn and_list(xs: &[String]) -> String {
 /// Recipe ids a tool-mapping row names, e.g. "(P03, P07, P08)", "(A02–A04)", "(S02d/e)".
 fn row_ids(cell: &str) -> Vec<String> {
     let Ok(re) =
-        regex::Regex::new(r"([PSAFD])(\d\d)(?:[a-z](?:/[a-z])*)?(?:\s*[–-]\s*[PSAFD]?(\d\d))?")
+        regex::Regex::new(r"([PSAFDXE])(\d\d)(?:[a-z](?:/[a-z])*)?(?:\s*[–-]\s*[PSAFDXE]?(\d\d))?")
     else {
         return vec![];
     };
@@ -3816,6 +3816,11 @@ fn row_ids(cell: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// Fusion and Onshape make the common recipes (P, S, A, X, E) through a tool table, not Inventor's How.
+fn uses_common_table(kind: Kind, r: &crate::booklet::Recipe) -> bool {
+    matches!(kind, Kind::Fusion | Kind::Onshape) && matches!(r.group, 'P' | 'S' | 'A' | 'X' | 'E')
 }
 
 /// For SolidWorks, Creo, CATIA, NX, Solid Edge, or Alibre Design: the booklet's tool-mapping rows that this recipe needs.
@@ -3954,7 +3959,10 @@ fn step_text(p: &Progress, s: &Step) -> String {
         if matches!(r.group, 'P' | 'F' | 'S' | 'X' | 'E') {
             t.push_str(&format!("Coordinates: {}\n", strip_tags(&b.coords_html)));
         }
-        if let Some((intro, table)) = b.mapping(s.app.kind) {
+        if let Some((intro, table)) = b
+            .mapping(s.app.kind)
+            .filter(|_| s.app.kind.mapped() || uses_common_table(s.app.kind, r))
+        {
             t.push_str(&format!(
                 "{} mapping: {}\n{}\n",
                 s.app.kind.label(),
@@ -15440,7 +15448,7 @@ mod tests {
         assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
         for upload in &uploads {
             assert!(st.data_dir.join(&upload.stored_path).is_file());
-            assert_eq!(upload.booklet.as_deref(), Some("1.72"));
+            assert_eq!(upload.booklet.as_deref(), Some("1.73"));
             assert!(upload.rev.unwrap() >= 1);
             let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
             assert_eq!(outcome.verdict, Verdict::Unchecked);

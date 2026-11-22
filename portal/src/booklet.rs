@@ -67,6 +67,12 @@ pub struct Booklet {
     pub alibre_table: String,
     /// The Onshape section's introduction, shown on each O recipe's page.
     pub onshape_intro: String,
+    /// The Fusion section's tool table for the common (P, S, A, X, E) recipes.
+    pub fusion_common_intro: String,
+    pub fusion_common_table: String,
+    /// The Onshape section's tool table for the common recipes.
+    pub onshape_common_intro: String,
+    pub onshape_common_table: String,
 }
 
 impl Booklet {
@@ -74,7 +80,8 @@ impl Booklet {
         self.recipes.iter().find(|r| r.id == id)
     }
 
-    /// For an app made through a tool table (SolidWorks, Creo, CATIA, NX, Solid Edge, and Alibre): its intro and table.
+    /// For an app made through a tool table (SolidWorks, Creo, CATIA, NX, Solid Edge, and Alibre; for Fusion and
+    /// Onshape, the table for their common P, S, A, X, and E recipes): its intro and table.
     pub fn mapping(&self, kind: crate::steps::Kind) -> Option<(&str, &str)> {
         match kind {
             crate::steps::Kind::SolidWorks => Some((&self.sw_intro, &self.sw_table)),
@@ -83,6 +90,12 @@ impl Booklet {
             crate::steps::Kind::Nx => Some((&self.nx_intro, &self.nx_table)),
             crate::steps::Kind::SolidEdge => Some((&self.solidedge_intro, &self.solidedge_table)),
             crate::steps::Kind::Alibre => Some((&self.alibre_intro, &self.alibre_table)),
+            crate::steps::Kind::Fusion => {
+                Some((&self.fusion_common_intro, &self.fusion_common_table))
+            }
+            crate::steps::Kind::Onshape => {
+                Some((&self.onshape_common_intro, &self.onshape_common_table))
+            }
             _ => None,
         }
     }
@@ -285,6 +298,30 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         &re(r#"(?s)<h2 id="onshape">Onshape</h2>\s*<p>(.*?)</p>"#)?,
         src,
     );
+    for (id, intro, table) in [
+        (
+            "fusion-common",
+            &mut b.fusion_common_intro,
+            &mut b.fusion_common_table,
+        ),
+        (
+            "onshape-common",
+            &mut b.onshape_common_intro,
+            &mut b.onshape_common_table,
+        ),
+    ] {
+        *intro = first(
+            &re(&format!(r#"(?s)<h3 id="{id}">[^<]*</h3>\s*<p>(.*?)</p>"#))?,
+            src,
+        );
+        *table = re(&format!(
+            r#"(?s)<h3 id="{id}">.*?(<div class="tbl"><table>.*?</table></div>)"#
+        ))?
+        .captures(src)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+        .unwrap_or_default();
+    }
     b.cam_intro = first(&re(r#"(?s)<h2 id="cam">CAM</h2>\s*<p>(.*?)</p>"#)?, src);
     Ok(b)
 }
@@ -331,7 +368,7 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.72");
+        assert_eq!(b.version, "1.73");
         assert_eq!(b.date, "2026-11-22");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
@@ -415,8 +452,24 @@ mod tests {
             .all(|r| r.only.as_deref() == Some("Onshape") && r.twins.is_empty()));
         assert!(
             b.onshape_intro.contains("Part Studio")
-                && b.mapping(crate::steps::Kind::Onshape).is_none()
+                && b.mapping(crate::steps::Kind::Onshape).is_some()
         );
+        for (kind, tool) in [
+            (crate::steps::Kind::Fusion, "Sweep"),
+            (crate::steps::Kind::Onshape, "Helix"),
+        ] {
+            let (intro, table) = b.mapping(kind).unwrap();
+            assert!(intro.contains("P, S, A, X, and E"), "{}", kind.label());
+            for term in [tool, "Loft", "Flat Pattern", "Coil", "Split", "plate_w"] {
+                assert!(
+                    table.to_lowercase().contains(&term.to_lowercase()),
+                    "{term} in {}",
+                    kind.label()
+                );
+            }
+        }
+        let (_, se) = b.mapping(crate::steps::Kind::SolidEdge).unwrap();
+        assert!(se.contains("X10") && se.contains("E03"));
     }
 
     #[test]
