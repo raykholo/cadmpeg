@@ -12,7 +12,9 @@ EnvironmentFile=-/etc/fixture-reports.env
 WorkingDirectory=/opt/fixture-portal/portal
 RuntimeDirectory=fixture-reports-pull
 RuntimeDirectoryMode=0700
-ExecStart=/usr/bin/flock -n /run/fixture-reports-pull/lock /opt/fixture-portal/current/fixture-portal reports pull
+# Another run holding the lock (the long recheck, say) is a skip, not a failure: flock exits 75, counted as success.
+SuccessExitStatus=75
+ExecStart=/usr/bin/flock -n -E 75 /run/fixture-reports-pull/lock /opt/fixture-portal/current/fixture-portal reports pull
 TimeoutStartSec=2h
 UMask=0077
 NoNewPrivileges=yes

@@ -15,7 +15,9 @@ RuntimeDirectoryPreserve=yes
 Environment=FIXTURE_CHECK_SCRATCH=/var/lib/fixture-check
 Environment=FIXTURE_CHECK_TOKEN_FILE=/etc/fixture-check.token
 Environment=FIXTURE_CADMPEG=/opt/fixture-portal/bin/cadmpeg
-ExecStart=/usr/bin/flock -n /run/fixture-check/lock /opt/fixture-portal/current/fixture-check --recheck
+# Another run holding the lock (the long recheck, say) is a skip, not a failure: flock exits 75, counted as success.
+SuccessExitStatus=75
+ExecStart=/usr/bin/flock -n -E 75 /run/fixture-check/lock /opt/fixture-portal/current/fixture-check --recheck
 # Clean abandoned scratch after forced termination, only while holding the shared lock.
 ExecStopPost=-/usr/bin/flock -n /run/fixture-check/lock /usr/bin/find /var/lib/fixture-check -mindepth 1 -maxdepth 1 -type d -name fixture-check-* -exec /usr/bin/rm -rf -- {} +
 TimeoutStartSec=8h
