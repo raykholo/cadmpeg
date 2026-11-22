@@ -382,6 +382,21 @@ A Discord account the portal doesn't know gets a volunteer of its own. No pair, 
 The reply (201, or 200 when the run was already recorded) names the batch, handle, flow, counts,
 and what each recipe became.
 
+A volunteer's own launcher uploads a run with `POST /v/<token>/builder` (multipart; the zip in the
+field `bundle`, optionally `consent=cc0` with an optional `consent_note`; always JSON back). The zip
+holds `results.json`, optionally `FixtureBuilder.log`, and the files named by recipe id (folders and
+backslash paths are flattened; other files are left out and listed). A path that climbs out of the
+folder, a symlink, a program or script, a repeated name, a zip over 300 MB (1 GiB unpacked), or a bad
+results.json refuses the whole zip with `{status, error, message, fix_url}` and stores nothing. Otherwise
+it is recorded exactly like a bot run (same steps, same upload notifications) as a batch with
+`via='portal'`, private unless `consent=cc0`. 201 with `{batch_id, already_recorded, flow, program,
+builder, app_version, consent, counts:{built, failed, not_scripted, skipped_built}, uploads:[{recipe,
+upload, verdict}], left_out}`; the same results.json for the same volunteer and flow answers 200 with that
+batch (`already_recorded: true`). A results row may be `skipped_built` (already built on this version;
+optional `built_in`, a plain folder name) and may carry up to 20 `probes` (`{name, ok, error}`) and a
+`probe_kept` name; they are kept in `builder_results`, counted apart from failed and not_scripted, and
+unknown extra keys never refuse a run (also on the bot route).
+
 Runs that came in as pairs before this existed move over with
 
 ```sh

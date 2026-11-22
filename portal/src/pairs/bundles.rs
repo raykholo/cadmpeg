@@ -266,7 +266,7 @@ pub(super) fn save_received(
     dest.0.clear();
     Ok(id)
 }
-pub(super) fn zip_signature(head: &[u8]) -> bool {
+pub(crate) fn zip_signature(head: &[u8]) -> bool {
     matches!(head, b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08")
 }
 async fn portal_post(

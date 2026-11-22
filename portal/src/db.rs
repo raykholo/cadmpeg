@@ -74,6 +74,103 @@ fn migrate_pair_statuses(c: &Connection) -> Res<()> {
     result
 }
 
+/// The Fixture Builder tables (`IF NOT EXISTS`), under the given names so a rebuild can fill
+/// copies. A batch's `via` is bot, refile or portal; a result is ok, failed, not_scripted or
+/// skipped_built (already built on this version, left out of the run; `built_in` names the
+/// folder it was built in).
+fn builder_ddl(batches: &str, results: &str) -> String {
+    format!(
+        "CREATE TABLE IF NOT EXISTS {batches}(
+          id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+          flow TEXT NOT NULL, builder TEXT NOT NULL, app_version TEXT NOT NULL,
+          consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), consent_note TEXT,
+          via TEXT NOT NULL CHECK(via IN ('bot','refile','portal')), origin TEXT,
+          results_sha256 TEXT NOT NULL, dir TEXT NOT NULL,
+          built INTEGER NOT NULL, failed INTEGER NOT NULL, not_scripted INTEGER NOT NULL,
+          created INTEGER NOT NULL, skipped_built INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS {results}(
+          batch_id INTEGER NOT NULL REFERENCES builder_batches(id), recipe TEXT NOT NULL,
+          status TEXT NOT NULL CHECK(status IN ('ok','failed','not_scripted','skipped_built')),
+          error TEXT NOT NULL DEFAULT '', mitigations TEXT, seconds REAL, upload_id INTEGER,
+          built_in TEXT, probes TEXT, probe_kept TEXT,
+          PRIMARY KEY(batch_id, recipe));"
+    )
+}
+
+/// Databases made before portal uploads and skipped_built have the old CHECKs: SQLite can't
+/// change a CHECK in place, so both tables are rebuilt (rows kept) when either one is old.
+fn migrate_builder_tables(c: &Connection) -> Res<()> {
+    let schema = |c: &Connection, name: &str| {
+        c.query_row(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name=?1",
+            [name],
+            |r| r.get::<_, String>(0),
+        )
+        .map_err(e)
+    };
+    let old = |c: &Connection| -> Res<bool> {
+        Ok(!schema(c, "builder_batches")?.contains("'portal'")
+            || !schema(c, "builder_results")?.contains("'skipped_built'")
+            || !schema(c, "builder_results")?.contains("probe_kept"))
+    };
+    if !old(c)? {
+        return Ok(());
+    }
+    c.execute_batch("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE;")
+        .map_err(e)?;
+    let result = (|| {
+        // Another portal copy may have migrated while this connection waited for the lock.
+        if old(c)? {
+            c.execute_batch(&builder_ddl("builder_batches_new", "builder_results_new"))
+                .map_err(e)?;
+            let has = |table: &str, col: &str| -> Res<bool> {
+                c.prepare(&format!("PRAGMA table_info({table})"))
+                    .map_err(e)?
+                    .query_map([], |r| r.get::<_, String>(1))
+                    .map_err(e)?
+                    .collect::<Result<Vec<_>, _>>()
+                    .map(|v| v.iter().any(|n| n == col))
+                    .map_err(e)
+            };
+            let skipped = if has("builder_batches", "skipped_built")? {
+                "skipped_built"
+            } else {
+                "0"
+            };
+            let built_in = if has("builder_results", "built_in")? {
+                "built_in"
+            } else {
+                "NULL"
+            };
+            let keep = |col: &str| -> Res<String> {
+                Ok(if has("builder_results", col)? {
+                    col.to_string()
+                } else {
+                    "NULL".to_string()
+                })
+            };
+            let (probes, probe_kept) = (keep("probes")?, keep("probe_kept")?);
+            c.execute_batch(&format!(
+                "INSERT INTO builder_batches_new(id,volunteer_id,flow,builder,app_version,consent,consent_note,via,origin,results_sha256,dir,built,failed,not_scripted,created,skipped_built)
+                   SELECT id,volunteer_id,flow,builder,app_version,consent,consent_note,via,origin,results_sha256,dir,built,failed,not_scripted,created,{skipped} FROM builder_batches;
+                 INSERT INTO builder_results_new(batch_id,recipe,status,error,mitigations,seconds,upload_id,built_in,probes,probe_kept)
+                   SELECT batch_id,recipe,status,error,mitigations,seconds,upload_id,{built_in},{probes},{probe_kept} FROM builder_results;
+                 DROP TABLE builder_results;
+                 DROP TABLE builder_batches;
+                 ALTER TABLE builder_batches_new RENAME TO builder_batches;
+                 ALTER TABLE builder_results_new RENAME TO builder_results;"
+            ))
+            .map_err(e)?;
+        }
+        c.execute_batch("COMMIT;").map_err(e)
+    })();
+    if result.is_err() {
+        let _ = c.execute_batch("ROLLBACK;");
+    }
+    c.execute_batch("PRAGMA foreign_keys=ON;").map_err(e)?;
+    result
+}
+
 pub fn open(path: &Path) -> Res<Connection> {
     let c = Connection::open(path).map_err(e)?;
     c.execute_batch(
@@ -415,21 +512,11 @@ pub fn open(path: &Path) -> Res<Connection> {
     migrate_pair_statuses(&c)?;
     // Fixture Builder runs recorded as recipe uploads: one batch per run, with every row of its
     // results.json (built or not) and the upload each built recipe became.
+    c.execute_batch(&builder_ddl("builder_batches", "builder_results"))
+        .map_err(e)?;
+    migrate_builder_tables(&c)?;
     c.execute_batch(
-        "CREATE TABLE IF NOT EXISTS builder_batches(
-          id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
-          flow TEXT NOT NULL, builder TEXT NOT NULL, app_version TEXT NOT NULL,
-          consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), consent_note TEXT,
-          via TEXT NOT NULL CHECK(via IN ('bot','refile')), origin TEXT,
-          results_sha256 TEXT NOT NULL, dir TEXT NOT NULL,
-          built INTEGER NOT NULL, failed INTEGER NOT NULL, not_scripted INTEGER NOT NULL,
-          created INTEGER NOT NULL);
-        CREATE TABLE IF NOT EXISTS builder_results(
-          batch_id INTEGER NOT NULL REFERENCES builder_batches(id), recipe TEXT NOT NULL,
-          status TEXT NOT NULL CHECK(status IN ('ok','failed','not_scripted')),
-          error TEXT NOT NULL DEFAULT '', mitigations TEXT, seconds REAL, upload_id INTEGER,
-          PRIMARY KEY(batch_id, recipe));
-        CREATE INDEX IF NOT EXISTS builder_results_upload ON builder_results(upload_id);",
+        "CREATE INDEX IF NOT EXISTS builder_results_upload ON builder_results(upload_id);",
     )
     .map_err(e)?;
     c.execute_batch("CREATE INDEX IF NOT EXISTS pairs_report ON pairs(report_id)")
@@ -1841,6 +1928,68 @@ mod pair_format_tests {
         assert!(c
             .prepare("SELECT * FROM pairs INDEXED BY pairs_status")
             .is_ok());
+        assert!(!c
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap());
+    }
+
+    #[test]
+    fn builder_tables_migrate_to_portal_and_skipped_built_keeping_rows() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("PRAGMA foreign_keys=ON;
+            CREATE TABLE volunteers(id INTEGER PRIMARY KEY);
+            INSERT INTO volunteers VALUES(1);
+            CREATE TABLE builder_batches(
+              id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+              flow TEXT NOT NULL, builder TEXT NOT NULL, app_version TEXT NOT NULL,
+              consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), consent_note TEXT,
+              via TEXT NOT NULL CHECK(via IN ('bot','refile')), origin TEXT,
+              results_sha256 TEXT NOT NULL, dir TEXT NOT NULL,
+              built INTEGER NOT NULL, failed INTEGER NOT NULL, not_scripted INTEGER NOT NULL,
+              created INTEGER NOT NULL);
+            CREATE TABLE builder_results(
+              batch_id INTEGER NOT NULL REFERENCES builder_batches(id), recipe TEXT NOT NULL,
+              status TEXT NOT NULL CHECK(status IN ('ok','failed','not_scripted')),
+              error TEXT NOT NULL DEFAULT '', mitigations TEXT, seconds REAL, upload_id INTEGER,
+              PRIMARY KEY(batch_id, recipe));
+            CREATE INDEX builder_results_upload ON builder_results(upload_id);
+            INSERT INTO builder_batches VALUES(5,1,'solidworks-2026','b1','34.4','private',NULL,'bot','o','sha','d',2,1,0,99);
+            INSERT INTO builder_results VALUES(5,'P01a','ok','',NULL,1.5,7);
+            INSERT INTO builder_results VALUES(5,'P02a','failed','boom','{}',NULL,NULL);").unwrap();
+        for _ in 0..2 {
+            migrate_builder_tables(&c).unwrap();
+        }
+        let (built, skipped, via): (i64, i64, String) = c
+            .query_row(
+                "SELECT built,skipped_built,via FROM builder_batches WHERE id=5",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((built, skipped, via.as_str()), (2, 0, "bot"));
+        c.execute("INSERT INTO builder_batches(volunteer_id,flow,builder,app_version,consent,via,results_sha256,dir,built,failed,not_scripted,created,skipped_built) VALUES(1,'f','b','v','private','portal','s2','',0,0,0,1,3)", []).unwrap();
+        let id = c.last_insert_rowid();
+        c.execute("INSERT INTO builder_results(batch_id,recipe,status,built_in,probes,probe_kept) VALUES(?1,'P09a','skipped_built','folder','[]','k')", [id]).unwrap();
+        assert_eq!(
+            c.query_row(
+                "SELECT error,seconds,upload_id FROM builder_results WHERE recipe='P01a'",
+                [],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, f64>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                }
+            )
+            .unwrap(),
+            (String::new(), 1.5, 7)
+        );
+        assert!(c
+            .execute("DELETE FROM builder_batches WHERE id=5", [])
+            .is_err());
         assert!(!c
             .prepare("PRAGMA foreign_key_check")
             .unwrap()

@@ -18,6 +18,15 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/bot/builder-output", post(bot_builder_output))
         .layer(DefaultBodyLimit::max(MAX_BUILDER_BYTES + 1024 * 1024))
+        .merge(
+            Router::new()
+                .route("/v/{token}/builder", post(portal_builder))
+                .route_layer(axum::middleware::from_fn(
+                    crate::pairs::bundles::pace_upload,
+                ))
+                .layer(DefaultBodyLimit::max(MAX_BUILDER_BYTES + 1024 * 1024))
+                .layer(axum::middleware::from_fn(portal_json_errors)),
+        )
 }
 
 /// One row of a builder's results.json.
@@ -39,6 +48,55 @@ pub(crate) struct ResultRow {
     pub seconds: Option<f64>,
     #[serde(default)]
     pub builder: Option<String>,
+    /// For skipped_built: the folder name it was built in earlier (a plain name).
+    #[serde(default)]
+    pub built_in: Option<String>,
+    /// Optional probes the builder tried for this recipe; kept bounded, never a reason to refuse.
+    #[serde(default)]
+    pub probes: serde_json::Value,
+    #[serde(default)]
+    pub probe_kept: serde_json::Value,
+}
+
+impl ResultRow {
+    /// The probes as stored: at most 20, each {name, ok, error} with short text. Anything that
+    /// isn't that shape is dropped, not refused.
+    pub fn probes_json(&self) -> Option<String> {
+        let short = |v: &serde_json::Value, n: usize| -> String {
+            v.as_str()
+                .unwrap_or("")
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(n)
+                .collect()
+        };
+        let list: Vec<serde_json::Value> = self
+            .probes
+            .as_array()?
+            .iter()
+            .filter(|p| p.is_object())
+            .take(20)
+            .map(|p| {
+                serde_json::json!({
+                    "name": short(&p["name"], 60),
+                    "ok": p["ok"].as_bool().unwrap_or(false),
+                    "error": short(&p["error"], 300),
+                })
+            })
+            .collect();
+        (!list.is_empty()).then(|| serde_json::Value::Array(list).to_string())
+    }
+
+    pub fn probe_kept_text(&self) -> Option<String> {
+        let t: String = self
+            .probe_kept
+            .as_str()?
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(60)
+            .collect();
+        (!t.is_empty()).then_some(t)
+    }
 }
 
 /// A builder run read from its results.json and log.
@@ -151,11 +209,27 @@ pub(crate) fn read_run(
     }
     let mut seen = HashSet::new();
     for r in &rows {
-        if !recipe_id(&r.id) || !matches!(r.status.as_str(), "ok" | "failed" | "not_scripted") {
+        if !recipe_id(&r.id)
+            || !matches!(
+                r.status.as_str(),
+                "ok" | "failed" | "not_scripted" | "skipped_built"
+            )
+        {
             return Err(format!(
-                "results.json row {:?} isn't a builder result (recipe id and ok, failed or not_scripted)",
+                "results.json row {:?} isn't a builder result (recipe id and ok, failed, not_scripted or skipped_built)",
                 r.id.chars().take(20).collect::<String>()
             ));
+        }
+        if let Some(b) = &r.built_in {
+            if base_name(b).as_deref() != Some(b.as_str())
+                || b.chars().count() > 80
+                || b.contains(['/', '\\'])
+            {
+                return Err(format!(
+                    "results.json row {} has a built_in that isn't a plain folder name",
+                    r.id
+                ));
+            }
         }
         if !seen.insert(r.id.clone()) {
             return Err(format!("results.json lists {} twice", r.id));
@@ -218,7 +292,7 @@ pub(crate) struct BatchTerms<'a> {
     pub consent_note: Option<&'a str>,
     /// A file's own consent and note, by lower-case file id (a refiled pair keeps its own).
     pub per_file: HashMap<String, (String, Option<String>)>,
-    /// bot or refile.
+    /// bot, refile or portal.
     pub via: &'a str,
     /// The message or pairs it came from.
     pub origin: Option<&'a str>,
@@ -322,7 +396,7 @@ pub(crate) async fn record_run(
         .map_err(|e| e.to_string())?;
     let dir = st.data_dir.join("builder");
     tx.execute(
-        "INSERT INTO builder_batches(volunteer_id,flow,builder,app_version,consent,consent_note,via,origin,results_sha256,dir,built,failed,not_scripted,created) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'',?10,?11,?12,?13)",
+        "INSERT INTO builder_batches(volunteer_id,flow,builder,app_version,consent,consent_note,via,origin,results_sha256,dir,built,failed,not_scripted,created,skipped_built) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'',?10,?11,?12,?13,?14)",
         rusqlite::params![
             v.id,
             run.app.key(),
@@ -336,7 +410,8 @@ pub(crate) async fn record_run(
             run.count("ok") as i64,
             run.count("failed") as i64,
             run.count("not_scripted") as i64,
-            db::now()
+            db::now(),
+            run.count("skipped_built") as i64
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -350,7 +425,7 @@ pub(crate) async fn record_run(
     for r in &run.rows {
         let mitigations = (!r.mitigations.is_null()).then(|| r.mitigations.to_string());
         tx.execute(
-            "INSERT INTO builder_results(batch_id,recipe,status,error,mitigations,seconds,upload_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            "INSERT INTO builder_results(batch_id,recipe,status,error,mitigations,seconds,upload_id,built_in,probes,probe_kept) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
             rusqlite::params![
                 batch,
                 r.id,
@@ -358,7 +433,10 @@ pub(crate) async fn record_run(
                 r.error.chars().take(2000).collect::<String>(),
                 mitigations,
                 r.seconds,
-                upload_of(&r.id)
+                upload_of(&r.id),
+                r.built_in,
+                r.probes_json(),
+                r.probe_kept_text()
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -394,7 +472,7 @@ pub(crate) async fn record_run(
         v.id,
         "builder output",
         &format!(
-            "batch {batch} ({}): {}, builder {}, app {}: {recorded} recorded; built {}, failed {}, not scripted {}; {}",
+            "batch {batch} ({}): {}, builder {}, app {}: {recorded} recorded; built {}, failed {}, not scripted {}, skipped (already built) {}; {}",
             terms.via,
             run.app.key(),
             run.builder,
@@ -402,6 +480,7 @@ pub(crate) async fn record_run(
             run.count("ok"),
             run.count("failed"),
             run.count("not_scripted"),
+            run.count("skipped_built"),
             terms.consent
         ),
     )?;
@@ -521,7 +600,7 @@ fn previous_batch(st: &AppState, volunteer: i64, flow: &str, batch: i64) -> serd
         return serde_json::Value::Null;
     };
     c.query_row(
-        "SELECT id,built,failed,not_scripted,builder,created FROM builder_batches WHERE volunteer_id=?1 AND flow=?2 AND id<?3 ORDER BY id DESC LIMIT 1",
+        "SELECT id,built,failed,not_scripted,builder,created,skipped_built FROM builder_batches WHERE volunteer_id=?1 AND flow=?2 AND id<?3 ORDER BY id DESC LIMIT 1",
         rusqlite::params![volunteer, flow, batch],
         |r| {
             Ok(serde_json::json!({
@@ -531,6 +610,7 @@ fn previous_batch(st: &AppState, volunteer: i64, flow: &str, batch: i64) -> serd
                 "not_scripted": r.get::<_, i64>(3)?,
                 "builder": r.get::<_, String>(4)?,
                 "created": r.get::<_, i64>(5)?,
+                "skipped_built": r.get::<_, i64>(6)?,
             }))
         },
     )
@@ -582,6 +662,7 @@ fn receipt_json(
         "built": run.count("ok"),
         "failed": run.count("failed"),
         "not_scripted": run.count("not_scripted"),
+        "skipped_built": run.count("skipped_built"),
         "recorded": recorded,
         "already": already,
         "skipped": skipped,
@@ -846,7 +927,7 @@ pub async fn refile_pairs(
     if a.dry_run {
         let built = run.built();
         let mut out = vec![format!(
-            "dry run: {} {}, builder {}, app {}: {} built, {} failed, {} not scripted in results.json",
+            "dry run: {} {}, builder {}, app {}: {} built, {} failed, {} not scripted, {} skipped (already built) in results.json",
             run.app.key(),
             first
                 .discord_username
@@ -857,7 +938,8 @@ pub async fn refile_pairs(
             run.app_version,
             run.count("ok"),
             run.count("failed"),
-            run.count("not_scripted")
+            run.count("not_scripted"),
+            run.count("skipped_built")
         )];
         for p in &sources {
             let stem = p
@@ -1001,4 +1083,511 @@ pub async fn refile_pairs(
         )?;
     }
     Ok(out)
+}
+
+// ---- POST /v/{token}/builder: a volunteer's launcher uploads a Fixture Builder zip itself ----
+
+/// The most a builder zip may unpack to (designs and STEPs of a whole run).
+const MAX_UNPACKED_BYTES: u64 = 1024 * 1024 * 1024;
+const MAX_ZIP_ENTRIES: usize = 2000;
+const MAX_TEXT_BYTES: u64 = 8 * 1024 * 1024;
+
+/// A rejected upload: status, a stable code the macro can branch on, a message a person can
+/// read, and where to go to fix it. Always JSON; this path is for the launcher macro.
+struct Refusal(StatusCode, &'static str, String);
+
+fn refuse(status: StatusCode, code: &'static str, message: impl Into<String>) -> Refusal {
+    Refusal(status, code, message.into())
+}
+
+fn refusal_response(r: Refusal, token: Option<&str>) -> Response {
+    let fix_url = match (r.0, token) {
+        (StatusCode::NOT_FOUND, _) | (_, None) => "/agents.txt".to_string(),
+        (_, Some(t)) => format!("/v/{t}"),
+    };
+    let message = if r.0.is_server_error() {
+        "The portal could not complete this request. Try again or ask a person.".to_string()
+    } else {
+        r.2
+    };
+    (
+        r.0,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({
+            "status": r.0.as_u16(), "error": r.1, "message": message, "fix_url": fix_url,
+        })),
+    )
+        .into_response()
+}
+
+/// Extractor, method and body-limit rejections happen before the handler: answer them as JSON
+/// too, so the macro always reads one error shape.
+async fn portal_json_errors(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let response = next.run(req).await;
+    let json = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("application/json"));
+    if response.status().is_success() || json {
+        return response;
+    }
+    let status = response.status();
+    let (code, message) = match status {
+        StatusCode::PAYLOAD_TOO_LARGE => (
+            "payload_too_large",
+            "A builder zip can be at most 300 MB.".to_string(),
+        ),
+        StatusCode::METHOD_NOT_ALLOWED => (
+            "method_not_allowed",
+            "Use POST with the zip in the bundle field.".to_string(),
+        ),
+        _ => (
+            "request_rejected",
+            "Send multipart form data with the zip in the bundle field.".to_string(),
+        ),
+    };
+    refusal_response(Refusal(status, code, message), None)
+}
+
+fn app_error(e: AppError) -> Refusal {
+    let code = match e.0 {
+        StatusCode::NOT_FOUND => "not_found",
+        s if s.is_server_error() => "internal_error",
+        _ => "request_rejected",
+    };
+    Refusal(e.0, code, e.1)
+}
+
+fn internal(e: impl std::fmt::Display) -> Refusal {
+    eprintln!("builder upload: {e}");
+    refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal_error", "")
+}
+
+/// What reading the zip found.
+struct Unzipped {
+    /// Names of entries that aren't recipe files of a run, left out.
+    left_out: Vec<String>,
+}
+
+/// Unpacks a builder zip flat into `dest`: only results.json, the log, and files named by a
+/// recipe id are kept. Any path that could leave the folder (zip-slip), a symlink, a program or
+/// script, a repeated name, or more than the size limits refuses the whole zip.
+fn unzip_run(zip_path: &FsPath, dest: &FsPath, budget: u64) -> Result<Unzipped, Refusal> {
+    use std::io::Read;
+    let bad_zip = || {
+        refuse(
+            StatusCode::BAD_REQUEST,
+            "bad_zip",
+            "That isn't a readable ZIP (it may be damaged, encrypted, or use unsupported compression).",
+        )
+    };
+    let file = std::fs::File::open(zip_path).map_err(internal)?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|_| bad_zip())?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "bad_zip",
+            format!("A builder zip may hold at most {MAX_ZIP_ENTRIES} entries."),
+        ));
+    }
+    let mut seen = HashSet::new();
+    let mut left_out = Vec::new();
+    let mut total = 0u64;
+    let limit = budget.min(MAX_UNPACKED_BYTES);
+    for i in 0..archive.len() {
+        let mut item = archive.by_index(i).map_err(|_| bad_zip())?;
+        let raw = item.name().to_string();
+        // Windows zips use backslashes; read them as folder separators.
+        let path = raw.replace('\\', "/");
+        let unsafe_path = path.starts_with('/')
+            || path.contains(['\0', ':'])
+            || path.split('/').any(|c| c == "..")
+            || item.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000);
+        if unsafe_path {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "unsafe_path",
+                format!(
+                    "The zip has an unsafe path or link ({}); nothing was stored.",
+                    raw.chars().take(60).collect::<String>()
+                ),
+            ));
+        }
+        if item.is_dir() || path.split('/').any(|c| c == "__MACOSX") {
+            continue;
+        }
+        let Some(name) = base_name(&path) else {
+            continue; // dotfiles and the like
+        };
+        if name.eq_ignore_ascii_case("Thumbs.db") {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        let is_text =
+            lower == RESULTS_NAME.to_ascii_lowercase() || lower == LOG_NAME.to_ascii_lowercase();
+        let stem = lower.rsplit_once('.').map_or(lower.as_str(), |x| x.0);
+        let recipe_file = {
+            let mut id = stem.to_string();
+            if let Some(first) = id.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            recipe_id(&id)
+        };
+        let mut head = Vec::new();
+        Read::by_ref(&mut item)
+            .take(1024)
+            .read_to_end(&mut head)
+            .map_err(|_| bad_zip())?;
+        if crate::upload_policy::blocked(&name, &head, &[]) {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "blocked_file",
+                crate::upload_policy::message(&name.chars().take(60).collect::<String>()),
+            ));
+        }
+        if !is_text && !recipe_file {
+            left_out.push(name);
+            continue;
+        }
+        if !seen.insert(lower.clone()) {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "duplicate_name",
+                format!("The zip has {name} twice; send one run at a time."),
+            ));
+        }
+        if seen.len() > MAX_BUILDER_FILES {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "bad_zip",
+                "The zip holds too many files.",
+            ));
+        }
+        let cap = if is_text { MAX_TEXT_BYTES } else { limit };
+        if item.size() > cap || total + item.size() > limit {
+            return Err(refuse(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload_too_large",
+                "The zip unpacks to more than the portal accepts (or than your 5 GB storage has room for).",
+            ));
+        }
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut out = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(dest.join(&name))
+            .map_err(internal)?;
+        // The archive's declared size is not trusted: stop at the real byte limit.
+        let mut input = std::io::Cursor::new(head).chain(&mut item).take(cap + 1);
+        let n = std::io::copy(&mut input, &mut out).map_err(|_| bad_zip())?;
+        if n > cap || total + n > limit {
+            return Err(refuse(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload_too_large",
+                "The zip unpacks to more than the portal accepts.",
+            ));
+        }
+        total += n;
+    }
+    Ok(Unzipped { left_out })
+}
+
+/// A batch as the launcher sees it, read back from the records so a re-post answers the same.
+fn portal_receipt(
+    st: &AppState,
+    batch: i64,
+    already: bool,
+    left_out: &[String],
+) -> Result<serde_json::Value, Refusal> {
+    let c = st.conn().map_err(app_error)?;
+    let (flow, builder, app_version, consent, built, failed, not_scripted, skipped_built): (
+        String,
+        String,
+        String,
+        String,
+        i64,
+        i64,
+        i64,
+        i64,
+    ) = c
+        .query_row(
+            "SELECT flow,builder,app_version,consent,built,failed,not_scripted,skipped_built FROM builder_batches WHERE id=?1",
+            [batch],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                    r.get(7)?,
+                ))
+            },
+        )
+        .map_err(internal)?;
+    let mut q = c
+        .prepare(
+            "SELECT r.recipe,r.upload_id,u.verdict FROM builder_results r LEFT JOIN uploads u ON u.id=r.upload_id WHERE r.batch_id=?1 AND r.upload_id IS NOT NULL ORDER BY r.recipe",
+        )
+        .map_err(internal)?;
+    let uploads: Vec<serde_json::Value> = q
+        .query_map([batch], |r| {
+            Ok(serde_json::json!({
+                "recipe": r.get::<_, String>(0)?,
+                "upload": r.get::<_, i64>(1)?,
+                "verdict": r.get::<_, Option<String>>(2)?,
+            }))
+        })
+        .map_err(internal)?
+        .collect::<Result<_, _>>()
+        .map_err(internal)?;
+    let program = App::from_key(&flow).map(|a| a.label());
+    Ok(serde_json::json!({
+        "batch_id": batch,
+        "already_recorded": already,
+        "flow": flow,
+        "program": program,
+        "builder": builder,
+        "app_version": app_version,
+        "consent": consent,
+        "counts": {
+            "built": built, "failed": failed, "not_scripted": not_scripted,
+            "skipped_built": skipped_built,
+        },
+        "uploads": uploads,
+        "left_out": left_out,
+    }))
+}
+
+/// POST /v/{token}/builder (the volunteer's own link): one Fixture Builder zip in the multipart
+/// field `bundle`, optionally `consent` (private by default, or cc0) and `consent_note`. The zip
+/// holds results.json, optionally FixtureBuilder.log, and the run's files named by recipe id. It
+/// is recorded exactly like a run sent through the bot (the built recipes become recipe uploads
+/// with their STEPs, every results row is kept), as a batch with via='portal'. Always answers
+/// JSON: 201 with the receipt for a new batch, 200 with the same receipt when this results.json
+/// was already recorded for this volunteer and flow, else an error with `status`, `error` (a
+/// stable code), `message` and `fix_url`.
+async fn portal_builder(
+    State(st): St,
+    Path(token): Path<String>,
+    mp: Result<Multipart, axum::extract::multipart::MultipartRejection>,
+) -> Response {
+    match portal_builder_inner(st, &token, mp).await {
+        Ok(r) => r,
+        Err(r) => refusal_response(r, Some(&token)),
+    }
+}
+
+async fn portal_builder_inner(
+    st: Arc<AppState>,
+    token: &str,
+    mp: Result<Multipart, axum::extract::multipart::MultipartRejection>,
+) -> Result<Response, Refusal> {
+    let v = st.volunteer(token).map_err(app_error)?;
+    let mut mp = mp.map_err(|e| {
+        refuse(
+            e.status(),
+            "request_rejected",
+            "Send multipart form data with the zip in the bundle field.",
+        )
+    })?;
+    let cut_off = || {
+        refuse(
+            StatusCode::BAD_REQUEST,
+            "upload_broke_off",
+            "The upload broke off; send it again.",
+        )
+    };
+    let stored = db::bytes_for(&*st.conn().map_err(app_error)?, v.id).map_err(internal)?;
+    if stored >= MAX_BYTES_PER_VOLUNTEER {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "storage_limit",
+            "Your stored files would exceed the 5 GB limit.",
+        ));
+    }
+    let zip_dir = new_staging(&st).map_err(internal)?;
+    let zip_path = zip_dir.0.join("bundle.zip");
+    let mut have_zip = false;
+    let mut fields: HashMap<String, String> = HashMap::new();
+    while let Some(mut field) = mp.next_field().await.map_err(|_| cut_off())? {
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "bundle" {
+            let named_zip = field
+                .file_name()
+                .is_some_and(|n| n.to_ascii_lowercase().ends_with(".zip"));
+            if have_zip || !named_zip {
+                return Err(refuse(
+                    StatusCode::BAD_REQUEST,
+                    "bad_zip",
+                    "Send one .zip in the bundle field.",
+                ));
+            }
+            use tokio::io::AsyncWriteExt;
+            let mut out = tokio::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(&zip_path)
+                .await
+                .map_err(internal)?;
+            let (mut size, mut head) = (0usize, Vec::new());
+            while let Some(chunk) = field.chunk().await.map_err(|_| cut_off())? {
+                size += chunk.len();
+                if size > MAX_BUILDER_BYTES {
+                    return Err(refuse(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "payload_too_large",
+                        "A builder zip can be at most 300 MB.",
+                    ));
+                }
+                if stored + size as i64 > MAX_BYTES_PER_VOLUNTEER {
+                    return Err(refuse(
+                        StatusCode::BAD_REQUEST,
+                        "storage_limit",
+                        "Your stored files would exceed the 5 GB limit.",
+                    ));
+                }
+                head.extend_from_slice(&chunk[..chunk.len().min(4 - head.len())]);
+                out.write_all(&chunk).await.map_err(internal)?;
+            }
+            out.flush().await.map_err(internal)?;
+            if !crate::pairs::bundles::zip_signature(&head) {
+                return Err(refuse(
+                    StatusCode::BAD_REQUEST,
+                    "bad_zip",
+                    "That isn't a ZIP file (PK signature missing).",
+                ));
+            }
+            have_zip = true;
+        } else if matches!(name.as_str(), "consent" | "consent_note") {
+            let mut bytes = Vec::new();
+            while let Some(chunk) = field.chunk().await.map_err(|_| cut_off())? {
+                bytes.extend_from_slice(&chunk);
+                if bytes.len() > 2048 {
+                    break;
+                }
+            }
+            let text = String::from_utf8(bytes)
+                .ok()
+                .filter(|t| t.chars().count() <= 500 && !t.chars().any(|c| c.is_control()))
+                .ok_or_else(|| {
+                    refuse(
+                        StatusCode::BAD_REQUEST,
+                        "request_rejected",
+                        "Fields are one short line of plain text.",
+                    )
+                })?;
+            if fields.insert(name, text.trim().to_string()).is_some() {
+                return Err(refuse(
+                    StatusCode::BAD_REQUEST,
+                    "request_rejected",
+                    "A field was sent twice.",
+                ));
+            }
+        } else {
+            return Err(refuse(
+                StatusCode::BAD_REQUEST,
+                "request_rejected",
+                "Unknown field. Send the zip as bundle, and optionally consent.",
+            ));
+        }
+    }
+    if !have_zip {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "bad_zip",
+            "Send one .zip in the bundle field.",
+        ));
+    }
+    let consent = fields
+        .get("consent")
+        .map(String::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("private")
+        .to_string();
+    if !matches!(consent.as_str(), "private" | "cc0") {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "bad_consent",
+            "Choose private or cc0.",
+        ));
+    }
+    let consent_note = (consent == "cc0").then(|| {
+        fields
+            .get("consent_note")
+            .filter(|n| !n.is_empty())
+            .cloned()
+            .unwrap_or_else(|| {
+                format!(
+                    "chosen by the volunteer when uploading from the launcher on {}",
+                    crate::html::date(db::now())
+                )
+            })
+    });
+    // Unpack on a blocking thread; the staging folder is the batch's record if it is recorded.
+    let staging = new_staging(&st).map_err(internal)?;
+    let budget = (MAX_BYTES_PER_VOLUNTEER - stored).max(0) as u64;
+    let (zp, dest) = (zip_path.clone(), staging.0.clone());
+    let unzipped = tokio::task::spawn_blocking(move || unzip_run(&zp, &dest, budget))
+        .await
+        .map_err(internal)??;
+    drop(zip_dir);
+    let read = |name: &str| std::fs::read(staging.0.join(name)).ok();
+    let results = read(RESULTS_NAME).ok_or_else(|| {
+        refuse(
+            StatusCode::BAD_REQUEST,
+            "bad_results",
+            "The zip has no results.json.",
+        )
+    })?;
+    let log = read(LOG_NAME).map(|l| String::from_utf8_lossy(&l).into_owned());
+    let run = read_run(&results, log.as_deref(), None, None, None)
+        .map_err(|m| refuse(StatusCode::BAD_REQUEST, "bad_results", m))?;
+    // The same results.json already recorded for this volunteer and flow: answer with that batch.
+    let same: Option<i64> = st
+        .conn()
+        .map_err(app_error)?
+        .query_row(
+            "SELECT id FROM builder_batches WHERE volunteer_id=?1 AND results_sha256=?2 AND flow=?3 ORDER BY id DESC LIMIT 1",
+            rusqlite::params![v.id, run.results_sha256, run.app.key()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(internal)?;
+    if let Some(batch) = same {
+        let body = portal_receipt(&st, batch, true, &unzipped.left_out)?;
+        return Ok(receipt_response(StatusCode::OK, body));
+    }
+    let booklet = st.content().booklet.version.clone();
+    let terms = BatchTerms {
+        consent: &consent,
+        consent_note: consent_note.as_deref(),
+        per_file: HashMap::new(),
+        via: "portal",
+        origin: Some("launcher upload"),
+        booklet: &booklet,
+    };
+    let mut staging = staging;
+    let receipt = record_run(&st, &v, &staging.0, &run, &terms)
+        .await
+        .map_err(internal)?;
+    // record_run kept or removed the folder itself.
+    staging.0 = std::path::PathBuf::new();
+    let body = portal_receipt(&st, receipt.batch, !receipt.new, &unzipped.left_out)?;
+    Ok(receipt_response(
+        if receipt.new {
+            StatusCode::CREATED
+        } else {
+            StatusCode::OK
+        },
+        body,
+    ))
+}
+
+fn receipt_response(status: StatusCode, body: serde_json::Value) -> Response {
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
 }
