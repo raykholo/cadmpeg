@@ -17,7 +17,7 @@ param(
     [string]$OutputFolder = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'SolidEdgeRepro')
 )
 $ErrorActionPreference = 'Stop'
-$ReproVersion = '2026.11.21.1'
+$ReproVersion = '2026.11.22.1'
 $source = @'
 Option Explicit On
 Option Strict Off
@@ -858,6 +858,32 @@ public static class ReproPrivacy {
     return total;
   }
 
+  // Overwrite every stream named JVisibleData, at any storage depth, with zeros of the same length (removing it would make the file unopenable). Returns how many were zeroed.
+  static int ZeroVisible(IStorage st) {
+    int total = 0;
+    foreach (KeyValuePair<string, int> kv in Entries(st)) {
+      if (kv.Value == 1) {
+        IStorage sub; st.OpenStorage(kv.Key, null, RW_EXCL, IntPtr.Zero, 0, out sub);
+        try { total += ZeroVisible(sub); sub.Commit(0); } finally { Marshal.ReleaseComObject(sub); }
+      } else if (kv.Value == 2 && string.Equals(kv.Key, "JVisibleData", StringComparison.OrdinalIgnoreCase)) {
+        IStream s; st.OpenStream(kv.Key, IntPtr.Zero, RW_EXCL, 0, out s);
+        try {
+          byte[] data = ReadAll(s);
+          Array.Clear(data, 0, data.Length);
+          s.Seek(0, 0, IntPtr.Zero); s.Write(data, data.Length, IntPtr.Zero); s.Commit(0); total++;
+        } finally { Marshal.ReleaseComObject(s); }
+      }
+    }
+    return total;
+  }
+  public static int BlankVisible(string path) {
+    IStorage st;
+    if (StgOpenStorage(path, IntPtr.Zero, RW_EXCL, IntPtr.Zero, 0, out st) != 0) throw new Exception("not a compound file");
+    int n;
+    try { n = ZeroVisible(st); st.Commit(0); } finally { Marshal.ReleaseComObject(st); }
+    return n;
+  }
+
   // Replace this machine's identity terms inside every stream with same-length filler, then copy the file into a
   // fresh compound file so stale bytes from earlier saves are dropped. Returns the number of replacements.
   public static int Strip(string path, string[] terms, int[] cats) {
@@ -1015,10 +1041,12 @@ foreach ($f in $native) {
     try {
         $blanked = [ReproPrivacy]::BlankIdentity($f.FullName)
         $replaced = [ReproPrivacy]::Strip($f.FullName, $termText, $termCategory)
+        # Last write to the file: nothing may re-save it through Solid Edge after this (the reopen check closes without saving).
+        $visible = [ReproPrivacy]::BlankVisible($f.FullName)
         $found = [int[]][ReproPrivacy]::Scan($f.FullName, $termText, $termCategory, $categoryCount)
     } catch { Fail-Pair $f.Name ('privacy-pass ' + (Get-Reason $_)); continue }
     $hits = Total $found
-    Say ($f.Name + ': properties blanked ' + $blanked + ', replaced ' + $replaced + ', identity hits after ' + $hits)
+    Say ($f.Name + ': properties blanked ' + $blanked + ', replaced ' + $replaced + ', data blocks zeroed ' + $visible + ', identity hits after ' + $hits)
     if ($hits -gt 0) { Fail-Pair $f.Name ('identity-scan ' + $hits + ' hits'); continue }
 }
 $steps = @()
