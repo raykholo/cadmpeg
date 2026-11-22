@@ -191,6 +191,30 @@ fn log_value(log: &str, marker: &str) -> Option<String> {
     })
 }
 
+/// The CAD revision the builder's setup line names ("SolidWorks revision 34.4.0; output folder
+/// ..."): dotted digits only, after the first " revision ", from any line. A trailing ';' or ','
+/// is dropped, and a word such as "(the" in a later error message is never taken.
+fn log_revision(log: &str) -> Option<String> {
+    log.lines().find_map(|l| {
+        let mut rest = l;
+        while let Some(i) = rest.find(" revision ") {
+            rest = &rest[i + " revision ".len()..];
+            let tok = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_end_matches([';', ',', '.']);
+            let dotted = tok
+                .split('.')
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+            if dotted && tok.contains('.') && tok.len() <= 20 {
+                return Some(tok.to_string());
+            }
+        }
+        None
+    })
+}
+
 /// Reads a run: the results rows must all be recipe rows of one app and version. The flow, the
 /// builder version, and the app version come from the arguments when given, else from the rows
 /// and the log ("builder=2026.11.21.2", "Fixture Builder 2026.11.21.2", "SolidWorks revision
@@ -265,7 +289,7 @@ pub(crate) fn read_run(
     };
     let app_version = match app_version {
         Some(v) => plain(v).ok_or("give the app version as one short plain line")?,
-        None => log_value(log, " revision ").unwrap_or_else(|| {
+        None => log_revision(log).unwrap_or_else(|| {
             let build = value_text(&first.build);
             plain(&format!(
                 "{}{}",

@@ -17370,6 +17370,31 @@ esac
     }
 
     #[test]
+    fn builder_app_version_ignores_fragments_in_later_log_lines() {
+        use super::builder::read_run;
+        let sw = builder_results(&[("P01a", "ok")]);
+        let setup = "2026-11-22 09:53:53 builder=2026.11.22.6 recipe=setup step=Fixture Builder 2026.11.22.6 Erl=0 Err.Number=0 Err.Description=SolidWorks revision 34.4.0; output folder <path>\n";
+        let later = "2026-11-22 09:54:30 builder=2026.11.22.6 recipe=P04e step=P04e: GetPoint Erl=284 Err.Number=5 Err.Description=Variable fillet cannot be built on this SolidWorks revision (the routes were tried)\n";
+        // The .6 and .7 style: the setup line ends the version with ';', a later line has a fragment.
+        let log = format!("{setup}{later}");
+        let run = read_run(sw.as_bytes(), Some(&log), None, None, None).unwrap();
+        assert_eq!(run.app_version, "34.4.0");
+        // The .5 style: the version is followed by a space, and no later line.
+        let run = read_run(
+            sw.as_bytes(),
+            Some("builder=2026.11.22.5 recipe=setup step=Fixture Builder 2026.11.22.5 Err.Description=SolidWorks revision 34.4.0 output folder x\n"),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(run.app_version, "34.4.0");
+        // No usable setup line: the rows' year and build, never "(the".
+        let run = read_run(sw.as_bytes(), Some(later), None, None, None).unwrap();
+        assert_eq!(run.app_version, "2026 build 4-0");
+    }
+
+    #[test]
     fn builder_runs_name_their_flow_builder_and_app_version() {
         use super::builder::read_run;
         let sw = builder_results(&[("P01a", "ok"), ("P02a", "failed")]);
