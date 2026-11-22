@@ -388,192 +388,192 @@
   "why_not": ""
  },
  "S01a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S01b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S02a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S02b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S02c": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S02d": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S02e": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S02f": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S02g": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S02h": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S02i": {
   "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "why_not": "the SheetMetal add-on has no bend transition option (arc or straight line) on a flange"
  },
  "S03a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S03b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S03c": {
   "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "why_not": "the SheetMetal add-on has no tear corner relief (it makes circle, square and weld reliefs only)"
  },
  "S03d": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S03e": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S03f": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S04a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S04b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S04c": {
   "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "why_not": "the SheetMetal add-on has no double hem (it makes flat, open, teardrop and rolled hems)"
  },
  "S04d": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S04e": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S04f": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S04g": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S05a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S06a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S06b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S06c": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S06d": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S07a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S07b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S07c": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S08a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S08b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S09a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S09b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S10a": {
   "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "why_not": "the SheetMetal add-on has no Bend feature that joins two separate faces (Inventor Face + Bend)"
  },
  "S11a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S11b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S12a": {
   "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "why_not": "the SheetMetal add-on cannot edit the flat state of a part and refold it: a cut made while unfolded would have to wrap around the bend, and the add-on only unfolds a finished shape"
  },
  "S13a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S13b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S13c": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S13d": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S14a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S15a": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "S15b": {
-  "scripted": false,
-  "why_not": "FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed (import SheetMetal fails on the build machines)"
+  "scripted": true,
+  "why_not": ""
  },
  "X01a": {
   "scripted": true,
