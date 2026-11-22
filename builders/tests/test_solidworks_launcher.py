@@ -100,6 +100,13 @@ class LauncherTests(unittest.TestCase):
         self.assertTrue(masked.endswith('3456'))
         self.assertNotIn('abcdef', masked)
 
+    def test_upload_keeps_the_portal_json_on_refusal(self):
+        # The /builder endpoint answers JSON on refusal too; curl -f would drop that body.
+        self.assertNotIn('curl.exe -sS -f', self.launcher)
+        self.assertIn("-w '%{http_code}'", self.launcher)
+        self.assertIn("'^20[01]$'", self.launcher)
+        self.assertIn('/builder', self.launcher)
+
 
 if __name__ == '__main__':
     unittest.main()

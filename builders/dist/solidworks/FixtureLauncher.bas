@@ -503,9 +503,12 @@ Private Sub UploadZip(ByVal zipPath As String)
     url = LoadLink() & "/builder"
     LogLine "uploading " & zipPath & " to " & MaskToken(gLink) & "/builder"
     ' curl.exe ships with Windows 10+. Run from the zip's folder so -F needs no path quoting.
+    ' No -f: the portal always answers JSON, also on refusal ({status, error, message, fix_url}), so keep the
+    ' body and judge success by the HTTP status (201 new batch, 200 already recorded).
     code = RunPs("Set-Location -LiteralPath " & Q(folder) & "; " & _
-        "& curl.exe -sS -f --max-time 900 -H 'Accept: application/json' -F " & Q("bundle=@" & fileName) & " " & Q(url) & _
-        " 2>&1 | Out-File -Encoding ascii " & Q(outFile) & "; exit $LASTEXITCODE")
+        "$http = & curl.exe -sS --max-time 900 -H 'Accept: application/json' -F " & Q("bundle=@" & fileName) & _
+        " -o " & Q(outFile) & " -w '%{http_code}' " & Q(url) & " 2>&1; " & _
+        "if ($http -match '^20[01]$') { exit 0 } else { Add-Content -LiteralPath " & Q(outFile) & " (' (HTTP ' + $http + ')'); exit 1 }")
     receipt = OneLine(ReadText(outFile))
     LogLine "upload exit " & CStr(code) & " receipt: " & receipt
     If code = 0 Then
