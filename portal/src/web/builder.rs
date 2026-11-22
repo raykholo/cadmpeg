@@ -289,15 +289,18 @@ pub(crate) fn read_run(
     };
     let app_version = match app_version {
         Some(v) => plain(v).ok_or("give the app version as one short plain line")?,
-        None => log_revision(log).unwrap_or_else(|| {
+        None => {
+            // The rows are the canonical source ("2026 build 4-0"); the setup line's revision
+            // ("34.4.0") stands in when the rows have no build.
             let build = value_text(&first.build);
-            plain(&format!(
-                "{}{}",
-                year.as_deref().unwrap_or(""),
-                build.map(|b| format!(" build {b}")).unwrap_or_default()
-            ))
+            match (&year, build) {
+                (Some(y), Some(b)) => plain(&format!("{y} build {b}")),
+                _ => None,
+            }
+            .or_else(|| log_revision(log))
+            .or_else(|| year.as_deref().and_then(plain))
             .unwrap_or_else(|| "unknown".into())
-        }),
+        }
     };
     Ok(BuilderRun {
         rows,

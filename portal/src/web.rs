@@ -17378,7 +17378,7 @@ esac
         // The .6 and .7 style: the setup line ends the version with ';', a later line has a fragment.
         let log = format!("{setup}{later}");
         let run = read_run(sw.as_bytes(), Some(&log), None, None, None).unwrap();
-        assert_eq!(run.app_version, "34.4.0");
+        assert_eq!(run.app_version, "2026 build 4-0");
         // The .5 style: the version is followed by a space, and no later line.
         let run = read_run(
             sw.as_bytes(),
@@ -17388,7 +17388,15 @@ esac
             None,
         )
         .unwrap();
+        assert_eq!(run.app_version, "2026 build 4-0");
+        // Rows without a build: the log's setup line gives the revision, in both log styles.
+        let bare = serde_json::json!([{"id": "P01a", "status": "ok", "app": "SolidWorks", "version": "2026"}]).to_string();
+        let run = read_run(bare.as_bytes(), Some(&log), None, None, None).unwrap();
         assert_eq!(run.app_version, "34.4.0");
+        let run = read_run(bare.as_bytes(), Some("builder=2026.11.22.5 recipe=setup Err.Description=SolidWorks revision 34.4.0 output folder x\n"), None, None, None).unwrap();
+        assert_eq!(run.app_version, "34.4.0");
+        let run = read_run(bare.as_bytes(), Some(later), None, None, None).unwrap();
+        assert_eq!(run.app_version, "2026");
         // No usable setup line: the rows' year and build, never "(the".
         let run = read_run(sw.as_bytes(), Some(later), None, None, None).unwrap();
         assert_eq!(run.app_version, "2026 build 4-0");
@@ -17402,7 +17410,7 @@ esac
         assert_eq!(run.app.key(), "solidworks-2026");
         assert_eq!(
             (run.builder.as_str(), run.app_version.as_str()),
-            ("2026.11.21.2", "34.4.0")
+            ("2026.11.21.2", "2026 build 4-0")
         );
         assert_eq!((run.count("ok"), run.count("failed")), (1, 1));
         // A first-round log without those lines: the year and build stand in, and the operator's
