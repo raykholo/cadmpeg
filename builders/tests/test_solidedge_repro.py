@@ -94,6 +94,22 @@ class SolidEdgeReproTests(unittest.TestCase):
                        'final-identity-scan', 'Fail-Pair', 'USERNAME', 'COMPUTERNAME', 'RegisteredOwner', 'RegisteredOrganization', 'Win32_UserAccount', 'USERPROFILE'):
             self.assertIn(needle, script)
 
+    def test_unreadable_data_block_is_zeroed_before_reopen_without_saving(self):
+        script = read('build_repro.ps1')
+        self.assertIn('"JVisibleData"', script)
+        self.assertIn('Array.Clear(data, 0, data.Length)', script)  # same length, zeros
+        self.assertNotIn('DestroyElement("JVisibleData")', script)  # removing it makes the file unopenable
+        strip = script.index('[ReproPrivacy]::Strip(')
+        zero = script.index('[ReproPrivacy]::BlankVisible(')
+        reopen = script.index('[ReproBuilder]::Verify(')
+        self.assertTrue(strip < zero < reopen)
+        self.assertIn('data blocks zeroed', script)
+        verify = script[script.index('Function Verify'):]
+        verify = verify[:verify.index('End Function')]
+        self.assertIn('doc.Close(False', verify)
+        self.assertNotIn('.Save', verify)
+        self.assertIn('512-byte data block', read('README.md'))
+
     def test_identity_terms_are_never_written_or_printed(self):
         script = read('build_repro.ps1')
         sinks = re.compile(r'Write-Host|Write-Output|Say |Set-Content|Add-Content|Out-File|ConvertTo-Json|Write-Error|throw')

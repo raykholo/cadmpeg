@@ -52,9 +52,10 @@ The script reads your Windows user name, computer name, registered owner and org
 
 1. blanks the author, last author and company fields,
 2. replaces those terms with filler everywhere in the file, and rewrites the file without its stale bytes,
-3. scans every file again, including the compressed parts inside it, for those terms,
-4. opens each file in Solid Edge once more to check it is still a valid file with the same volume,
-5. scans the whole output folder one last time.
+3. zeroes the unreadable 512-byte data block in each Solid Edge file (its content can't be checked, so it is overwritten with zeros of the same length and the file keeps opening),
+4. scans every file again, including the compressed parts inside it, for those terms,
+5. opens each file in Solid Edge once more, without saving, to check it is still a valid file with the same volume,
+6. scans the whole output folder one last time.
 
 A pair that fails any step is deleted and the run reports FAIL. The output shows counts only. Files carry a fixed date (2026-01-01) instead of your save time.
 
