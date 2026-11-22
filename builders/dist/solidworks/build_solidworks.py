@@ -87,7 +87,7 @@ probe_candidate = ''
 PROBE_MAX_CANDIDATES = 6
 PROBE_SECONDS = 120
 HEM_CANDIDATES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-false', 'edge-other-face-reverse-true']
-CORNER_CANDIDATES = ['getcorner-as-object', 'collected-corners-readback', 'no-readback']
+CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-less-thickness', 'unchanged-length']
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
 def probe_entry(name, ok, error='', note=''):
@@ -108,6 +108,12 @@ def probe_candidates(design):
         if op['kind'] == 'assembly' and constraint.get('type') == 'insert' and constraint.get('offset', 0) and ('edge' in constraint['a']) and ('edge' in constraint['b']):
             return MATE_CANDIDATES[:PROBE_MAX_CANDIDATES]
     return []
+
+def multi_edge_lengths(candidate, height, thickness):
+    """(profile sketch height, OffsetDistance) of a several-edge flange for a probe candidate; same unit as the arguments."""
+    name = candidate or CORNER_CANDIDATES[0]
+    return (height - thickness if name in ('length-less-thickness', 'profile-less-thickness') else height, height - thickness if name in ('length-less-thickness', 'offset-less-thickness') else height)
+CORNER_SIZE_MEMBER = {0: 'SlotWidth', 1: 'SlotLength'}
 
 def record_mitigation(name, primary_failed=False, always=False):
     if sw_major < 34 and (not always):
@@ -2113,13 +2119,18 @@ class Builder:
         settings = flange_settings(p, self.sheet)
         axis_index, sign = signed_axis(p.get('direction', '+Z'))
         angle, height = (math.radians(p['angle']), p['height'] * MM)
+        profile_height, offset_height = (height, height)
+        flange_reference = ''
+        if many:
+            flange_reference = probe_candidate or CORNER_CANDIDATES[0]
+            profile_height, offset_height = multi_edge_lengths(flange_reference, height, self.sheet['thickness'] * MM)
         profiles, ends = ([], [])
         for edge in edges:
             set_step('GetPoint')
             a, b = (tuple((float(v) * 1000 for v in vertex.GetPoint()[:3])) for vertex in (edge.GetStartVertex(), edge.GetEndVertex()))
             span = flange_span(p, a, b)
             ends.append(span)
-            profiles.append(self.flange_profile(p, edge, a, b, span, angle, height, axis_index, sign))
+            profiles.append(self.flange_profile(p, edge, a, b, span, angle, profile_height, axis_index, sign))
         set_step('CreateDefinition')
         data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
         dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
@@ -2132,7 +2143,7 @@ class Builder:
         set_step('OffsetType')
         data.OffsetType = swFlangeOffsetBlind
         set_step('OffsetDistance')
-        data.OffsetDistance = height
+        data.OffsetDistance = offset_height
         set_step('OffsetDimType')
         data.OffsetDimType = settings['dim']
         set_step('PositionType')
@@ -2165,7 +2176,7 @@ class Builder:
         if many:
             set_step('GapDistance')
             data.GapDistance = p['corner_gap'] * MM
-        call_inputs = 'OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s relief=%s span=%s edges=%d%s' % (height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'], ends[0] or 'full', len(edges), ' GapDistance(m)=%g' % (p['corner_gap'] * MM) if many else '')
+        call_inputs = 'OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s relief=%s span=%s edges=%d%s' % (offset_height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'], ends[0] or 'full', len(edges), ' GapDistance(m)=%g profile(m)=%g flange=%s' % (p['corner_gap'] * MM, profile_height, flange_reference) if many else '')
         set_step('CreateFeature')
         feature = check(fm.CreateFeature(data), 'CreateFeature(edge flange) returned no feature: ' + call_inputs)
         set_step('GetTypeName2')
@@ -2233,36 +2244,19 @@ class Builder:
         found = tuple(corners.value or ())
         if not found:
             raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: ' + call_inputs)
+        member = CORNER_SIZE_MEMBER.get(relief_type)
         for corner in found:
-            if relief_type != swCornerTearRelief:
+            if member:
                 set_step('RatioToThickness')
                 corner.RatioToThickness = False
-                set_step('SlotLength')
-                corner.SlotLength = size
-                set_step('SlotWidth')
-                corner.SlotWidth = size
-        candidate = probe_candidate or CORNER_CANDIDATES[0]
-        call_inputs += ' readback=' + candidate
-        readers = []
-        if candidate == 'getcorner-as-object':
-            for index in range(len(found)):
-                holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
-                set_step('GetCornerAtIndex')
-                error = data.GetCornerAtIndex(index, holder)
-                if error != 0:
-                    raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
-                readers.append(holder.value)
-        elif candidate == 'collected-corners-readback':
-            readers = list(found)
-        for index, corner in enumerate(readers):
-            set_step('SlotLength')
-            if relief_type != swCornerTearRelief and (abs(float(corner.SlotLength) - size) > 1e-09 or abs(float(corner.SlotWidth) - size) > 1e-09):
-                set_step('SlotLength')
-                raise RuntimeError('corner %d kept SlotLength=%g SlotWidth=%g, not the requested %g m: %s' % (index, float(corner.SlotLength), float(corner.SlotWidth), size, call_inputs))
+                setattr(corner, member, size)
+        for index, corner in enumerate(found):
+            if member and abs(float(getattr(corner, member)) - size) > 1e-09:
+                raise RuntimeError('corner %d kept %s=%g, not the requested %g m: %s' % (index, member, float(getattr(corner, member)), size, call_inputs))
         set_step('CreateFeature')
         feature = check(fm.CreateFeature(data), 'CreateFeature(corner relief) returned no feature: ' + call_inputs)
         if self.folder is not None:
-            log_line(self.folder, 'option', 'corner relief %s: type mapped to swCornerReliefType_e %d; corner_relief_size %g mm set as SlotLength and SlotWidth of each corner (%s); corner_gap %g mm set as IEdgeFlangeFeatureData.GapDistance' % (p['corner_relief'], relief_type, p['corner_relief_size'], 'tear relief has no size' if relief_type == swCornerTearRelief else 'unverified meaning per relief type', p['corner_gap']))
+            log_line(self.folder, 'option', 'corner relief %s: type mapped to swCornerReliefType_e %d; corner_relief_size %g mm set as %s of each corner (%s); corner_gap %g mm set as IEdgeFlangeFeatureData.GapDistance' % (p['corner_relief'], relief_type, p['corner_relief_size'], member or 'nothing', 'tear relief has no size' if relief_type == swCornerTearRelief else 'the one slot dimension this relief type keeps', p['corner_gap']))
         return feature
 
     def hem(self, p):

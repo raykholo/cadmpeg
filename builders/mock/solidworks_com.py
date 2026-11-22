@@ -512,9 +512,16 @@ class SMCornerReliefData:
         self.settings = dict(ReliefType=relief_type, SlotLength=0.0, SlotWidth=0.0, RatioToThickness=True)
 
 
+# Round 10 (field, 34.4.0): the corner objects keep only the one slot dimension the relief type uses: round (0) SlotWidth, square (1)
+# SlotLength; the other stays 0 and a put to it is dropped; tear (3) keeps neither. app.corner_keeps_both_slot_dimensions = True models
+# the earlier assumption that both stick.
+_CORNER_KEPT = {0: 'SlotWidth', 1: 'SlotLength'}
 for _name in ('ReliefType', 'SlotLength', 'SlotWidth', 'RatioToThickness'):
     def _sc_property(name=_name):
         def put(self, value):
+            if name in ('SlotLength', 'SlotWidth') and not getattr(self.app, 'corner_keeps_both_slot_dimensions', False) \
+                    and _CORNER_KEPT.get(self.settings['ReliefType']) != name:
+                return
             self.settings[name] = value
         return property(lambda self: self.settings.get(name), put)
     setattr(SMCornerReliefData, _name, _sc_property())
@@ -1049,6 +1056,13 @@ class FeatureManager:
             return None
         feature = Feature(self.app, 'EdgeFlange')
         self.app.flange_corner_count = max(0, len(data.edges) - 1)
+        # Round 10 (field, 34.4.0, S03a-f/S05a): a flange on several edges reaches OffsetDistance + one sheet thickness (22 mm for 20),
+        # whatever the profile sketch height is; a single edge reaches OffsetDistance. app.multi_edge_flange_exact = True removes it.
+        sheet = next((f for f in self.app.currentdoc.tree if f.kind == 'SheetMetal'), None)
+        if len(data.edges) > 1 and sheet is not None and not getattr(self.app, 'multi_edge_flange_exact', False):
+            reach = data.settings.get('OffsetDistance', 0.0)*1000 + sheet.definition.Thickness*1000
+            top = (self.app.geometry() if getattr(self.app, 'geometry', None) else None) or DEFAULT_GEOMETRY
+            self.app.currentdoc.grow[2] = self.app.currentdoc.grow.get(2, 0) + reach - top['bbox'][1][2]
         self.app.currentdoc.latest = feature
         return feature
 

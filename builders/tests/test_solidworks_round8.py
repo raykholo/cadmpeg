@@ -125,7 +125,7 @@ class CornerReliefTests(Round4Base):
         order = [n for n in names[first:first + 10] if n in ('CollectAllCorners', 'GetBodyScope', 'SetBodyScope', 'GetBodies2')]
         self.assertEqual(order[:4], ['CollectAllCorners', 'GetBodies2', 'GetBodyScope', 'SetBodyScope'])
         self.assertEqual(order[4], 'CollectAllCorners')
-        self.assertEqual(names.count('SetBodyScope'), 3 * len(CORNERS))
+        self.assertEqual(names.count('SetBodyScope'), 4 * len(CORNERS))
 
     def test_without_the_defect_nothing_is_retried(self):
         rows, app, entries = self.build(('S03a',), '34.4.0')
@@ -141,7 +141,7 @@ class CornerReliefTests(Round4Base):
                      'SetBodyScope(the solid body) returned 0', 'CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more'):
             self.assertIn(text, row['error'])
         self.assertEqual(row['mitigations']['corner-relief-body-scope'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
-        self.assertEqual([c[0] for c in app.calls].count('InitializeCornerRelief'), 6)
+        self.assertEqual([c[0] for c in app.calls].count('InitializeCornerRelief'), 8)
 
     def test_two_bodies_leave_no_body_to_choose(self):
         original = sw.Document.GetBodies2
