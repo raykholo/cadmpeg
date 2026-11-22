@@ -24,6 +24,11 @@ ENUMS = {
     'DimensionOrientationEnum': {'kHorizontalDim': 19201, 'kVerticalDim': 19202, 'kAlignedDim': 19203},
     'ShellDirectionEnum': {'kInsideShellDirection': 41217, 'kOutsideShellDirection': 41218, 'kBothSidesShellDirection': 41219},
     'SweepTypeEnum': {'kPathSweepType': 104449},
+    'HeightDatumTypeEnum': {'kHeightDatumOuter': 75521, 'kHeightDatumInner': 75522, 'kHeightDatumTangent': 75523,
+        'kHeightDatumOuterOrtho': 75524, 'kHeightDatumInnerOrtho': 75525},
+    'BendReliefShapeEnum': {'kStraightBendReliefShape': 27905, 'kRoundBendReliefShape': 27906, 'kDefaultBendReliefShape': 27907, 'kTearBendReliefShape': 27908},
+    'BendTransitionEnum': {'kNoBendTransition': 28161, 'kIntersectionBendTransition': 28162, 'kStraightLineBendTransition': 28163,
+        'kArcBendTransition': 28164, 'kDefaultBendTransition': 28165, 'kTrimToBendBendTransition': 28166},
     'CornerReliefShapeEnum': {'kRoundCornerReliefShape': 28417, 'kSquareCornerReliefShape': 28418, 'kTearCornerReliefShape': 28419},
     # Read-only ProfileEntity.CurveType values compared by the VBA front end.
     'Curve2dTypeEnum': {'kLineSegmentCurve2d': 5251, 'kCircleCurve2d': 5252, 'kCircularArcCurve2d': 5253},
@@ -133,6 +138,8 @@ class TransientObjects:
         return TranslationContext()
     def CreateNameValueMap(self):
         return NameValueMap(self.app)
+    def CreateColor(self, red, green, blue, opacity=1):
+        return NS(Red=red, Green=green, Blue=blue)
     def CreateDataMedium(self):
         return NS(FileName="")
 
@@ -156,6 +163,9 @@ class Entity:
             end[axis] += 1
             self.StartVertex = NS(Point=self.point)
             self.StopVertex = NS(Point=Point(*end))
+            if "ends" in query:  # test fixture: the real end points of a long edge, in mm
+                self.StartVertex = NS(Point=Point(*(v/10 for v in query["ends"][0])))
+                self.StopVertex = NS(Point=Point(*(v/10 for v in query["ends"][1])))
         self.Faces = Collection()
     def GetNormalAtPoint(self, coordinates):
         desired = self.query.get("normal", "+Z")
@@ -179,6 +189,10 @@ class Definition:
             self.Parameter = Settings(app,"Parameter")
         if "Flange" in name:
             self.CornerOptions = Settings(app,"CornerOptions")
+            self.BendOptions = Settings(app,"BendOptions")
+            self.edge_sets = []
+        if "Hem" in name:
+            self.BendOptions = Settings(app,"BendOptions")
         if "Extrude" in name:
             object.__setattr__(self, "TaperAngle", 0.0)
     def __setattr__(self,name,value):
@@ -196,6 +210,33 @@ class Definition:
         self.app.calls.append(("ExtrudeDefinition.SetToExtent", target, extend))
     def SetFromToExtent(self, start, extend_start, end, extend_end):
         self.app.calls.append(("ExtrudeDefinition.SetFromToExtent", start, extend_start, end, extend_end))
+    def SetDistanceHeightExtent(self, distance, direction, datum):
+        validate_enum("PartFeatureExtentDirectionEnum", direction)
+        validate_enum("HeightDatumTypeEnum", datum)
+        self.app.calls.append(("FlangeDefinition.SetDistanceHeightExtent", distance, direction, datum))
+    def AddFlangeEdgeSet(self, edges):
+        if self.app.SoftwareVersion.Major < 29:
+            raise RuntimeError("DISP_E_UNKNOWNNAME: FlangeDefinition.AddFlangeEdgeSet needs Inventor 2025+")
+        self.app.calls.append(("FlangeDefinition.AddFlangeEdgeSet", edges))
+        app = self.app
+        def record(name):
+            return lambda *args: app.calls.append(("FlangeEdgeSet."+name,)+args)
+        result = NS(SetWidthOffsetWidthExtent=record("SetWidthOffsetWidthExtent"), SetOffsetdWidthExtent=record("SetOffsetdWidthExtent"),
+                    SetCenteredWidthExtent=record("SetCenteredWidthExtent"), SetEdgeWidthExtent=record("SetEdgeWidthExtent"))
+        self.edge_sets.append(result)
+        return result
+    def SetSingleHemType(self, gap, length):
+        self.app.calls.append(("HemDefinition.SetSingleHemType", gap, length))
+    def SetDoubleHemType(self, gap, length):
+        self.app.calls.append(("HemDefinition.SetDoubleHemType", gap, length))
+    def SetTeardropHemType(self, radius, angle):
+        self.app.calls.append(("HemDefinition.SetTeardropHemType", radius, angle))
+    def SetRolledHemType(self, radius, angle):
+        self.app.calls.append(("HemDefinition.SetRolledHemType", radius, angle))
+    def Delete(self):
+        self.app.calls.append((self.name.replace("Features.Add", "Feature")+".Delete",))
+        if "Hem" in self.name:
+            self.app.hem_sides.pop()
     def SetThroughAllExtent(self, direction):
         validate_enum("PartFeatureExtentDirectionEnum", direction)
         self.app.calls.append((("CutDefinition" if "CutFeatures" in self.name else "ExtrudeDefinition")+".SetThroughAllExtent", direction))
@@ -222,6 +263,7 @@ METHODS = {
     "UserParameters": {"AddByExpression": 3},
     "FaceFeatures": {"CreateFaceFeatureDefinition": 1, "Add": 1},
     "FlangeFeatures": {"CreateFlangeDefinition": 3, "Add": 1},
+    "HemFeatures": {"CreateHemDefinition": 1, "Add": 1},
     "ContourFlangeFeatures": {"CreateContourFlangeDefinition": 1, "Add": 1},
     "CornerRoundFeatures": {"CreateCornerRoundDefinition": 2, "Add": 1},
     "BendFeatures": {"CreateBendDefinition": 1, "Add": 1},
@@ -277,6 +319,15 @@ class Methods:
                 faces.Add(args[0])
             if member == "RefoldFeatures.Add" and self.app.inventor_2016 and args[0] is not self.app.stationary_face:
                 raise RuntimeError("E_INVALIDARG: refold must retain the unfold stationary face")
+            if member == "HemFeatures.Add":
+                self.app.hem_attempts += 1
+                if self.app.hem_attempts <= self.app.hem_failures:
+                    raise RuntimeError("E_FAIL: hem on the wrong material side")
+                self.app.hem_sides.append(bool(args[0].IsOnEdgeSide) != self.app.hem_reversed)
+            if member == "ContourFlangeFeatures.Add":
+                self.app.contour_attempts += 1
+                if self.app.contour_attempts <= self.app.contour_failures:
+                    raise RuntimeError("E_FAIL: contour flange on the wrong material side")
             if self.app.fail_method == self.name + "." + name:
                 raise RuntimeError("fixture application error")
             if name.startswith("Add") and self.name.endswith("Features"):
@@ -315,7 +366,7 @@ class Sketch:
         self.app, self.plane = app, plane
         self.Type = 83924736
         normals = {"XY":Point(0,0,1),"XZ":Point(0,-1,0),"YZ":Point(1,0,0)}
-        self.PlanarEntityGeometry = NS(Normal=normals.get(plane,Point(0,0,1)) if isinstance(plane,str) else Point(0,0,1))
+        self.PlanarEntityGeometry = NS(Normal=normals.get(plane,Point(0,0,1)) if isinstance(plane,str) else Point(0,0,1), RootPoint=Point(0,0,0))
         self.SketchEntities = Collection()
         self.loops = []
         self.profile_epoch = 0
@@ -450,6 +501,13 @@ class Settings:
     def __setattr__(self,name,value):
         if name == "CornerReliefShape":
             validate_enum("CornerReliefShapeEnum", value)
+        if name == "BendReliefShape":
+            validate_enum("BendReliefShapeEnum", value)
+        if name == "BendTransition":
+            validate_enum("BendTransitionEnum", value)
+            if value == 28164 and getattr(self.app, "reject_arc_transition", False):
+                self.app.calls.append((self.name+"."+name,value))
+                raise RuntimeError("E_INVALIDARG: arc transition not allowed here")
         self.app.calls.append((self.name+"."+name,value))
         object.__setattr__(self,name,value)
     def Copy(self,name):
@@ -464,8 +522,10 @@ class Occurrence:
         self.component = component
         body = NS(**{kind:Collection(e for e in values if e.component in (None, component)) for kind, values in (("Edges",app.edges),("Faces",app.faces),("Vertices",app.vertices))})
         self.Definition = NS(SurfaceBodies=Collection([body]))
+    def Suppress(self):
+        self.app.calls.append(("Occurrence.Suppress", self.component))
     def __setattr__(self, name, value):
-        if name in ("Grounded","Visible"):
+        if name in ("Grounded","Visible","Appearance"):
             self.app.calls.append(("Occurrence."+name, self.component, value))
         object.__setattr__(self,name,value)
     def CreateGeometryProxy(self, entity):
@@ -507,6 +567,18 @@ class WorkPlanes(Collection):
         self.app.calls.append(("WorkPlanes.AddByPlaneAndOffset", basis, offset))
         return basis
 
+class Asset:
+    """Appearance asset: Item('generic_diffuse') exists unless no_color; DisplayName and the colour value are recorded."""
+    def __init__(self, app, name, no_color=False):
+        object.__setattr__(self, "app", app)
+        object.__setattr__(self, "DisplayName", name)
+        object.__setattr__(self, "no_color", no_color)
+        object.__setattr__(self, "diffuse", NS(Value=None))
+    def Item(self, name):
+        if self.no_color or name != "generic_diffuse":
+            raise RuntimeError("E_INVALIDARG: no such asset value " + name)
+        return self.diffuse
+
 class Document:
     def __init__(self, app):
         self.app = app
@@ -526,8 +598,25 @@ class Document:
         features.CreateSpecifiedPath = specified_path
         self.ComponentDefinition = NS(Features=features, Sketches=Sketches(app), Sketches3D=Sketches3D(app),
             WorkPlanes=WorkPlanes(app), WorkAxes=Collection(["X","Y","Z"]),
-            SurfaceBodies=Collection([NS(IsSolid=True, Edges=Collection(app.edges), Faces=Collection(app.faces), Vertices=Collection(app.vertices))]))
+            SurfaceBodies=Collection([NS(IsSolid=True, Edges=Collection(app.edges), Faces=Collection(app.faces), Vertices=Collection(app.vertices), RangeBox=app.range_box)]))
         self.ComponentDefinition.Bends = Collection([NS(IsFlat=False)])
+        self.AppearanceAssets = Collection()
+        def add_state(name):
+            app.calls.append(("ModelStates.Add", name))
+            state = NS(Name=name, Activate=lambda: app.calls.append(("ModelState.Activate", name)))
+            states.Add(state)
+            return state
+        states = Collection([NS(Name="[Primary]", Activate=lambda: app.calls.append(("ModelState.Activate", "[Primary]")))])
+        if app.SoftwareVersion.Major >= 26:
+            self.ComponentDefinition.ModelStates = NS(Item=states.Item, Add=add_state, Count=0)
+        def copy_to(target, replace):
+            asset = Asset(app, "copy")
+            target.AppearanceAssets.Add(asset)
+            app.calls.append(("Asset.CopyTo", replace))
+            return asset
+        library_asset = Asset(app, "Generic")
+        library_asset.CopyTo = copy_to
+        app.AssetLibraries = Collection([NS(AppearanceAssets=Collection([Asset(app, "Wood", no_color=True), library_asset]))])
         def representation(name):
             return NS(Activate=lambda: app.calls.append(("DesignViewRepresentation.Activate", name)))
         def add_view(name):
@@ -593,6 +682,16 @@ class Application:
         self.default_system = 8963  # Exercise an inch-default installation.
         self.design = design or {}
         self.fail_method = None
+        # Hem model: IsOnEdgeSide True folds to +axis unless hem_reversed; failures simulate a rejected material side.
+        self.hem_sides, self.hem_attempts, self.hem_failures, self.hem_reversed = [], 0, 0, False
+        self.contour_attempts, self.contour_failures = 0, 0
+        app_ref = self
+        class Box:
+            @property
+            def MaxPoint(self):
+                return Point(10, 6.05 if any(app_ref.hem_sides) else 6, 2.2)
+            MinPoint = Point(0, 0, 0)
+        self.range_box = Box()
         self.SoftwareVersion = NS(DisplayVersion=str(major + 1996), BuildIdentifier="Build-171", Major=major)
         self.TransientGeometry = Geometry()
         self.TransientObjects = TransientObjects(self)
@@ -621,6 +720,9 @@ class Application:
             if op["type"] == "sheetmetal" and op.get("action") == "corner_round":
                 for corner in op["app"]["corners"]:
                     seed({"edge":{"through":corner,"dir":"Z"}})
+        for op in (design or {}).get("ops", []):
+            if op["type"] == "sheetmetal" and "from_corner" in op.get("app", {}):
+                seed({"vertex":op["app"]["from_corner"]})
         for op in (design or {}).get("ops", []):
             if op["type"] == "fillet_variable":
                 for edge in self.edges:

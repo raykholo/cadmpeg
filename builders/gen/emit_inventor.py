@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.2'
+BUILDER_VERSION = '2026.11.22.3'
 LAST_PUBLISHED = '2026.11.22.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -112,16 +112,19 @@ def emit(spec):
 # One Python preflight source drives generation-time eligibility and runtime
 # checks. Embed the same checks in the generated script to cover custom inputs.
 _PREFLIGHT = r'''
-APP_GAPS = {
-    "appearance": "appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a plain colour",
-    "model_state": "model states do not exist before 2022",
-}
+APP_GAPS = {}
+COLORS = {"red": (255, 0, 0), "green": (0, 160, 0), "blue": (0, 0, 255), "yellow": (255, 220, 0), "orange": (255, 128, 0), "white": (255, 255, 255), "black": (0, 0, 0), "grey": (128, 128, 128), "gray": (128, 128, 128)}
 SHEET_GAPS = {
-    "hem": "flange_free_edge and material-side resolution for hem direction are not implemented",
-    "contour_edge": "edge-attached contour flange material-side retry and failed-feature preservation are not implemented",
-    "flange_override": "relational width/offset, alternative height datum/bend position and relief overrides are not implemented",
+    "hem": "hem needs one flange_free_edge, a single/double/teardrop/rolled type and a -/+ X/Y/Z fold direction",
+    "contour_edge": "a contour flange attached to an edge needs a straight edge that touches the sketch plane",
+    "flange_override": "this flange override is not implemented",
+    "bend_position": "FlangeDefinition has no bend-position member (HeightDatumType is the only placement option the Inventor API exposes)",
     "surface": "surface profiles and WorkSurface split-tool resolution are not implemented",
 }
+HEM_TYPES = {"single", "double", "teardrop", "rolled"}
+RELIEF_SHAPES = {"default", "round", "straight", "tear"}
+FLANGE_KEYS = {"edges", "height", "angle", "direction", "height_datum", "bend_position", "bend_radius", "corner_relief", "corner_relief_size", "corner_gap",
+               "bend_relief", "bend_relief_width", "bend_relief_depth", "bend_transition", "width_type", "width", "offset", "from_corner", "offset1", "offset2"}
 COIL_SIZES = {"pitch_revolution", "revolution_height", "pitch_height", "spiral"}
 
 
@@ -148,11 +151,19 @@ def check(design):
         if kind not in SUPPORTED:
             raise NotScripted(kind + ": native adapter not implemented")
         if kind == "app_specific":
-            if op.get("app") != "inventor" or op.get("op") not in {"work_plane", "parameter", "mirror", "coil", "sketch3d", "split", "interpolation_spline_sketch", "view_representation"}:
-                reason = "needs Inventor 2022+; " if op.get("op") == "model_state" else ""
+            if op.get("app") != "inventor" or op.get("op") not in {"work_plane", "parameter", "mirror", "coil", "sketch3d", "split", "interpolation_spline_sketch", "view_representation", "appearance", "model_state"}:
+                reason = ""
                 raise NotScripted(reason + "app_specific " + str(op.get("op")) + ": " + APP_GAPS.get(op.get("op"), "native adapter not implemented"))
             if op["op"] == "coil":
                 coil_check(op["params"])
+            if op["op"] == "appearance":
+                target = op["params"].get("target")
+                if op["params"].get("color") not in COLORS:
+                    raise NotScripted("appearance colour " + str(op["params"].get("color")) + ": only the named plain colours are scripted")
+                if not (target == "part" or (isinstance(target, dict) and ("face" in target or "component" in target))):
+                    raise NotScripted("appearance target: only the part, one face or one component are scripted")
+            if op["op"] == "model_state" and not (isinstance(op["params"].get("suppress"), list) and op["params"].get("active") in ("master", op["params"].get("name"))):
+                raise NotScripted("model_state needs a name, a suppress list and active master or the new state")
             if op["op"] == "split" and (not isinstance(op["params"].get("tool"), dict) or op["params"].get("method") not in {"solid", "trim", "face"}):
                 raise NotScripted("split requires a work-plane tool and solid, trim or face mode; surface-tool construction is not scripted")
             if op["op"] == "sketch3d":
@@ -164,7 +175,7 @@ def check(design):
         if kind == "sheetmetal":
             params = op.get("app", {})
             action = op.get("action")
-            if action not in {"base_flange", "face", "flange", "flat_pattern", "corner_round", "contour_flange", "bend", "unfold", "refold", "cut"}:
+            if action not in {"base_flange", "face", "flange", "flat_pattern", "corner_round", "contour_flange", "bend", "unfold", "refold", "cut", "hem"}:
                 raise NotScripted("sheetmetal " + str(action) + ": " + SHEET_GAPS.get(action, "native adapter not implemented"))
             if action == "corner_round" and not params.get("corners"):
                 raise NotScripted("sheetmetal corner_round needs corner points")
@@ -172,13 +183,35 @@ def check(design):
                 raise NotScripted("sheetmetal cut: only through_all is scripted")
             if action in {"unfold", "refold"} and params.get("bend") != "flange_bend":
                 raise NotScripted("sheetmetal unfold/refold: requires an unambiguous flange_bend reference")
-            if action == "contour_flange" and (params.get("extent", "distance") != "distance" or "width" not in params):
+            if action == "contour_flange" and (params.get("extent", "distance") not in {"distance", "edge"} or (params.get("extent", "distance") == "distance" and "width" not in params) or (params.get("extent") == "edge" and not isinstance(params.get("edge"), dict))):
                 raise NotScripted("sheetmetal contour_flange by edge extent: " + SHEET_GAPS["contour_edge"])
+            if action == "hem":
+                edge = params.get("edge")
+                direction = str(params.get("direction", ""))
+                if not (isinstance(edge, dict) and "edge" in edge) or params.get("hem_type") not in HEM_TYPES or direction[-1:] not in ("X", "Y", "Z") or direction[:1] not in ("-", "+"):
+                    raise NotScripted("sheetmetal hem: " + SHEET_GAPS["hem"])
+                for key in ("gap", "length"):
+                    if params.get(key, "default") != "default" and not isinstance(params[key], (int, float)):
+                        raise NotScripted("sheetmetal hem " + key + " must be a number or default")
             if action == "flange":
-                allowed = {"edges", "height", "angle", "direction", "height_datum", "bend_position", "bend_radius", "corner_relief", "corner_relief_size", "corner_gap", "bend_relief"}
-                overrides = sorted((set(params)-allowed) | {key for key in ("height_datum", "bend_position", "bend_relief") if params.get(key, "default") != "default"})
-                if overrides:
-                    raise NotScripted("sheetmetal flange overrides " + ", ".join(overrides) + ": " + SHEET_GAPS["flange_override"])
+                unknown = sorted(set(params) - FLANGE_KEYS)
+                if unknown:
+                    raise NotScripted("sheetmetal flange overrides " + ", ".join(unknown) + ": " + SHEET_GAPS["flange_override"])
+                if params.get("bend_position", "default") != "default":
+                    raise NotScripted("sheetmetal flange bend_position: " + SHEET_GAPS["bend_position"])
+                if params.get("height_datum", "default") not in ("default", "alternative_default_record_option"):
+                    raise NotScripted("sheetmetal flange height_datum " + str(params["height_datum"]) + ": " + SHEET_GAPS["flange_override"])
+                if params.get("bend_relief", "default") not in RELIEF_SHAPES:
+                    raise NotScripted("sheetmetal flange bend_relief " + str(params["bend_relief"]) + ": " + SHEET_GAPS["flange_override"])
+                if params.get("bend_relief_width", "default") != "default" and not isinstance(params["bend_relief_width"], (int, float)):
+                    raise NotScripted("sheetmetal flange bend_relief_width must be a number or default")
+                kind_of_width = params.get("width_type")
+                if kind_of_width == "width" and not all(key in params for key in ("width", "offset", "from_corner")):
+                    raise NotScripted("sheetmetal flange width needs width, offset and from_corner")
+                if kind_of_width == "offset" and not all(key in params for key in ("offset1", "offset2")):
+                    raise NotScripted("sheetmetal flange offset width needs offset1 and offset2")
+                if kind_of_width not in (None, "width", "offset"):
+                    raise NotScripted("sheetmetal flange width_type " + str(kind_of_width) + ": " + SHEET_GAPS["flange_override"])
             if params.get("save_state", "folded") != "folded":
                 raise NotScripted("sheetmetal flat pattern saved state: native adapter not implemented")
         if kind == "assembly" and not any(key in op for key in ("insert", "constraint", "pattern", "component")):
@@ -233,6 +266,10 @@ import zipfile
 SCRIPT_NAME = "build_inventor"
 BUILDER_VERSION = "@@BUILDER_VERSION@@"
 RECIPE_SECONDS = 240
+# HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
+HEIGHT_DATUM_INNER = 75522
+BEND_TRANSITION_ARC = 28164
+BEND_TRANSITION_STRAIGHT = 28163
 
 # Optional positional COM arguments must be VT_ERROR/DISP_E_PARAMNOTFOUND on Windows.
 COM_MISSING = None
@@ -518,6 +555,9 @@ class Builder:
         return value
 
     def sm_style(self, params, relief, new_style=True):
+        if "thickness" not in params:
+            return  # an edge-attached contour flange keeps the sheet metal style of the part
+        self.thickness = float(params["thickness"])
         if new_style:
             style = self.cd.ActiveSheetMetalStyle.Copy("FixtureRule")
             style.Thickness = str(params["thickness"])+" mm"
@@ -529,6 +569,127 @@ class Builder:
             style.Activate()
         self.cd.UseSheetMetalStyleThickness = False
         self.cd.Thickness.Expression = str(params["thickness"])+" mm"
+
+    def appearance_asset(self, color):
+        """A document-owned copy of a library appearance whose diffuse colour is the named plain colour."""
+        title = "Fixture " + color
+        for asset in items(self.doc.AppearanceAssets):
+            if asset.DisplayName == title:
+                return asset
+        libraries = self.app.AssetLibraries
+        for index in range(1, libraries.Count + 1):
+            for candidate in items(libraries.Item(index).AppearanceAssets):
+                try:
+                    candidate.Item("generic_diffuse")
+                except Exception:
+                    continue
+                copy = candidate.CopyTo(self.doc, True)
+                copy.DisplayName = title
+                copy.Item("generic_diffuse").Value = self.app.TransientObjects.CreateColor(*COLORS[color])
+                return copy
+        raise NotScripted("appearance: no library appearance with a generic_diffuse colour was found")
+
+    def appearance(self, params):
+        asset = self.appearance_asset(params["color"])
+        target = params["target"]
+        if target == "part":
+            self.doc.ActiveAppearance = asset
+        elif "face" in target:
+            self.select(target).Appearance = asset
+        else:
+            self.ref(target["component"]).Appearance = asset
+        return asset
+
+    def edge_ends(self, edge):
+        a, b = edge.StartVertex.Point, edge.StopVertex.Point
+        return a, b
+
+    def edge_width(self, selector):
+        """Width and extent direction of a contour flange that spans a whole straight edge starting on the sketch plane."""
+        edge = self.select(selector)
+        a, b = self.edge_ends(edge)
+        length = a.DistanceTo(b)*10
+        normal = self.sketch.PlanarEntityGeometry.Normal
+        origin = self.sketch.PlanarEntityGeometry.RootPoint
+        def side(point):
+            return ((point.X-origin.X)*normal.X + (point.Y-origin.Y)*normal.Y + (point.Z-origin.Z)*normal.Z)*10
+        da, db = side(a), side(b)
+        if min(abs(da), abs(db)) > 1e-4 or length < 1e-4:
+            raise NotScripted("sheetmetal contour_flange by edge extent: " + SHEET_GAPS["contour_edge"])
+        far = db if abs(da) < abs(db) else da
+        return length, (20993 if far > 0 else 20994)
+
+    def flange_overrides(self, definition, params):
+        """Height datum, bend relief options, bend transition and width extents of an edge flange."""
+        major = int(self.app.SoftwareVersion.Major)
+        if params.get("height_datum", "default") != "default":
+            direction = 20993  # kPositiveExtentDirection: the side of the selected edge
+            definition.SetDistanceHeightExtent(params["height"]/10, direction, HEIGHT_DATUM_INNER)
+        shapes = {"default": 27907, "round": 27906, "straight": 27905, "tear": 27908}
+        wanted = {key: params[key] for key in ("bend_relief", "bend_relief_width", "bend_relief_depth", "bend_transition") if key in params}
+        if (params.get("bend_relief", "default") != "default" or params.get("bend_relief_width", "default") != "default"
+                or "bend_relief_depth" in params or "bend_transition" in params):
+            options = definition.BendOptions
+            if "bend_relief" in wanted:
+                options.BendReliefShape = shapes[params["bend_relief"]]
+            if params.get("bend_relief_width", "default") != "default":
+                options.BendReliefWidth = params["bend_relief_width"]/10
+            if "bend_relief_depth" in params:
+                options.BendReliefDepth = params["bend_relief_depth"]/10
+            if "bend_transition" in params:
+                # "arc unless default then straight line": try the arc transition, fall back to a straight line.
+                try:
+                    options.BendTransition = BEND_TRANSITION_ARC
+                except Exception:
+                    options.BendTransition = BEND_TRANSITION_STRAIGHT
+            definition.BendOptions = options
+        if params.get("width_type") in ("width", "offset"):
+            if major < 29:
+                raise NotScripted("flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025)")
+            edge_set = definition.AddFlangeEdgeSet(self.objects([self.select(e) for e in params["edges"]], "Edge"))
+            if params["width_type"] == "width":
+                corner = self.select({"vertex": params["from_corner"]})
+                edge_set.SetWidthOffsetWidthExtent(params["width"]/10, params["offset"]/10, corner, True)
+            else:
+                edge = self.select(params["edges"][0])
+                edge_set.SetOffsetdWidthExtent(edge.StartVertex, params["offset1"]/10, edge.StopVertex, params["offset2"]/10)
+
+    def hem(self, params):
+        """Hem on a free flange edge; the fold side is checked on the finished body and flipped once if wrong."""
+        features = self.cd.Features
+        edge = self.select(params["edge"])
+        direction = params["direction"]
+        axis, sign = "XYZ".index(direction[-1]), (-1 if direction.startswith("-") else 1)
+        coordinate = params["edge"]["edge"]["through"][axis]
+        thickness = getattr(self, "thickness", 1.0)
+        kind = params["hem_type"]
+        gap = thickness if params.get("gap", "default") == "default" else params["gap"]
+        length = 4*thickness if params.get("length", "default") == "default" else params["length"]
+        last = None
+        for flip in (False, True):
+            definition = features.HemFeatures.CreateHemDefinition(self.objects([edge], "Edge"))
+            if kind == "single":
+                definition.SetSingleHemType(gap/10, length/10)
+            elif kind == "double":
+                definition.SetDoubleHemType(gap/10, length/10)
+            elif kind == "teardrop":
+                definition.SetTeardropHemType(thickness/10, math.radians(270))
+            else:
+                definition.SetRolledHemType(thickness/10, math.radians(180))
+            definition.IsOnEdgeSide = (sign > 0) != flip
+            try:
+                feature = features.HemFeatures.Add(definition)
+            except Exception as exc:
+                last = exc
+                continue
+            body = self.cd.SurfaceBodies.Item(1).RangeBox
+            top = [body.MaxPoint.X, body.MaxPoint.Y, body.MaxPoint.Z][axis]*10
+            if (top > coordinate + 0.05) == (sign > 0):
+                self.refs["hem"] = feature
+                return feature
+            feature.Delete()
+            last = NotScripted("hem folded to the " + ("+" if sign < 0 else "-") + direction[-1] + " side instead of " + direction)
+        raise last
 
     def sheetmetal(self, op):
         params, action = op.get("app", {}), op["action"]
@@ -560,8 +721,19 @@ class Builder:
             self.sm_style(params, relief)
             path = features.CreateSpecifiedPath(self.sketch_curves(self.sketch))
             definition = features.ContourFlangeFeatures.CreateContourFlangeDefinition(path)
-            definition.SetDistanceExtent(params["width"]/10, 20993)
-            return features.ContourFlangeFeatures.Add(definition)
+            direction = 20993
+            width = params.get("width")
+            if params.get("extent") == "edge":
+                width, direction = self.edge_width(params["edge"])
+            definition.SetDistanceExtent(width/10, direction)
+            if params.get("extent") != "edge":
+                return features.ContourFlangeFeatures.Add(definition)
+            # failure_policy: retry on the other material side, then let the application's own error stand.
+            try:
+                return features.ContourFlangeFeatures.Add(definition)
+            except Exception:
+                definition.ExtentDirection = 20994 if getattr(definition, "ExtentDirection", 20993) == 20993 else 20993
+                return features.ContourFlangeFeatures.Add(definition)
         if action in {"base_flange", "face"}:
             self.sm_style(params, relief, action == "base_flange")
             definition = features.FaceFeatures.CreateFaceFeatureDefinition(self.get_profile(params.get("profile","last")))
@@ -586,9 +758,12 @@ class Builder:
                 definition.CornerOptions = corners
             if "corner_gap" in params:
                 definition.MiterGap = params["corner_gap"]/10
+            self.flange_overrides(definition, params)
             value = features.FlangeFeatures.Add(definition)
             self.refs["flange"] = value
             return value
+        if action == "hem":
+            return self.hem(params)
         self.cd.Unfold()
         self.cd.FlatPattern.ExitEdit()
         return self.cd.FlatPattern
@@ -677,6 +852,19 @@ class Builder:
                         if basis == "XZ":
                             positive = not positive
                         value = self.cd.Features.SplitFeatures.TrimSolid(tool, solids[0], positive)
+            elif op["op"] == "appearance":
+                value = self.appearance(params)
+            elif op["op"] == "model_state":
+                if int(self.app.SoftwareVersion.Major) < 26:
+                    raise NotScripted("needs Inventor 2022+; model states do not exist before 2022")
+                states = self.cd.ModelStates
+                primary = states.Item(1)
+                value = states.Add(params["name"])
+                value.Activate()
+                for name in params["suppress"]:
+                    self.ref(name).Suppress()
+                if params["active"] == "master":
+                    primary.Activate()
             elif op["op"] == "view_representation":
                 manager = self.cd.RepresentationsManager
                 initial = manager.ActiveDesignViewRepresentation
@@ -1065,6 +1253,8 @@ def run_recipes(app, output, designs=None):
             if major < 20:
                 raise NotScripted("needs Inventor 2016+")
             check(design)
+            if major < 26 and any(op.get("op") == "model_state" for op in design["ops"]):
+                raise NotScripted("needs Inventor 2022+; app_specific model_state: model states do not exist before 2022")
             is_assembly = any(op["type"] == "assembly" for op in design["ops"])
             doc_type = 12291 if is_assembly else 12290
             doc = app.Documents.Add(doc_type, metric_template(app, doc_type), True)
@@ -1149,6 +1339,7 @@ Private last As Object
 Private lastProfile As Object
 Private refs As Dictionary(Of String, Object)
 Private opIndex As Integer
+Private smThickness As Double = 0
 Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
@@ -1271,6 +1462,7 @@ Sub RunRecipes(major As Integer, output As String)
             tg = app.TransientGeometry
             cd = doc.ComponentDefinition
             refs = New Dictionary(Of String, Object)()
+            smThickness = 0
             last = Nothing
             lastProfile = Nothing
             sk = Nothing
@@ -1375,10 +1567,12 @@ Sub Preflight(o As Object)
         Throw New NotSupportedException(CStr(o("type")) & ": native adapter not implemented")
     End If
     If CStr(o("type")) = "app_specific" Then
-        If CStr(o("app")) <> "inventor" OrElse Not "|work_plane|parameter|mirror|coil|sketch3d|split|interpolation_spline_sketch|view_representation|".Contains("|" & CStr(o("op")) & "|") Then
-            Dim reason As String = If(CStr(o("op")) = "model_state", "needs Inventor 2022+; ", "")
-            Throw New NotSupportedException(reason & "app_specific " & CStr(o("op")) & ": native adapter not implemented")
+        If CStr(o("app")) <> "inventor" OrElse Not "|work_plane|parameter|mirror|coil|sketch3d|split|interpolation_spline_sketch|view_representation|appearance|model_state|".Contains("|" & CStr(o("op")) & "|") Then
+            Throw New NotSupportedException("app_specific " & CStr(o("op")) & ": native adapter not implemented")
         End If
+    End If
+    If CStr(o("type")) = "app_specific" AndAlso CStr(o("op")) = "model_state" AndAlso CInt(app.SoftwareVersion.Major) < 26 Then
+        Throw New NotSupportedException("needs Inventor 2022+; app_specific model_state: model states do not exist before 2022")
     End If
     If CStr(o("type")) = "app_specific" AndAlso CStr(o("op")) = "coil" Then
         Dim p As Object = o("params")
@@ -1410,7 +1604,7 @@ Sub Preflight(o As Object)
     If CStr(o("type")) = "sheetmetal" Then
         Dim action As String = CStr(G(o, "action", "unknown"))
         Dim parameters As Object = G(o, "app", New Dictionary(Of String, Object)())
-        If Not "|base_flange|face|flange|flat_pattern|corner_round|contour_flange|bend|unfold|refold|cut|".Contains("|" & action & "|") Then
+        If Not "|base_flange|face|flange|flat_pattern|corner_round|contour_flange|bend|unfold|refold|cut|hem|".Contains("|" & action & "|") Then
             Throw New NotSupportedException("sheetmetal " & action & ": native adapter not implemented")
         End If
         If action = "cut" AndAlso CStr(G(parameters, "extent", "")) <> "through_all" Then
@@ -1422,18 +1616,49 @@ Sub Preflight(o As Object)
         If action = "corner_round" AndAlso G(parameters, "corners", New Object() {}).Length = 0 Then
             Throw New NotSupportedException("sheetmetal corner_round needs corner points")
         End If
-        If action = "contour_flange" AndAlso (CStr(G(parameters, "extent", "distance")) <> "distance" OrElse Not parameters.ContainsKey("width")) Then
-            Throw New NotSupportedException("sheetmetal contour_flange by edge extent: native adapter not implemented")
+        If action = "contour_flange" Then
+            Dim contourExtent As String = CStr(G(parameters, "extent", "distance"))
+            If contourExtent <> "distance" AndAlso contourExtent <> "edge" Then
+                Throw New NotSupportedException("sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the sketch plane")
+            End If
+            If contourExtent = "distance" AndAlso Not parameters.ContainsKey("width") Then
+                Throw New NotSupportedException("sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the sketch plane")
+            End If
+            If contourExtent = "edge" AndAlso Not parameters.ContainsKey("edge") Then
+                Throw New NotSupportedException("sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the sketch plane")
+            End If
+        End If
+        If action = "hem" Then
+            Dim hemDirection As String = CStr(G(parameters, "direction", ""))
+            If Not parameters.ContainsKey("edge") OrElse Not "|single|double|teardrop|rolled|".Contains("|" & CStr(G(parameters, "hem_type", "")) & "|") OrElse hemDirection.Length <> 2 OrElse Not "+-".Contains(hemDirection.Substring(0, 1)) OrElse Not "XYZ".Contains(hemDirection.Substring(1)) Then
+                Throw New NotSupportedException("sheetmetal hem: hem needs one flange_free_edge, a single/double/teardrop/rolled type and a -/+ X/Y/Z fold direction")
+            End If
         End If
         If action = "flange" Then
-            Dim allowed As String = "|edges|height|angle|direction|height_datum|bend_position|bend_radius|corner_relief|corner_relief_size|corner_gap|bend_relief|"
+            Dim allowed As String = "|edges|height|angle|direction|height_datum|bend_position|bend_radius|corner_relief|corner_relief_size|corner_gap|bend_relief|bend_relief_width|bend_relief_depth|bend_transition|width_type|width|offset|from_corner|offset1|offset2|"
             For Each key As String In parameters.Keys
                 If Not allowed.Contains("|" & key & "|") Then
-                    Throw New NotSupportedException("sheetmetal flange width/datum/bend overrides: native adapter not implemented")
+                    Throw New NotSupportedException("sheetmetal flange overrides " & key & ": this flange override is not implemented")
                 End If
             Next
-            If CStr(G(parameters, "height_datum", "default")) <> "default" OrElse CStr(G(parameters, "bend_position", "default")) <> "default" OrElse CStr(G(parameters, "bend_relief", "default")) <> "default" Then
-                Throw New NotSupportedException("sheetmetal flange width/datum/bend overrides: native adapter not implemented")
+            If CStr(G(parameters, "bend_position", "default")) <> "default" Then
+                Throw New NotSupportedException("sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement option the Inventor API exposes)")
+            End If
+            If CStr(G(parameters, "height_datum", "default")) <> "default" AndAlso CStr(G(parameters, "height_datum", "default")) <> "alternative_default_record_option" Then
+                Throw New NotSupportedException("sheetmetal flange height_datum " & CStr(parameters("height_datum")) & ": this flange override is not implemented")
+            End If
+            If Not "|default|round|straight|tear|".Contains("|" & CStr(G(parameters, "bend_relief", "default")) & "|") Then
+                Throw New NotSupportedException("sheetmetal flange bend_relief " & CStr(parameters("bend_relief")) & ": this flange override is not implemented")
+            End If
+            Dim widthKind As String = CStr(G(parameters, "width_type", ""))
+            If widthKind <> "" AndAlso widthKind <> "width" AndAlso widthKind <> "offset" Then
+                Throw New NotSupportedException("sheetmetal flange width_type " & widthKind & ": this flange override is not implemented")
+            End If
+            If widthKind = "width" AndAlso Not (parameters.ContainsKey("width") AndAlso parameters.ContainsKey("offset") AndAlso parameters.ContainsKey("from_corner")) Then
+                Throw New NotSupportedException("sheetmetal flange width needs width, offset and from_corner")
+            End If
+            If widthKind = "offset" AndAlso Not (parameters.ContainsKey("offset1") AndAlso parameters.ContainsKey("offset2")) Then
+                Throw New NotSupportedException("sheetmetal flange offset width needs offset1 and offset2")
             End If
         End If
         If CStr(G(parameters, "save_state", "folded")) <> "folded" Then
@@ -2113,6 +2338,175 @@ Function Relief(value As String) As Integer
     End Select
 End Function
 
+' A document-owned copy of a library appearance whose diffuse colour is the named plain colour.
+Function AppearanceAsset(color As String) As Object
+    Dim title As String = "Fixture " & color
+    Dim existing As Object = cd.Document.AppearanceAssets
+    For i As Integer = 1 To CInt(existing.Count)
+        If CStr(existing.Item(i).DisplayName) = title Then Return existing.Item(i)
+    Next
+    Dim rgb As Integer() = New Integer() {255, 0, 0}
+    Select Case color
+        Case "green"
+            rgb = New Integer() {0, 160, 0}
+        Case "blue"
+            rgb = New Integer() {0, 0, 255}
+        Case "yellow"
+            rgb = New Integer() {255, 220, 0}
+        Case "orange"
+            rgb = New Integer() {255, 128, 0}
+        Case "white"
+            rgb = New Integer() {255, 255, 255}
+        Case "black"
+            rgb = New Integer() {0, 0, 0}
+        Case "grey", "gray"
+            rgb = New Integer() {128, 128, 128}
+    End Select
+    Dim libraries As Object = app.AssetLibraries
+    For i As Integer = 1 To CInt(libraries.Count)
+        Dim assets As Object = libraries.Item(i).AppearanceAssets
+        For j As Integer = 1 To CInt(assets.Count)
+            Dim candidate As Object = assets.Item(j)
+            Try
+                candidate.Item("generic_diffuse")
+            Catch
+                Continue For
+            End Try
+            Dim copy As Object = candidate.CopyTo(cd.Document, True)
+            copy.DisplayName = title
+            copy.Item("generic_diffuse").Value = app.TransientObjects.CreateColor(rgb(0), rgb(1), rgb(2))
+            Return copy
+        Next
+    Next
+    Throw New NotSupportedException("appearance: no library appearance with a generic_diffuse colour was found")
+End Function
+
+Function BuildAppearance(parameters As Object) As Object
+    Dim asset As Object = AppearanceAsset(CStr(parameters("color")))
+    Dim target As Object = parameters("target")
+    If TypeOf target Is String Then
+        cd.Document.ActiveAppearance = asset
+    ElseIf target.ContainsKey("face") Then
+        SelectGeometry(target).Appearance = asset
+    Else
+        Reference(target("component")).Appearance = asset
+    End If
+    Return asset
+End Function
+
+Function EdgeEnds(edge As Object) As Object()
+    Return New Object() {edge.StartVertex.Point, edge.StopVertex.Point}
+End Function
+
+' Width and extent direction of a contour flange spanning a whole straight edge that starts on the sketch plane.
+Function EdgeWidth(selector As Object, ByRef direction As Integer) As Double
+    Dim edge As Object = SelectGeometry(selector)
+    Dim ends As Object() = EdgeEnds(edge)
+    Dim length As Double = CDbl(ends(0).DistanceTo(ends(1)))*10
+    Dim normal As Object = sk.PlanarEntityGeometry.Normal
+    Dim origin As Object = sk.PlanarEntityGeometry.RootPoint
+    Dim sides(1) As Double
+    For i As Integer = 0 To 1
+        sides(i) = ((ends(i).X - origin.X)*normal.X + (ends(i).Y - origin.Y)*normal.Y + (ends(i).Z - origin.Z)*normal.Z)*10
+    Next
+    If Math.Min(Math.Abs(sides(0)), Math.Abs(sides(1))) > 0.0001 OrElse length < 0.0001 Then
+        Throw New NotSupportedException("sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the sketch plane")
+    End If
+    Dim far As Double = If(Math.Abs(sides(0)) < Math.Abs(sides(1)), sides(1), sides(0))
+    direction = If(far > 0, 20993, 20994)
+    Return length
+End Function
+
+' Height datum, bend relief options, bend transition and width extents of an edge flange.
+Sub FlangeOverrides(definition As Object, parameters As Object)
+    If CStr(G(parameters, "height_datum", "default")) <> "default" Then
+        ' kPositiveExtentDirection, HeightDatumTypeEnum.kHeightDatumInner
+        definition.SetDistanceHeightExtent(CDbl(parameters("height"))/10, 20993, 75522)
+    End If
+    Dim shape As String = CStr(G(parameters, "bend_relief", "default"))
+    If shape <> "default" OrElse CStr(G(parameters, "bend_relief_width", "default")) <> "default" OrElse parameters.ContainsKey("bend_relief_depth") OrElse parameters.ContainsKey("bend_transition") Then
+        Dim options As Object = definition.BendOptions
+        If parameters.ContainsKey("bend_relief") Then
+            options.BendReliefShape = If(shape = "round", 27906, If(shape = "straight", 27905, If(shape = "tear", 27908, 27907)))
+        End If
+        If CStr(G(parameters, "bend_relief_width", "default")) <> "default" Then
+            options.BendReliefWidth = CDbl(parameters("bend_relief_width"))/10
+        End If
+        If parameters.ContainsKey("bend_relief_depth") Then
+            options.BendReliefDepth = CDbl(parameters("bend_relief_depth"))/10
+        End If
+        If parameters.ContainsKey("bend_transition") Then
+            ' "arc unless default then straight line": try the arc transition, fall back to a straight line.
+            Try
+                options.BendTransition = 28164
+            Catch
+                options.BendTransition = 28163
+            End Try
+        End If
+        definition.BendOptions = options
+    End If
+    Dim widthKind As String = CStr(G(parameters, "width_type", ""))
+    If widthKind = "width" OrElse widthKind = "offset" Then
+        If CInt(app.SoftwareVersion.Major) < 29 Then
+            Throw New NotSupportedException("flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025)")
+        End If
+        Dim edges As New List(Of Object)()
+        For Each selector As Object In parameters("edges")
+            edges.Add(SelectGeometry(selector))
+        Next
+        Dim edgeSet As Object = definition.AddFlangeEdgeSet(Collection(edges, "Edge"))
+        If widthKind = "width" Then
+            Dim corner As Object = SelectGeometry(New Dictionary(Of String, Object) From {{"vertex", parameters("from_corner")}})
+            edgeSet.SetWidthOffsetWidthExtent(CDbl(parameters("width"))/10, CDbl(parameters("offset"))/10, corner, True)
+        Else
+            edgeSet.SetOffsetdWidthExtent(edges(0).StartVertex, CDbl(parameters("offset1"))/10, edges(0).StopVertex, CDbl(parameters("offset2"))/10)
+        End If
+    End If
+End Sub
+
+' Hem on a free flange edge; the fold side is checked on the finished body and flipped once if wrong.
+Function BuildHem(parameters As Object) As Object
+    Dim edge As Object = SelectGeometry(parameters("edge"))
+    Dim direction As String = CStr(parameters("direction"))
+    Dim axis As Integer = "XYZ".IndexOf(direction.Substring(direction.Length-1))
+    Dim sign As Integer = If(direction.StartsWith("-"), -1, 1)
+    Dim coordinate As Double = CDbl(parameters("edge")("edge")("through")(axis))
+    Dim thickness As Double = If(smThickness > 0, smThickness, 1.0)
+    Dim kind As String = CStr(parameters("hem_type"))
+    Dim gap As Double = If(CStr(G(parameters, "gap", "default")) = "default", thickness, CDbl(parameters("gap")))
+    Dim length As Double = If(CStr(G(parameters, "length", "default")) = "default", 4*thickness, CDbl(parameters("length")))
+    Dim failure As Exception = Nothing
+    For Each flip As Boolean In New Boolean() {False, True}
+        Dim definition As Object = cd.Features.HemFeatures.CreateHemDefinition(Collection(New Object() {edge}, "Edge"))
+        If kind = "single" Then
+            definition.SetSingleHemType(gap/10, length/10)
+        ElseIf kind = "double" Then
+            definition.SetDoubleHemType(gap/10, length/10)
+        ElseIf kind = "teardrop" Then
+            definition.SetTeardropHemType(thickness/10, Math.PI*270/180)
+        Else
+            definition.SetRolledHemType(thickness/10, Math.PI)
+        End If
+        definition.IsOnEdgeSide = ((sign > 0) <> flip)
+        Dim feature As Object = Nothing
+        Try
+            feature = cd.Features.HemFeatures.Add(definition)
+        Catch ex As Exception
+            failure = ex
+            Continue For
+        End Try
+        Dim box As Object = cd.SurfaceBodies.Item(1).RangeBox
+        Dim top As Double = If(axis = 0, CDbl(box.MaxPoint.X), If(axis = 1, CDbl(box.MaxPoint.Y), CDbl(box.MaxPoint.Z)))*10
+        If (top > coordinate + 0.05) = (sign > 0) Then
+            refs("hem") = feature
+            Return feature
+        End If
+        feature.Delete()
+        failure = New NotSupportedException("hem folded to the wrong side instead of " & direction)
+    Next
+    Throw failure
+End Function
+
 Function BuildSheetMetal(o As Object) As Object
     Dim parameters As Object = o("app")
     Dim action As String = CStr(o("action"))
@@ -2161,7 +2555,7 @@ Function BuildSheetMetal(o As Object) As Object
         Return cd.Features.CornerRoundFeatures.Add(definition)
     End If
     If action = "base_flange" OrElse action = "face" OrElse action = "contour_flange" Then
-        If action <> "face" Then
+        If action <> "face" AndAlso parameters.ContainsKey("thickness") Then
             Dim style As Object = cd.ActiveSheetMetalStyle.Copy("FixtureRule")
             style.Thickness = CStr(parameters("thickness")) & " mm"
             style.BendRadius = CStr(G(parameters, "bend_radius", 1)) & " mm"
@@ -2171,11 +2565,26 @@ Function BuildSheetMetal(o As Object) As Object
             style.UnfoldMethod = cd.UnfoldMethods.AddLinearUnfoldMethod("FixtureUnfold", CStr(G(parameters, "k_factor", 0.44)))
             style.Activate()
         End If
-        cd.UseSheetMetalStyleThickness = False
-        cd.Thickness.Expression = CStr(parameters("thickness")) & " mm"
+        If parameters.ContainsKey("thickness") Then
+            cd.UseSheetMetalStyleThickness = False
+            cd.Thickness.Expression = CStr(parameters("thickness")) & " mm"
+            smThickness = CDbl(parameters("thickness"))
+        End If
         If action = "contour_flange" Then
             Dim contourPath As Object = cd.Features.CreateSpecifiedPath(SketchCurves(sk))
             Dim contourDefinition As Object = cd.Features.ContourFlangeFeatures.CreateContourFlangeDefinition(contourPath)
+            If CStr(G(parameters, "extent", "distance")) = "edge" Then
+                Dim contourDirection As Integer = 20993
+                Dim contourWidth As Double = EdgeWidth(parameters("edge"), contourDirection)
+                contourDefinition.SetDistanceExtent(contourWidth/10, contourDirection)
+                Try
+                    Return cd.Features.ContourFlangeFeatures.Add(contourDefinition)
+                Catch
+                    ' failure_policy: retry on the other material side; the application's own error stands if that fails too.
+                    contourDefinition.ExtentDirection = If(CInt(contourDefinition.ExtentDirection) = 20993, 20994, 20993)
+                    Return cd.Features.ContourFlangeFeatures.Add(contourDefinition)
+                End Try
+            End If
             contourDefinition.SetDistanceExtent(CDbl(parameters("width"))/10, 20993)
             Return cd.Features.ContourFlangeFeatures.Add(contourDefinition)
         End If
@@ -2211,9 +2620,13 @@ Function BuildSheetMetal(o As Object) As Object
         If parameters.ContainsKey("corner_gap") Then
             definition.MiterGap = CDbl(parameters("corner_gap"))/10
         End If
+        FlangeOverrides(definition, parameters)
         Dim result As Object = cd.Features.FlangeFeatures.Add(definition)
         refs("flange") = result
         Return result
+    End If
+    If action = "hem" Then
+        Return BuildHem(parameters)
     End If
     cd.Unfold()
     cd.FlatPattern.ExitEdit()
@@ -2349,6 +2762,21 @@ Sub BuildOp(o As Object)
                             End If
                             result = f.SplitFeatures.TrimSolid(splitTool, solids(0), positive)
                         End If
+                    End If
+                Case "appearance"
+                    result = BuildAppearance(app_specific_parameters)
+                Case "model_state"
+                    If CInt(app.SoftwareVersion.Major) < 26 Then
+                        Throw New NotSupportedException("needs Inventor 2022+; model states do not exist before 2022")
+                    End If
+                    Dim primary As Object = cd.ModelStates.Item(1)
+                    result = cd.ModelStates.Add(app_specific_parameters("name"))
+                    result.Activate()
+                    For Each suppressed As Object In app_specific_parameters("suppress")
+                        Reference(suppressed).Suppress()
+                    Next
+                    If CStr(app_specific_parameters("active")) = "master" Then
+                        primary.Activate()
                     End If
                 Case "view_representation"
                     Dim manager As Object = cd.RepresentationsManager

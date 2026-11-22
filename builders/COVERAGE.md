@@ -6,7 +6,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Inventor | 167 | 138 | 29 |
+| Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 155 | 94 | 61 |
 | Solid Edge | 97 | 95 | 2 |
@@ -49,8 +49,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P13b | scripted | scripted | — | scripted | not yet: sketch plane {"base": "XY", "offset": 20} needs a construction plane feature |
 | P14a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
 | P14b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P15a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P15b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P15a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P15b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
 | P16a | scripted | scripted | — | scripted | scripted |
 | X01a | scripted | — | — | — | — |
 | X01b | scripted | — | — | — | — |
@@ -112,37 +112,37 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S02a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S02b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S02c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02d | not yet: sheetmetal flange overrides height_datum: relational width/offset, alternative height datum/bend position and relief… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02e | not yet: sheetmetal flange overrides bend_position: relational width/offset, alternative height datum/bend position and relief… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02f | not yet: sheetmetal flange overrides from_corner, offset, width, width_type: relational width/offset, alternative height datum… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02g | not yet: sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend posi… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02h | not yet: sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and re… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | — | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
+| S02d | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02h | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02i | scripted | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | — | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
 | S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
-| S04a | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04b | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04d | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04f | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04g | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03f | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
+| S04a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04c | scripted | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04f | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04g | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06a | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06b | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06c | not yet: sheetmetal flange overrides bend_relief_width: relational width/offset, alternative height datum/bend position and re… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06d | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06d | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S07a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S07b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S07c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S08a | scripted | — | — | — | — |
 | S08b | scripted | — | — | — | — |
-| S09a | not yet: sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preserv… | — | — | — | — |
-| S09b | not yet: sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preserv… | — | — | — | — |
+| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | — | — |
+| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | — | — |
 | S10a | scripted | — | — | — | — |
 | S11a | scripted | — | — | — | — |
 | S11b | scripted | — | — | — | — |
@@ -175,8 +175,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
 | A09a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
 | A09b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A10a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A10b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A10a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A10b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
 | D04a | scripted | scripted | — | — | — |
 | D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | — | — | — |
 | D06a | scripted | — | — | — | — |

@@ -6,6 +6,7 @@ Run: TMPDIR=/var/home/ray/builds/fixtures-lead/builders/inventor/tmp \
 import copy
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -64,7 +65,7 @@ def feature_method(op):
             return 'SplitFeatures.'+{'solid':'SplitBody','trim':'TrimSolid','face':'SplitFaces'}[op['params']['method']]
         return {'parameter':'UserParameters.AddByExpression','mirror':'MirrorFeatures.Add', 'sketch3d':'Sketches3D.Add', 'interpolation_spline_sketch':'SketchSplines.Add', 'view_representation':'DesignViewRepresentations.Add'}.get(op.get('op'))
     if op['type'] == 'sheetmetal':
-        return {'base_flange':'FaceFeatures.Add','face':'FaceFeatures.Add','flange':'FlangeFeatures.Add','flat_pattern':'SheetMetal.Unfold', 'corner_round':'CornerRoundFeatures.Add', 'contour_flange':'ContourFlangeFeatures.Add', 'bend':'BendFeatures.Add', 'unfold':'UnfoldFeatures.Add', 'refold':'RefoldFeatures.Add', 'cut':'CutFeatures.Add'}.get(op.get('action'))
+        return {'base_flange':'FaceFeatures.Add','face':'FaceFeatures.Add','flange':'FlangeFeatures.Add','flat_pattern':'SheetMetal.Unfold', 'corner_round':'CornerRoundFeatures.Add', 'contour_flange':'ContourFlangeFeatures.Add', 'bend':'BendFeatures.Add', 'hem':'HemFeatures.Add', 'unfold':'UnfoldFeatures.Add', 'refold':'RefoldFeatures.Add', 'cut':'CutFeatures.Add'}.get(op.get('action'))
     if op['type'] == 'assembly':
         if 'insert' in op:
             return 'Occurrences.Add'
@@ -110,8 +111,10 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
-    def execute(self, module, design, major=22):
+    def execute(self, module, design, major=22, configure=None, status='ok'):
         app = mock.Application(design, major=major)
+        if configure:
+            configure(app)
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             mock.prepare_design(app, design, directory, module)
             rows = module.run(app, directory, [design])
@@ -133,6 +136,9 @@ class InventorContractTests(unittest.TestCase):
                 self.assertEqual(row['files'], [])
                 self.assertFalse(any(call[0] == 'Document.SaveAs' for call in app.calls))
                 return app, row
+            if status == 'failed':
+                self.assertEqual(row['status'], 'failed')
+                return app, row
             self.assertEqual(row['status'], 'ok', (design['id'], row['error']))
             self.assertEqual(row['error'], '')
             self.assertEqual(row['files'], [design['id']+('.iam' if any(o['type']=='assembly' for o in design['ops']) else '.ipt'), design['id']+'.step'])
@@ -144,7 +150,9 @@ class InventorContractTests(unittest.TestCase):
             self.assertEqual({call[1] for call in blanks}, set(module.PRIVACY))
             self.assertTrue(all(call[2] == '' for call in blanks))
             self.assertLess(max(i for i,c in enumerate(names) if c == 'Property.Value'), names.index('Document.SaveAs'))
-            actual = [c[0] for c in app.calls if c[0] in set(FINAL_METHODS.values()) or (c[0].startswith(('HoleFeatures.Add','ChamferFeatures.Add','AssemblyConstraints.Add','Occurrences.Add','OccurrencePatterns.Add','FaceFeatures.Add','FlangeFeatures.Add','SheetMetal.Unfold','UserParameters.AddByExpression','MirrorFeatures.Add','CornerRoundFeatures.Add','ContourFlangeFeatures.Add','CoilFeatures.Add','SplitFeatures.Split','SplitFeatures.Trim','BendFeatures.Add','UnfoldFeatures.Add','RefoldFeatures.Add','CutFeatures.Add','Sketches3D.Add','SketchSplines.Add','DesignViewRepresentations.Add','RectangularPatternFeatures.Add','CircularPatternFeatures.Add')))]
+            actual = [c[0] for c in app.calls if c[0] in set(FINAL_METHODS.values()) or (c[0].startswith(('HoleFeatures.Add','ChamferFeatures.Add','AssemblyConstraints.Add','Occurrences.Add','OccurrencePatterns.Add','FaceFeatures.Add','FlangeFeatures.Add','SheetMetal.Unfold','UserParameters.AddByExpression','MirrorFeatures.Add','CornerRoundFeatures.Add','ContourFlangeFeatures.Add','CoilFeatures.Add','SplitFeatures.Split','SplitFeatures.Trim','BendFeatures.Add','UnfoldFeatures.Add','RefoldFeatures.Add','CutFeatures.Add','HemFeatures.Add','Sketches3D.Add','SketchSplines.Add','DesignViewRepresentations.Add','RectangularPatternFeatures.Add','CircularPatternFeatures.Add')))]
+            if configure:  # a retried feature appears twice
+                actual = [name for position, name in enumerate(actual) if position == 0 or name != actual[position-1]]
             expected = [feature_method(op) for op in design['ops'] if feature_method(op) is not None]
             if major < 22:
                 expected = [name.replace('PatternFeatures.AddByDefinition', 'PatternFeatures.Add') for name in expected]
@@ -336,7 +344,7 @@ class InventorContractTests(unittest.TestCase):
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
         self.assertEqual(len(module.DESIGNS), 167)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 138)
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 163)
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
@@ -424,6 +432,118 @@ class InventorContractTests(unittest.TestCase):
                     refold = next(c for c in app.calls if c[0]=='RefoldFeatures.Add')
                     self.assertIs(unfold[2].Item(1),refold[2].Item(1))
                     self.assertIn(('CutDefinition.SetThroughAllExtent',20994), app.calls)
+
+    def test_flange_height_datum_bend_relief_and_transition(self):
+        module, design = self.real_design('S02d')
+        app, _ = self.execute(module, design)
+        self.assertIn(('FlangeDefinition.SetDistanceHeightExtent', 2.0, 20993, 75522), app.calls)
+        module, design = self.real_design('S02h')
+        app, _ = self.execute(module, design)
+        self.assertIn(('BendOptions.BendReliefDepth', 0.1), app.calls)
+        self.assertNotIn('BendOptions.BendReliefShape', [c[0] for c in app.calls])
+        for did, shape, width in (('S06a', 27906, 0.3), ('S06b', 27905, 0.3), ('S06c', 27907, 0.3), ('S06d', 27906, None), ('S03f', 27906, None)):
+            with self.subTest(design=did):
+                module, design = self.real_design(did)
+                app, _ = self.execute(module, design)
+                self.assertIn(('BendOptions.BendReliefShape', shape), app.calls)
+                widths = [c[1] for c in app.calls if c[0] == 'BendOptions.BendReliefWidth']
+                self.assertEqual(widths, [] if width is None else [width])
+        module, design = self.real_design('S02i')
+        app, _ = self.execute(module, design)
+        self.assertIn(('BendOptions.BendTransition', 28164), app.calls)
+        app, _ = self.execute(module, design, configure=lambda a: setattr(a, 'reject_arc_transition', True))
+        self.assertEqual([c[1] for c in app.calls if c[0] == 'BendOptions.BendTransition'], [28164, 28163])
+
+    def test_flange_width_extents_need_2025_and_bend_position_stays_not_scripted(self):
+        module, design = self.real_design('S02f')
+        app, _ = self.execute(module, design, major=30)
+        sets = [c for c in app.calls if c[0] == 'FlangeEdgeSet.SetWidthOffsetWidthExtent']
+        self.assertEqual([c[1:3] + c[4:] for c in sets], [(5.0, 2.0, True)])
+        self.assertEqual(sets[0][3].kind, 'vertex')
+        module, design = self.real_design('S02g')
+        app, _ = self.execute(module, design, major=30)
+        call = next(c for c in app.calls if c[0] == 'FlangeEdgeSet.SetOffsetdWidthExtent')
+        self.assertEqual((call[2], call[4]), (1.0, 3.0))
+        for did in ('S02f', 'S02g'):
+            module, design = self.real_design(did)
+            app, row = self.execute(module, design, major=22)
+            self.assertEqual(row['status'], 'not_scripted')
+            self.assertIn('2025+', row['error'])
+            self.assertFalse(any(c[0] == 'FlangeFeatures.Add' for c in app.calls))
+        module, design = self.real_design('S02e')
+        self.assertFalse(design['scripted'])
+        self.assertIn('bend-position', design['why_not'])
+
+    def test_hem_types_defaults_and_fold_side(self):
+        for did, call in {'S04a': ('HemDefinition.SetSingleHemType', 0.1, 0.8), 'S04b': ('HemDefinition.SetSingleHemType', 0.15, 0.8),
+                          'S04c': ('HemDefinition.SetDoubleHemType', 0.2, 0.8), 'S04g': ('HemDefinition.SetSingleHemType', 0.1, 1.2),
+                          'S04d': ('HemDefinition.SetTeardropHemType', 0.2, math.radians(270)), 'S04e': ('HemDefinition.SetRolledHemType', 0.2, math.pi)}.items():
+            with self.subTest(design=did):
+                module, design = self.real_design(did)
+                app, _ = self.execute(module, design)
+                self.assertIn(call, app.calls)
+                self.assertEqual(len([c for c in app.calls if c[0] == 'HemFeatures.Add']), 1)
+        for did, side in (('S04a', False), ('S04f', True)):
+            module, design = self.real_design(did)
+            app, _ = self.execute(module, design)
+            self.assertEqual(next(c for c in app.calls if c[0] == 'HemFeatures.Add')[1].IsOnEdgeSide, side)
+        # An Inventor that folds the other way: the wrong side is detected on the body, deleted and retried flipped.
+        module, design = self.real_design('S04a')
+        app, _ = self.execute(module, design, configure=lambda a: setattr(a, 'hem_reversed', True))
+        adds = [c for c in app.calls if c[0] == 'HemFeatures.Add']
+        self.assertEqual([c[1].IsOnEdgeSide for c in adds], [False, True])
+        self.assertEqual(len([c for c in app.calls if c[0] == 'HemFeature.Delete']), 1)
+        # A material side the application rejects outright is retried once on the other side.
+        app, _ = self.execute(module, design, configure=lambda a: setattr(a, 'hem_failures', 1))
+        self.assertEqual(len([c for c in app.calls if c[0] == 'HemFeatures.Add']), 2)
+        app, row = self.execute(module, design, configure=lambda a: setattr(a, 'hem_failures', 2), status='failed')
+        self.assertIn('wrong material side', row['error'])
+
+    def test_contour_flange_by_edge_extent(self):
+        for did, length in (('S09a', 10.0), ('S09b', 10.0)):
+            module, design = self.real_design(did)
+            design = copy.deepcopy(design)
+            for op in design['ops']:
+                if op['type'] == 'sheetmetal' and op['action'] == 'contour_flange':
+                    op['app']['edge']['edge']['ends'] = [[0, 0, 2], [100, 0, 2]]
+            app, _ = self.execute(module, design)
+            self.assertIn(('ContourFlangeDefinition.SetDistanceExtent', length, 20993), app.calls)
+            # The edge's far end is on the negative side of the sketch plane: extend the other way.
+            flipped = copy.deepcopy(design)
+            for op in flipped['ops']:
+                if op['type'] == 'sheetmetal' and op['action'] == 'contour_flange':
+                    op['app']['edge']['edge']['ends'] = [[0, 0, 2], [-100, 0, 2]]
+            app, _ = self.execute(module, flipped)
+            self.assertIn(('ContourFlangeDefinition.SetDistanceExtent', length, 20994), app.calls)
+            app, _ = self.execute(module, design, configure=lambda a: setattr(a, 'contour_failures', 1))
+            self.assertEqual(len([c for c in app.calls if c[0] == 'ContourFlangeFeatures.Add']), 2)
+            detached = copy.deepcopy(design)
+            for op in detached['ops']:
+                if op['type'] == 'sheetmetal' and op['action'] == 'contour_flange':
+                    op['app']['edge']['edge']['ends'] = [[20, 0, 2], [100, 0, 2]]
+            app, row = self.execute(module, detached)
+            self.assertEqual(row['status'], 'not_scripted')
+
+    def test_plain_colour_appearance_and_model_states(self):
+        module, design = self.real_design('P15b')
+        app, _ = self.execute(module, design)
+        document = app.last_document
+        self.assertEqual(document.ActiveAppearance.diffuse.Value.Red, 255)
+        self.assertEqual(sorted(a.DisplayName for a in document.AppearanceAssets.values), ['Fixture blue', 'Fixture red'])
+        self.assertEqual(next(f for f in app.faces).Appearance.DisplayName, 'Fixture blue')
+        module, design = self.real_design('A10b')
+        app, _ = self.execute(module, design)
+        self.assertEqual(len(app.last_document.AppearanceAssets.values), 1)
+        for did, active in (('A08a', ['[Primary]']), ('A08b', [])):
+            module, design = self.real_design(did)
+            app, row = self.execute(module, design, major=30)
+            self.assertIn(('ModelStates.Add', 'second'), app.calls)
+            self.assertIn(('Occurrence.Suppress', 'ring'), app.calls)
+            self.assertEqual([c[1] for c in app.calls if c[0] == 'ModelState.Activate'], ['second'] + active)
+            for older in (22, 20):
+                app, row = self.execute(module, design, major=older)
+                self.assertEqual(row['status'], 'not_scripted')
+                self.assertIn('2022+', row['error'])
 
     def test_split_modes_and_restored_view_representation(self):
         for did, method, flag in [('E03a','SplitBody',None), ('E03b','TrimSolid',True),
