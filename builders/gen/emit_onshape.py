@@ -12,11 +12,12 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name (build_onshape-Onshape-<version>[-n]). When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.1'
+BUILDER_VERSION = '2026.11.22.2'
 LAST_PUBLISHED = '2026.11.22.1'
 SCRIPT_NAME = 'build_onshape'
 
-SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'hole', 'fillet', 'chamfer'))
+SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'chamfer'))
+PLANE_NORMALS = {'XY': 'Z', 'XZ': 'Y', 'YZ': 'X'}
 SKETCH_ENTITIES = frozenset(('rect_center', 'rect_2pt', 'circle', 'line', 'point'))
 RUNTIME = Path(__file__).with_name('onshape_runtime.py')
 
@@ -32,6 +33,7 @@ def check_version_date(version=None, today=None, last_published=None):
 def reason(design):
     """Why a design is outside what the runtime builds, or '' when it is inside."""
     sketched = False
+    sketch_plane = None
     for op in design['ops']:
         t = op['type']
         if t not in SUPPORTED_OPS:
@@ -46,6 +48,7 @@ def reason(design):
                 if e['type'] not in SKETCH_ENTITIES:
                     return 'sketch entity %s is not scripted for Onshape yet' % e['type']
             sketched = 'face' if (plane == 'XY' or 'on_face' in op) else 'plane'
+            sketch_plane = None if 'on_face' in op else plane
         if t == 'extrude':
             if op.get('profile') != 'last' or not sketched:
                 return 'extrude profile %s is not scripted for Onshape yet' % json.dumps(op.get('profile'))
@@ -54,6 +57,17 @@ def reason(design):
                 return 'extrude %s %s is not scripted for Onshape yet' % (op['extent'], op['direction'])
             if sketched == 'plane' and op['direction'] != 'sym':
                 return 'a one-sided extrude from the XZ or YZ plane needs its world direction stated'
+            sketched = False
+        if t == 'revolve':
+            axis = op.get('axis')
+            if op.get('profile') != 'last' or not sketched:
+                return 'revolve profile %s is not scripted for Onshape yet' % json.dumps(op.get('profile'))
+            if not isinstance(axis, str) or axis.lstrip('+-') not in ('X', 'Y', 'Z') or sketch_plane is None:
+                return 'revolve axis %s is not scripted for Onshape yet' % json.dumps(axis)
+            if PLANE_NORMALS[sketch_plane] == axis.lstrip('+-'):
+                return 'revolve axis %s does not lie in the sketch plane' % axis
+            if not 0 < op['angle'] <= 360:
+                return 'revolve angle %s is not scripted for Onshape yet' % op['angle']
             sketched = False
         if t == 'hole' and (op.get('tip') not in (None, 'default', 'angle') or op.get('tip_angle') not in (None, 'default')):
             return 'hole tip options are not scripted for Onshape yet'

@@ -10,14 +10,14 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 155 | 94 | 61 |
 | Solid Edge | 97 | 95 | 2 |
-| Onshape | 106 | 14 | 92 |
+| Onshape | 106 | 16 | 90 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape |
 |---|---|---|---|---|---|
 | P01a | scripted | scripted | — | scripted | scripted |
 | P01b | scripted | scripted | — | scripted | scripted |
-| P02a | scripted | scripted | — | scripted | not yet: revolve is not scripted for Onshape yet |
-| P02b | scripted | scripted | — | scripted | not yet: revolve is not scripted for Onshape yet |
+| P02a | scripted | scripted | — | scripted | scripted |
+| P02b | scripted | scripted | — | scripted | scripted |
 | P03a | scripted | scripted | — | scripted | scripted |
 | P03b | scripted | scripted | — | scripted | scripted |
 | P04a | scripted | scripted | — | scripted | scripted |
