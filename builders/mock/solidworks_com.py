@@ -184,6 +184,7 @@ ENUM_ARGUMENTS = {
     'FeatureExtrusion3': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 20: 'swStartConditions_e'},
     'FeatureCut4': {3: 'swEndConditions_e', 4: 'swEndConditions_e', 23: 'swStartConditions_e'},
     'FeatureRevolve2': {6: 'swEndConditions_e', 7: 'swEndConditions_e', 14: 'swThinWallType_e'},
+    'FeatureFillet': {0: 'swFeatureFilletOptions_e', 2: 'swFeatureFilletType_e', 3: 'swFilletOverFlowType_e'},
     'FeatureFillet3': {0: 'swFeatureFilletOptions_e', 4: 'swFeatureFilletType_e',
         5: 'swFilletOverFlowType_e', 6: 'swFeatureFilletProfileType_e'},
     'HoleWizard5': {0: 'swWzdGeneralHoleTypes_e', 1: 'swWzdHoleStandards_e',
@@ -370,6 +371,8 @@ class Feature:
         self.app.record('ModifyDefinition', self.kind, type(data).__name__)
         if getattr(self.app, 'modify_definition_fails', False):
             return False
+        if isinstance(data, SimpleFilletFeatureData2) and getattr(self.app, 'fillet_edit_to_variable_fails', False):
+            return False
         self.definition = data
         if getattr(self, 'side_mode', None) and hasattr(data, 'settings'):
             self.definition.settings = dict(data.settings)
@@ -468,9 +471,15 @@ class SimpleFilletFeatureData2:
         self.fillet_type = fillet_type
         return True
 
+    @property
+    def Type(self):
+        return self.fillet_type
+
     def _items(self):
         edges = self.settings.get('Edges')
         edges = edges.value if isinstance(edges, Variant) else (edges or ())
+        if self.fillet_type != 1:
+            return []
         # A variable-radius fillet has one item per end vertex of each edge.
         return [v for e in edges for v in (e.GetStartVertex(), e.GetEndVertex())]
 
@@ -505,7 +514,7 @@ class SimpleFilletFeatureData2:
         return self.radii.get(id(item), 0.0)
 
 
-for _name in ('Edges', 'DefaultRadius'):
+for _name in ('Edges', 'DefaultRadius', 'IsMultipleRadius'):
     def _sf_property(name=_name):
         def put(self, value):
             self.settings[name] = value
@@ -1016,6 +1025,37 @@ class FeatureManager:
         # unused arrays returned no feature.
         if getattr(self.app, 'variable_fillet_rejects_empty', False) and typ == 1 and distances is None:
             return None
+        return self._variable_fillet_result(feature, options, typ)
+
+    @staticmethod
+    def _edge_of(entity):
+        # The selection holds the IEntity view of an edge; the feature data holds the IEdge itself.
+        if '_interface_override' not in entity.__dict__:
+            return entity
+        edge = object.__new__(type(entity))
+        edge.__dict__.update({k: v for k, v in entity.__dict__.items() if k != '_interface_override'})
+        return edge
+
+    def FeatureFillet(self, options, r1, typ, overflow, radii, setbacks, points):
+        # Round 11: the newer IFeatureManager.FeatureFillet(Options, R1, Ftyp, OverflowType, Radii, SetBackDistances, PointRadiusArray).
+        feature = self.feature('FeatureFillet', (options, r1, typ, overflow, radii, setbacks, points), 7)
+        return self._variable_fillet_result(feature, options, typ)
+
+    def _variable_fillet_result(self, feature, options, typ):
+        # Round 11 field defect (34.4.0 / SolidWorks 2026, P04d/e): every variable-radius call returned no feature; with
+        # app.variable_fillet_call_needs_no_uniform only the ones without the UniformRadius flag (2) do; with
+        # app.variable_fillet_calls_return_nothing none does.
+        if typ == 1:
+            if getattr(self.app, 'variable_fillet_calls_return_nothing', False):
+                return None
+            if getattr(self.app, 'variable_fillet_call_needs_no_uniform', False) and options & 2:
+                return None
+        elif typ == 0 and options & 2:
+            # A constant fillet keeps the edges it was made from in its feature data (IFeature.GetDefinition).
+            data = SimpleFilletFeatureData2(self.app)
+            data.fillet_type = 0
+            data.settings['Edges'] = tuple(self._edge_of(e) for e, mark in getattr(self.app, 'selections', []) if getattr(e, 'kind', '') == 'Edge')
+            feature.definition = data
         return feature
 
     def HoleWizard5(self, *args):
@@ -2163,6 +2203,10 @@ class Application:
         self.corner_relief_needs_body_scope = self.corner_relief_scope_ignored = self.hem_outside_defect = False
         self.distance_mate_limits_error = self.show_configuration_false_when_active = False
         self.fillet_access_selections_disconnects = False
+        # Round 11 failure injection (P04d/e): every variable-radius fillet call returns no feature; only the ones without the
+        # UniformRadius flag do (the other half of the same switch); a constant fillet cannot be edited into a variable one.
+        self.variable_fillet_calls_return_nothing = self.variable_fillet_call_needs_no_uniform = False
+        self.fillet_edit_to_variable_fails = False
         # Round 9 failure injection (helix, W01): InsertHelix / InsertVariablePitchHelix create nothing; the plane is not
         # created; Select2 of a Helix or of the plane normal to it returns False but selects, or returns False and selects nothing;
         # which point selection types SolidWorks accepts; SelectByID2 returns False although it selects; the Pierce

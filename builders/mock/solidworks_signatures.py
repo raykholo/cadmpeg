@@ -104,7 +104,7 @@ METHODS = {
         'FeatureExtrusion3': 'BBBIIDDBBBBDDBBBBBBBIDB',
         'FeatureCut4': 'BBBIIDDBBBBDDBBBBBBBBBBIDBB',
         'FeatureRevolve2': 'BBBBBBIIDDBBDDIDDBBB',
-        'FeatureFillet3': 'IDDDIIIOOOOOOO',
+        'FeatureFillet3': 'IDDDIIIOOOOOOO', 'FeatureFillet': 'IDIIOOO',
         'InsertFeatureChamfer': 'IIDDDDDD', 'InsertRefPlane': 'IDIDID',
         'HoleWizard5': 'IIISIDDD' + 'D'*12 + 'S' + 'B'*6,
         'FeatureLinearPattern3': 'IDIDBBSSBB', 'FeatureCircularPattern4': 'IDBSBBB',
@@ -213,7 +213,8 @@ PROPERTIES = {
     'IBaseFlangeFeatureData': {'Thickness': ('', 'D'), 'ReverseThickness': ('', 'B'), 'BendRadius': ('', 'D'),
                                'UseGaugeTable': ('', 'B'), 'ReverseDirection': ('', 'B')},
     # Variable-radius fillet through ISimpleFilletFeatureData2 (Type is read-only; Initialize sets it).
-    'ISimpleFilletFeatureData2': {'Edges': ('', 'O'), 'DefaultRadius': ('', 'D'), 'FilletItemsCount': ('', None)},
+    'ISimpleFilletFeatureData2': {'Edges': ('', 'O'), 'DefaultRadius': ('', 'D'), 'FilletItemsCount': ('', None),
+                                  'IsMultipleRadius': ('', 'B'), 'Type': ('', None)},
     # ISMCornerReliefData members (returned by CollectAllCorners / GetCornerAtIndex).
     'ISMCornerReliefData': {'ReliefType': ('', 'I'), 'SlotLength': ('', 'D'), 'SlotWidth': ('', 'D'),
                             'RatioToThickness': ('', 'B')},

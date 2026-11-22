@@ -38,6 +38,12 @@ class Round4Base(unittest.TestCase):
 
     def build(self, ids, revision='26.5.0', geometry=None, setup=None, **flags):
         self.scope['DESIGNS'] = [d for d in self.designs if d['id'] in ids]
+        # Round 11 gave P04d/e probe candidates; the older tests are about the first (legacy) route, so P04d/e run it alone unless
+        # a test sets probe_variable_fillet (test_solidworks_round11_fillet.py).
+        original = self.scope['probe_candidates']
+        probing = getattr(self, 'probe_variable_fillet', False)
+        self.scope['probe_candidates'] = lambda design: [] if (not probing and any(o['kind'] == 'fillet_variable' for o in design['ops'])) else original(design)
+        self.addCleanup(self.scope.__setitem__, 'probe_candidates', original)
         app = sw.Application(revision)
         # Round 10: the mock builds a several-edge flange one thickness too tall (the 34.4.0 field result) unless told otherwise;
         # the older tests are about the framework and the calls, so they run with the exact flange. test_solidworks_round10_corner.py does not.
