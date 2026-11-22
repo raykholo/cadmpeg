@@ -576,7 +576,7 @@ class Build:
             feat.Type = 'Length'
             feat.Length = float(dist)
             if direction == 'sym':
-                feat.SideType = 'Symmetric to plane'
+                feat.SideType = 'Symmetric'
             elif direction == 'two_sides':
                 feat.SideType = 'Two sides'
                 feat.Length2 = float(op['distance2'])
