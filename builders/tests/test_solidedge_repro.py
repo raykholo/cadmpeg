@@ -153,3 +153,20 @@ class SolidEdgeReproTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class StepPassTests(unittest.TestCase):
+    def test_step_pass_waits_for_a_complete_file_and_reports_slug_reasons(self):
+        src = (ROOT / 'builders/solidedge/repro/build_repro.ps1').read_text(encoding='utf-8')
+        # The STEP pass waits for the trailer before cleaning, so a file Solid Edge is still writing isn't failed.
+        wait = src.index("EndsWith('END-ISO-10303-21;')")
+        self.assertLess(wait, src.index('[StepNeutral]::Clean('))
+        self.assertIn("throw 'step-not-complete'", src)
+        # StepNeutral's own errors are slugs, so Get-Reason (which hides any other message) reports them.
+        import re
+        start = src.index('class StepNeutral')
+        body = src[start:src.index('\n}', start)]
+        msgs = re.findall(r'throw new Exception\("([^"]+)"\)', body)
+        self.assertTrue(msgs)
+        for m in msgs:
+            self.assertRegex(m, r'^[a-z][a-z0-9-]{2,40}$')

@@ -913,12 +913,12 @@ public static class StepNeutral {
       nc.Append(c);
       if (c == '\'') { if (str && i + 1 < s.Length && s[i + 1] == '\'') { nc.Append(s[++i]); } else str = !str; }
     }
-    if (str || comment) throw new Exception("STEP lexical framing");
+    if (str || comment) throw new Exception("step-lexical-framing");
     string text = nc.ToString();
     Match schema = Regex.Match(text, @"FILE_SCHEMA\s*\((.*?)\)\s*;", RegexOptions.Singleline | RegexOptions.IgnoreCase);
-    if (!schema.Success || !Regex.IsMatch(schema.Groups[1].Value, @"^\s*\(\s*'[A-Za-z0-9_ {}.]+'\s*\)\s*$")) throw new Exception("schema framing");
+    if (!schema.Success || !Regex.IsMatch(schema.Groups[1].Value, @"^\s*\(\s*'[A-Za-z0-9_ {}.]+'\s*\)\s*$")) throw new Exception("step-schema-framing");
     int begin = text.IndexOf("DATA;", StringComparison.OrdinalIgnoreCase), end = text.LastIndexOf("ENDSEC;", StringComparison.OrdinalIgnoreCase);
-    if (begin < 0 || end <= begin) throw new Exception("DATA framing");
+    if (begin < 0 || end <= begin) throw new Exception("step-data-framing");
     string data = text.Substring(begin + 5, end - begin - 5);
     StringBuilder clean = new StringBuilder();
     for (int i = 0; i < data.Length; i++) {
@@ -926,7 +926,7 @@ public static class StepNeutral {
       clean.Append("''");
       bool closed = false;
       while (++i < data.Length) { if (data[i] == '\'') { if (i + 1 < data.Length && data[i + 1] == '\'') { i++; continue; } closed = true; break; } }
-      if (!closed) throw new Exception("DATA string framing");
+      if (!closed) throw new Exception("step-data-string-framing");
     }
     data = clean.ToString();
     data = Regex.Replace(data, @"\bCALENDAR_DATE\s*\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)", "CALENDAR_DATE(2026,1,1)", RegexOptions.IgnoreCase);
@@ -1054,6 +1054,15 @@ if (-not $buildStopped) { $steps = @(Get-ChildItem -LiteralPath $run -File | Whe
 foreach ($f in $steps) {
     if (-not (Test-Path -LiteralPath $f.FullName)) { continue }
     try {
+        # Solid Edge can still be finishing the STEP file: wait until it ends with the STEP trailer and stops growing.
+        $ready = $false
+        for ($wait = 0; $wait -lt 60 -and -not $ready; $wait++) {
+            $len = (Get-Item -LiteralPath $f.FullName).Length
+            $text = $null
+            try { $text = [IO.File]::ReadAllText($f.FullName) } catch [IO.IOException] { }
+            if ($text -and $text.TrimEnd().EndsWith('END-ISO-10303-21;') -and (Get-Item -LiteralPath $f.FullName).Length -eq $len) { $ready = $true } else { Start-Sleep -Milliseconds 500 }
+        }
+        if (-not $ready) { throw 'step-not-complete' }
         $clean = [StepNeutral]::Clean([IO.File]::ReadAllText($f.FullName), $f.Name)
         [IO.File]::WriteAllText($f.FullName, $clean, [Text.Encoding]::ASCII)
         $found = [int[]][ReproPrivacy]::CountFile($f.FullName, $termText, $termCategory, $categoryCount)
