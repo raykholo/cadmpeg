@@ -86,7 +86,8 @@ class SheetMetalScriptedTests(Round4Base):
                     self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
                     self.assertEqual(rows[design_id]['files'], [design_id + '.sldprt', design_id + '.step'])
                     checks = [e for e in entries if e['recipe'] == design_id and e['step'] == 'expect check']
-                    self.assertEqual(len(checks), 1, design_id)
+                    # Round 9 probe mode: a recipe with candidates checks once per candidate that got that far.
+                    self.assertGreaterEqual(len(checks), 1, design_id)
                     self.assertIn('thickness=', checks[0]['Err.Description'])
                 for owner, member, args, access in app.dispatch_calls:
                     if access == 'method':
@@ -176,18 +177,20 @@ class SheetMetalScriptedTests(Round4Base):
             (False, 3, True, .5, None, None),      # S06d: Obround, default width = ratio 0.5
         ])
 
-    def test_single_hem_and_reverse_retry(self):
+    def test_single_hem_candidates(self):
+        # Round 9: no in-place Reverse retry any more; each hem recipe is built once per candidate (Reverse False / True on each of two edges).
         rows, app, entries = self.build(('S04a', 'S04f'))
         self.assertEqual(rows['S04a']['status'], 'ok')
         self.assertEqual(rows['S04f']['status'], 'ok')
         hems = self.calls(app, 'InsertSheetMetalHem2')
-        self.assertEqual(len(hems), 3)
+        self.assertEqual(len(hems), 8)
         self.assertEqual(hems[0][1:6], (0, 0, False, .008, .001))  # Round 8: swHemPositionTypeInside is 0 (1 is Outside)
         self.assertEqual(hems[0][9:13], (None, True, 1, 1))
-        self.assertEqual([h[3] for h in hems[1:]], [False, True])
-        self.assertEqual(self.calls(app, 'DeleteSelection2'), [('DeleteSelection2', 0)])
-        self.assertNotIn('hem-reverse-retry', rows['S04a']['mitigations'])
-        self.assertEqual(rows['S04f']['mitigations']['hem-reverse-retry'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+        self.assertEqual([h[3] for h in hems], [False, True] * 4)
+        self.assertEqual(self.calls(app, 'DeleteSelection2'), [])
+        for design_id in ('S04a', 'S04f'):
+            self.assertNotIn('hem-reverse-retry', rows[design_id]['mitigations'])
+        self.assertEqual(rows['S04f']['probe_kept'], 'reverse-true')
 
     def test_hem_uses_the_measured_flange_top(self):
         def add_top_edge(app):
@@ -372,7 +375,7 @@ class Round4VbaTests(Round4Base):
         self.assertIn('span = FlangeSpan(segment, "width", Array(0.0#, 0.06#, 0.002#), 0.02#, 0.05#)', self.body('S02f'))
         self.assertIn('span(0), span(1)', self.body('S02g'))
         self.assertIn('p(2) = FlangeTop(p(2), 2, 1)', self.body('S04a'))
-        self.assertIn('HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.008#, 0.001#, 1, -1)', self.body('S04a'))
+        self.assertIn('HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.008#, 0.001#, 1, -1, 0.002#)', self.body('S04a'))
         self.assertIn('BreakCornerFeature(0.003#)', self.body('S07c'))
         self.assertEqual(self.body('S07c').count('Pick Geom("edge"'), 4)
         self.assertIn('FoldedFlatPattern()', self.body('S13d'))
@@ -381,7 +384,7 @@ class Round4VbaTests(Round4Base):
         self.assertIn('ExpectBound 2, 1, 20.0#', case)
         self.assertNotIn('ExpectBound 1, 1', case)  # null in expect.json
         self.assertIn('ExpectSheet "k_factor", 0.44#', case)
-        run = self.macro.split('Private Sub RunDesign(', 1)[1].split('End Sub', 1)[0]
+        run = self.macro.split('Private Sub AttemptDesign(', 1)[1].split('End Sub', 1)[0]
         self.assertLess(run.index('EditRebuild3'), run.index('VerifyDesign index'))
         self.assertLess(run.index('VerifyDesign index'), run.index('BlankProperties'))
 

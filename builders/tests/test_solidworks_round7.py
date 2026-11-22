@@ -80,7 +80,7 @@ class ScopeTests(Round4Base):
         for design_id in ('S04c', 'S04d', 'S04e'):
             self.assertEqual(rows[design_id]['status'], 'not_scripted')
             self.assertEqual(rows[design_id]['files'], [])
-        self.assertEqual(len(self.calls(app, 'InsertSheetMetalHem2')), 2)
+        self.assertEqual(len(self.calls(app, 'InsertSheetMetalHem2')), 8)  # four candidates each (round 9 probe mode)
         self.assertNotIn(('CreateDefinition', 0), app.calls)
 
     def test_version_is_the_one_being_published(self):
@@ -458,7 +458,7 @@ class MacroTests(Round4Base):
         add = self.procedure('AddDrawingDimension')
         for text in ('ActivateView(', 'AddDimension2(', 'GetDimension2(0)', 'SelectEntity(', 'drawing-select-entity-via-view'):
             self.assertIn(text, add)
-        run = self.procedure('RunDesign')
+        run = self.procedure('AttemptDesign')
         self.assertLess(run.index('OpenDoc6('), run.index('app.NewDocument('))
         self.assertLess(run.index('SaveFile fs.BuildPath(folder, native)'), run.index('ExportDrawing'))
         self.assertIn('".slddrw"', run)

@@ -12,6 +12,8 @@ Private Const TEMPLATE_DRAWING As String = ""
 Private Const OUTPUT_FOLDER As String = ""
 ' Metres: how far from the plane a tangent component's box may start (outside) or end (inside).
 Private Const SIDE_TOL As Double = 0.00005
+' Seconds a recipe may have used for a probe (a candidate after the first success) to still start.
+Private Const PROBE_SECONDS As Long = 120
 Private Const swInputDimValOnCreate As Long = 10
 Private Const swShowErrorsEveryRebuild As Long = 77
 Private Const swRebuildActiveDoc As Long = 2
@@ -108,6 +110,16 @@ Private flangeSketches(7) As Object
 Private pickView As Object
 Private drawingInterface As Object
 Private dimensionValue As Object
+' Round 9 probe mode: the candidate approach the feature functions use now ("" outside a candidate recipe, which means the first one),
+' the results.json "probes" array and "probe_kept" value of the recipe in progress, the note a candidate left, the files and the
+' ShowFeatureErrorDialog state of the attempt in progress.
+Private probeCandidate As String
+Private probesJson As String
+Private probeKept As String
+Private probeNote As String
+Private attemptFiles As String
+Private attemptOldErrors As Boolean
+Private attemptErrorsSaved As Boolean
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
@@ -117,451 +129,596 @@ Public Sub main()
     Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
     Dim finalMessage As String, fatalDescription As String, fatalStep As String
     Dim fatalNumber As Long, fatalLine As Long
-120     On Error GoTo Fatal
-121     currentIdentity = "setup"
+132     On Error GoTo Fatal
+133     currentIdentity = "setup"
     stepLabel = currentIdentity & ": SldWorks"
-123     Set app = Application.SldWorks
+135     Set app = Application.SldWorks
     stepLabel = currentIdentity & ": GetUserPreferenceToggle"
-125     oldInput = app.GetUserPreferenceToggle(swInputDimValOnCreate)
-126     inputSaved = True
+137     oldInput = app.GetUserPreferenceToggle(swInputDimValOnCreate)
+138     inputSaved = True
     stepLabel = currentIdentity & ": SetUserPreferenceToggle"
-128     app.SetUserPreferenceToggle swInputDimValOnCreate, False
+140     app.SetUserPreferenceToggle swInputDimValOnCreate, False
     stepLabel = currentIdentity & ": GetUserPreferenceToggle"
-130     oldRebuild = app.GetUserPreferenceToggle(swShowErrorsEveryRebuild)
-131     rebuildSaved = True
+142     oldRebuild = app.GetUserPreferenceToggle(swShowErrorsEveryRebuild)
+143     rebuildSaved = True
     stepLabel = currentIdentity & ": SetUserPreferenceToggle"
-133     app.SetUserPreferenceToggle swShowErrorsEveryRebuild, False
+145     app.SetUserPreferenceToggle swShowErrorsEveryRebuild, False
     stepLabel = currentIdentity & ": GetUserPreferenceToggle"
-135     oldWarn = app.GetUserPreferenceToggle(swWarnSaveUpdateErrors)
-136     warnSaved = True
+147     oldWarn = app.GetUserPreferenceToggle(swWarnSaveUpdateErrors)
+148     warnSaved = True
     stepLabel = currentIdentity & ": SetUserPreferenceToggle"
-138     app.SetUserPreferenceToggle swWarnSaveUpdateErrors, False
+150     app.SetUserPreferenceToggle swWarnSaveUpdateErrors, False
     stepLabel = currentIdentity & ": GetUserPreferenceIntegerValue"
-140     oldAction = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
-141     actionSaved = True
+152     oldAction = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
+153     actionSaved = True
     stepLabel = currentIdentity & ": SetUserPreferenceIntegerValue"
-143     If Not app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop) Then Err.Raise 5, , "Cannot disable rebuild prompt"
+155     If Not app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop) Then Err.Raise 5, , "Cannot disable rebuild prompt"
     stepLabel = currentIdentity & ": RevisionNumber"
-145     revision = app.RevisionNumber()
-146     pieces = Split(revision, ".")
-147     swMajor = CLng(pieces(0))
-148     version = CStr(CLng(pieces(0)) + 1992)
-149     build = "0"
-150     If UBound(pieces) > 0 Then
-151         build = pieces(1)
-152         For i = 2 To UBound(pieces)
-153             build = build & "-" & pieces(i)
+157     revision = app.RevisionNumber()
+158     pieces = Split(revision, ".")
+159     swMajor = CLng(pieces(0))
+160     version = CStr(CLng(pieces(0)) + 1992)
+161     build = "0"
+162     If UBound(pieces) > 0 Then
+163         build = pieces(1)
+164         For i = 2 To UBound(pieces)
+165             build = build & "-" & pieces(i)
         Next i
     End If
-156     target = OUTPUT_FOLDER
-157     Set fs = CreateObject("Scripting.FileSystemObject")
-158     If Len(target) = 0 Then
+168     target = OUTPUT_FOLDER
+169     Set fs = CreateObject("Scripting.FileSystemObject")
+170     If Len(target) = 0 Then
         ' SolidWorks' working directory is often its install folder, which is not writable.
     stepLabel = currentIdentity & ": BuildPath"
-161         target = fs.BuildPath(CreateObject("WScript.Shell").SpecialFolders("MyDocuments"), "FixtureBuilder")
+173         target = fs.BuildPath(CreateObject("WScript.Shell").SpecialFolders("MyDocuments"), "FixtureBuilder")
     stepLabel = currentIdentity & ": FolderExists"
-163         If Not fs.FolderExists(target) Then fs.CreateFolder target
+175         If Not fs.FolderExists(target) Then fs.CreateFolder target
     End If
     ' Always a NEW folder: FixtureBuilder-SolidWorks-<version>, then -2, -3 ... Never deleted or reused.
-166     root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION
+178     root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION
     stepLabel = currentIdentity & ": BuildPath"
-168     folder = fs.BuildPath(target, root)
-169     attempt = 1
+180     folder = fs.BuildPath(target, root)
+181     attempt = 1
     stepLabel = currentIdentity & ": FolderExists"
-171     Do While fs.FolderExists(folder) Or fs.FileExists(folder & ".zip")
-172         attempt = attempt + 1
-173         root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION & "-" & CStr(attempt)
+183     Do While fs.FolderExists(folder) Or fs.FileExists(folder & ".zip")
+184         attempt = attempt + 1
+185         root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION & "-" & CStr(attempt)
     stepLabel = currentIdentity & ": BuildPath"
-175         folder = fs.BuildPath(target, root)
+187         folder = fs.BuildPath(target, root)
     Loop
     stepLabel = currentIdentity & ": CreateFolder" & " " & apiInputs & " " & callInputs
-178     fs.CreateFolder folder
+190     fs.CreateFolder folder
     stepLabel = currentIdentity & ": GetUserPreferenceIntegerValue"
-180     oldStep = app.GetUserPreferenceIntegerValue(78)
-181     preferenceSet = True
+192     oldStep = app.GetUserPreferenceIntegerValue(78)
+193     preferenceSet = True
     stepLabel = currentIdentity & ": SetUserPreferenceIntegerValue"
-183     If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
-184     resultRows = ""
+195     If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
+196     resultRows = ""
     stepLabel = currentIdentity & ": BuildPath"
-186     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
-187     AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder
-188     For i = 0 To 107 - 1
-189         RunDesign i, folder, version, build, CLng(pieces(0))
+198     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
+199     AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder
+200     For i = 0 To 107 - 1
+201         RunDesign i, folder, version, build, CLng(pieces(0))
     Next i
-191     Set shellApp = CreateObject("WScript.Shell")
-192     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
+203     Set shellApp = CreateObject("WScript.Shell")
+204     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "Compress-Archive -LiteralPath '" & Replace(folder, "'", "''") & _
         "' -DestinationPath '" & Replace(folder & ".zip", "'", "''") & "' -Force" & Chr$(34)
     stepLabel = currentIdentity & ": Run"
-196     If shellApp.Run(command, 0, True) <> 0 Then Err.Raise 5, , "Zip creation failed"
-197     finalMessage = "Created " & root & ".zip. See results.json and FixtureBuilder.log in " & folder
-198     GoTo Cleanup
+208     If shellApp.Run(command, 0, True) <> 0 Then Err.Raise 5, , "Zip creation failed"
+209     finalMessage = "Created " & root & ".zip. See results.json and FixtureBuilder.log in " & folder
+210     GoTo Cleanup
 Fatal:
     fatalLine = Erl: fatalNumber = Err.Number: fatalDescription = Err.Description: fatalStep = stepLabel
-201     finalMessage = fatalStep & " (line " & CStr(fatalLine) & "): " & fatalDescription
-202     On Error Resume Next
-203     If Len(folder) > 0 Then AppendLog folder, currentIdentity, fatalStep, fatalLine, fatalNumber, fatalDescription
-204     Resume Cleanup
+213     finalMessage = fatalStep & " (line " & CStr(fatalLine) & "): " & fatalDescription
+214     On Error Resume Next
+215     If Len(folder) > 0 Then AppendLog folder, currentIdentity, fatalStep, fatalLine, fatalNumber, fatalDescription
+216     Resume Cleanup
 Cleanup:
-206     On Error Resume Next
-207     Err.Clear
-    stepLabel = currentIdentity & ": SetUserPreferenceIntegerValue"
-209     If preferenceSet Then app.SetUserPreferenceIntegerValue 78, oldStep
-210     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
-211     Err.Clear
-    stepLabel = currentIdentity & ": SetUserPreferenceIntegerValue"
-213     If actionSaved Then app.SetUserPreferenceIntegerValue swRebuildErrorAction, oldAction
-214     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
-215     Err.Clear
-    stepLabel = currentIdentity & ": SetUserPreferenceToggle"
-217     If warnSaved Then app.SetUserPreferenceToggle swWarnSaveUpdateErrors, oldWarn
-218     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
+218     On Error Resume Next
 219     Err.Clear
-    stepLabel = currentIdentity & ": SetUserPreferenceToggle"
-221     If rebuildSaved Then app.SetUserPreferenceToggle swShowErrorsEveryRebuild, oldRebuild
+    stepLabel = currentIdentity & ": SetUserPreferenceIntegerValue"
+221     If preferenceSet Then app.SetUserPreferenceIntegerValue 78, oldStep
 222     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
 223     Err.Clear
-    stepLabel = currentIdentity & ": SetUserPreferenceToggle"
-225     If inputSaved Then app.SetUserPreferenceToggle swInputDimValOnCreate, oldInput
+    stepLabel = currentIdentity & ": SetUserPreferenceIntegerValue"
+225     If actionSaved Then app.SetUserPreferenceIntegerValue swRebuildErrorAction, oldAction
 226     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
-227     If Len(finalMessage) > 0 Then MsgBox finalMessage
+227     Err.Clear
+    stepLabel = currentIdentity & ": SetUserPreferenceToggle"
+229     If warnSaved Then app.SetUserPreferenceToggle swWarnSaveUpdateErrors, oldWarn
+230     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
+231     Err.Clear
+    stepLabel = currentIdentity & ": SetUserPreferenceToggle"
+233     If rebuildSaved Then app.SetUserPreferenceToggle swShowErrorsEveryRebuild, oldRebuild
+234     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
+235     Err.Clear
+    stepLabel = currentIdentity & ": SetUserPreferenceToggle"
+237     If inputSaved Then app.SetUserPreferenceToggle swInputDimValOnCreate, oldInput
+238     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
+239     If Len(finalMessage) > 0 Then MsgBox finalMessage
 End Sub
 
 Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long)
     Dim identity As String, status As String, message As String, files As String
-    Dim started As Double, elapsed As Double, native As String, stepFile As String
-    Dim fs As Object, title As Variant, template As String, model As Object, modelErrors As Long, modelWarnings As Long
-    Dim oldFeatureErrors As Boolean, featureErrorsSaved As Boolean
+    Dim started As Double, elapsed As Double
+    Dim fs As Object, title As Variant
     Dim resultRow As String, priorRows As String
     Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
-237     On Error GoTo Failed
-238     Set doc = Nothing
-239     Set loadedDocs = Nothing
-240     started = Timer
-241     identity = DesignId(index)
-242     currentIdentity = identity
-243     Set mitigations = CreateObject("Scripting.Dictionary")
-244     Set primaryFailures = CreateObject("Scripting.Dictionary")
-245     Set fallbackSuccesses = CreateObject("Scripting.Dictionary")
-246     matrixLogged = False
-247     drivenCount = 0
-248     Set widthDimension = Nothing
-249     apiInputs = "": callInputs = ""
-250     stepLabel = identity & ": preflight"
-251     status = "failed"
-252     files = "[]"
-253     currentFolder = folder
-254     message = Unsupported(index)
-255     If Len(message) = 0 Then message = MissingDependency(index, folder)
-256     If Len(message) = 0 Then message = VersionGate(index, major)
-257     If major < 26 Then message = "needs SolidWorks 2018+"
-258     If Len(message) > 0 Then
-259         status = "not_scripted"
-260         GoTo Finished
+248     On Error GoTo Failed
+249     Set doc = Nothing
+250     Set loadedDocs = Nothing
+251     probesJson = "": probeKept = "": probeCandidate = "": probeNote = "": attemptFiles = "[]"
+252     attemptErrorsSaved = False
+253     started = Timer
+254     identity = DesignId(index)
+255     currentIdentity = identity
+256     Set mitigations = CreateObject("Scripting.Dictionary")
+257     Set primaryFailures = CreateObject("Scripting.Dictionary")
+258     Set fallbackSuccesses = CreateObject("Scripting.Dictionary")
+259     matrixLogged = False
+260     drivenCount = 0
+261     Set widthDimension = Nothing
+262     apiInputs = "": callInputs = ""
+263     stepLabel = identity & ": preflight"
+264     status = "failed"
+265     files = "[]"
+266     currentFolder = folder
+267     message = Unsupported(index)
+268     If Len(message) = 0 Then message = MissingDependency(index, folder)
+269     If Len(message) = 0 Then message = VersionGate(index, major)
+270     If major < 26 Then message = "needs SolidWorks 2018+"
+271     If Len(message) > 0 Then
+272         status = "not_scripted"
+273         GoTo Finished
     End If
-262     Set refs = CreateObject("Scripting.Dictionary")
-263     Set components = CreateObject("Scripting.Dictionary")
-264     Set stateChecks = New Collection
-265     Set loadedDocs = New Collection
-266     Set lastFeature = Nothing
-267     If IsDrawing(index) Then
-268         template = ResolveTemplate("drawing")
-        ' The model is opened first, so the new drawing is the active document afterwards.
-270         stepLabel = identity & ": model open"
-    stepLabel = currentIdentity & ": OpenDoc6"
-272         Set model = app.OpenDoc6(folder & "\" & DrawingModel(index) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", modelErrors, modelWarnings)
-273         If modelErrors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(modelErrors) & " opening the drawing model"
-274         Require model, "The drawing model could not be opened"
-    stepLabel = currentIdentity & ": Add"
-276         loadedDocs.Add model.GetTitle()
+275     If CandidateCount(index) = 0 Then
+276         AttemptDesign index, folder, True
+277         status = "ok"
+278         files = attemptFiles
     Else
-278         template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+280         RunProbes index, folder, started, status, message, files
     End If
-    stepLabel = currentIdentity & ": NewDocument"
-281     Set doc = app.NewDocument(template, 0, 0#, 0#)
-282     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
-    stepLabel = currentIdentity & ": GetFileName"
-284     If IsDrawing(index) Then AppendLog folder, currentIdentity, "option", 0, 0, "drawing template: " & CreateObject("Scripting.FileSystemObject").GetFileName(template)
-    stepLabel = currentIdentity & ": ShowFeatureErrorDialog"
-286     oldFeatureErrors = doc.ShowFeatureErrorDialog
-287     featureErrorsSaved = True
-    stepLabel = currentIdentity & ": ShowFeatureErrorDialog"
-289     doc.ShowFeatureErrorDialog = False
-290     BuildDesign index
-291     If Not IsDrawing(index) Then
-    stepLabel = currentIdentity & ": EditRebuild3"
-293         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
-    End If
-295     VerifyEquations
-296     If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
-297     Set fs = CreateObject("Scripting.FileSystemObject")
-298     native = identity & IIf(IsDrawing(index), ".slddrw", IIf(IsAssembly(index), ".sldasm", ".sldprt"))
-299     stepFile = identity & IIf(IsDrawing(index), ".dxf", ".step")
-300     BlankProperties
-    stepLabel = currentIdentity & ": BuildPath"
-302     SaveFile fs.BuildPath(folder, native)
-303     If IsDrawing(index) Then
-304         stepLabel = identity & ": dxf export"
-    stepLabel = currentIdentity & ": BuildPath"
-306         ExportDrawing fs.BuildPath(folder, stepFile)
-    Else
-308         BlankProperties
-    stepLabel = currentIdentity & ": BuildPath"
-310         SaveFile fs.BuildPath(folder, stepFile)
-    End If
-    stepLabel = currentIdentity & ": Count"
-313     If stateChecks.Count > 0 Then
-        ' Close the assembly, reopen the saved file and read its states back.
-315         stepLabel = identity & ": saved-file check"
-    stepLabel = currentIdentity & ": CloseDoc"
-317         app.CloseDoc doc.GetTitle()
-318         Set doc = Nothing
-    stepLabel = currentIdentity & ": BuildPath"
-320         AppendLog folder, currentIdentity, "saved-file check", 0, 0, CheckSavedStates(fs.BuildPath(folder, native))
-    End If
-322     status = "ok"
-323     files = "[" & Quote(native) & "," & Quote(stepFile) & "]"
-324     GoTo Finished
+282     GoTo Finished
 Failed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = stepLabel
-327     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
-328     message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
-329     status = "failed"
-330     files = "[]"
-331     Resume Finished
+285     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
+286     message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+287     status = "failed"
+288     files = "[]"
+289     Resume Finished
 Finished:
-333     On Error GoTo ReportFailed
-334     priorRows = resultRows
-335     If Len(priorRows) > 0 Then priorRows = priorRows & ","
-336     GoSub PersistRow
-337     On Error GoTo CleanupFailed
-338     EndEntity
-339     If status <> "ok" Then
-340         Set fs = CreateObject("Scripting.FileSystemObject")
+291     On Error GoTo ReportFailed
+292     priorRows = resultRows
+293     If Len(priorRows) > 0 Then priorRows = priorRows & ","
+294     GoSub PersistRow
+295     On Error GoTo CleanupFailed
+296     EndEntity
+297     If status <> "ok" Then
+298         Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": FileExists"
-342         If fs.FileExists(fs.BuildPath(folder, identity & ".sldprt")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".sldprt")
+300         If fs.FileExists(fs.BuildPath(folder, identity & ".sldprt")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".sldprt")
     stepLabel = currentIdentity & ": FileExists"
-344         If fs.FileExists(fs.BuildPath(folder, identity & ".sldasm")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".sldasm")
+302         If fs.FileExists(fs.BuildPath(folder, identity & ".sldasm")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".sldasm")
     stepLabel = currentIdentity & ": FileExists"
-346         If fs.FileExists(fs.BuildPath(folder, identity & ".slddrw")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".slddrw")
+304         If fs.FileExists(fs.BuildPath(folder, identity & ".slddrw")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".slddrw")
     stepLabel = currentIdentity & ": FileExists"
-348         If fs.FileExists(fs.BuildPath(folder, identity & ".dxf")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".dxf")
+306         If fs.FileExists(fs.BuildPath(folder, identity & ".dxf")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".dxf")
     stepLabel = currentIdentity & ": FileExists"
-350         If fs.FileExists(fs.BuildPath(folder, identity & ".step")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".step")
+308         If fs.FileExists(fs.BuildPath(folder, identity & ".step")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".step")
     End If
-352     If Not doc Is Nothing Then
+310     If Not doc Is Nothing Then
     stepLabel = currentIdentity & ": ShowFeatureErrorDialog"
-354         If featureErrorsSaved Then doc.ShowFeatureErrorDialog = oldFeatureErrors
+312         If attemptErrorsSaved Then doc.ShowFeatureErrorDialog = attemptOldErrors
     stepLabel = currentIdentity & ": CloseDoc"
-356         app.CloseDoc doc.GetTitle()
+314         app.CloseDoc doc.GetTitle()
     End If
-358     Set doc = Nothing
-359     If Not loadedDocs Is Nothing Then
-360         For Each title In loadedDocs
+316     Set doc = Nothing
+317     If Not loadedDocs Is Nothing Then
+318         For Each title In loadedDocs
     stepLabel = currentIdentity & ": CloseDoc"
-362             app.CloseDoc CStr(title)
+320             app.CloseDoc CStr(title)
         Next title
     End If
-365     Set loadedDocs = Nothing
-366     On Error GoTo ReportFailed
-367     GoSub PersistRow
-368     AppendLog folder, currentIdentity, "recipe complete: " & status, 0, 0, MitigationText()
-369     Exit Sub
+323     Set loadedDocs = Nothing
+324     On Error GoTo ReportFailed
+325     GoSub PersistRow
+326     AppendLog folder, currentIdentity, "recipe complete: " & status, 0, 0, MitigationText()
+327     Exit Sub
 CleanupFailed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = stepLabel
-372     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
-373     message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
-374     status = "failed"
-375     files = "[]"
-376     GoSub PersistRow
-377     Resume Next
+330     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
+331     message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+332     status = "failed"
+333     files = "[]"
+334     GoSub PersistRow
+335     Resume Next
 ReportFailed:
     ' Propagate reporting failures to main's final visible error, never swallow them.
-380     Err.Raise Err.Number, "RunDesign reporting", Err.Description
+338     Err.Raise Err.Number, "RunDesign reporting", Err.Description
 PersistRow:
-382     elapsed = Timer - started
-383     If elapsed < 0 Then elapsed = elapsed + 86400#
-384     resultRow = "{""id"":" & Quote(identity) & ",""status"":" & Quote(status) & _
+340     elapsed = Timer - started
+341     If elapsed < 0 Then elapsed = elapsed + 86400#
+342     resultRow = "{""id"":" & Quote(identity) & ",""status"":" & Quote(status) & _
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
-        ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & "}"
-388     resultRows = priorRows & resultRow
-389     WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
-390     Return
+        ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".")
+346     If CandidateCount(index) > 0 And status <> "not_scripted" Then
+347         resultRow = resultRow & ",""probes"":[" & probesJson & "],""probe_kept"":" & IIf(Len(probeKept) > 0, Quote(probeKept), "null")
+    End If
+349     resultRow = resultRow & "}"
+350     resultRows = priorRows & resultRow
+351     WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
+352     Return
+End Sub
+
+Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal saveResult As Boolean)
+    ' One build of one recipe in its own new document: the recipe's operations, rebuild, equation and expect checks, and, when
+    ' saveResult, the native and STEP/DXF files. Errors propagate to the caller. A probe that is not kept passes saveResult False.
+    Dim identity As String, fs As Object, template As String, model As Object, modelErrors As Long, modelWarnings As Long
+    Dim native As String, stepFile As String
+360     identity = currentIdentity
+361     matrixLogged = False
+362     drivenCount = 0
+363     Set widthDimension = Nothing
+364     probeNote = ""
+365     Set refs = CreateObject("Scripting.Dictionary")
+366     Set components = CreateObject("Scripting.Dictionary")
+367     Set stateChecks = New Collection
+368     Set loadedDocs = New Collection
+369     Set lastFeature = Nothing
+370     If IsDrawing(index) Then
+371         template = ResolveTemplate("drawing")
+        ' The model is opened first, so the new drawing is the active document afterwards.
+373         stepLabel = identity & ": model open"
+    stepLabel = currentIdentity & ": OpenDoc6"
+375         Set model = app.OpenDoc6(folder & "\" & DrawingModel(index) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", modelErrors, modelWarnings)
+376         If modelErrors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(modelErrors) & " opening the drawing model"
+377         Require model, "The drawing model could not be opened"
+    stepLabel = currentIdentity & ": Add"
+379         loadedDocs.Add model.GetTitle()
+    Else
+381         template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+    End If
+    stepLabel = currentIdentity & ": NewDocument"
+384     Set doc = app.NewDocument(template, 0, 0#, 0#)
+385     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
+    stepLabel = currentIdentity & ": GetFileName"
+387     If IsDrawing(index) Then AppendLog folder, currentIdentity, "option", 0, 0, "drawing template: " & CreateObject("Scripting.FileSystemObject").GetFileName(template)
+    stepLabel = currentIdentity & ": ShowFeatureErrorDialog"
+389     attemptOldErrors = doc.ShowFeatureErrorDialog
+390     attemptErrorsSaved = True
+    stepLabel = currentIdentity & ": ShowFeatureErrorDialog"
+392     doc.ShowFeatureErrorDialog = False
+393     BuildDesign index
+394     If Not IsDrawing(index) Then
+    stepLabel = currentIdentity & ": EditRebuild3"
+396         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
+    End If
+398     VerifyEquations
+399     If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
+400     Set fs = CreateObject("Scripting.FileSystemObject")
+401     native = identity & IIf(IsDrawing(index), ".slddrw", IIf(IsAssembly(index), ".sldasm", ".sldprt"))
+402     stepFile = identity & IIf(IsDrawing(index), ".dxf", ".step")
+403     attemptFiles = "[]"
+404     If Not saveResult Then Exit Sub
+405     BlankProperties
+    stepLabel = currentIdentity & ": BuildPath"
+407     SaveFile fs.BuildPath(folder, native)
+408     If IsDrawing(index) Then
+409         stepLabel = identity & ": dxf export"
+    stepLabel = currentIdentity & ": BuildPath"
+411         ExportDrawing fs.BuildPath(folder, stepFile)
+    Else
+413         BlankProperties
+    stepLabel = currentIdentity & ": BuildPath"
+415         SaveFile fs.BuildPath(folder, stepFile)
+    End If
+    stepLabel = currentIdentity & ": Count"
+418     If stateChecks.Count > 0 Then
+        ' Close the assembly, reopen the saved file and read its states back.
+420         stepLabel = identity & ": saved-file check"
+    stepLabel = currentIdentity & ": CloseDoc"
+422         app.CloseDoc doc.GetTitle()
+423         Set doc = Nothing
+    stepLabel = currentIdentity & ": BuildPath"
+425         AppendLog folder, currentIdentity, "saved-file check", 0, 0, CheckSavedStates(fs.BuildPath(folder, native))
+    End If
+427     attemptFiles = "[" & Quote(native) & "," & Quote(stepFile) & "]"
+End Sub
+
+Private Function TryAttempt(ByVal index As Long, ByVal folder As String, ByVal saveResult As Boolean) As String
+    ' AttemptDesign with the error trapped: "" on success, else the step, line and description of the failure.
+    Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
+433     On Error GoTo Failed
+434     AttemptDesign index, folder, saveResult
+435     Exit Function
+Failed:
+    failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = stepLabel
+438     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
+439     TryAttempt = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+End Function
+
+Private Sub ReleaseAttempt(ByVal folder As String)
+    ' Close, unsaved, what one probe left open, so that the next candidate starts in a fresh document.
+    Dim title As Variant
+445     On Error GoTo Failed
+446     If doc Is Nothing Then entityModeSaved = False
+447     EndEntity
+448     If Not doc Is Nothing Then
+    stepLabel = currentIdentity & ": ShowFeatureErrorDialog"
+450         If attemptErrorsSaved Then doc.ShowFeatureErrorDialog = attemptOldErrors
+    stepLabel = currentIdentity & ": CloseDoc"
+452         app.CloseDoc doc.GetTitle()
+    End If
+454     Set doc = Nothing
+455     attemptErrorsSaved = False
+456     If Not loadedDocs Is Nothing Then
+457         For Each title In loadedDocs
+    stepLabel = currentIdentity & ": CloseDoc"
+459             app.CloseDoc CStr(title)
+        Next title
+    End If
+462     Set loadedDocs = Nothing
+463     Exit Sub
+Failed:
+465     AppendLog folder, currentIdentity, "release documents", Erl, Err.Number, Err.Description
+466     Set doc = Nothing
+467     Set loadedDocs = Nothing
+468     attemptErrorsSaved = False
+End Sub
+
+Private Sub DeleteResultFiles(ByVal folder As String, ByVal identity As String)
+    Dim fs As Object, extension As Variant
+473     Set fs = CreateObject("Scripting.FileSystemObject")
+474     For Each extension In Array(".sldprt", ".sldasm", ".slddrw", ".dxf", ".step")
+    stepLabel = currentIdentity & ": FileExists"
+476         If fs.FileExists(fs.BuildPath(folder, identity & CStr(extension))) Then fs.DeleteFile fs.BuildPath(folder, identity & CStr(extension))
+    Next extension
+End Sub
+
+Private Function ProbeEntry(ByVal itemLabel As String, ByVal passed As Boolean, ByVal errorText As String, ByVal noteText As String) As String
+    ' One results.json probes entry inside the portal's limits: name 60, error 300 characters (note 300 too).
+482     ProbeEntry = "{""name"":" & Quote(Left$(itemLabel, 60)) & ",""ok"":" & IIf(passed, "true", "false") & ",""error"":" & Quote(Left$(errorText, 300))
+483     If Len(noteText) > 0 Then ProbeEntry = ProbeEntry & ",""note"":" & Quote(Left$(noteText, 300))
+484     ProbeEntry = ProbeEntry & "}"
+End Function
+
+Private Sub RunProbes(ByVal index As Long, ByVal folder As String, ByVal started As Double, ByRef status As String, ByRef message As String, ByRef files As String)
+    ' Probe mode: each candidate approach of the recipe is built in its own fresh document. The first that passes is saved (its files are
+    ' the recipe's); the others are built only to record whether they pass. After the first success no probe starts once the recipe has
+    ' used PROBE_SECONDS. probesJson / probeKept go into the recipe's results.json row.
+    Dim count As Long, k As Long, itemName As String, failure As String, kept As Boolean, elapsed As Double, entry As String, summary As String
+    Dim keptMitigations As Object, keptPrimary As Object, keptFallback As Object
+493     count = CandidateCount(index)
+494     probesJson = ""
+495     probeKept = ""
+496     status = "failed"
+497     For k = 1 To count
+498         itemName = CandidateName(index, k)
+499         elapsed = Timer - started
+500         If elapsed < 0 Then elapsed = elapsed + 86400#
+501         If kept And elapsed > PROBE_SECONDS Then
+502             failure = "skipped: the recipe had already used " & CStr(CLng(elapsed)) & " s (limit " & CStr(PROBE_SECONDS) & " s for probes after the first success)"
+503             entry = ProbeEntry(itemName, False, failure, "")
+504             AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & itemName & ": " & failure
+        Else
+506             probeCandidate = itemName
+507             If k > 1 Then
+                ' The mitigation counters of a recipe are the kept candidate's (or the last one's when none passes).
+509                 Set mitigations = CreateObject("Scripting.Dictionary")
+510                 Set primaryFailures = CreateObject("Scripting.Dictionary")
+511                 Set fallbackSuccesses = CreateObject("Scripting.Dictionary")
+            End If
+513             failure = TryAttempt(index, folder, Not kept)
+514             ReleaseAttempt folder
+515             probeCandidate = ""
+516             If Len(failure) = 0 Then
+517                 entry = ProbeEntry(itemName, True, "", probeNote)
+518                 AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & itemName & ": ok"
+519                 If Not kept Then
+520                     kept = True
+521                     probeKept = Left$(itemName, 60)
+522                     files = attemptFiles
+523                     Set keptMitigations = mitigations
+524                     Set keptPrimary = primaryFailures
+525                     Set keptFallback = fallbackSuccesses
+                End If
+            Else
+528                 entry = ProbeEntry(itemName, False, failure, "")
+529                 AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & itemName & ": failed " & failure
+530                 If Len(summary) > 0 Then summary = summary & " | "
+531                 summary = summary & itemName & ": " & failure
+532                 If Not kept Then DeleteResultFiles folder, currentIdentity
+            End If
+        End If
+535         If k <= 20 Then
+536             If Len(probesJson) > 0 Then probesJson = probesJson & ","
+537             probesJson = probesJson & entry
+        End If
+    Next k
+540     If kept Then
+541         status = "ok"
+542         Set mitigations = keptMitigations
+543         Set primaryFailures = keptPrimary
+544         Set fallbackSuccesses = keptFallback
+    Else
+546         message = "Every candidate failed: " & summary
+    End If
 End Sub
 
 Private Sub ReportCleanupError(ByVal folder As String, ByRef finalMessage As String)
     Dim number As Long, lineNumber As Long, description As String, failedStep As String
     lineNumber = Erl: number = Err.Number: description = Err.Description: failedStep = stepLabel
-396     finalMessage = failedStep & " (line " & CStr(lineNumber) & "): " & description
-397     If Len(folder) > 0 Then AppendLog folder, currentIdentity, failedStep, lineNumber, number, description
+553     finalMessage = failedStep & " (line " & CStr(lineNumber) & "): " & description
+554     If Len(folder) > 0 Then AppendLog folder, currentIdentity, failedStep, lineNumber, number, description
 End Sub
 
 Private Function TryTopologySelect(ByVal topology As SldWorks.Entity, ByVal appendSelection As Boolean, ByVal data As Object) As Boolean
     ' Only the original call is trapped; fallback errors retain their own diagnostics.
-402     On Error GoTo Failed
+559     On Error GoTo Failed
     stepLabel = currentIdentity & ": Select4" & " " & apiInputs & " " & callInputs
-404     TryTopologySelect = topology.Select4(appendSelection, data)
-405     Exit Function
+561     TryTopologySelect = topology.Select4(appendSelection, data)
+562     Exit Function
 Failed:
-407     TryTopologySelect = False
+564     TryTopologySelect = False
 End Function
 
 Private Sub RecordMitigation(ByVal itemName As String, Optional ByVal primaryFailed As Boolean = False, Optional ByVal always As Boolean = False)
     ' 2026 compatibility mitigations log on revision 34+; sheet-metal retries always.
-412     If swMajor < 34 And Not always Then Exit Sub
-413     If Not mitigations.Exists(itemName) Then mitigations.Add itemName, 0
-414     mitigations(itemName) = mitigations(itemName) + 1
-415     If primaryFailed Then
-416         If Not primaryFailures.Exists(itemName) Then primaryFailures.Add itemName, 0
-417         If Not fallbackSuccesses.Exists(itemName) Then fallbackSuccesses.Add itemName, 0
-418         primaryFailures(itemName) = primaryFailures(itemName) + 1
+569     If swMajor < 34 And Not always Then Exit Sub
+570     If Not mitigations.Exists(itemName) Then mitigations.Add itemName, 0
+571     mitigations(itemName) = mitigations(itemName) + 1
+572     If primaryFailed Then
+573         If Not primaryFailures.Exists(itemName) Then primaryFailures.Add itemName, 0
+574         If Not fallbackSuccesses.Exists(itemName) Then fallbackSuccesses.Add itemName, 0
+575         primaryFailures(itemName) = primaryFailures(itemName) + 1
     End If
 End Sub
 
 Private Function MitigationText() As String
     Dim itemName As Variant, entries As String
-424     For Each itemName In mitigations.Keys
-425         If Len(entries) > 0 Then entries = entries & " "
-426         entries = entries & CStr(itemName) & "=" & CStr(mitigations(itemName))
-427         If primaryFailures.Exists(itemName) Then
-428             entries = entries & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
+581     For Each itemName In mitigations.Keys
+582         If Len(entries) > 0 Then entries = entries & " "
+583         entries = entries & CStr(itemName) & "=" & CStr(mitigations(itemName))
+584         If primaryFailures.Exists(itemName) Then
+585             entries = entries & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
         End If
     Next itemName
-431     If Len(entries) = 0 Then entries = "none"
-432     MitigationText = "mitigations: " & entries
+588     If Len(entries) = 0 Then entries = "none"
+589     MitigationText = "mitigations: " & entries
 End Function
 
 Private Function MitigationJson() As String
     Dim itemName As Variant, entries As String, counts As String
-437     For Each itemName In mitigations.Keys
-438         If Len(entries) > 0 Then entries = entries & ","
-439         counts = "{""count"":" & CStr(mitigations(itemName))
-440         If primaryFailures.Exists(itemName) Then
-441             counts = counts & ",""primary_failed"":" & CStr(primaryFailures(itemName)) & ",""fallback_ok"":" & CStr(fallbackSuccesses(itemName))
+594     For Each itemName In mitigations.Keys
+595         If Len(entries) > 0 Then entries = entries & ","
+596         counts = "{""count"":" & CStr(mitigations(itemName))
+597         If primaryFailures.Exists(itemName) Then
+598             counts = counts & ",""primary_failed"":" & CStr(primaryFailures(itemName)) & ",""fallback_ok"":" & CStr(fallbackSuccesses(itemName))
         End If
-443         entries = entries & Quote(CStr(itemName)) & ":" & counts & "}"
+600         entries = entries & Quote(CStr(itemName)) & ":" & counts & "}"
     Next itemName
-445     MitigationJson = "{" & entries & "}"
+602     MitigationJson = "{" & entries & "}"
 End Function
 
 Private Sub AppendLog(ByVal folder As String, ByVal identity As String, ByVal failedStep As String, ByVal lineNumber As Long, ByVal errorNumber As Long, ByVal description As String)
     Dim channel As Integer
-450     channel = FreeFile
-451     Open folder & "\FixtureBuilder.log" For Append As #channel
-452     Print #channel, Format$(Now, "yyyy-mm-dd hh:nn:ss") & " builder=" & BUILDER_VERSION & " recipe=" & identity & _
+607     channel = FreeFile
+608     Open folder & "\FixtureBuilder.log" For Append As #channel
+609     Print #channel, Format$(Now, "yyyy-mm-dd hh:nn:ss") & " builder=" & BUILDER_VERSION & " recipe=" & identity & _
         " step=" & failedStep & " Erl=" & CStr(lineNumber) & " Err.Number=" & CStr(errorNumber) & _
         " Err.Description=" & Replace(Replace(CleanError(description), vbCr, "\r"), vbLf, "\n")
-455     Close #channel
+612     Close #channel
 End Sub
 
 Private Function TryTemplate(ByVal path As String, ByRef tried As String) As String
     Dim fs As Object
-460     Set fs = CreateObject("Scripting.FileSystemObject")
-461     If Len(tried) > 0 Then tried = tried & "; "
-462     tried = tried & path
+617     Set fs = CreateObject("Scripting.FileSystemObject")
+618     If Len(tried) > 0 Then tried = tried & "; "
+619     tried = tried & path
     stepLabel = currentIdentity & ": FileExists"
-464     If fs.FileExists(path) Then TryTemplate = path
+621     If fs.FileExists(path) Then TryTemplate = path
 End Function
 
 Private Function ResolveTemplate(ByVal kind As String) As String
     Dim override As String, preference As Long, filename As String, extension As String
     Dim tried As String, candidate As String, defaultTemplate As String, folders As String
     Dim fs As Object, install As String, language As String, folder As Variant, match As String
-471     Set fs = CreateObject("Scripting.FileSystemObject")
-472     Select Case kind
+628     Set fs = CreateObject("Scripting.FileSystemObject")
+629     Select Case kind
         Case "part"
-474             override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot"
+631             override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot"
         Case "assembly"
-476             override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot"
+633             override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot"
         Case "drawing"
-478             override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot"
+635             override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot"
     End Select
-480     If Len(override) > 0 Then
-481         candidate = TryTemplate(override, tried)
-482         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+637     If Len(override) > 0 Then
+638         candidate = TryTemplate(override, tried)
+639         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
     End If
     stepLabel = currentIdentity & ": GetUserPreferenceStringValue"
-485     defaultTemplate = app.GetUserPreferenceStringValue(preference)
-486     If Len(defaultTemplate) > 0 Then
-487         candidate = TryTemplate(defaultTemplate, tried)
-488         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+642     defaultTemplate = app.GetUserPreferenceStringValue(preference)
+643     If Len(defaultTemplate) > 0 Then
+644         candidate = TryTemplate(defaultTemplate, tried)
+645         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
     End If
     stepLabel = currentIdentity & ": GetUserPreferenceStringValue"
-491     folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
+648     folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
     stepLabel = currentIdentity & ": GetExecutablePath"
-493     install = app.GetExecutablePath()
+650     install = app.GetExecutablePath()
     stepLabel = currentIdentity & ": GetExtensionName"
-495     If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
+652     If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
     stepLabel = currentIdentity & ": BuildPath"
-497     language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
+654     language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
     stepLabel = currentIdentity & ": BuildPath"
-499     folders = folders & ";" & language & ";" & fs.BuildPath(language, "Tutorial")
+656     folders = folders & ";" & language & ";" & fs.BuildPath(language, "Tutorial")
     stepLabel = currentIdentity & ": GetExtensionName"
-501     extension = fs.GetExtensionName(filename)
-502     For Each folder In Split(folders, ";")
-503         folder = Trim$(CStr(folder))
-504         If Len(folder) > 0 Then
+658     extension = fs.GetExtensionName(filename)
+659     For Each folder In Split(folders, ";")
+660         folder = Trim$(CStr(folder))
+661         If Len(folder) > 0 Then
     stepLabel = currentIdentity & ": BuildPath"
-506             candidate = TryTemplate(fs.BuildPath(folder, filename), tried)
-507             If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+663             candidate = TryTemplate(fs.BuildPath(folder, filename), tried)
+664             If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
     stepLabel = currentIdentity & ": BuildPath"
-509             match = fs.BuildPath(folder, "*." & extension)
-510             If Len(tried) > 0 Then tried = tried & "; "
-511             tried = tried & match
+666             match = fs.BuildPath(folder, "*." & extension)
+667             If Len(tried) > 0 Then tried = tried & "; "
+668             tried = tried & match
     stepLabel = currentIdentity & ": FolderExists"
-513             If fs.FolderExists(folder) Then
-514                 match = Dir$(match)
-515                 Do While Len(match) > 0
+670             If fs.FolderExists(folder) Then
+671                 match = Dir$(match)
+672                 Do While Len(match) > 0
     stepLabel = currentIdentity & ": BuildPath"
-517                     candidate = TryTemplate(fs.BuildPath(folder, match), tried)
-518                     If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
-519                     match = Dir$()
+674                     candidate = TryTemplate(fs.BuildPath(folder, match), tried)
+675                     If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+676                     match = Dir$()
                 Loop
             End If
         End If
     Next folder
-524     Err.Raise 5, , kind & " template unavailable. Paths tried: " & tried
+681     Err.Raise 5, , kind & " template unavailable. Paths tried: " & tried
 End Function
 
 Private Sub Require(ByVal value As Object, ByVal message As String)
-528     If value Is Nothing Then Err.Raise 5, , message
+685     If value Is Nothing Then Err.Raise 5, , message
 End Sub
 
 Private Sub SaveFile(ByVal path As String)
     Dim errors As Long, warnings As Long, success As Boolean
     stepLabel = currentIdentity & ": SaveAs"
-534     success = doc.Extension.SaveAs(path, 0, 1, Nothing, errors, warnings)
-535     If Not success Or errors <> 0 Then Err.Raise 5, , "SolidWorks SaveAs error " & CStr(errors)
+691     success = doc.Extension.SaveAs(path, 0, 1, Nothing, errors, warnings)
+692     If Not success Or errors <> 0 Then Err.Raise 5, , "SolidWorks SaveAs error " & CStr(errors)
 End Sub
 
 Private Sub BlankProperties()
     Dim configs As Variant, config As Variant, manager As Object, itemName As Variant
     stepLabel = currentIdentity & ": SummaryInfo"
-541     doc.SummaryInfo(2) = ""
+698     doc.SummaryInfo(2) = ""
     stepLabel = currentIdentity & ": SummaryInfo"
-543     doc.SummaryInfo(4) = ""
+700     doc.SummaryInfo(4) = ""
     stepLabel = currentIdentity & ": SummaryInfo"
-545     doc.SummaryInfo(5) = ""
+702     doc.SummaryInfo(5) = ""
     stepLabel = currentIdentity & ": CustomPropertyManager"
-547     Set manager = doc.Extension.CustomPropertyManager("")
-548     For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
+704     Set manager = doc.Extension.CustomPropertyManager("")
+705     For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
     stepLabel = currentIdentity & ": Delete2"
-550         manager.Delete2 CStr(itemName)
+707         manager.Delete2 CStr(itemName)
     stepLabel = currentIdentity & ": Add3"
-552         If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
+709         If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
     Next itemName
     stepLabel = currentIdentity & ": GetConfigurationNames"
-555     configs = doc.GetConfigurationNames()
-556     If Not IsEmpty(configs) Then
-557         For Each config In configs
+712     configs = doc.GetConfigurationNames()
+713     If Not IsEmpty(configs) Then
+714         For Each config In configs
     stepLabel = currentIdentity & ": CustomPropertyManager"
-559             Set manager = doc.Extension.CustomPropertyManager(CStr(config))
-560             For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
+716             Set manager = doc.Extension.CustomPropertyManager(CStr(config))
+717             For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
     stepLabel = currentIdentity & ": Delete2"
-562                 manager.Delete2 CStr(itemName)
+719                 manager.Delete2 CStr(itemName)
     stepLabel = currentIdentity & ": Add3"
-564                 If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
+721                 If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
             Next itemName
         Next config
     End If
@@ -569,116 +726,116 @@ End Sub
 
 Private Function Quote(ByVal text As String) As String
     Dim code As Long
-572     text = Replace(text, "\", "\\")
-573     text = Replace(text, Chr$(34), "\" & Chr$(34))
-574     text = Replace(text, vbCr, "\r")
-575     text = Replace(text, vbLf, "\n")
-576     text = Replace(text, vbTab, "\t")
-577     For code = 0 To 31
-578         text = Replace(text, Chr$(code), "\u" & Right$("0000" & Hex$(code), 4))
+729     text = Replace(text, "\", "\\")
+730     text = Replace(text, Chr$(34), "\" & Chr$(34))
+731     text = Replace(text, vbCr, "\r")
+732     text = Replace(text, vbLf, "\n")
+733     text = Replace(text, vbTab, "\t")
+734     For code = 0 To 31
+735         text = Replace(text, Chr$(code), "\u" & Right$("0000" & Hex$(code), 4))
     Next code
-580     Quote = Chr$(34) & text & Chr$(34)
+737     Quote = Chr$(34) & text & Chr$(34)
 End Function
 
 Private Function CleanError(ByVal text As String) As String
     Dim regex As Object
-585     If InStr(text, "Paths tried: ") > 0 Then CleanError = text: Exit Function
-586     Set regex = CreateObject("VBScript.RegExp")
-587     regex.Global = True
-588     regex.Pattern = "([A-Za-z]:[\\/]|/)[^\s""']+"
-589     CleanError = regex.Replace(text, "<path>")
+742     If InStr(text, "Paths tried: ") > 0 Then CleanError = text: Exit Function
+743     Set regex = CreateObject("VBScript.RegExp")
+744     regex.Global = True
+745     regex.Pattern = "([A-Za-z]:[\\/]|/)[^\s""']+"
+746     CleanError = regex.Replace(text, "<path>")
 End Function
 
 Private Sub WriteUtf8(ByVal path As String, ByVal text As String)
     Dim stream As Object, binaryStream As Object
-594     Set stream = CreateObject("ADODB.Stream")
-595     stream.Type = 2
-596     stream.Charset = "utf-8"
-597     stream.Open
-598     stream.WriteText text
-599     stream.Position = 0
-600     stream.Type = 1
-601     stream.Position = 3
-602     Set binaryStream = CreateObject("ADODB.Stream")
-603     binaryStream.Type = 1
-604     binaryStream.Open
-605     stream.CopyTo binaryStream
-606     binaryStream.SaveToFile path, 2
-607     binaryStream.Close
-608     stream.Close
+751     Set stream = CreateObject("ADODB.Stream")
+752     stream.Type = 2
+753     stream.Charset = "utf-8"
+754     stream.Open
+755     stream.WriteText text
+756     stream.Position = 0
+757     stream.Type = 1
+758     stream.Position = 3
+759     Set binaryStream = CreateObject("ADODB.Stream")
+760     binaryStream.Type = 1
+761     binaryStream.Open
+762     stream.CopyTo binaryStream
+763     binaryStream.SaveToFile path, 2
+764     binaryStream.Close
+765     stream.Close
 End Sub
 
 Private Function Ref(ByVal itemName As String) As Object
-612     If itemName = "last" Then
-613         Set Ref = lastFeature
+769     If itemName = "last" Then
+770         Set Ref = lastFeature
     Else
-615         Set Ref = refs(itemName)
+772         Set Ref = refs(itemName)
     End If
 End Function
 
 Private Sub Remember(ByVal itemName As String, ByVal feature As Object)
-620     Require feature, "Feature API returned no feature"
-621     Set lastFeature = feature
-622     Set refs(itemName) = feature
+777     Require feature, "Feature API returned no feature"
+778     Set lastFeature = feature
+779     Set refs(itemName) = feature
     stepLabel = currentIdentity & ": ClearSelection2"
-624     doc.ClearSelection2 True
+781     doc.ClearSelection2 True
 End Sub
 
 Private Function PartDocument(ByVal model As Object) As SldWorks.PartDoc
-628     Set PartDocument = model
+785     Set PartDocument = model
 End Function
 
 Private Function AssemblyDocument(ByVal model As Object) As SldWorks.AssemblyDoc
-632     Set AssemblyDocument = model
+789     Set AssemblyDocument = model
 End Function
 
 Private Sub Pick(ByVal entity As Object, ByVal appendSelection As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
     Dim selected As Boolean, before As Long, afterSelect As Long
-638     callInputs = callInputs & " append=" & CStr(appendSelection) & " mark=" & CStr(mark)
+795     callInputs = callInputs & " append=" & CStr(appendSelection) & " mark=" & CStr(mark)
     stepLabel = currentIdentity & ": CreateSelectData" & " " & apiInputs & " " & callInputs
-640     Set data = doc.SelectionManager.CreateSelectData()
+797     Set data = doc.SelectionManager.CreateSelectData()
     stepLabel = currentIdentity & ": Mark"
-642     data.Mark = mark
+799     data.Mark = mark
     ' An edge of a drawing view is selected in that view (ISelectData.View).
     stepLabel = currentIdentity & ": View"
-645     If Not pickView Is Nothing Then Set data.View = pickView
+802     If Not pickView Is Nothing Then Set data.View = pickView
     stepLabel = currentIdentity & ": SketchSegment"
-647     If TypeOf entity Is SldWorks.SketchSegment Then
-648         Set sketchSegment = entity
+804     If TypeOf entity Is SldWorks.SketchSegment Then
+805         Set sketchSegment = entity
     stepLabel = currentIdentity & ": Select4" & " " & apiInputs & " " & callInputs
-650         If Not sketchSegment.Select4(appendSelection, data) Then Err.Raise 5, , "Sketch segment selection failed"
+807         If Not sketchSegment.Select4(appendSelection, data) Then Err.Raise 5, , "Sketch segment selection failed"
     Else
-652         Set topology = entity
-653         If swMajor >= 34 Then
+809         Set topology = entity
+810         If swMajor >= 34 Then
             ' Baseline BEFORE Select4: round 3 measured it after a Select4 that
             ' returned False yet selected, and the fallback then selected twice.
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-657             before = doc.SelectionManager.GetSelectedObjectCount2(-1)
-658             selected = TryTopologySelect(topology, appendSelection, data)
-659             afterSelect = before
-660             If Not selected Then
+814             before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+815             selected = TryTopologySelect(topology, appendSelection, data)
+816             afterSelect = before
+817             If Not selected Then
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-662                 afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
-663                 callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
-664                 If Select4Grew(appendSelection, before, afterSelect) Then
-665                     RecordMitigation "select4-false-but-selected", True
-666                     fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
-667                     selected = True
+819                 afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
+820                 callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
+821                 If Select4Grew(appendSelection, before, afterSelect) Then
+822                     RecordMitigation "select4-false-but-selected", True
+823                     fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
+824                     selected = True
                 End If
             End If
         Else
     stepLabel = currentIdentity & ": Select4" & " " & apiInputs & " " & callInputs
-672             selected = topology.Select4(appendSelection, data)
+829             selected = topology.Select4(appendSelection, data)
         End If
-674         If Not selected Then
-675             If swMajor < 34 Then Err.Raise 5, , "Entity selection failed"
-676             RecordMitigation "select4->multiselect2", True
+831         If Not selected Then
+832             If swMajor < 34 Then Err.Raise 5, , "Entity selection failed"
+833             RecordMitigation "select4->multiselect2", True
     stepLabel = currentIdentity & ": MultiSelect2" & " " & apiInputs & " " & callInputs
-678             If doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1 Then
-679                 If Not AppendCountConfirms(appendSelection, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
+835             If doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1 Then
+836                 If Not AppendCountConfirms(appendSelection, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
             End If
-681             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
+838             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
         End If
     End If
 End Sub
@@ -686,10 +843,10 @@ End Sub
 Private Function Select4Grew(ByVal appendSelection As Boolean, ByVal before As Long, ByVal after As Long) As Boolean
     ' Did a Select4 that returned False select anyway? Appending: grew by one.
     ' Replacing: only from an empty selection to one; otherwise fall back.
-689     If appendSelection Then
-690         Select4Grew = (after = before + 1)
+846     If appendSelection Then
+847         Select4Grew = (after = before + 1)
     Else
-692         Select4Grew = (before = 0 And after = 1)
+849         Select4Grew = (before = 0 And after = 1)
     End If
 End Function
 
@@ -698,192 +855,246 @@ Private Function AppendCountConfirms(ByVal appendSelection As Boolean, ByVal bef
     ' first, non-appended entity did. Accept it if the selection grew by one
     ' since before Select4.
     Dim after As Long
-701     If Not appendSelection Then Exit Function
-702     RecordMitigation "multiselect2-append-count", True
-703     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
-704     callInputs = callInputs & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
-705     stepLabel = stepLabel & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
-706     If after <> before + 1 Then Exit Function
-707     fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
-708     AppendCountConfirms = True
+858     If Not appendSelection Then Exit Function
+859     RecordMitigation "multiselect2-append-count", True
+860     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+861     callInputs = callInputs & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
+862     stepLabel = stepLabel & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
+863     If after <> before + 1 Then Exit Function
+864     fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
+865     AppendCountConfirms = True
 End Function
 
 Private Function SelectionSummary() As String
     ' What a feature call saw when it returned no feature.
     Dim allMarks As Long, mark0 As Long, mark1 As Long
-714     allMarks = doc.SelectionManager.GetSelectedObjectCount2(-1)
-715     mark0 = doc.SelectionManager.GetSelectedObjectCount2(0)
-716     mark1 = doc.SelectionManager.GetSelectedObjectCount2(1)
-717     SelectionSummary = " (selected=" & CStr(allMarks) & " mark0=" & CStr(mark0) & " mark1=" & CStr(mark1) & ")"
+871     allMarks = doc.SelectionManager.GetSelectedObjectCount2(-1)
+872     mark0 = doc.SelectionManager.GetSelectedObjectCount2(0)
+873     mark1 = doc.SelectionManager.GetSelectedObjectCount2(1)
+874     SelectionSummary = " (selected=" & CStr(allMarks) & " mark0=" & CStr(mark0) & " mark1=" & CStr(mark1) & ")"
 End Function
 
 Private Function Geom(ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim bodies As Variant, body As Variant, entities As Variant, entity As Variant
     Dim closeFlag As Variant, normal As Variant, tangent As Variant, curve As Object
     Dim count As Long, distance As Double, length As Double, matches As Boolean
-724     callInputs = kind & " point(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z) & " direction=" & CStr(nx) & "," & CStr(ny) & "," & CStr(nz)
+881     callInputs = kind & " point(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z) & " direction=" & CStr(nx) & "," & CStr(ny) & "," & CStr(nz)
     stepLabel = currentIdentity & ": GetBodies2"
-726     bodies = PartDocument(doc).GetBodies2(0, False)
-727     If Not IsEmpty(bodies) Then
-728         For Each body In bodies
-729             If kind = "face" Then
+883     bodies = PartDocument(doc).GetBodies2(0, False)
+884     If Not IsEmpty(bodies) Then
+885         For Each body In bodies
+886             If kind = "face" Then
     stepLabel = currentIdentity & ": GetFaces"
-731                 entities = body.GetFaces()
+888                 entities = body.GetFaces()
             Else
     stepLabel = currentIdentity & ": GetEdges"
-734                 entities = body.GetEdges()
+891                 entities = body.GetEdges()
             End If
-736             If Not IsEmpty(entities) Then
-737                 For Each entity In entities
+893             If Not IsEmpty(entities) Then
+894                 For Each entity In entities
     stepLabel = currentIdentity & ": GetClosestPointOn"
-739                     closeFlag = entity.GetClosestPointOn(x, y, z)
-740                     distance = (closeFlag(0) - x) ^ 2 + (closeFlag(1) - y) ^ 2 + (closeFlag(2) - z) ^ 2
-741                     matches = False
-742                     If distance <= 0.0000001 ^ 2 Then
-743                         If kind = "face" Then
+896                     closeFlag = entity.GetClosestPointOn(x, y, z)
+897                     distance = (closeFlag(0) - x) ^ 2 + (closeFlag(1) - y) ^ 2 + (closeFlag(2) - z) ^ 2
+898                     matches = False
+899                     If distance <= 0.0000001 ^ 2 Then
+900                         If kind = "face" Then
     stepLabel = currentIdentity & ": Normal"
-745                             normal = entity.Normal
-746                             If Not IsEmpty(normal) Then matches = (normal(0) - nx) ^ 2 + (normal(1) - ny) ^ 2 + (normal(2) - nz) ^ 2 <= 0.000001 ^ 2
+902                             normal = entity.Normal
+903                             If Not IsEmpty(normal) Then matches = (normal(0) - nx) ^ 2 + (normal(1) - ny) ^ 2 + (normal(2) - nz) ^ 2 <= 0.000001 ^ 2
                         Else
     stepLabel = currentIdentity & ": GetCurve"
-749                             Set curve = entity.GetCurve()
+906                             Set curve = entity.GetCurve()
     stepLabel = currentIdentity & ": Evaluate2"
-751                             tangent = curve.Evaluate2(closeFlag(3), 1)
-752                             length = Sqr(tangent(3) ^ 2 + tangent(4) ^ 2 + tangent(5) ^ 2)
-753                             If length > 0 Then matches = Abs((tangent(3) * nx + tangent(4) * ny + tangent(5) * nz) / length) >= 0.999999
+908                             tangent = curve.Evaluate2(closeFlag(3), 1)
+909                             length = Sqr(tangent(3) ^ 2 + tangent(4) ^ 2 + tangent(5) ^ 2)
+910                             If length > 0 Then matches = Abs((tangent(3) * nx + tangent(4) * ny + tangent(5) * nz) / length) >= 0.999999
                         End If
                     End If
-756                     If matches Then
-757                         count = count + 1
-758                         Set Geom = entity
+913                     If matches Then
+914                         count = count + 1
+915                         Set Geom = entity
                     End If
                 Next entity
             End If
         Next body
     End If
-764     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities"
+921     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities"
 End Function
 
 Private Sub StartSketch(ByVal plane As String, ByVal face As Object, ByVal offset As Double)
     Dim feature As Object, count As Long, wanted As Long, referencePlane As Object
     stepLabel = currentIdentity & ": ClearSelection2"
-770     doc.ClearSelection2 True
-771     If Not face Is Nothing Then
-772         sketchPlane = "face"
-773         Pick face, False, 0
+927     doc.ClearSelection2 True
+928     If Not face Is Nothing Then
+929         sketchPlane = "face"
+930         Pick face, False, 0
     Else
-775         sketchPlane = plane
-776         wanted = InStr(1, "XY XZ YZ", plane, vbBinaryCompare) \ 3
+932         sketchPlane = plane
+933         wanted = InStr(1, "XY XZ YZ", plane, vbBinaryCompare) \ 3
     stepLabel = currentIdentity & ": FirstFeature"
-778         Set feature = doc.FirstFeature()
-779         Do While Not feature Is Nothing
+935         Set feature = doc.FirstFeature()
+936         Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": GetTypeName2"
-781             If feature.GetTypeName2() = "RefPlane" Then
-782                 If count = wanted Then Exit Do
-783                 count = count + 1
+938             If feature.GetTypeName2() = "RefPlane" Then
+939                 If count = wanted Then Exit Do
+940                 count = count + 1
             End If
     stepLabel = currentIdentity & ": GetNextFeature"
-786             Set feature = feature.GetNextFeature()
+943             Set feature = feature.GetNextFeature()
         Loop
-788         Require feature, "Principal plane not found"
+945         Require feature, "Principal plane not found"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-790         If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
-791         If offset <> 0 Then
+947         If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
+948         If offset <> 0 Then
     stepLabel = currentIdentity & ": InsertRefPlane"
-793             Set referencePlane = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
-794             Require referencePlane, "Reference plane creation failed"
+950             Set referencePlane = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
+951             Require referencePlane, "Reference plane creation failed"
     stepLabel = currentIdentity & ": ClearSelection2"
-796             doc.ClearSelection2 True
-797             Set feature = NewestFeature()
+953             doc.ClearSelection2 True
+954             Set feature = NewestFeature()
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-799             If Not feature.Select2(False, 0) Then Err.Raise 5, , "Offset plane selection failed"
+956             If Not feature.Select2(False, 0) Then Err.Raise 5, , "Offset plane selection failed"
         End If
     End If
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-803     doc.SketchManager.InsertSketch True
+960     doc.SketchManager.InsertSketch True
     stepLabel = currentIdentity & ": ActiveSketch" & " " & apiInputs & " " & callInputs
-805     Require doc.SketchManager.ActiveSketch, "Sketch not active after InsertSketch"
+962     Require doc.SketchManager.ActiveSketch, "Sketch not active after InsertSketch"
 End Sub
 
 Private Function InsertComponent(ByVal recipe As String, ByVal itemName As String, ByVal transform As Variant, ByVal grounded As Boolean) As Object
     Dim path As String, model As Object, active As Object, component As Object, errors As Long, warnings As Long
-810     path = currentFolder & "\" & recipe & ".sldprt"
+967     path = currentFolder & "\" & recipe & ".sldprt"
     stepLabel = currentIdentity & ": OpenDoc6"
-812     Set model = app.OpenDoc6(path, 1, 1, "", errors, warnings)
-813     If errors <> 0 Then Err.Raise 5, , "SolidWorks component OpenDoc6 error " & CStr(errors)
-814     Require model, "Component unavailable"
+969     Set model = app.OpenDoc6(path, 1, 1, "", errors, warnings)
+970     If errors <> 0 Then Err.Raise 5, , "SolidWorks component OpenDoc6 error " & CStr(errors)
+971     Require model, "Component unavailable"
     stepLabel = currentIdentity & ": Add"
-816     loadedDocs.Add model.GetTitle()
+973     loadedDocs.Add model.GetTitle()
     stepLabel = currentIdentity & ": ActivateDoc3"
-818     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
-819     Require active, "Assembly activation failed"
-820     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
+975     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
+976     Require active, "Assembly activation failed"
+977     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
     stepLabel = currentIdentity & ": AddComponent5"
-822     Set component = AssemblyDocument(doc).AddComponent5(path, 0, "", False, "", 0#, 0#, 0#)
-823     Require component, "Component insertion failed"
+979     Set component = AssemblyDocument(doc).AddComponent5(path, 0, "", False, "", 0#, 0#, 0#)
+980     Require component, "Component insertion failed"
     stepLabel = currentIdentity & ": Transform2"
-825     Set component.Transform2 = app.GetMathUtility().CreateTransform(DoubleValues(transform))
-826     Set components(itemName) = component
-827     Ground component, grounded
-828     Set InsertComponent = component
+982     Set component.Transform2 = app.GetMathUtility().CreateTransform(DoubleValues(transform))
+983     Set components(itemName) = component
+984     Ground component, grounded
+985     Set InsertComponent = component
 End Function
 
 Private Sub Ground(ByVal component As Object, ByVal grounded As Boolean)
     stepLabel = currentIdentity & ": ClearSelection2"
-833     doc.ClearSelection2 True
+990     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select4" & " " & apiInputs & " " & callInputs
-835     If Not component.Select4(False, Nothing, False) Then Err.Raise 5, , "Component selection failed"
-836     If grounded Then
+992     If Not component.Select4(False, Nothing, False) Then Err.Raise 5, , "Component selection failed"
+993     If grounded Then
     stepLabel = currentIdentity & ": FixComponent"
-838         AssemblyDocument(doc).FixComponent
+995         AssemblyDocument(doc).FixComponent
     Else
     stepLabel = currentIdentity & ": UnfixComponent"
-841         AssemblyDocument(doc).UnfixComponent
+998         AssemblyDocument(doc).UnfixComponent
     End If
 End Sub
 
 Private Function ComponentGeom(ByVal componentName As String, ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim assemblyDoc As Object, component As Object, entity As Object, message As String
-847     Set assemblyDoc = doc
-848     On Error GoTo Failed
-849     Set component = components(componentName)
+1004     Set assemblyDoc = doc
+1005     On Error GoTo Failed
+1006     Set component = components(componentName)
     stepLabel = currentIdentity & ": GetModelDoc2"
-851     Set doc = component.GetModelDoc2()
-852     Require doc, "Component model is not loaded"
-853     Set entity = Geom(kind, x, y, z, nx, ny, nz)
-854     Set doc = assemblyDoc
+1008     Set doc = component.GetModelDoc2()
+1009     Require doc, "Component model is not loaded"
+1010     Set entity = Geom(kind, x, y, z, nx, ny, nz)
+1011     Set doc = assemblyDoc
     stepLabel = currentIdentity & ": GetCorrespondingEntity"
-856     Set ComponentGeom = component.GetCorrespondingEntity(entity)
-857     Require ComponentGeom, "Component entity mapping failed"
-858     Exit Function
+1013     Set ComponentGeom = component.GetCorrespondingEntity(entity)
+1014     Require ComponentGeom, "Component entity mapping failed"
+1015     Exit Function
 Failed:
-860     message = "(line " & CStr(Erl) & "): " & Err.Description
-861     Set doc = assemblyDoc
-862     Err.Raise 5, , message
+1017     message = "(line " & CStr(Erl) & "): " & Err.Description
+1018     Set doc = assemblyDoc
+1019     Err.Raise 5, , message
+End Function
+
+Private Function ProbeMateEntity(ByVal componentName As String, ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
+    ' Round 9 probe candidates for the distance part of an insert mate: the edge itself (candidates edge-*), or the planar face bounded by
+    ' the circular edge whose normal is along the circleData's axis (candidates face-*), mapped into the assembly.
+    Dim assemblyDoc As Object, component As Object, edge As Object, faces As Variant, face As Object, circleData As Variant, normal As Variant
+    Dim i As Long, dotValue As Double, circleLength As Double, normalLength As Double, message As String
+1027     If Left$(probeCandidate, 4) <> "face" Then
+1028         Set ProbeMateEntity = ComponentGeom(componentName, kind, x, y, z, nx, ny, nz)
+1029         Exit Function
+    End If
+1031     Set assemblyDoc = doc
+1032     On Error GoTo Failed
+1033     Set component = components(componentName)
+    stepLabel = currentIdentity & ": GetModelDoc2"
+1035     Set doc = component.GetModelDoc2()
+1036     Require doc, "Component model is not loaded"
+1037     Set edge = Geom(kind, x, y, z, nx, ny, nz)
+1038     Set doc = assemblyDoc
+    stepLabel = currentIdentity & ": CircleParams"
+1040     circleData = edge.GetCurve().CircleParams
+    stepLabel = currentIdentity & ": GetTwoAdjacentFaces2"
+1042     faces = edge.GetTwoAdjacentFaces2()
+1043     circleLength = Sqr(circleData(3) * circleData(3) + circleData(4) * circleData(4) + circleData(5) * circleData(5))
+1044     For i = LBound(faces) To UBound(faces)
+1045         Set face = faces(i)
+    stepLabel = currentIdentity & ": Normal"
+1047         normal = face.Normal
+1048         normalLength = Sqr(normal(0) * normal(0) + normal(1) * normal(1) + normal(2) * normal(2))
+    stepLabel = currentIdentity & ": IsPlane"
+1050         If face.GetSurface().IsPlane() And circleLength > 0 And normalLength > 0 Then
+1051             dotValue = Abs(circleData(3) * normal(0) + circleData(4) * normal(1) + circleData(5) * normal(2)) / (circleLength * normalLength)
+1052             If dotValue >= 0.999999 Then
+    stepLabel = currentIdentity & ": GetCorrespondingEntity"
+1054                 Set ProbeMateEntity = component.GetCorrespondingEntity(face)
+1055                 Exit For
+            End If
+        End If
+    Next i
+1059     If ProbeMateEntity Is Nothing Then Err.Raise 5, , "No planar face with a normal along the circleData axis is bounded by the edge at " & NumberList(Array(x, y, z)) & " m of " & componentName
+1060     Exit Function
+Failed:
+1062     message = "(line " & CStr(Erl) & "): " & Err.Description
+1063     Set doc = assemblyDoc
+1064     Err.Raise 5, , message
+End Function
+
+Private Function ProbeMateAlign() As Long
+    ' swMateAlign_e Aligned 0, AntiAligned 1, Closest 2: the candidate names Align 1 or Align 2; outside probe mode Align 1.
+1069     ProbeMateAlign = IIf(InStr(probeCandidate, "align2") > 0, 2, 1)
+End Function
+
+Private Function ProbeMateFlip() As Boolean
+1073     ProbeMateFlip = (Right$(probeCandidate, 4) = "flip")
 End Function
 
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal widthValue As Long) As Object
     Dim errors As Long, kept As Long, retried As String
     stepLabel = currentIdentity & ": AddMate5"
-868     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
-869     If errors = swAddMateError_ErrorUknown And kind = swMateDISTANCE Then
+1079     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
+1080     If errors = swAddMateError_ErrorUknown And kind = swMateDISTANCE Then
         ' Round 8 (field, 34.4.0, A05b): a distance mate with DistUpper = DistLower = the distance came back as
         ' swAddMateError_ErrorUknown (0). Those two arguments are the limits of a limit-distance mate; for a plain
         ' distance mate they are 0. Once more with the limits 0, the same selections, alignment and flip.
-873         RecordMitigation "distance-mate-no-limits", True, True
+1084         RecordMitigation "distance-mate-no-limits", True, True
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-875         kept = doc.SelectionManager.GetSelectedObjectCount2(-1)
-876         If kept <> 2 Then Err.Raise 5, , "SolidWorks AddMate5 error 0 (distance mate) and the failed call left " & CStr(kept) & " objects selected, not 2; no retry with limits 0: arguments " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
-877         retried = "; the same call with DistUpper = DistLower = 0 was tried after error 0 for " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
-878         upper = 0#
-879         lower = 0#
+1086         kept = doc.SelectionManager.GetSelectedObjectCount2(-1)
+1087         If kept <> 2 Then Err.Raise 5, , "SolidWorks AddMate5 error 0 (distance mate) and the failed call left " & CStr(kept) & " objects selected, not 2; no retry with limits 0: arguments " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
+1088         retried = "; the same call with DistUpper = DistLower = 0 was tried after error 0 for " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
+1089         upper = 0#
+1090         lower = 0#
     stepLabel = currentIdentity & ": AddMate5"
-881         Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
-882         If errors = swAddMateError_NoError Then fallbackSuccesses("distance-mate-no-limits") = fallbackSuccesses("distance-mate-no-limits") + 1
+1092         Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
+1093         If errors = swAddMateError_NoError Then fallbackSuccesses("distance-mate-no-limits") = fallbackSuccesses("distance-mate-no-limits") + 1
     End If
     ' swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown); round 4 failed every mate on 1.
-885     If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), widthValue)) & "; " & callInputs & SelectionSummary() & retried & ")"
-886     Require CreateMate, "Mate API returned no mate"
+1096     If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), widthValue)) & "; " & callInputs & SelectionSummary() & retried & ")"
+1097     Require CreateMate, "Mate API returned no mate"
 End Function
 
 Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
@@ -893,35 +1104,35 @@ Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As D
     Dim closeFlag As Variant, params As Variant, surface As Object, count As Long
     Dim length As Double, along As Double, ax As Double, ay As Double, az As Double
     Dim rx As Double, ry As Double, rz As Double, size As Double
-896     callInputs = "cylindrical face point(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z) & " direction=" & CStr(nx) & "," & CStr(ny) & "," & CStr(nz)
+1107     callInputs = "cylindrical face point(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z) & " direction=" & CStr(nx) & "," & CStr(ny) & "," & CStr(nz)
     stepLabel = currentIdentity & ": GetBodies2"
-898     bodies = PartDocument(doc).GetBodies2(0, False)
-899     If Not IsEmpty(bodies) Then
-900         For Each body In bodies
+1109     bodies = PartDocument(doc).GetBodies2(0, False)
+1110     If Not IsEmpty(bodies) Then
+1111         For Each body In bodies
     stepLabel = currentIdentity & ": GetFaces"
-902             entities = body.GetFaces()
-903             If Not IsEmpty(entities) Then
-904                 For Each entity In entities
+1113             entities = body.GetFaces()
+1114             If Not IsEmpty(entities) Then
+1115                 For Each entity In entities
     stepLabel = currentIdentity & ": GetClosestPointOn"
-906                     closeFlag = entity.GetClosestPointOn(x, y, z)
-907                     If (closeFlag(0) - x) ^ 2 + (closeFlag(1) - y) ^ 2 + (closeFlag(2) - z) ^ 2 <= 0.0000001 ^ 2 Then
+1117                     closeFlag = entity.GetClosestPointOn(x, y, z)
+1118                     If (closeFlag(0) - x) ^ 2 + (closeFlag(1) - y) ^ 2 + (closeFlag(2) - z) ^ 2 <= 0.0000001 ^ 2 Then
     stepLabel = currentIdentity & ": GetSurface"
-909                         Set surface = entity.GetSurface()
-910                         If Not surface Is Nothing Then
+1120                         Set surface = entity.GetSurface()
+1121                         If Not surface Is Nothing Then
     stepLabel = currentIdentity & ": IsCylinder"
-912                             If surface.IsCylinder() Then
+1123                             If surface.IsCylinder() Then
     stepLabel = currentIdentity & ": CylinderParams"
-914                                 params = surface.CylinderParams
-915                                 length = Sqr(params(3) ^ 2 + params(4) ^ 2 + params(5) ^ 2)
-916                                 If length > 0 Then
-917                                     ax = params(3) / length: ay = params(4) / length: az = params(5) / length
-918                                     along = (x - params(0)) * ax + (y - params(1)) * ay + (z - params(2)) * az
-919                                     rx = x - params(0) - along * ax: ry = y - params(1) - along * ay: rz = z - params(2) - along * az
-920                                     size = Sqr(rx ^ 2 + ry ^ 2 + rz ^ 2)
-921                                     If size > 0.000000001 Then
-922                                         If Abs((rx * nx + ry * ny + rz * nz) / size) >= 0.999999 Then
-923                                             count = count + 1
-924                                             Set CylinderFace = entity
+1125                                 params = surface.CylinderParams
+1126                                 length = Sqr(params(3) ^ 2 + params(4) ^ 2 + params(5) ^ 2)
+1127                                 If length > 0 Then
+1128                                     ax = params(3) / length: ay = params(4) / length: az = params(5) / length
+1129                                     along = (x - params(0)) * ax + (y - params(1)) * ay + (z - params(2)) * az
+1130                                     rx = x - params(0) - along * ax: ry = y - params(1) - along * ay: rz = z - params(2) - along * az
+1131                                     size = Sqr(rx ^ 2 + ry ^ 2 + rz ^ 2)
+1132                                     If size > 0.000000001 Then
+1133                                         If Abs((rx * nx + ry * ny + rz * nz) / size) >= 0.999999 Then
+1134                                             count = count + 1
+1135                                             Set CylinderFace = entity
                                         End If
                                     End If
                                 End If
@@ -932,27 +1143,27 @@ Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As D
             End If
         Next body
     End If
-935     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities (cylindrical faces only)"
+1146     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities (cylindrical faces only)"
 End Function
 
 Private Function ComponentCylinderGeom(ByVal componentName As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim assemblyDoc As Object, component As Object, entity As Object, message As String
-940     Set assemblyDoc = doc
-941     On Error GoTo Failed
-942     Set component = components(componentName)
+1151     Set assemblyDoc = doc
+1152     On Error GoTo Failed
+1153     Set component = components(componentName)
     stepLabel = currentIdentity & ": GetModelDoc2"
-944     Set doc = component.GetModelDoc2()
-945     Require doc, "Component model is not loaded"
-946     Set entity = CylinderFace(x, y, z, nx, ny, nz)
-947     Set doc = assemblyDoc
+1155     Set doc = component.GetModelDoc2()
+1156     Require doc, "Component model is not loaded"
+1157     Set entity = CylinderFace(x, y, z, nx, ny, nz)
+1158     Set doc = assemblyDoc
     stepLabel = currentIdentity & ": GetCorrespondingEntity"
-949     Set ComponentCylinderGeom = component.GetCorrespondingEntity(entity)
-950     Require ComponentCylinderGeom, "Component entity mapping failed"
-951     Exit Function
+1160     Set ComponentCylinderGeom = component.GetCorrespondingEntity(entity)
+1161     Require ComponentCylinderGeom, "Component entity mapping failed"
+1162     Exit Function
 Failed:
-953     message = "(line " & CStr(Erl) & "): " & Err.Description
-954     Set doc = assemblyDoc
-955     Err.Raise 5, , message
+1164     message = "(line " & CStr(Erl) & "): " & Err.Description
+1165     Set doc = assemblyDoc
+1166     Err.Raise 5, , message
 End Function
 
 Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double, ByVal px As Double, ByVal py As Double, ByVal pz As Double, ByVal wantOutside As Boolean, ByVal radius As Double, ByRef sideOk As Boolean) As String
@@ -961,59 +1172,59 @@ Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVa
     Dim box As Variant, index As Long, sign As Double, plane As Double
     Dim a As Double, b As Double, low As Double, high As Double, centre As Double
     stepLabel = currentIdentity & ": GetBox"
-964     box = component.GetBox(False, False)
-965     If Not IsArray(box) Then Err.Raise 5, , "Component box unavailable after the tangent mate"
-966     If nx <> 0 Then
-967         index = 0: sign = nx: plane = px
+1175     box = component.GetBox(False, False)
+1176     If Not IsArray(box) Then Err.Raise 5, , "Component box unavailable after the tangent mate"
+1177     If nx <> 0 Then
+1178         index = 0: sign = nx: plane = px
     ElseIf ny <> 0 Then
-969         index = 1: sign = ny: plane = py
+1180         index = 1: sign = ny: plane = py
     Else
-971         index = 2: sign = nz: plane = pz
+1182         index = 2: sign = nz: plane = pz
     End If
-973     a = sign * (box(index) - plane)
-974     b = sign * (box(index + 3) - plane)
-975     low = a: high = b
-976     If b < a Then
-977         low = b: high = a
+1184     a = sign * (box(index) - plane)
+1185     b = sign * (box(index + 3) - plane)
+1186     low = a: high = b
+1187     If b < a Then
+1188         low = b: high = a
     End If
-979     centre = (low + high) / 2
-980     If wantOutside Then
-981         sideOk = Abs(centre - radius) <= SIDE_TOL
+1190     centre = (low + high) / 2
+1191     If wantOutside Then
+1192         sideOk = Abs(centre - radius) <= SIDE_TOL
     Else
-983         sideOk = Abs(centre + radius) <= SIDE_TOL
+1194         sideOk = Abs(centre + radius) <= SIDE_TOL
     End If
-985     TangentSide = "component box along the plane normal is " & Replace(Format$(low * 1000, "0.0000"), ",", ".") & ".." & Replace(Format$(high * 1000, "0.0000"), ",", ".") & " mm from the plane, centre " & Replace(Format$(centre * 1000, "0.0000"), ",", ".") & " mm, cylinder radius " & Replace(Format$(radius * 1000, "0.0000"), ",", ".") & " mm (wanted " & IIf(wantOutside, "outside: centre at +radius", "inside: centre at -radius") & ")"
+1196     TangentSide = "component box along the plane normal is " & Replace(Format$(low * 1000, "0.0000"), ",", ".") & ".." & Replace(Format$(high * 1000, "0.0000"), ",", ".") & " mm from the plane, centre " & Replace(Format$(centre * 1000, "0.0000"), ",", ".") & " mm, cylinder radius " & Replace(Format$(radius * 1000, "0.0000"), ",", ".") & " mm (wanted " & IIf(wantOutside, "outside: centre at +radius", "inside: centre at -radius") & ")"
 End Function
 
 Private Function CylinderRadius(ByVal entity As Object) As Double
     ' IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius (metres).
     Dim surface As Object, params As Variant
     stepLabel = currentIdentity & ": GetSurface"
-992     Set surface = entity.GetSurface()
-993     Require surface, "The cylindrical face has no surface"
+1203     Set surface = entity.GetSurface()
+1204     Require surface, "The cylindrical face has no surface"
     stepLabel = currentIdentity & ": CylinderParams"
-995     params = surface.CylinderParams
-996     If Not IsArray(params) Then Err.Raise 5, , "The cylindrical face surface has no CylinderParams"
-997     CylinderRadius = CDbl(params(6))
+1206     params = surface.CylinderParams
+1207     If Not IsArray(params) Then Err.Raise 5, , "The cylindrical face surface has no CylinderParams"
+1208     CylinderRadius = CDbl(params(6))
 End Function
 
 Private Function ArrayHas(ByVal values As Variant, ByVal wanted As String) As Boolean
     Dim item As Variant
-1002     For Each item In values
-1003         If CStr(item) = wanted Then ArrayHas = True
+1213     For Each item In values
+1214         If CStr(item) = wanted Then ArrayHas = True
     Next item
 End Function
 
 Private Function ComponentInstances() As Object
     Dim map As Object, key As Variant, component As Object
-1009     Set map = CreateObject("Scripting.Dictionary")
+1220     Set map = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": Keys"
-1011     For Each key In components.Keys
-1012         Set component = components(key)
+1222     For Each key In components.Keys
+1223         Set component = components(key)
     stepLabel = currentIdentity & ": Name2"
-1014         map(CStr(key)) = CStr(component.Name2)
+1225         map(CStr(key)) = CStr(component.Name2)
     Next key
-1016     Set ComponentInstances = map
+1227     Set ComponentInstances = map
 End Function
 
 Private Sub ActivateConfiguration(ByVal model As Object, ByVal configName As String, ByVal what As String)
@@ -1024,22 +1235,22 @@ Private Sub ActivateConfiguration(ByVal model As Object, ByVal configName As Str
     ' configuration is not the wanted one afterwards.
     Dim shown As Boolean, nowActive As String
     stepLabel = currentIdentity & ": Name"
-1027     If model.ConfigurationManager.ActiveConfiguration.Name = configName Then
-1028         RecordMitigation "showconfiguration-already-active", False, True
-1029         Exit Sub
+1238     If model.ConfigurationManager.ActiveConfiguration.Name = configName Then
+1239         RecordMitigation "showconfiguration-already-active", False, True
+1240         Exit Sub
     End If
     stepLabel = currentIdentity & ": ShowConfiguration2"
-1032     shown = model.ShowConfiguration2(configName)
+1243     shown = model.ShowConfiguration2(configName)
     stepLabel = currentIdentity & ": Name"
-1034     nowActive = model.ConfigurationManager.ActiveConfiguration.Name
-1035     If nowActive = configName Then
-1036         If Not shown Then
-1037             RecordMitigation "showconfiguration-false-but-active", True, True
-1038             fallbackSuccesses("showconfiguration-false-but-active") = fallbackSuccesses("showconfiguration-false-but-active") + 1
+1245     nowActive = model.ConfigurationManager.ActiveConfiguration.Name
+1246     If nowActive = configName Then
+1247         If Not shown Then
+1248             RecordMitigation "showconfiguration-false-but-active", True, True
+1249             fallbackSuccesses("showconfiguration-false-but-active") = fallbackSuccesses("showconfiguration-false-but-active") + 1
         End If
-1040         Exit Sub
+1251         Exit Sub
     End If
-1042     Err.Raise 5, , "Cannot activate " & what & " " & configName & ": ShowConfiguration2 returned " & CStr(shown) & " and the active configuration is " & nowActive
+1253     Err.Raise 5, , "Cannot activate " & what & " " & configName & ": ShowConfiguration2 returned " & CStr(shown) & " and the active configuration is " & nowActive
 End Sub
 
 Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As Variant, ByVal requestedActive As String)
@@ -1048,78 +1259,78 @@ Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As V
     Dim master As String, wanted As String, entry As Object, component As Object
     Dim instance As String, statuses As String, attempt As Long, status As Long
     stepLabel = currentIdentity & ": ConfigurationManager"
-1051     Set configManager = doc.ConfigurationManager
-1052     Require configManager, "Configuration manager unavailable"
+1262     Set configManager = doc.ConfigurationManager
+1263     Require configManager, "Configuration manager unavailable"
     stepLabel = currentIdentity & ": GetConfigurationNames"
-1054     existing = doc.GetConfigurationNames()
-1055     If Not IsEmpty(existing) Then
-1056         For Each item In existing
-1057             If Len(names) > 0 Then names = names & ", "
-1058             names = names & CStr(item)
-1059             If CStr(item) = configName Then Err.Raise 5, , "Configuration " & configName & " already exists (existing: " & names & ")"
+1265     existing = doc.GetConfigurationNames()
+1266     If Not IsEmpty(existing) Then
+1267         For Each item In existing
+1268             If Len(names) > 0 Then names = names & ", "
+1269             names = names & CStr(item)
+1270             If CStr(item) = configName Then Err.Raise 5, , "Configuration " & configName & " already exists (existing: " & names & ")"
         Next item
     End If
     stepLabel = currentIdentity & ": ActiveConfiguration"
-1063     Set config = configManager.ActiveConfiguration
-1064     Require config, "No active configuration"
+1274     Set config = configManager.ActiveConfiguration
+1275     Require config, "No active configuration"
     stepLabel = currentIdentity & ": Name"
-1066     master = config.Name
+1277     master = config.Name
     ' Options 0: no alternate name, BOM, suppress-by-default or hide-by-default flags.
     stepLabel = currentIdentity & ": AddConfiguration"
-1069     Set config = configManager.AddConfiguration(configName, "", "", 0, "", "")
-1070     Require config, "AddConfiguration returned no configuration: name=" & configName & " existing=" & names
+1280     Set config = configManager.AddConfiguration(configName, "", "", 0, "", "")
+1281     Require config, "AddConfiguration returned no configuration: name=" & configName & " existing=" & names
     stepLabel = currentIdentity & ": ActiveConfiguration"
-1072     Set config = configManager.ActiveConfiguration
+1283     Set config = configManager.ActiveConfiguration
     stepLabel = currentIdentity & ": Name"
-1074     If config.Name <> configName Then
-1075         RecordMitigation "configuration-activate-after-add", True, True
-1076         ActivateConfiguration doc, configName, "the new configuration"
-1077         fallbackSuccesses("configuration-activate-after-add") = fallbackSuccesses("configuration-activate-after-add") + 1
+1285     If config.Name <> configName Then
+1286         RecordMitigation "configuration-activate-after-add", True, True
+1287         ActivateConfiguration doc, configName, "the new configuration"
+1288         fallbackSuccesses("configuration-activate-after-add") = fallbackSuccesses("configuration-activate-after-add") + 1
     End If
-1079     For Each item In targets
+1290     For Each item In targets
         ' Round 7: fetch the component again in the now-active configuration (the object from before the
         ' switch can be stale); if SetSuppression2 still fails, rebuild once and try again.
-1082         instance = CStr(components(CStr(item)).Name2)
-1083         statuses = ""
-1084         For attempt = 0 To 1
-1085             If attempt = 1 Then
-1086                 RecordMitigation "configuration-suppress-rebuild", True, True
+1293         instance = CStr(components(CStr(item)).Name2)
+1294         statuses = ""
+1295         For attempt = 0 To 1
+1296             If attempt = 1 Then
+1297                 RecordMitigation "configuration-suppress-rebuild", True, True
     stepLabel = currentIdentity & ": EditRebuild3"
-1088                 statuses = statuses & "EditRebuild3 returned " & CStr(doc.EditRebuild3()) & "; "
+1299                 statuses = statuses & "EditRebuild3 returned " & CStr(doc.EditRebuild3()) & "; "
             End If
     stepLabel = currentIdentity & ": ClearSelection2"
-1091             doc.ClearSelection2 True
+1302             doc.ClearSelection2 True
     stepLabel = currentIdentity & ": GetComponentByName"
-1093             Set component = AssemblyDocument(doc).GetComponentByName(instance)
-1094             Require component, "GetComponentByName(" & instance & ") returned nothing in configuration " & configName
-1095             Set components(CStr(item)) = component
+1304             Set component = AssemblyDocument(doc).GetComponentByName(instance)
+1305             Require component, "GetComponentByName(" & instance & ") returned nothing in configuration " & configName
+1306             Set components(CStr(item)) = component
     stepLabel = currentIdentity & ": SetSuppression2"
-1097             status = component.SetSuppression2(0)
-1098             statuses = statuses & "SetSuppression2(0) on " & instance & " in configuration " & configName & " returned " & CStr(status) & "; "
-1099             If status = swSuppressionChangeOk Then
-1100                 If attempt = 1 Then fallbackSuccesses("configuration-suppress-rebuild") = fallbackSuccesses("configuration-suppress-rebuild") + 1
-1101                 AppendLog currentFolder, currentIdentity, "option", 0, 0, "configuration suppression: " & statuses
-1102                 Exit For
+1308             status = component.SetSuppression2(0)
+1309             statuses = statuses & "SetSuppression2(0) on " & instance & " in configuration " & configName & " returned " & CStr(status) & "; "
+1310             If status = swSuppressionChangeOk Then
+1311                 If attempt = 1 Then fallbackSuccesses("configuration-suppress-rebuild") = fallbackSuccesses("configuration-suppress-rebuild") + 1
+1312                 AppendLog currentFolder, currentIdentity, "option", 0, 0, "configuration suppression: " & statuses
+1313                 Exit For
             End If
         Next attempt
-1105         If status <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: " & statuses & "(swSuppressionError_e: 0 bad component, 1 bad state, 2 ok, 3 change failed)"
+1316         If status <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: " & statuses & "(swSuppressionError_e: 0 bad component, 1 bad state, 2 ok, 3 change failed)"
     Next item
-1107     wanted = master
-1108     If requestedActive <> "master" Then wanted = configName
-1109     ActivateConfiguration doc, wanted, "configuration (configurations: " & names & ", " & configName & ")"
+1318     wanted = master
+1319     If requestedActive <> "master" Then wanted = configName
+1320     ActivateConfiguration doc, wanted, "configuration (configurations: " & names & ", " & configName & ")"
     stepLabel = currentIdentity & ": ActiveConfiguration"
-1111     Set config = configManager.ActiveConfiguration
+1322     Set config = configManager.ActiveConfiguration
     stepLabel = currentIdentity & ": Name"
-1113     If config.Name <> wanted Then Err.Raise 5, , "Active configuration is " & config.Name & ", expected " & wanted
-1114     Set entry = CreateObject("Scripting.Dictionary")
-1115     entry("kind") = "configuration"
-1116     entry("master") = master
-1117     entry("name") = configName
-1118     entry("active") = wanted
-1119     entry("targets") = targets
-1120     Set entry("components") = ComponentInstances()
+1324     If config.Name <> wanted Then Err.Raise 5, , "Active configuration is " & config.Name & ", expected " & wanted
+1325     Set entry = CreateObject("Scripting.Dictionary")
+1326     entry("kind") = "configuration"
+1327     entry("master") = master
+1328     entry("name") = configName
+1329     entry("active") = wanted
+1330     entry("targets") = targets
+1331     Set entry("components") = ComponentInstances()
     stepLabel = currentIdentity & ": Add"
-1122     stateChecks.Add entry
+1333     stateChecks.Add entry
 End Sub
 
 Private Sub AddDisplayStateState(ByVal stateName As String, ByVal targets As Variant, ByVal requestedActive As String)
@@ -1127,70 +1338,70 @@ Private Sub AddDisplayStateState(ByVal stateName As String, ByVal targets As Var
     Dim configManager As Object, config As Object, states As Variant, item As Variant, names As String
     Dim defaultState As String, wanted As String, entry As Object, component As Object, count As Long
     stepLabel = currentIdentity & ": ConfigurationManager"
-1130     Set configManager = doc.ConfigurationManager
-1131     Require configManager, "Configuration manager unavailable"
+1341     Set configManager = doc.ConfigurationManager
+1342     Require configManager, "Configuration manager unavailable"
     stepLabel = currentIdentity & ": ActiveConfiguration"
-1133     Set config = configManager.ActiveConfiguration
-1134     Require config, "No active configuration"
+1344     Set config = configManager.ActiveConfiguration
+1345     Require config, "No active configuration"
     stepLabel = currentIdentity & ": GetDisplayStates"
-1136     states = config.GetDisplayStates()
-1137     If Not IsEmpty(states) Then
-1138         For Each item In states
-1139             If Len(names) > 0 Then names = names & ", "
-1140             names = names & CStr(item)
-1141             defaultState = CStr(item)
-1142             count = count + 1
+1347     states = config.GetDisplayStates()
+1348     If Not IsEmpty(states) Then
+1349         For Each item In states
+1350             If Len(names) > 0 Then names = names & ", "
+1351             names = names & CStr(item)
+1352             defaultState = CStr(item)
+1353             count = count + 1
         Next item
     End If
-1145     If count <> 1 Then Err.Raise 5, , "Expected the one default display state in the new assembly, found " & CStr(count) & ": " & names
-1146     If defaultState = stateName Then Err.Raise 5, , "Display state " & stateName & " already exists (existing: " & names & ")"
+1356     If count <> 1 Then Err.Raise 5, , "Expected the one default display state in the new assembly, found " & CStr(count) & ": " & names
+1357     If defaultState = stateName Then Err.Raise 5, , "Display state " & stateName & " already exists (existing: " & names & ")"
     stepLabel = currentIdentity & ": CreateDisplayState" & " " & apiInputs & " " & callInputs
-1148     If Not config.CreateDisplayState(stateName) Then Err.Raise 5, , "CreateDisplayState(" & stateName & ") failed (existing: " & names & ")"
+1359     If Not config.CreateDisplayState(stateName) Then Err.Raise 5, , "CreateDisplayState(" & stateName & ") failed (existing: " & names & ")"
     stepLabel = currentIdentity & ": ApplyDisplayState"
-1150     If Not config.ApplyDisplayState(stateName) Then Err.Raise 5, , "ApplyDisplayState(" & stateName & ") failed"
-1151     For Each item In targets
-1152         Set component = components(CStr(item))
+1361     If Not config.ApplyDisplayState(stateName) Then Err.Raise 5, , "ApplyDisplayState(" & stateName & ") failed"
+1362     For Each item In targets
+1363         Set component = components(CStr(item))
     stepLabel = currentIdentity & ": Visible"
-1154         component.Visible = swComponentHidden
+1365         component.Visible = swComponentHidden
     stepLabel = currentIdentity & ": Visible"
-1156         If component.Visible <> swComponentHidden Then
+1367         If component.Visible <> swComponentHidden Then
             ' The property put was ignored: name the display state explicitly.
-1158             RecordMitigation "displaystate-setvisibility", True, True
+1369             RecordMitigation "displaystate-setvisibility", True, True
     stepLabel = currentIdentity & ": SetVisibility"
-1160             component.SetVisibility swComponentHidden, swSpecifyDisplayState, Array(stateName)
+1371             component.SetVisibility swComponentHidden, swSpecifyDisplayState, Array(stateName)
     stepLabel = currentIdentity & ": Visible"
-1162             If component.Visible <> swComponentHidden Then Err.Raise 5, , "Component " & CStr(item) & " is still visible in display state " & stateName & " after Visible = 0 and SetVisibility(0, 3, [name])"
-1163             fallbackSuccesses("displaystate-setvisibility") = fallbackSuccesses("displaystate-setvisibility") + 1
+1373             If component.Visible <> swComponentHidden Then Err.Raise 5, , "Component " & CStr(item) & " is still visible in display state " & stateName & " after Visible = 0 and SetVisibility(0, 3, [name])"
+1374             fallbackSuccesses("displaystate-setvisibility") = fallbackSuccesses("displaystate-setvisibility") + 1
         End If
     Next item
-1166     wanted = defaultState
-1167     If requestedActive <> "Default" Then wanted = stateName
+1377     wanted = defaultState
+1378     If requestedActive <> "Default" Then wanted = stateName
     stepLabel = currentIdentity & ": ApplyDisplayState"
-1169     If Not config.ApplyDisplayState(wanted) Then Err.Raise 5, , "ApplyDisplayState(" & wanted & ") failed"
-1170     Set entry = CreateObject("Scripting.Dictionary")
-1171     entry("kind") = "display_state"
-1172     entry("default") = defaultState
-1173     entry("name") = stateName
-1174     entry("active") = wanted
-1175     entry("targets") = targets
-1176     Set entry("components") = ComponentInstances()
+1380     If Not config.ApplyDisplayState(wanted) Then Err.Raise 5, , "ApplyDisplayState(" & wanted & ") failed"
+1381     Set entry = CreateObject("Scripting.Dictionary")
+1382     entry("kind") = "display_state"
+1383     entry("default") = defaultState
+1384     entry("name") = stateName
+1385     entry("active") = wanted
+1386     entry("targets") = targets
+1387     Set entry("components") = ComponentInstances()
     stepLabel = currentIdentity & ": Add"
-1178     stateChecks.Add entry
+1389     stateChecks.Add entry
 End Sub
 
 Private Function SavedComponents(ByVal model As Object) As Object
     Dim parts As Object, everyComponent As Variant, item As Variant, component As Object
-1183     Set parts = CreateObject("Scripting.Dictionary")
+1394     Set parts = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": GetComponents"
-1185     everyComponent = AssemblyDocument(model).GetComponents(True)
-1186     If Not IsEmpty(everyComponent) Then
-1187         For Each item In everyComponent
-1188             Set component = item
+1396     everyComponent = AssemblyDocument(model).GetComponents(True)
+1397     If Not IsEmpty(everyComponent) Then
+1398         For Each item In everyComponent
+1399             Set component = item
     stepLabel = currentIdentity & ": Name2"
-1190             Set parts(CStr(component.Name2)) = component
+1401             Set parts(CStr(component.Name2)) = component
         Next item
     End If
-1193     Set SavedComponents = parts
+1404     Set SavedComponents = parts
 End Function
 
 Private Function ReadBackConfiguration(ByVal model As Object, ByVal entry As Object) As String
@@ -1198,52 +1409,52 @@ Private Function ReadBackConfiguration(ByVal model As Object, ByVal entry As Obj
     Dim configManager As Object, config As Object, active As String, parts As Object, component As Object
     Dim instanceMap As Object, expected As Boolean
     stepLabel = currentIdentity & ": GetConfigurationNames"
-1201     existing = model.GetConfigurationNames()
-1202     For Each item In existing
-1203         If Len(names) > 0 Then names = names & ", "
-1204         names = names & CStr(item)
-1205         count = count + 1
-1206         If CStr(item) = CStr(entry("master")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
+1412     existing = model.GetConfigurationNames()
+1413     For Each item In existing
+1414         If Len(names) > 0 Then names = names & ", "
+1415         names = names & CStr(item)
+1416         count = count + 1
+1417         If CStr(item) = CStr(entry("master")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
     Next item
-1208     If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has configurations " & names & ", expected " & CStr(entry("master")) & " and " & CStr(entry("name"))
+1419     If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has configurations " & names & ", expected " & CStr(entry("master")) & " and " & CStr(entry("name"))
     stepLabel = currentIdentity & ": ConfigurationManager"
-1210     Set configManager = model.ConfigurationManager
+1421     Set configManager = model.ConfigurationManager
     stepLabel = currentIdentity & ": ActiveConfiguration"
-1212     Set config = configManager.ActiveConfiguration
+1423     Set config = configManager.ActiveConfiguration
     stepLabel = currentIdentity & ": Name"
-1214     active = config.Name
-1215     If active <> CStr(entry("active")) Then Err.Raise 5, , "Saved file has configuration " & active & " active, expected " & CStr(entry("active"))
-1216     Set instanceMap = entry("components")
-1217     For Each item In existing
-1218         ActivateConfiguration model, CStr(item), "saved configuration"
-1219         Set parts = SavedComponents(model)
+1425     active = config.Name
+1426     If active <> CStr(entry("active")) Then Err.Raise 5, , "Saved file has configuration " & active & " active, expected " & CStr(entry("active"))
+1427     Set instanceMap = entry("components")
+1428     For Each item In existing
+1429         ActivateConfiguration model, CStr(item), "saved configuration"
+1430         Set parts = SavedComponents(model)
     stepLabel = currentIdentity & ": Keys"
-1221         For Each label In instanceMap.Keys
+1432         For Each label In instanceMap.Keys
     stepLabel = currentIdentity & ": Exists"
-1223             If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found in configuration " & CStr(item)
-1224             Set component = parts(CStr(instanceMap(label)))
-1225             expected = (CStr(item) = CStr(entry("name"))) And ArrayHas(entry("targets"), CStr(label))
+1434             If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found in configuration " & CStr(item)
+1435             Set component = parts(CStr(instanceMap(label)))
+1436             expected = (CStr(item) = CStr(entry("name"))) And ArrayHas(entry("targets"), CStr(label))
     stepLabel = currentIdentity & ": IsSuppressed"
-1227             If CBool(component.IsSuppressed()) <> expected Then Err.Raise 5, , "Saved configuration " & CStr(item) & ": component " & CStr(label) & " suppressed=" & CStr(Not expected) & ", expected " & CStr(expected)
+1438             If CBool(component.IsSuppressed()) <> expected Then Err.Raise 5, , "Saved configuration " & CStr(item) & ": component " & CStr(label) & " suppressed=" & CStr(Not expected) & ", expected " & CStr(expected)
         Next label
     Next item
-1230     ActivateConfiguration model, active, "saved configuration (reactivating)"
-1231     ReadBackConfiguration = "configurations=" & names & " active=" & active & " suppressed-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/")
+1441     ActivateConfiguration model, active, "saved configuration (reactivating)"
+1442     ReadBackConfiguration = "configurations=" & names & " active=" & active & " suppressed-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/")
 End Function
 
 Private Sub CheckVisibility(ByVal model As Object, ByVal entry As Object, ByVal state As String)
     Dim parts As Object, label As Variant, component As Object, instanceMap As Object, expected As Long
-1236     Set parts = SavedComponents(model)
-1237     Set instanceMap = entry("components")
+1447     Set parts = SavedComponents(model)
+1448     Set instanceMap = entry("components")
     stepLabel = currentIdentity & ": Keys"
-1239     For Each label In instanceMap.Keys
+1450     For Each label In instanceMap.Keys
     stepLabel = currentIdentity & ": Exists"
-1241         If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found"
-1242         Set component = parts(CStr(instanceMap(label)))
-1243         expected = swComponentVisible
-1244         If state = CStr(entry("name")) And ArrayHas(entry("targets"), CStr(label)) Then expected = swComponentHidden
+1452         If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found"
+1453         Set component = parts(CStr(instanceMap(label)))
+1454         expected = swComponentVisible
+1455         If state = CStr(entry("name")) And ArrayHas(entry("targets"), CStr(label)) Then expected = swComponentHidden
     stepLabel = currentIdentity & ": Visible"
-1246         If component.Visible <> expected Then Err.Raise 5, , "Saved display state " & state & ": component " & CStr(label) & " visible=" & CStr(component.Visible) & ", expected " & CStr(expected)
+1457         If component.Visible <> expected Then Err.Raise 5, , "Saved display state " & state & ": component " & CStr(label) & " visible=" & CStr(component.Visible) & ", expected " & CStr(expected)
     Next label
 End Sub
 
@@ -1251,178 +1462,178 @@ Private Function ReadBackDisplayState(ByVal model As Object, ByVal entry As Obje
     Dim configManager As Object, config As Object, states As Variant, item As Variant
     Dim names As String, count As Long, found As Long
     stepLabel = currentIdentity & ": ConfigurationManager"
-1254     Set configManager = model.ConfigurationManager
+1465     Set configManager = model.ConfigurationManager
     stepLabel = currentIdentity & ": ActiveConfiguration"
-1256     Set config = configManager.ActiveConfiguration
+1467     Set config = configManager.ActiveConfiguration
     stepLabel = currentIdentity & ": GetDisplayStates"
-1258     states = config.GetDisplayStates()
-1259     For Each item In states
-1260         If Len(names) > 0 Then names = names & ", "
-1261         names = names & CStr(item)
-1262         count = count + 1
-1263         If CStr(item) = CStr(entry("default")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
+1469     states = config.GetDisplayStates()
+1470     For Each item In states
+1471         If Len(names) > 0 Then names = names & ", "
+1472         names = names & CStr(item)
+1473         count = count + 1
+1474         If CStr(item) = CStr(entry("default")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
     Next item
-1265     If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has display states " & names & ", expected " & CStr(entry("default")) & " and " & CStr(entry("name"))
+1476     If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has display states " & names & ", expected " & CStr(entry("default")) & " and " & CStr(entry("name"))
     ' As opened, the active display state is the one that was saved.
-1267     CheckVisibility model, entry, CStr(entry("active"))
-1268     For Each item In states
+1478     CheckVisibility model, entry, CStr(entry("active"))
+1479     For Each item In states
     stepLabel = currentIdentity & ": ApplyDisplayState"
-1270         If Not config.ApplyDisplayState(CStr(item)) Then Err.Raise 5, , "Cannot apply saved display state " & CStr(item)
-1271         CheckVisibility model, entry, CStr(item)
+1481         If Not config.ApplyDisplayState(CStr(item)) Then Err.Raise 5, , "Cannot apply saved display state " & CStr(item)
+1482         CheckVisibility model, entry, CStr(item)
     Next item
-1273     ReadBackDisplayState = "display states=" & names & " hidden-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/") & " saved-active=" & CStr(entry("active"))
+1484     ReadBackDisplayState = "display states=" & names & " hidden-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/") & " saved-active=" & CStr(entry("active"))
 End Function
 
 Private Function CheckSavedStates(ByVal path As String) As String
     ' Reopen the saved assembly and read its configurations / display states back.
     Dim model As Object, errors As Long, warnings As Long, entry As Variant, report As String, message As String
     stepLabel = currentIdentity & ": OpenDoc6"
-1280     Set model = app.OpenDoc6(path, swDocASSEMBLY, swOpenDocOptions_Silent, "", errors, warnings)
-1281     If errors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(errors) & " reopening the saved assembly to read its states back"
-1282     Require model, "The saved assembly could not be reopened to read its states back"
-1283     On Error GoTo Failed
-1284     For Each entry In stateChecks
-1285         If Len(report) > 0 Then report = report & "; "
-1286         If CStr(entry("kind")) = "configuration" Then
-1287             report = report & ReadBackConfiguration(model, entry)
+1491     Set model = app.OpenDoc6(path, swDocASSEMBLY, swOpenDocOptions_Silent, "", errors, warnings)
+1492     If errors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(errors) & " reopening the saved assembly to read its states back"
+1493     Require model, "The saved assembly could not be reopened to read its states back"
+1494     On Error GoTo Failed
+1495     For Each entry In stateChecks
+1496         If Len(report) > 0 Then report = report & "; "
+1497         If CStr(entry("kind")) = "configuration" Then
+1498             report = report & ReadBackConfiguration(model, entry)
         Else
-1289             report = report & ReadBackDisplayState(model, entry)
+1500             report = report & ReadBackDisplayState(model, entry)
         End If
     Next entry
     stepLabel = currentIdentity & ": CloseDoc"
-1293     app.CloseDoc model.GetTitle()
-1294     CheckSavedStates = "saved file read back: " & report
-1295     Exit Function
+1504     app.CloseDoc model.GetTitle()
+1505     CheckSavedStates = "saved file read back: " & report
+1506     Exit Function
 Failed:
-1297     message = "(line " & CStr(Erl) & "): " & Err.Description
+1508     message = "(line " & CStr(Erl) & "): " & Err.Description
     stepLabel = currentIdentity & ": CloseDoc"
-1299     app.CloseDoc model.GetTitle()
-1300     Err.Raise 5, , message
+1510     app.CloseDoc model.GetTitle()
+1511     Err.Raise 5, , message
 End Function
 
 Private Function ReferencePlane(ByVal plane As String, ByVal offset As Double) As Object
     Dim feature As Object, count As Long, wanted As Long
-1305     wanted = InStr(1, "XY XZ YZ", plane, vbBinaryCompare) \ 3
+1516     wanted = InStr(1, "XY XZ YZ", plane, vbBinaryCompare) \ 3
     stepLabel = currentIdentity & ": FirstFeature"
-1307     Set feature = doc.FirstFeature()
-1308     Do While Not feature Is Nothing
+1518     Set feature = doc.FirstFeature()
+1519     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": GetTypeName2"
-1310         If feature.GetTypeName2() = "RefPlane" Then
-1311             If count = wanted Then Exit Do
-1312             count = count + 1
+1521         If feature.GetTypeName2() = "RefPlane" Then
+1522             If count = wanted Then Exit Do
+1523             count = count + 1
         End If
     stepLabel = currentIdentity & ": GetNextFeature"
-1315         Set feature = feature.GetNextFeature()
+1526         Set feature = feature.GetNextFeature()
     Loop
-1317     Require feature, "Principal plane missing"
+1528     Require feature, "Principal plane missing"
     stepLabel = currentIdentity & ": ClearSelection2"
-1319     doc.ClearSelection2 True
+1530     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-1321     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
-1322     If offset <> 0 Then
+1532     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
+1533     If offset <> 0 Then
     stepLabel = currentIdentity & ": InsertRefPlane"
-1324         Set feature = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
-1325         Require feature, "Reference plane failed"
-1326         Set feature = NewestFeature()
+1535         Set feature = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
+1536         Require feature, "Reference plane failed"
+1537         Set feature = NewestFeature()
     End If
-1328     Require feature, "Reference plane failed"
-1329     Set ReferencePlane = feature
+1539     Require feature, "Reference plane failed"
+1540     Set ReferencePlane = feature
 End Function
 
 Private Function WorldAxis(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Object
     Dim segment As Object
     stepLabel = currentIdentity & ": ClearSelection2"
-1335     doc.ClearSelection2 True
+1546     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Insert3DSketch" & " " & apiInputs & " " & callInputs
-1337     doc.SketchManager.Insert3DSketch True
+1548     doc.SketchManager.Insert3DSketch True
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-1339     Set segment = doc.SketchManager.CreateLine(0#, 0#, 0#, x * 0.01, y * 0.01, z * 0.01)
-1340     Require segment, "Axis line failed"
+1550     Set segment = doc.SketchManager.CreateLine(0#, 0#, 0#, x * 0.01, y * 0.01, z * 0.01)
+1551     Require segment, "Axis line failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-1342     segment.ConstructionGeometry = True
+1553     segment.ConstructionGeometry = True
     stepLabel = currentIdentity & ": Insert3DSketch" & " " & apiInputs & " " & callInputs
-1344     doc.SketchManager.Insert3DSketch True
+1555     doc.SketchManager.Insert3DSketch True
     stepLabel = currentIdentity & ": ClearSelection2"
-1346     doc.ClearSelection2 True
-1347     Pick segment, False, 0
+1557     doc.ClearSelection2 True
+1558     Pick segment, False, 0
     stepLabel = currentIdentity & ": InsertAxis2"
-1349     If Not doc.InsertAxis2(True) Then Err.Raise 5, , "Reference axis failed"
-1350     Set WorldAxis = NewestFeature()
-1351     Require WorldAxis, "Reference axis missing"
+1560     If Not doc.InsertAxis2(True) Then Err.Raise 5, , "Reference axis failed"
+1561     Set WorldAxis = NewestFeature()
+1562     Require WorldAxis, "Reference axis missing"
 End Function
 
 Private Function EndpointRadii(ByVal edge As Object, ByVal startPoint As Variant, ByVal startRadius As Double, ByVal endPoint As Variant, ByVal endRadius As Double) As Variant
     Dim vertices As Variant, vertex As Object, point As Variant, radii(1) As Double, i As Long
     stepLabel = currentIdentity & ": GetStartVertex"
-1357     Set vertex = edge.GetStartVertex()
-1358     Require vertex, "Variable fillet start vertex missing"
+1568     Set vertex = edge.GetStartVertex()
+1569     Require vertex, "Variable fillet start vertex missing"
     stepLabel = currentIdentity & ": GetPoint"
-1360     point = vertex.GetPoint()
+1571     point = vertex.GetPoint()
     stepLabel = currentIdentity & ": GetStartVertex"
-1362     vertices = Array(edge.GetStartVertex(), edge.GetEndVertex())
-1363     For i = 0 To 1
-1364         Set vertex = vertices(i)
-1365         Require vertex, "Variable fillet endpoint missing"
+1573     vertices = Array(edge.GetStartVertex(), edge.GetEndVertex())
+1574     For i = 0 To 1
+1575         Set vertex = vertices(i)
+1576         Require vertex, "Variable fillet endpoint missing"
     stepLabel = currentIdentity & ": GetPoint"
-1367         point = vertex.GetPoint()
-1368         If PointDistance(point, startPoint) <= 0.0000001 Then
-1369             radii(i) = startRadius
+1578         point = vertex.GetPoint()
+1579         If PointDistance(point, startPoint) <= 0.0000001 Then
+1580             radii(i) = startRadius
         ElseIf PointDistance(point, endPoint) <= 0.0000001 Then
-1371             radii(i) = endRadius
+1582             radii(i) = endRadius
         Else
-1373             Err.Raise 5, , "Variable fillet radius position must match an edge endpoint"
+1584             Err.Raise 5, , "Variable fillet radius position must match an edge endpoint"
         End If
     Next i
-1376     If PointDistance(startPoint, endPoint) <= 0.0000001 Then Err.Raise 5, , "Variable fillet needs distinct endpoints"
-1377     EndpointRadii = radii
+1587     If PointDistance(startPoint, endPoint) <= 0.0000001 Then Err.Raise 5, , "Variable fillet needs distinct endpoints"
+1588     EndpointRadii = radii
 End Function
 
 Private Function PointDistance(ByVal a As Variant, ByVal b As Variant) As Double
-1381     PointDistance = Sqr((a(0)-b(0))^2 + (a(1)-b(1))^2 + (a(2)-b(2))^2)
+1592     PointDistance = Sqr((a(0)-b(0))^2 + (a(1)-b(1))^2 + (a(2)-b(2))^2)
 End Function
 
 Private Sub HolePosition(ByVal face As Object, ByVal point As Variant, ByVal normal As Variant, ByVal appendSelection As Boolean)
     Dim closeFlag As Variant
     stepLabel = currentIdentity & ": GetClosestPointOn"
-1387     closeFlag = face.GetClosestPointOn(point(0), point(1), point(2))
-1388     If PointDistance(closeFlag, point) > 0.0000001 Then Err.Raise 5, , "Hole position is not on support face"
+1598     closeFlag = face.GetClosestPointOn(point(0), point(1), point(2))
+1599     If PointDistance(closeFlag, point) > 0.0000001 Then Err.Raise 5, , "Hole position is not on support face"
     stepLabel = currentIdentity & ": SelectByRay" & " " & apiInputs & " " & callInputs
-1390     If Not doc.Extension.SelectByRay(point(0)+normal(0)*0.000001, point(1)+normal(1)*0.000001, point(2)+normal(2)*0.000001, -normal(0), -normal(1), -normal(2), 0.0000001, 2, appendSelection, 0, 0) Then Err.Raise 5, , "Hole position selection failed"
+1601     If Not doc.Extension.SelectByRay(point(0)+normal(0)*0.000001, point(1)+normal(1)*0.000001, point(2)+normal(2)*0.000001, -normal(0), -normal(1), -normal(2), 0.0000001, 2, appendSelection, 0, 0) Then Err.Raise 5, , "Hole position selection failed"
 End Sub
 
 Private Function DoubleValues(ByVal values As Variant) As Variant
     Dim result() As Double, i As Long
-1395     ReDim result(LBound(values) To UBound(values))
-1396     For i = LBound(values) To UBound(values)
-1397         result(i) = CDbl(values(i))
+1606     ReDim result(LBound(values) To UBound(values))
+1607     For i = LBound(values) To UBound(values)
+1608         result(i) = CDbl(values(i))
     Next i
-1399     DoubleValues = result
+1610     DoubleValues = result
 End Function
 
 Private Function LocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
     Dim point As Object, coordinates(2) As Double, values As Variant, sketchTransform As Object
-1404     coordinates(0) = x: coordinates(1) = y: coordinates(2) = z
+1615     coordinates(0) = x: coordinates(1) = y: coordinates(2) = z
     stepLabel = currentIdentity & ": CreatePoint" & " " & apiInputs & " " & callInputs
-1406     Set point = app.GetMathUtility().CreatePoint(coordinates)
-1407     Require point, "Math point creation failed"
+1617     Set point = app.GetMathUtility().CreatePoint(coordinates)
+1618     Require point, "Math point creation failed"
     stepLabel = currentIdentity & ": ModelToSketchTransform"
-1409     Set sketchTransform = doc.SketchManager.ActiveSketch.ModelToSketchTransform
+1620     Set sketchTransform = doc.SketchManager.ActiveSketch.ModelToSketchTransform
     stepLabel = currentIdentity & ": MultiplyTransform" & " " & apiInputs & " " & callInputs
-1411     Set point = point.MultiplyTransform(sketchTransform)
-1412     Require point, "Math point transform failed"
-1413     If swMajor >= 34 Then
+1622     Set point = point.MultiplyTransform(sketchTransform)
+1623     Require point, "Math point transform failed"
+1624     If swMajor >= 34 Then
         ' Own the coordinates before another COM math call; do not retain its array.
     stepLabel = currentIdentity & ": ArrayData"
-1416         values = point.ArrayData
-1417         RecordMitigation "arraydata-copy-always"
-1418         If CDbl(values(0)) = 0# And CDbl(values(1)) = 0# And CDbl(values(2)) = 0# And (x <> 0# Or y <> 0# Or z <> 0#) Then
-1419             LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)
+1627         values = point.ArrayData
+1628         RecordMitigation "arraydata-copy-always"
+1629         If CDbl(values(0)) = 0# And CDbl(values(1)) = 0# And CDbl(values(2)) = 0# And (x <> 0# Or y <> 0# Or z <> 0#) Then
+1630             LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)
         Else
-1421             LocalPoint = CheckedLocalPoint(x, y, z, values, sketchTransform)
+1632             LocalPoint = CheckedLocalPoint(x, y, z, values, sketchTransform)
         End If
     Else
     stepLabel = currentIdentity & ": ArrayData"
-1425         LocalPoint = point.ArrayData
+1636         LocalPoint = point.ArrayData
     End If
 End Function
 
@@ -1433,16 +1644,16 @@ Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
     ' The matrix path was right for all 28 recovered points, so cross-check
     ' every point against it and trust the matrix when they disagree.
     Dim matrix As Variant, localValues As Variant
-1436     CheckedLocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))
-1437     matrix = TransformValues(sketchTransform)
-1438     If Not MatrixUsable(matrix) Then Exit Function
-1439     localValues = MatrixPoint(matrix, x, y, z)
-1440     If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2) <= 0.000000001 Then Exit Function
-1441     RecordMitigation "localpoint-arraydata-mismatch"
-1442     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _
+1647     CheckedLocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))
+1648     matrix = TransformValues(sketchTransform)
+1649     If Not MatrixUsable(matrix) Then Exit Function
+1650     localValues = MatrixPoint(matrix, x, y, z)
+1651     If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2) <= 0.000000001 Then Exit Function
+1652     RecordMitigation "localpoint-arraydata-mismatch"
+1653     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _
         " plane=" & sketchPlane & " arraydata=" & NumberList(Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))) & _
         " matrix-result=" & NumberList(localValues) & " matrix=" & NumberList(matrix)
-1445     CheckedLocalPoint = localValues
+1656     CheckedLocalPoint = localValues
 End Function
 
 Private Function RecoverLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal sketchTransform As Object) As Variant
@@ -1451,65 +1662,65 @@ Private Function RecoverLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
     ' Otherwise use the transform's own matrix, then the exact default-plane
     ' mapping; never draw a face sketch at its origin.
     Dim mapped As Variant, matrix As Variant, localValues As Variant, planar As Boolean, note As String
-1454     planar = (sketchPlane = "XY" Or sketchPlane = "XZ" Or sketchPlane = "YZ")
-1455     If planar Then
-1456         mapped = PlaneMap(x, y, z)
-1457         If Abs(mapped(0)) <= 0.000000000001 And Abs(mapped(1)) <= 0.000000000001 Then
-1458             RecoverLocalPoint = mapped
-1459             Exit Function
+1665     planar = (sketchPlane = "XY" Or sketchPlane = "XZ" Or sketchPlane = "YZ")
+1666     If planar Then
+1667         mapped = PlaneMap(x, y, z)
+1668         If Abs(mapped(0)) <= 0.000000000001 And Abs(mapped(1)) <= 0.000000000001 Then
+1669             RecoverLocalPoint = mapped
+1670             Exit Function
         End If
     End If
-1462     RecordMitigation "localpoint-zero-detected"
-1463     note = "model(m)=" & NumberList(Array(x, y, z)) & " plane=" & sketchPlane
-1464     If Not sketchTransform Is Nothing Then matrix = TransformValues(sketchTransform)
-1465     If Not matrixLogged Then
-1466         If IsArray(matrix) Then
-1467             note = note & " matrix=" & NumberList(matrix)
+1673     RecordMitigation "localpoint-zero-detected"
+1674     note = "model(m)=" & NumberList(Array(x, y, z)) & " plane=" & sketchPlane
+1675     If Not sketchTransform Is Nothing Then matrix = TransformValues(sketchTransform)
+1676     If Not matrixLogged Then
+1677         If IsArray(matrix) Then
+1678             note = note & " matrix=" & NumberList(matrix)
         Else
-1469             note = note & " matrix=unavailable"
+1680             note = note & " matrix=unavailable"
         End If
-1471         matrixLogged = True
+1682         matrixLogged = True
     End If
-1473     If MatrixUsable(matrix) Then
-1474         localValues = MatrixPoint(matrix, x, y, z)
-1475         If planar Then
-1476             If Sqr((localValues(0) - mapped(0)) ^ 2 + (localValues(1) - mapped(1)) ^ 2) > 0.000000001 Then
-1477                 RecordMitigation "localpoint-matrix-mismatch"
-1478                 note = note & " matrix-result=" & NumberList(localValues) & " planemap=" & NumberList(mapped)
-1479                 localValues = Empty
+1684     If MatrixUsable(matrix) Then
+1685         localValues = MatrixPoint(matrix, x, y, z)
+1686         If planar Then
+1687             If Sqr((localValues(0) - mapped(0)) ^ 2 + (localValues(1) - mapped(1)) ^ 2) > 0.000000001 Then
+1688                 RecordMitigation "localpoint-matrix-mismatch"
+1689                 note = note & " matrix-result=" & NumberList(localValues) & " planemap=" & NumberList(mapped)
+1690                 localValues = Empty
             End If
         End If
-1482         If IsArray(localValues) Then
-1483             RecordMitigation "localpoint-matrix"
-1484             AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-matrix " & note
-1485             RecoverLocalPoint = localValues
-1486             Exit Function
+1693         If IsArray(localValues) Then
+1694             RecordMitigation "localpoint-matrix"
+1695             AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-matrix " & note
+1696             RecoverLocalPoint = localValues
+1697             Exit Function
         End If
     End If
-1489     If planar Then
-1490         RecordMitigation "localpoint-planemap"
-1491         AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-planemap " & note
-1492         RecoverLocalPoint = mapped
-1493         Exit Function
+1700     If planar Then
+1701         RecordMitigation "localpoint-planemap"
+1702         AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-planemap " & note
+1703         RecoverLocalPoint = mapped
+1704         Exit Function
     End If
-1495     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-refused " & note
-1496     Err.Raise 5, , "Sketch on a model face: SolidWorks returned (0,0,0) sketch coordinates for model point " & _
+1706     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-refused " & note
+1707     Err.Raise 5, , "Sketch on a model face: SolidWorks returned (0,0,0) sketch coordinates for model point " & _
         NumberList(Array(x, y, z)) & " m and its ModelToSketchTransform matrix is unusable; refusing to draw at the sketch origin"
 End Function
 
 Private Function TransformValues(ByVal sketchTransform As Object) As Variant
     ' A failing getter is the same evidence as an unusable matrix.
-1502     On Error GoTo Failed
-1503     TransformValues = sketchTransform.ArrayData
-1504     Exit Function
+1713     On Error GoTo Failed
+1714     TransformValues = sketchTransform.ArrayData
+1715     Exit Function
 Failed:
-1506     TransformValues = Empty
+1717     TransformValues = Empty
 End Function
 
 Private Function PlaneMap(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
     ' Sketch (x, y) on a default plane or a plane offset from it: XY = Front
     ' (x=X, y=Y), XZ = Top (x=X, y=-Z), YZ = Right (x=-Z, y=Y). Sketch z is 0.
-1512     Select Case sketchPlane
+1723     Select Case sketchPlane
         Case "XY": PlaneMap = Array(x, y, 0#)
         Case "XZ": PlaneMap = Array(x, -z, 0#)
         Case "YZ": PlaneMap = Array(-z, y, 0#)
@@ -1519,109 +1730,109 @@ End Function
 Private Function MatrixUsable(ByVal matrix As Variant) As Boolean
     ' IMathTransform.ArrayData: rotation 0-8, translation 9-11, scale 12.
     Dim i As Long, j As Long, k As Long, first As Long, dot As Double, expected As Double
-1522     If Not IsArray(matrix) Then Exit Function
-1523     first = LBound(matrix)
-1524     If UBound(matrix) - first < 12 Then Exit Function
-1525     For i = 0 To 12
-1526         If Not IsNumeric(matrix(first + i)) Then Exit Function
+1733     If Not IsArray(matrix) Then Exit Function
+1734     first = LBound(matrix)
+1735     If UBound(matrix) - first < 12 Then Exit Function
+1736     For i = 0 To 12
+1737         If Not IsNumeric(matrix(first + i)) Then Exit Function
     Next i
-1528     For i = 0 To 2
-1529         For j = 0 To 2
-1530             dot = 0#
-1531             For k = 0 To 2
-1532                 dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
+1739     For i = 0 To 2
+1740         For j = 0 To 2
+1741             dot = 0#
+1742             For k = 0 To 2
+1743                 dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
             Next k
-1534             expected = 0#
-1535             If i = j Then expected = 1#
-1536             If Abs(dot - expected) > 0.000001 Then Exit Function
+1745             expected = 0#
+1746             If i = j Then expected = 1#
+1747             If Abs(dot - expected) > 0.000001 Then Exit Function
         Next j
     Next i
-1539     MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
+1750     MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
 End Function
 
 Private Function MatrixPoint(ByVal matrix As Variant, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
     ' Row-vector convention: local = (p x R) * scale + translation.
     Dim first As Long, scaleFactor As Double, result(2) As Double, j As Long
-1545     first = LBound(matrix)
-1546     scaleFactor = CDbl(matrix(first + 12))
-1547     For j = 0 To 2
-1548         result(j) = (x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))
+1756     first = LBound(matrix)
+1757     scaleFactor = CDbl(matrix(first + 12))
+1758     For j = 0 To 2
+1759         result(j) = (x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))
     Next j
-1550     MatrixPoint = Array(result(0), result(1), result(2))
+1761     MatrixPoint = Array(result(0), result(1), result(2))
 End Function
 
 Private Function NumberList(ByVal values As Variant) As String
     Dim i As Long, text As String
-1555     For i = LBound(values) To UBound(values)
-1556         If i > LBound(values) Then text = text & ","
-1557         text = text & Replace(CStr(values(i)), ",", ".")
+1766     For i = LBound(values) To UBound(values)
+1767         If i > LBound(values) Then text = text & ","
+1768         text = text & Replace(CStr(values(i)), ",", ".")
     Next i
-1559     NumberList = text
+1770     NumberList = text
 End Function
 
 Private Sub BeginEntity()
-1563     If swMajor < 34 Then Exit Sub
-1564     oldAddToDB = doc.SketchManager.AddToDB
-1565     entityModeSaved = True
-1566     doc.SketchManager.AddToDB = True
-1567     RecordMitigation "addtodb-always"
-1568     callInputs = callInputs & " AddToDB=True previous=" & CStr(oldAddToDB)
+1774     If swMajor < 34 Then Exit Sub
+1775     oldAddToDB = doc.SketchManager.AddToDB
+1776     entityModeSaved = True
+1777     doc.SketchManager.AddToDB = True
+1778     RecordMitigation "addtodb-always"
+1779     callInputs = callInputs & " AddToDB=True previous=" & CStr(oldAddToDB)
 End Sub
 
 Private Sub EndEntity()
-1572     If Not entityModeSaved Then Exit Sub
-1573     doc.SketchManager.AddToDB = oldAddToDB
-1574     entityModeSaved = False
+1783     If Not entityModeSaved Then Exit Sub
+1784     doc.SketchManager.AddToDB = oldAddToDB
+1785     entityModeSaved = False
 End Sub
 
 Private Sub Dimension(ByVal segment As Object, ByVal size As Double, ByVal x As Double, ByVal y As Double, ByVal z As Double)
     Dim display As Object, value As Object
     stepLabel = currentIdentity & ": ClearSelection2"
-1580     doc.ClearSelection2 True
+1791     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select4" & " " & apiInputs & " " & callInputs
-1582     If Not segment.Select4(False, Nothing) Then Err.Raise 5, , "Dimension selection failed"
+1793     If Not segment.Select4(False, Nothing) Then Err.Raise 5, , "Dimension selection failed"
     stepLabel = currentIdentity & ": AddDimension2"
-1584     Set display = doc.AddDimension2(x, y, z)
-1585     Require display, "Dimension creation failed"
+1795     Set display = doc.AddDimension2(x, y, z)
+1796     Require display, "Dimension creation failed"
     stepLabel = currentIdentity & ": GetDimension2"
-1587     Set value = display.GetDimension2(0)
-1588     Require value, "Dimension value unavailable"
+1798     Set value = display.GetDimension2(0)
+1799     Require value, "Dimension value unavailable"
     stepLabel = currentIdentity & ": SystemValue"
-1590     value.SystemValue = size
-1591     Set lastDimension = value
+1801     value.SystemValue = size
+1802     Set lastDimension = value
 End Sub
 
 Private Sub AddEquation(ByVal text As String)
     ' IEquationMgr.Add2(Index, Equation, Solve) -> index, -1 on failure.
     Dim equations As Object, index As Long
     stepLabel = currentIdentity & ": GetEquationMgr"
-1598     Set equations = doc.GetEquationMgr()
-1599     Require equations, "GetEquationMgr returned nothing"
+1809     Set equations = doc.GetEquationMgr()
+1810     Require equations, "GetEquationMgr returned nothing"
     stepLabel = currentIdentity & ": Add2"
-1601     index = equations.Add2(equations.GetCount(), text, True)
-1602     If index < 0 Then Err.Raise 5, , "IEquationMgr.Add2 rejected the equation " & text
+1812     index = equations.Add2(equations.GetCount(), text, True)
+1813     If index < 0 Then Err.Raise 5, , "IEquationMgr.Add2 rejected the equation " & text
 End Sub
 
 Private Sub DriveDimension(ByVal target As Object, ByVal rightSide As String, ByVal expected As Double, ByVal label As String)
     ' Link a dimension to a global-variable expression; VerifyEquations checks it after the rebuild.
     Dim text As String
-1608     Require target, "Nothing to drive for " & label
+1819     Require target, "Nothing to drive for " & label
     stepLabel = currentIdentity & ": FullName"
-1610     text = """" & target.FullName & """ = " & rightSide
-1611     AddEquation text
-1612     If drivenCount > 15 Then Err.Raise 5, , "Too many driven dimensions"
-1613     Set drivenDimensions(drivenCount) = target
-1614     drivenExpected(drivenCount) = expected
-1615     drivenLabels(drivenCount) = label & ": " & text
-1616     drivenCount = drivenCount + 1
+1821     text = """" & target.FullName & """ = " & rightSide
+1822     AddEquation text
+1823     If drivenCount > 15 Then Err.Raise 5, , "Too many driven dimensions"
+1824     Set drivenDimensions(drivenCount) = target
+1825     drivenExpected(drivenCount) = expected
+1826     drivenLabels(drivenCount) = label & ": " & text
+1827     drivenCount = drivenCount + 1
 End Sub
 
 Private Sub VerifyEquations()
     Dim i As Long, measured As Double
-1621     For i = 0 To drivenCount - 1
+1832     For i = 0 To drivenCount - 1
     stepLabel = currentIdentity & ": SystemValue"
-1623         measured = drivenDimensions(i).SystemValue
-1624         If Abs(measured - drivenExpected(i)) > 0.000000001 Then Err.Raise 5, , "Equation did not drive its dimension: " & drivenLabels(i) & "; dimension is " & NumberList(Array(measured)) & " m, expected " & NumberList(Array(drivenExpected(i))) & " m"
+1834         measured = drivenDimensions(i).SystemValue
+1835         If Abs(measured - drivenExpected(i)) > 0.000000001 Then Err.Raise 5, , "Equation did not drive its dimension: " & drivenLabels(i) & "; dimension is " & NumberList(Array(measured)) & " m, expected " & NumberList(Array(drivenExpected(i))) & " m"
     Next i
 End Sub
 
@@ -1629,136 +1840,136 @@ Private Function NewestFeature() As Object
     ' A sheet-metal part keeps Flat-Pattern last and inserts features above it.
     Dim feature As Object
     stepLabel = currentIdentity & ": FeatureByPositionReverse"
-1632     Set feature = doc.FeatureByPositionReverse(0)
-1633     If Not feature Is Nothing Then
+1843     Set feature = doc.FeatureByPositionReverse(0)
+1844     If Not feature Is Nothing Then
     stepLabel = currentIdentity & ": GetTypeName2"
-1635         If feature.GetTypeName2() = "FlatPattern" Then Set feature = doc.FeatureByPositionReverse(1)
+1846         If feature.GetTypeName2() = "FlatPattern" Then Set feature = doc.FeatureByPositionReverse(1)
     End If
-1637     Set NewestFeature = feature
+1848     Set NewestFeature = feature
 End Function
 
 Private Function FindFeature(ByVal wanted As String) As Object
     Dim feature As Object
     stepLabel = currentIdentity & ": FirstFeature"
-1643     Set feature = doc.FirstFeature()
-1644     Do While Not feature Is Nothing
+1854     Set feature = doc.FirstFeature()
+1855     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": GetTypeName2"
-1646         If feature.GetTypeName2() = wanted Then
-1647             Set FindFeature = feature
-1648             Exit Function
+1857         If feature.GetTypeName2() = wanted Then
+1858             Set FindFeature = feature
+1859             Exit Function
         End If
     stepLabel = currentIdentity & ": GetNextFeature"
-1651         Set feature = feature.GetNextFeature()
+1862         Set feature = feature.GetNextFeature()
     Loop
 End Function
 
 Private Function SolidBodies() As Variant
     stepLabel = currentIdentity & ": GetBodies2"
-1657     SolidBodies = PartDocument(doc).GetBodies2(swSolidBody, False)
-1658     If IsEmpty(SolidBodies) Then Err.Raise 5, , "No solid body to check"
+1868     SolidBodies = PartDocument(doc).GetBodies2(swSolidBody, False)
+1869     If IsEmpty(SolidBodies) Then Err.Raise 5, , "No solid body to check"
 End Function
 
 Private Function MeasuredVolume() As Double
     ' mm3. IBody2.GetMassProperties: index 3 is a solid body's volume (m3).
     Dim bodies As Variant, body As Variant, properties As Variant, total As Double
-1664     bodies = SolidBodies()
-1665     For Each body In bodies
+1875     bodies = SolidBodies()
+1876     For Each body In bodies
     stepLabel = currentIdentity & ": GetMassProperties"
-1667         properties = body.GetMassProperties(1#)
-1668         total = total + CDbl(properties(LBound(properties) + 3))
+1878         properties = body.GetMassProperties(1#)
+1879         total = total + CDbl(properties(LBound(properties) + 3))
     Next body
-1670     MeasuredVolume = total * 1000000000#
+1881     MeasuredVolume = total * 1000000000#
 End Function
 
 Private Function MeasuredExtreme(ByVal axisIndex As Long, ByVal side As Long) As Double
     ' mm. Exact extreme of all solid bodies along +/- a world axis.
     Dim bodies As Variant, body As Variant, direction(2) As Double
     Dim ox As Double, oy As Double, oz As Double, value As Double, first As Boolean
-1677     direction(axisIndex) = side
-1678     bodies = SolidBodies()
-1679     first = True
-1680     For Each body In bodies
+1888     direction(axisIndex) = side
+1889     bodies = SolidBodies()
+1890     first = True
+1891     For Each body In bodies
     stepLabel = currentIdentity & ": GetExtremePoint"
-1682         If Not body.GetExtremePoint(direction(0), direction(1), direction(2), ox, oy, oz) Then Err.Raise 5, , "GetExtremePoint found no point along axis " & CStr(axisIndex) & " side " & CStr(side)
-1683         Select Case axisIndex
+1893         If Not body.GetExtremePoint(direction(0), direction(1), direction(2), ox, oy, oz) Then Err.Raise 5, , "GetExtremePoint found no point along axis " & CStr(axisIndex) & " side " & CStr(side)
+1894         Select Case axisIndex
             Case 0: value = ox * 1000#
             Case 1: value = oy * 1000#
             Case Else: value = oz * 1000#
         End Select
-1688         If first Or value * side > MeasuredExtreme * side Then MeasuredExtreme = value
-1689         first = False
+1899         If first Or value * side > MeasuredExtreme * side Then MeasuredExtreme = value
+1900         first = False
     Next body
 End Function
 
 Private Sub ExpectVolume(ByVal expected As Double)
     Dim measured As Double, tolerance As Double
-1695     measured = MeasuredVolume()
-1696     tolerance = 0.0001 * Abs(expected)
-1697     If tolerance < 0.05 Then tolerance = 0.05
-1698     checkReport = checkReport & " volume=" & NumberList(Array(measured))
-1699     If Abs(measured - expected) > tolerance Then checkFailures = checkFailures & "; volume " & NumberList(Array(measured)) & " mm3, expected " & NumberList(Array(expected)) & " (tolerance " & NumberList(Array(tolerance)) & ")"
+1906     measured = MeasuredVolume()
+1907     tolerance = 0.0001 * Abs(expected)
+1908     If tolerance < 0.05 Then tolerance = 0.05
+1909     checkReport = checkReport & " volume=" & NumberList(Array(measured))
+1910     If Abs(measured - expected) > tolerance Then checkFailures = checkFailures & "; volume " & NumberList(Array(measured)) & " mm3, expected " & NumberList(Array(expected)) & " (tolerance " & NumberList(Array(tolerance)) & ")"
 End Sub
 
 Private Sub ExpectBound(ByVal axisIndex As Long, ByVal side As Long, ByVal expected As Double)
     Dim measured As Double, label As String
-1704     measured = MeasuredExtreme(axisIndex, side)
-1705     label = IIf(side < 0, "min ", "max ") & Mid$("XYZ", axisIndex + 1, 1)
-1706     checkReport = checkReport & " " & Replace(label, " ", "") & "=" & NumberList(Array(measured))
-1707     If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; bbox " & label & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
+1915     measured = MeasuredExtreme(axisIndex, side)
+1916     label = IIf(side < 0, "min ", "max ") & Mid$("XYZ", axisIndex + 1, 1)
+1917     checkReport = checkReport & " " & Replace(label, " ", "") & "=" & NumberList(Array(measured))
+1918     If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; bbox " & label & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
 End Sub
 
 Private Sub ExpectSize(ByVal axisIndex As Long, ByVal expected As Double)
     Dim measured As Double
-1712     measured = MeasuredExtreme(axisIndex, 1) - MeasuredExtreme(axisIndex, -1)
-1713     checkReport = checkReport & " size" & Mid$("XYZ", axisIndex + 1, 1) & "=" & NumberList(Array(measured))
-1714     If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; size " & Mid$("XYZ", axisIndex + 1, 1) & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
+1923     measured = MeasuredExtreme(axisIndex, 1) - MeasuredExtreme(axisIndex, -1)
+1924     checkReport = checkReport & " size" & Mid$("XYZ", axisIndex + 1, 1) & "=" & NumberList(Array(measured))
+1925     If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; size " & Mid$("XYZ", axisIndex + 1, 1) & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
 End Sub
 
 Private Sub ExpectSheet(ByVal key As String, ByVal expected As Double)
     Dim feature As Object, sheetData As Object, allowance As Object, measured As Double
-1719     Set feature = FindFeature("SheetMetal")
-1720     Require feature, "No Sheet-Metal feature in the part"
+1930     Set feature = FindFeature("SheetMetal")
+1931     Require feature, "No Sheet-Metal feature in the part"
     stepLabel = currentIdentity & ": GetDefinition"
-1722     Set sheetData = feature.GetDefinition()
-1723     Require sheetData, "Sheet-Metal feature data unavailable"
-1724     Select Case key
+1933     Set sheetData = feature.GetDefinition()
+1934     Require sheetData, "Sheet-Metal feature data unavailable"
+1935     Select Case key
         Case "thickness": measured = sheetData.Thickness * 1000#
         Case "bend_radius": measured = sheetData.BendRadius * 1000#
         Case Else
     stepLabel = currentIdentity & ": GetCustomBendAllowance"
-1729             Set allowance = sheetData.GetCustomBendAllowance()
-1730             Require allowance, "Sheet-Metal bend allowance unavailable"
+1940             Set allowance = sheetData.GetCustomBendAllowance()
+1941             Require allowance, "Sheet-Metal bend allowance unavailable"
     stepLabel = currentIdentity & ": Type"
-1732             If allowance.Type <> swBendAllowanceKFactor Then checkFailures = checkFailures & "; bend allowance type " & CStr(allowance.Type) & ", expected K-factor (" & CStr(swBendAllowanceKFactor) & ")"
+1943             If allowance.Type <> swBendAllowanceKFactor Then checkFailures = checkFailures & "; bend allowance type " & CStr(allowance.Type) & ", expected K-factor (" & CStr(swBendAllowanceKFactor) & ")"
     stepLabel = currentIdentity & ": KFactor"
-1734             measured = allowance.KFactor
+1945             measured = allowance.KFactor
     End Select
-1736     checkReport = checkReport & " " & key & "=" & NumberList(Array(measured))
-1737     If Abs(measured - expected) > 0.0001 Then checkFailures = checkFailures & "; sheet " & key & " " & NumberList(Array(measured)) & ", expected " & NumberList(Array(expected))
+1947     checkReport = checkReport & " " & key & "=" & NumberList(Array(measured))
+1948     If Abs(measured - expected) > 0.0001 Then checkFailures = checkFailures & "; sheet " & key & " " & NumberList(Array(measured)) & ", expected " & NumberList(Array(expected))
 End Sub
 
 Private Sub FinishChecks()
-1741     If Len(checkFailures) > 0 Then Err.Raise 5, , "Result differs from expect.json:" & Mid$(checkFailures, 2)
-1742     If Len(checkReport) > 0 Then AppendLog currentFolder, currentIdentity, "expect check", 0, 0, Trim$(checkReport)
+1952     If Len(checkFailures) > 0 Then Err.Raise 5, , "Result differs from expect.json:" & Mid$(checkFailures, 2)
+1953     If Len(checkReport) > 0 Then AppendLog currentFolder, currentIdentity, "expect check", 0, 0, Trim$(checkReport)
 End Sub
 
 Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor As Double, ByVal withAllowance As Boolean) As Object
     ' Fresh K-factor allowance (or Nothing) and the profile sketch selected at mark 0.
     Dim allowance As Object
-1748     If withAllowance Then
+1959     If withAllowance Then
     stepLabel = currentIdentity & ": CreateCustomBendAllowance" & " " & apiInputs & " " & callInputs
-1750         Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
-1751         Require allowance, "CreateCustomBendAllowance returned nothing"
+1961         Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
+1962         Require allowance, "CreateCustomBendAllowance returned nothing"
     stepLabel = currentIdentity & ": Type"
-1753         allowance.Type = swBendAllowanceKFactor
+1964         allowance.Type = swBendAllowanceKFactor
     stepLabel = currentIdentity & ": KFactor"
-1755         allowance.KFactor = kFactor
+1966         allowance.KFactor = kFactor
     End If
     stepLabel = currentIdentity & ": ClearSelection2"
-1758     doc.ClearSelection2 True
+1969     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-1760     If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profile selection failed"
-1761     Set PrepareBaseFlange = allowance
+1971     If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profile selection failed"
+1972     Set PrepareBaseFlange = allowance
 End Function
 
 Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String) As Object
@@ -1768,140 +1979,140 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     ' IBaseFlangeFeatureData route (CreateDefinition(swFmBaseFlange)).
     Dim allowance As Object, feature As Object, failures As String, baseInputs As String
     Dim sheet As Object, sheetData As Object, baseData As Object, modified As Boolean
-1771     baseRoute = ""
-1772     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
-1773     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
-1774     callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
+1982     baseRoute = ""
+1983     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
+1984     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+1985     callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
     stepLabel = currentIdentity & ": InsertSheetMetalBaseFlange2"
-1776     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
-1777     If Not feature Is Nothing Then
-1778         baseRoute = "insert"
-1779         Set BaseFlangeFeature = feature
-1780         Exit Function
+1987     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
+1988     If Not feature Is Nothing Then
+1989         baseRoute = "insert"
+1990         Set BaseFlangeFeature = feature
+1991         Exit Function
     End If
-1782     failures = "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary()
+1993     failures = "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary()
     ' Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
     ' (default bend allowance, default relief, ratio 0.5, DirToUse 0). The Help
     ' pages were script-rendered and not retrievable; this shape is reconstructed.
-1786     RecordMitigation "baseflange-doc-example", True, True
-1787     PrepareBaseFlange profileFeature, kFactor, False
-1788     callInputs = baseInputs & " doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True"
+1997     RecordMitigation "baseflange-doc-example", True, True
+1998     PrepareBaseFlange profileFeature, kFactor, False
+1999     callInputs = baseInputs & " doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True"
     stepLabel = currentIdentity & ": InsertSheetMetalBaseFlange2"
-1790     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 0, Nothing, True, swSheetMetalReliefRectangular, 0#, 0#, 0.5, False, True, False, False)
-1791     If Not feature Is Nothing Then
-1792         fallbackSuccesses("baseflange-doc-example") = fallbackSuccesses("baseflange-doc-example") + 1
+2001     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 0, Nothing, True, swSheetMetalReliefRectangular, 0#, 0#, 0.5, False, True, False, False)
+2002     If Not feature Is Nothing Then
+2003         fallbackSuccesses("baseflange-doc-example") = fallbackSuccesses("baseflange-doc-example") + 1
         ' No allowance object was passed: set the K-factor on the Sheet-Metal feature.
-1794         Set sheet = FindFeature("SheetMetal")
-1795         Require sheet, "No Sheet-Metal feature after the doc-example base flange"
+2005         Set sheet = FindFeature("SheetMetal")
+2006         Require sheet, "No Sheet-Metal feature after the doc-example base flange"
     stepLabel = currentIdentity & ": GetDefinition"
-1797         Set sheetData = sheet.GetDefinition()
-1798         Require sheetData, "Sheet-Metal feature data unavailable"
+2008         Set sheetData = sheet.GetDefinition()
+2009         Require sheetData, "Sheet-Metal feature data unavailable"
     stepLabel = currentIdentity & ": AccessSelections"
-1800         If Not sheetData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
+2011         If Not sheetData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
     stepLabel = currentIdentity & ": BendAllowanceType"
-1802         sheetData.BendAllowanceType = swBendAllowanceKFactor
+2013         sheetData.BendAllowanceType = swBendAllowanceKFactor
     stepLabel = currentIdentity & ": KFactor"
-1804         sheetData.KFactor = kFactor
+2015         sheetData.KFactor = kFactor
     stepLabel = currentIdentity & ": ModifyDefinition"
-1806         modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
+2017         modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
     stepLabel = currentIdentity & ": ReleaseSelectionAccess"
-1808         sheetData.ReleaseSelectionAccess
-1809         If Not modified Then Err.Raise 5, , "ModifyDefinition could not set the K-factor on the doc-example base flange: " & callInputs
-1810         baseRoute = "insert"
-1811         Set BaseFlangeFeature = feature
-1812         Exit Function
+2019         sheetData.ReleaseSelectionAccess
+2020         If Not modified Then Err.Raise 5, , "ModifyDefinition could not set the K-factor on the doc-example base flange: " & callInputs
+2021         baseRoute = "insert"
+2022         Set BaseFlangeFeature = feature
+2023         Exit Function
     End If
-1814     failures = failures & "; InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary()
+2025     failures = failures & "; InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary()
     ' Attempt 3: the feature-data route InsertSheetMetalBaseFlange2 is superseded by.
-1816     RecordMitigation "baseflange-featuredata", True, True
-1817     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
-1818     callInputs = baseInputs & " feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False"
+2027     RecordMitigation "baseflange-featuredata", True, True
+2028     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+2029     callInputs = baseInputs & " feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False"
     stepLabel = currentIdentity & ": CreateDefinition" & " " & apiInputs & " " & callInputs
-1820     Set baseData = doc.FeatureManager.CreateDefinition(swFmBaseFlange)
-1821     If baseData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmBaseFlange) returned nothing; " & failures
+2031     Set baseData = doc.FeatureManager.CreateDefinition(swFmBaseFlange)
+2032     If baseData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmBaseFlange) returned nothing; " & failures
     stepLabel = currentIdentity & ": Initialize"
-1823     baseData.Initialize False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0#, 0#
+2034     baseData.Initialize False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0#, 0#
     stepLabel = currentIdentity & ": Thickness"
-1825     baseData.Thickness = thickness
+2036     baseData.Thickness = thickness
     ' Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side. The
     ' member named by the caller (ReverseThickness first, then ReverseDirection) is set after Initialize and Thickness.
-1828     If reverseMember = "ReverseDirection" Then
+2039     If reverseMember = "ReverseDirection" Then
     stepLabel = currentIdentity & ": ReverseThickness"
-1830         baseData.ReverseThickness = False
+2041         baseData.ReverseThickness = False
     stepLabel = currentIdentity & ": ReverseDirection"
-1832         baseData.ReverseDirection = reverseSide
+2043         baseData.ReverseDirection = reverseSide
     Else
     stepLabel = currentIdentity & ": ReverseThickness"
-1835         baseData.ReverseThickness = reverseSide
+2046         baseData.ReverseThickness = reverseSide
     End If
     stepLabel = currentIdentity & ": BendRadius"
-1838     baseData.BendRadius = radius
+2049     baseData.BendRadius = radius
     stepLabel = currentIdentity & ": UseGaugeTable"
-1840     baseData.UseGaugeTable = False
+2051     baseData.UseGaugeTable = False
     stepLabel = currentIdentity & ": ReverseThickness"
-1842     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
+2053     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
     stepLabel = currentIdentity & ": CreateFeature" & " " & apiInputs & " " & callInputs
-1844     Set feature = doc.FeatureManager.CreateFeature(baseData)
-1845     If Not feature Is Nothing Then
-1846         fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
-1847         baseRoute = "featuredata"
-1848         Set BaseFlangeFeature = feature
-1849         Exit Function
+2055     Set feature = doc.FeatureManager.CreateFeature(baseData)
+2056     If Not feature Is Nothing Then
+2057         fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
+2058         baseRoute = "featuredata"
+2059         Set BaseFlangeFeature = feature
+2060         Exit Function
     End If
-1851     failures = failures & "; CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary()
-1852     Err.Raise 5, , "Base flange failed three ways: " & failures
+2062     failures = failures & "; CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary()
+2063     Err.Raise 5, , "Base flange failed three ways: " & failures
 End Function
 
 Private Sub FlipBuiltBaseFlange(ByVal member As String, ByRef tried As String)
     ' IFeature.GetDefinition -> IBaseFlangeFeatureData.AccessSelections, toggle the member, IFeature.ModifyDefinition.
     Dim flange As Object, baseFlangeData As Object, before As Boolean, modified As Boolean
-1858     Set flange = FindFeature("SMBaseFlange")
-1859     Require flange, "No base-flange feature to modify"
+2069     Set flange = FindFeature("SMBaseFlange")
+2070     Require flange, "No base-flange feature to modify"
     stepLabel = currentIdentity & ": GetDefinition"
-1861     Set baseFlangeData = flange.GetDefinition()
-1862     Require baseFlangeData, "Base flange feature data unavailable"
+2072     Set baseFlangeData = flange.GetDefinition()
+2073     Require baseFlangeData, "Base flange feature data unavailable"
     stepLabel = currentIdentity & ": AccessSelections"
-1864     If Not baseFlangeData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
-1865     If member = "ReverseDirection" Then
+2075     If Not baseFlangeData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
+2076     If member = "ReverseDirection" Then
     stepLabel = currentIdentity & ": ReverseDirection"
-1867         before = baseFlangeData.ReverseDirection
+2078         before = baseFlangeData.ReverseDirection
     stepLabel = currentIdentity & ": ReverseDirection"
-1869         baseFlangeData.ReverseDirection = Not before
+2080         baseFlangeData.ReverseDirection = Not before
     Else
     stepLabel = currentIdentity & ": ReverseThickness"
-1872         before = baseFlangeData.ReverseThickness
+2083         before = baseFlangeData.ReverseThickness
     stepLabel = currentIdentity & ": ReverseThickness"
-1874         baseFlangeData.ReverseThickness = Not before
+2085         baseFlangeData.ReverseThickness = Not before
     End If
     stepLabel = currentIdentity & ": ModifyDefinition"
-1877     modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
+2088     modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
     stepLabel = currentIdentity & ": ReleaseSelectionAccess"
-1879     baseFlangeData.ReleaseSelectionAccess
-1880     tried = tried & member & " " & CStr(before) & " -> " & CStr(Not before) & ", ModifyDefinition returned " & CStr(modified) & "; "
-1881     If Not modified Then Err.Raise 5, , "ModifyDefinition could not toggle " & member & " on the base flange (" & tried & ")"
+2090     baseFlangeData.ReleaseSelectionAccess
+2091     tried = tried & member & " " & CStr(before) & " -> " & CStr(Not before) & ", ModifyDefinition returned " & CStr(modified) & "; "
+2092     If Not modified Then Err.Raise 5, , "ModifyDefinition could not toggle " & member & " on the base flange (" & tried & ")"
 End Sub
 
 Private Function BaseFlangeSide(ByVal axisIndex As Long, ByVal side As Long, ByVal origin As Double, ByVal depth As Double, ByRef near As Double, ByRef far As Double) As String
     ' "ok", "wrong" (the thickness is on the other side of the sketch) or "other", with the measured extent in mm.
-1886     near = MeasuredExtreme(axisIndex, -side)
-1887     far = MeasuredExtreme(axisIndex, side)
-1888     If Abs(near - origin) <= 0.001 And Abs(far - (origin + side * depth)) <= 0.001 Then
-1889         BaseFlangeSide = "ok"
+2097     near = MeasuredExtreme(axisIndex, -side)
+2098     far = MeasuredExtreme(axisIndex, side)
+2099     If Abs(near - origin) <= 0.001 And Abs(far - (origin + side * depth)) <= 0.001 Then
+2100         BaseFlangeSide = "ok"
     ElseIf Abs(far - origin) <= 0.001 And Abs(near - (origin - side * depth)) <= 0.001 Then
-1891         BaseFlangeSide = "wrong"
+2102         BaseFlangeSide = "wrong"
     Else
-1893         BaseFlangeSide = "other"
+2104         BaseFlangeSide = "other"
     End If
 End Function
 
 Private Sub BaseFlangeRefuse(ByVal near As Double, ByVal far As Double, ByVal origin As Double)
-1898     Err.Raise 5, , "Base flange thickness is not on the requested side of its sketch: extent " & NumberList(Array(near, far)) & " mm, sketch plane at " & NumberList(Array(origin)) & " mm (" & callInputs & ")"
+2109     Err.Raise 5, , "Base flange thickness is not on the requested side of its sketch: extent " & NumberList(Array(near, far)) & " mm, sketch plane at " & NumberList(Array(origin)) & " mm (" & callInputs & ")"
 End Sub
 
 Private Sub BaseFlangeUndo()
     stepLabel = currentIdentity & ": EditUndo2"
-1903     doc.EditUndo2 1
-1904     If Not FindFeature("SheetMetal") Is Nothing Then Err.Raise 5, , "EditUndo2 did not remove the base flange built on the wrong side (" & callInputs & ")"
+2114     doc.EditUndo2 1
+2115     If Not FindFeature("SheetMetal") Is Nothing Then Err.Raise 5, , "EditUndo2 did not remove the base flange built on the wrong side (" & callInputs & ")"
 End Sub
 
 Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal planeOffset As Double) As Object
@@ -1910,58 +2121,58 @@ Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, B
     ' the built feature is flipped with ModifyDefinition. Never accepts the wrong side.
     Dim profileFeature As Object, feature As Object, tried As String, member As Variant
     Dim near As Double, far As Double, origin As Double, depth As Double, verdict As String
-1913     Set profileFeature = lastFeature
-1914     Require profileFeature, "Base flange profileFeature sketch missing"
-1915     origin = planeOffset * 1000#
-1916     depth = thickness * 1000#
+2124     Set profileFeature = lastFeature
+2125     Require profileFeature, "Base flange profileFeature sketch missing"
+2126     origin = planeOffset * 1000#
+2127     depth = thickness * 1000#
     ' Step 0: the recipe's side.
-1918     Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
-1919     verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-1920     If verdict = "other" Then BaseFlangeRefuse near, far, origin
-1921     If verdict = "wrong" Then
+2129     Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
+2130     verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+2131     If verdict = "other" Then BaseFlangeRefuse near, far, origin
+2132     If verdict = "wrong" Then
         ' Step 1: undo and rebuild with the reverse flag.
-1923         RecordMitigation "baseflange-thicken-reverse", True, True
-1924         BaseFlangeUndo
-1925         Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseThickness")
-1926         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-1927         If verdict = "ok" Then
-1928             fallbackSuccesses("baseflange-thicken-reverse") = fallbackSuccesses("baseflange-thicken-reverse") + 1
+2134         RecordMitigation "baseflange-thicken-reverse", True, True
+2135         BaseFlangeUndo
+2136         Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseThickness")
+2137         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+2138         If verdict = "ok" Then
+2139             fallbackSuccesses("baseflange-thicken-reverse") = fallbackSuccesses("baseflange-thicken-reverse") + 1
         ElseIf verdict = "other" Or baseRoute <> "featuredata" Then
-1930             BaseFlangeRefuse near, far, origin
+2141             BaseFlangeRefuse near, far, origin
         Else
             ' Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
-1933             RecordMitigation "baseflange-reverse-direction", True, True
-1934             BaseFlangeUndo
-1935             Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseDirection")
-1936             verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-1937             If verdict = "ok" Then
-1938                 fallbackSuccesses("baseflange-reverse-direction") = fallbackSuccesses("baseflange-reverse-direction") + 1
+2144             RecordMitigation "baseflange-reverse-direction", True, True
+2145             BaseFlangeUndo
+2146             Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseDirection")
+2147             verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+2148             If verdict = "ok" Then
+2149                 fallbackSuccesses("baseflange-reverse-direction") = fallbackSuccesses("baseflange-reverse-direction") + 1
             ElseIf verdict = "other" Then
-1940                 BaseFlangeRefuse near, far, origin
+2151                 BaseFlangeRefuse near, far, origin
             Else
                 ' Step 3: build it as the recipe says, then flip the BUILT feature with ModifyDefinition.
-1943                 RecordMitigation "baseflange-modify-reverse", True, True
-1944                 BaseFlangeUndo
-1945                 Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
-1946                 verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-1947                 For Each member In Array("ReverseThickness", "ReverseDirection")
-1948                     If verdict = "ok" Then Exit For
-1949                     If verdict = "other" Then BaseFlangeRefuse near, far, origin
-1950                     FlipBuiltBaseFlange CStr(member), tried
-1951                     verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-1952                     tried = tried & CStr(member) & " -> extent " & NumberList(Array(near, far)) & " mm; "
-1953                     If verdict = "wrong" And CStr(member) = "ReverseThickness" Then
-1954                         FlipBuiltBaseFlange CStr(member), tried
-1955                         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+2154                 RecordMitigation "baseflange-modify-reverse", True, True
+2155                 BaseFlangeUndo
+2156                 Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
+2157                 verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+2158                 For Each member In Array("ReverseThickness", "ReverseDirection")
+2159                     If verdict = "ok" Then Exit For
+2160                     If verdict = "other" Then BaseFlangeRefuse near, far, origin
+2161                     FlipBuiltBaseFlange CStr(member), tried
+2162                     verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+2163                     tried = tried & CStr(member) & " -> extent " & NumberList(Array(near, far)) & " mm; "
+2164                     If verdict = "wrong" And CStr(member) = "ReverseThickness" Then
+2165                         FlipBuiltBaseFlange CStr(member), tried
+2166                         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
                     End If
                 Next member
-1958                 If verdict <> "ok" Then Err.Raise 5, , "Base flange thickness stays on the wrong side of its sketch after the reverse flag before CreateFeature, ReverseDirection and a ModifyDefinition toggle of each (" & callInputs & "; " & tried & ")"
-1959                 fallbackSuccesses("baseflange-modify-reverse") = fallbackSuccesses("baseflange-modify-reverse") + 1
+2169                 If verdict <> "ok" Then Err.Raise 5, , "Base flange thickness stays on the wrong side of its sketch after the reverse flag before CreateFeature, ReverseDirection and a ModifyDefinition toggle of each (" & callInputs & "; " & tried & ")"
+2170                 fallbackSuccesses("baseflange-modify-reverse") = fallbackSuccesses("baseflange-modify-reverse") + 1
             End If
         End If
     End If
-1963     AppendLog currentFolder, currentIdentity, "option", 0, 0, "base flange: corner_relief and corner_gap have no Sheet-Metal setting in SolidWorks; they belong to Corner Relief features and a flat base flange has no corners"
-1964     Set BaseFlange = feature
+2174     AppendLog currentFolder, currentIdentity, "option", 0, 0, "base flange: corner_relief and corner_gap have no Sheet-Metal setting in SolidWorks; they belong to Corner Relief features and a flat base flange has no corners"
+2175     Set BaseFlange = feature
 End Function
 
 Private Function FlangeProfile(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant) As Object
@@ -1970,74 +2181,74 @@ Private Function FlangeProfile(ByVal edge As Object, ByVal angle As Double, ByVa
     Dim sketchFeature As Object, profileSketch As Object, matrix As Variant, segments As Variant, profileLine As SldWorks.SketchLine
     Dim startPoint As Object, endPoint As Object, pa As Variant, pb As Variant, offsets As Variant
     Dim corners(4, 1) As Double, count As Long, i As Long, segment As Object
-1973     callInputs = "DAngle(rad)=" & NumberList(Array(angle)) & " FlipDir=False"
+2184     callInputs = "DAngle(rad)=" & NumberList(Array(angle)) & " FlipDir=False"
     stepLabel = currentIdentity & ": InsertSketchForEdgeFlange" & " " & apiInputs & " " & callInputs
-1975     Set sketchFeature = doc.InsertSketchForEdgeFlange(edge, angle, False)
-1976     Require sketchFeature, "InsertSketchForEdgeFlange returned no sketch: " & callInputs
+2186     Set sketchFeature = doc.InsertSketchForEdgeFlange(edge, angle, False)
+2187     Require sketchFeature, "InsertSketchForEdgeFlange returned no sketch: " & callInputs
     stepLabel = currentIdentity & ": ClearSelection2"
-1978     doc.ClearSelection2 True
+2189     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-1980     If Not sketchFeature.Select2(False, 0) Then Err.Raise 5, , "Edge flange sketch selection failed"
+2191     If Not sketchFeature.Select2(False, 0) Then Err.Raise 5, , "Edge flange sketch selection failed"
     stepLabel = currentIdentity & ": EditSketch"
-1982     doc.EditSketch
+2193     doc.EditSketch
     stepLabel = currentIdentity & ": ActiveSketch" & " " & apiInputs & " " & callInputs
-1984     Set profileSketch = doc.SketchManager.ActiveSketch
-1985     Require profileSketch, "Edge flange profileSketch sketch is not active"
+2195     Set profileSketch = doc.SketchManager.ActiveSketch
+2196     Require profileSketch, "Edge flange profileSketch sketch is not active"
     stepLabel = currentIdentity & ": ModelToSketchTransform"
-1987     matrix = TransformValues(profileSketch.ModelToSketchTransform)
-1988     If Not MatrixUsable(matrix) Then Err.Raise 5, , "Edge flange profileSketch sketch: ModelToSketchTransform matrix unusable"
-1989     If IsArray(spanStart) Then
-1990         pa = MatrixPoint(matrix, spanStart(0), spanStart(1), spanStart(2))
-1991         pb = MatrixPoint(matrix, spanEnd(0), spanEnd(1), spanEnd(2))
-1992         count = 5
+2198     matrix = TransformValues(profileSketch.ModelToSketchTransform)
+2199     If Not MatrixUsable(matrix) Then Err.Raise 5, , "Edge flange profileSketch sketch: ModelToSketchTransform matrix unusable"
+2200     If IsArray(spanStart) Then
+2201         pa = MatrixPoint(matrix, spanStart(0), spanStart(1), spanStart(2))
+2202         pb = MatrixPoint(matrix, spanEnd(0), spanEnd(1), spanEnd(2))
+2203         count = 5
     Else
         ' The API Help's edge-flange example: convert the edge, then draw the other sides.
     stepLabel = currentIdentity & ": ClearSelection2"
-1996         doc.ClearSelection2 True
-1997         Pick edge, False, 0
+2207         doc.ClearSelection2 True
+2208         Pick edge, False, 0
     stepLabel = currentIdentity & ": SketchUseEdge3"
-1999         If Not doc.SketchManager.SketchUseEdge3(False, False) Then Err.Raise 5, , "SketchUseEdge3 did not convert the flange edge"
+2210         If Not doc.SketchManager.SketchUseEdge3(False, False) Then Err.Raise 5, , "SketchUseEdge3 did not convert the flange edge"
     stepLabel = currentIdentity & ": GetSketchSegments"
-2001         segments = profileSketch.GetSketchSegments()
-2002         If Not IsArray(segments) Then Err.Raise 5, , "Converted flange edge missing from the profileSketch sketch"
-2003         Set profileLine = segments(LBound(segments))
+2212         segments = profileSketch.GetSketchSegments()
+2213         If Not IsArray(segments) Then Err.Raise 5, , "Converted flange edge missing from the profileSketch sketch"
+2214         Set profileLine = segments(LBound(segments))
     stepLabel = currentIdentity & ": GetStartPoint2"
-2005         Set startPoint = profileLine.GetStartPoint2()
+2216         Set startPoint = profileLine.GetStartPoint2()
     stepLabel = currentIdentity & ": GetEndPoint2"
-2007         Set endPoint = profileLine.GetEndPoint2()
-2008         Require startPoint, "Converted flange edge has no start point"
-2009         Require endPoint, "Converted flange edge has no end point"
+2218         Set endPoint = profileLine.GetEndPoint2()
+2219         Require startPoint, "Converted flange edge has no start point"
+2220         Require endPoint, "Converted flange edge has no end point"
     stepLabel = currentIdentity & ": X"
-2011         pa = Array(startPoint.X, startPoint.Y, 0#)
+2222         pa = Array(startPoint.X, startPoint.Y, 0#)
     stepLabel = currentIdentity & ": X"
-2013         pb = Array(endPoint.X, endPoint.Y, 0#)
-2014         count = 4
+2224         pb = Array(endPoint.X, endPoint.Y, 0#)
+2225         count = 4
     End If
-2016     offsets = ProfileOffset(matrix, pa, pb, height, axisIndex, side)
-2017     corners(0, 0) = pa(0): corners(0, 1) = pa(1)
-2018     corners(1, 0) = pa(0) + offsets(0): corners(1, 1) = pa(1) + offsets(1)
-2019     corners(2, 0) = pb(0) + offsets(0): corners(2, 1) = pb(1) + offsets(1)
-2020     corners(3, 0) = pb(0): corners(3, 1) = pb(1)
-2021     corners(4, 0) = pa(0): corners(4, 1) = pa(1)
-2022     For i = 0 To count - 2
-2023         callInputs = "coordinates(m)=" & NumberList(Array(corners(i, 0), corners(i, 1), corners(i + 1, 0), corners(i + 1, 1)))
-2024         BeginEntity
+2227     offsets = ProfileOffset(matrix, pa, pb, height, axisIndex, side)
+2228     corners(0, 0) = pa(0): corners(0, 1) = pa(1)
+2229     corners(1, 0) = pa(0) + offsets(0): corners(1, 1) = pa(1) + offsets(1)
+2230     corners(2, 0) = pb(0) + offsets(0): corners(2, 1) = pb(1) + offsets(1)
+2231     corners(3, 0) = pb(0): corners(3, 1) = pb(1)
+2232     corners(4, 0) = pa(0): corners(4, 1) = pa(1)
+2233     For i = 0 To count - 2
+2234         callInputs = "coordinates(m)=" & NumberList(Array(corners(i, 0), corners(i, 1), corners(i + 1, 0), corners(i + 1, 1)))
+2235         BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-2026         Set segment = doc.SketchManager.CreateLine(corners(i, 0), corners(i, 1), 0#, corners(i + 1, 0), corners(i + 1, 1), 0#)
-2027         EndEntity
-2028         Require segment, "Edge flange profileSketch line failed"
+2237         Set segment = doc.SketchManager.CreateLine(corners(i, 0), corners(i, 1), 0#, corners(i + 1, 0), corners(i + 1, 1), 0#)
+2238         EndEntity
+2239         Require segment, "Edge flange profileSketch line failed"
     Next i
     stepLabel = currentIdentity & ": ClearSelection2"
-2031     doc.ClearSelection2 True
+2242     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-2033     doc.SketchManager.InsertSketch True
-2034     Set FlangeProfile = profileSketch
+2244     doc.SketchManager.InsertSketch True
+2245     Set FlangeProfile = profileSketch
 End Function
 
 Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double) As Object
-2038     Set flangeEdges(0) = edge
-2039     Set flangeSketches(0) = FlangeProfile(edge, angle, height, axisIndex, side, spanStart, spanEnd)
-2040     Set EdgeFlange = FlangeFeature(1, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, -1#)
+2249     Set flangeEdges(0) = edge
+2250     Set flangeSketches(0) = FlangeProfile(edge, angle, height, axisIndex, side, spanStart, spanEnd)
+2251     Set EdgeFlange = FlangeFeature(1, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, -1#)
 End Function
 
 Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal cornerGap As Double) As Object
@@ -2045,140 +2256,156 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
     ' dispatch arrays). cornerGap >= 0 sets IEdgeFlangeFeatureData.GapDistance (several edges).
     Dim edges() As Object, sketches() As Object, edgeList As Variant, sketchList As Variant, i As Long
     Dim result As Long, feature As Object, flangeData As Object
-2048     ReDim edges(count - 1)
-2049     ReDim sketches(count - 1)
-2050     For i = 0 To count - 1
-2051         Set edges(i) = flangeEdges(i)
-2052         Set sketches(i) = flangeSketches(i)
+2259     ReDim edges(count - 1)
+2260     ReDim sketches(count - 1)
+2261     For i = 0 To count - 1
+2262         Set edges(i) = flangeEdges(i)
+2263         Set sketches(i) = flangeSketches(i)
     Next i
     stepLabel = currentIdentity & ": CreateDefinition" & " " & apiInputs & " " & callInputs
-2055     Set flangeData = doc.FeatureManager.CreateDefinition(swFmEdgeFlange)
-2056     Require flangeData, "CreateDefinition(swFmEdgeFlange) returned nothing"
-2057     edgeList = edges
-2058     sketchList = sketches
+2266     Set flangeData = doc.FeatureManager.CreateDefinition(swFmEdgeFlange)
+2267     Require flangeData, "CreateDefinition(swFmEdgeFlange) returned nothing"
+2268     edgeList = edges
+2269     sketchList = sketches
     stepLabel = currentIdentity & ": AddEdges"
-2060     result = flangeData.AddEdges(edgeList, sketchList)
-2061     If result <> 0 Then Err.Raise 5, , "IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e " & CStr(result)
+2271     result = flangeData.AddEdges(edgeList, sketchList)
+2272     If result <> 0 Then Err.Raise 5, , "IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e " & CStr(result)
     stepLabel = currentIdentity & ": BendAngle"
-2063     flangeData.BendAngle = angle
+2274     flangeData.BendAngle = angle
     stepLabel = currentIdentity & ": OffsetType"
-2065     flangeData.OffsetType = swFlangeOffsetBlind
+2276     flangeData.OffsetType = swFlangeOffsetBlind
     stepLabel = currentIdentity & ": OffsetDistance"
-2067     flangeData.OffsetDistance = height
+2278     flangeData.OffsetDistance = height
     stepLabel = currentIdentity & ": OffsetDimType"
-2069     flangeData.OffsetDimType = dimType
+2280     flangeData.OffsetDimType = dimType
     stepLabel = currentIdentity & ": PositionType"
-2071     flangeData.PositionType = positionType
+2282     flangeData.PositionType = positionType
     stepLabel = currentIdentity & ": UsePositionOffset"
-2073     flangeData.UsePositionOffset = False
+2284     flangeData.UsePositionOffset = False
     stepLabel = currentIdentity & ": UseDefaultBendAllowance"
-2075     flangeData.UseDefaultBendAllowance = True
+2286     flangeData.UseDefaultBendAllowance = True
     stepLabel = currentIdentity & ": UseDefaultBendRadius"
-2077     flangeData.UseDefaultBendRadius = (radius <= 0#)
+2288     flangeData.UseDefaultBendRadius = (radius <= 0#)
     stepLabel = currentIdentity & ": BendRadius"
-2079     If radius > 0# Then flangeData.BendRadius = radius
+2290     If radius > 0# Then flangeData.BendRadius = radius
     stepLabel = currentIdentity & ": UseDefaultBendRelief"
-2081     flangeData.UseDefaultBendRelief = (reliefMode = 0)
-2082     If reliefMode <> 0 Then
+2292     flangeData.UseDefaultBendRelief = (reliefMode = 0)
+2293     If reliefMode <> 0 Then
     stepLabel = currentIdentity & ": AutoReliefType"
-2084         flangeData.AutoReliefType = reliefType
+2295         flangeData.AutoReliefType = reliefType
     stepLabel = currentIdentity & ": UseReliefRatio"
-2086         flangeData.UseReliefRatio = (reliefMode = 1)
-2087         If reliefMode = 1 Then
+2297         flangeData.UseReliefRatio = (reliefMode = 1)
+2298         If reliefMode = 1 Then
     stepLabel = currentIdentity & ": ReliefRatio"
-2089             flangeData.ReliefRatio = 0.5
+2300             flangeData.ReliefRatio = 0.5
         Else
     stepLabel = currentIdentity & ": ReliefWidth"
-2092             flangeData.ReliefWidth = reliefWidth
+2303             flangeData.ReliefWidth = reliefWidth
     stepLabel = currentIdentity & ": ReliefDepth"
-2094             flangeData.ReliefDepth = reliefDepth
+2305             flangeData.ReliefDepth = reliefDepth
         End If
     End If
     stepLabel = currentIdentity & ": GapDistance"
-2098     If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
-2099     callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)), "")
+2309     If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
+2310     callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)), "")
     stepLabel = currentIdentity & ": CreateFeature" & " " & apiInputs & " " & callInputs
-2101     Set feature = doc.FeatureManager.CreateFeature(flangeData)
-2102     If feature Is Nothing Then Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & callInputs
+2312     Set feature = doc.FeatureManager.CreateFeature(flangeData)
+2313     If feature Is Nothing Then Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & callInputs
     stepLabel = currentIdentity & ": GetTypeName2"
-2104     If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
-2105     If dimType <> swFlangeDimTypeOuterVirtualSharp Or positionType <> swFlangePositionTypeMaterialInside Then
-2106         AppendLog currentFolder, currentIdentity, "option", 0, 0, "flange option chosen: length to the " & IIf(dimType = swFlangeDimTypeInnerVirtualSharp, "inner", "outer") & " virtual sharp, position material " & IIf(positionType = swFlangePositionTypeMaterialOutside, "outside", "inside")
+2315     If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
+2316     If dimType <> swFlangeDimTypeOuterVirtualSharp Or positionType <> swFlangePositionTypeMaterialInside Then
+2317         AppendLog currentFolder, currentIdentity, "option", 0, 0, "flange option chosen: length to the " & IIf(dimType = swFlangeDimTypeInnerVirtualSharp, "inner", "outer") & " virtual sharp, position material " & IIf(positionType = swFlangePositionTypeMaterialOutside, "outside", "inside")
     End If
-2108     Set FlangeFeature = feature
+2319     Set FlangeFeature = feature
 End Function
+
+Private Sub CheckCornerSize(ByVal cornerItem As Object, ByVal index As Long, ByVal reliefType As Long, ByVal sizeValue As Double)
+2323     If reliefType = swCornerTearRelief Then Exit Sub
+    stepLabel = currentIdentity & ": SlotLength"
+2325     If Abs(cornerItem.SlotLength - sizeValue) > 0.000000001 Or Abs(cornerItem.SlotWidth - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept SlotLength=" & NumberList(Array(cornerItem.SlotLength)) & " SlotWidth=" & NumberList(Array(cornerItem.SlotWidth)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
+End Sub
 
 Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue As Double, ByVal reliefName As String, ByVal gapValue As Double) As Object
     ' Two-bend Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) on
     ' the corners the multi-edge flange created. The type is mapped exactly; the size
     ' goes to ISMCornerReliefData.SlotLength/SlotWidth (their meaning per relief type
     ' is undocumented) and is read back so a size that did not stick fails.
-    Dim cornerData As Object, corners As Variant, holder As Variant, cornerItem As Object, reliefError As Long, index As Long
-    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long
-2118     callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
+    Dim cornerData As Object, corners As Variant, holder As Object, cornerItem As Object, reliefError As Long, index As Long
+    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long, readback As String
+2335     callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
     stepLabel = currentIdentity & ": ClearSelection2"
-2120     doc.ClearSelection2 True
+2337     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": CreateDefinition" & " " & apiInputs & " " & callInputs
-2122     Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
-2123     If cornerData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmCornerRelief) returned nothing"
+2339     Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
+2340     If cornerData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmCornerRelief) returned nothing"
     stepLabel = currentIdentity & ": Initialize"
-2125     If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False: " & callInputs
+2342     If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False: " & callInputs
     stepLabel = currentIdentity & ": CollectAllCorners"
-2127     reliefError = cornerData.CollectAllCorners(reliefType, corners)
-2128     If reliefError = swCornerReliefError_InvalidBody Then
+2344     reliefError = cornerData.CollectAllCorners(reliefType, corners)
+2345     If reliefError = swCornerReliefError_InvalidBody Then
         ' Round 8 (field, 34.4.0, S03a-f/S05a): swCornerReliefError_e 2 is InvalidBody. The feature data has no body to
         ' look for corners in until SetBodyScope names the sheet-metal body; scope it to the part's one solid body and
         ' collect again, then once more after Initialize again if it is still InvalidBody.
-2132         RecordMitigation "corner-relief-body-scope", True, True
-2133         bodyList = SolidBodies()
-2134         callInputs = callInputs & "; CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody); solid bodies in the part: " & CStr(UBound(bodyList) - LBound(bodyList) + 1)
-2135         If UBound(bodyList) <> LBound(bodyList) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody) and the part has " & CStr(UBound(bodyList) - LBound(bodyList) + 1) & " solid bodies, so there is no one body to pass to SetBodyScope: " & callInputs
+2349         RecordMitigation "corner-relief-body-scope", True, True
+2350         bodyList = SolidBodies()
+2351         callInputs = callInputs & "; CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody); solid bodies in the part: " & CStr(UBound(bodyList) - LBound(bodyList) + 1)
+2352         If UBound(bodyList) <> LBound(bodyList) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody) and the part has " & CStr(UBound(bodyList) - LBound(bodyList) + 1) & " solid bodies, so there is no one body to pass to SetBodyScope: " & callInputs
     stepLabel = currentIdentity & ": GetBodyScope"
-2137         Set scopeBefore = cornerData.GetBodyScope()
+2354         Set scopeBefore = cornerData.GetBodyScope()
     stepLabel = currentIdentity & ": SetBodyScope"
-2139         scopeError = cornerData.SetBodyScope(bodyList(LBound(bodyList)))
-2140         callInputs = callInputs & "; GetBodyScope before=" & IIf(scopeBefore Is Nothing, "Nothing", "a body") & "; SetBodyScope(the solid body) returned " & CStr(scopeError)
-2141         If scopeError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.SetBodyScope returned swCornerReliefError_e " & CStr(scopeError) & ": " & callInputs
-2142         corners = Empty
+2356         scopeError = cornerData.SetBodyScope(bodyList(LBound(bodyList)))
+2357         callInputs = callInputs & "; GetBodyScope before=" & IIf(scopeBefore Is Nothing, "Nothing", "a body") & "; SetBodyScope(the solid body) returned " & CStr(scopeError)
+2358         If scopeError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.SetBodyScope returned swCornerReliefError_e " & CStr(scopeError) & ": " & callInputs
+2359         corners = Empty
     stepLabel = currentIdentity & ": CollectAllCorners"
-2144         reliefError = cornerData.CollectAllCorners(reliefType, corners)
-2145         If reliefError = swCornerReliefError_InvalidBody Then
-2146             callInputs = callInputs & "; CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more"
+2361         reliefError = cornerData.CollectAllCorners(reliefType, corners)
+2362         If reliefError = swCornerReliefError_InvalidBody Then
+2363             callInputs = callInputs & "; CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more"
     stepLabel = currentIdentity & ": Initialize"
-2148             If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False after SetBodyScope: " & callInputs
-2149             corners = Empty
+2365             If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False after SetBodyScope: " & callInputs
+2366             corners = Empty
     stepLabel = currentIdentity & ": CollectAllCorners"
-2151             reliefError = cornerData.CollectAllCorners(reliefType, corners)
+2368             reliefError = cornerData.CollectAllCorners(reliefType, corners)
         End If
-2153         If reliefError = 0 Then fallbackSuccesses("corner-relief-body-scope") = fallbackSuccesses("corner-relief-body-scope") + 1
+2370         If reliefError = 0 Then fallbackSuccesses("corner-relief-body-scope") = fallbackSuccesses("corner-relief-body-scope") + 1
     End If
-2155     If reliefError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
-2156     If Not IsArray(corners) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: " & callInputs
-2157     For index = LBound(corners) To UBound(corners)
-2158         Set cornerItem = corners(index)
-2159         If reliefType <> swCornerTearRelief Then
+2372     If reliefError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
+2373     If Not IsArray(corners) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: " & callInputs
+2374     For index = LBound(corners) To UBound(corners)
+2375         Set cornerItem = corners(index)
+2376         If reliefType <> swCornerTearRelief Then
     stepLabel = currentIdentity & ": RatioToThickness"
-2161             cornerItem.RatioToThickness = False
+2378             cornerItem.RatioToThickness = False
     stepLabel = currentIdentity & ": SlotLength"
-2163             cornerItem.SlotLength = sizeValue
+2380             cornerItem.SlotLength = sizeValue
     stepLabel = currentIdentity & ": SlotWidth"
-2165             cornerItem.SlotWidth = sizeValue
+2382             cornerItem.SlotWidth = sizeValue
         End If
     Next index
-2168     For index = 0 To UBound(corners) - LBound(corners)
+    ' Round 9 probe candidates for the read-back (field, 34.4.0: GetCornerAtIndex with a Variant holder died with Err 13, type mismatch):
+    ' the holder declared As Object, the size read from the corner objects CollectAllCorners returned, or no read-back at all.
+2387     readback = probeCandidate
+2388     If Len(readback) = 0 Then readback = "getcorner-as-object"
+2389     callInputs = callInputs & " readback=" & readback
+2390     If readback = "getcorner-as-object" Then
+2391         For index = 0 To UBound(corners) - LBound(corners)
+2392             Set holder = Nothing
     stepLabel = currentIdentity & ": GetCornerAtIndex"
-2170         reliefError = cornerData.GetCornerAtIndex(index, holder)
-2171         If reliefError <> 0 Then Err.Raise 5, , "GetCornerAtIndex(" & CStr(index) & ") returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
-2172         Set cornerItem = holder
-2173         If reliefType <> swCornerTearRelief Then
-    stepLabel = currentIdentity & ": SlotLength"
-2175             If Abs(cornerItem.SlotLength - sizeValue) > 0.000000001 Or Abs(cornerItem.SlotWidth - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept SlotLength=" & NumberList(Array(cornerItem.SlotLength)) & " SlotWidth=" & NumberList(Array(cornerItem.SlotWidth)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
-        End If
-    Next index
+2394             reliefError = cornerData.GetCornerAtIndex(index, holder)
+2395             If reliefError <> 0 Then Err.Raise 5, , "GetCornerAtIndex(" & CStr(index) & ") returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
+2396             Set cornerItem = holder
+2397             CheckCornerSize cornerItem, index, reliefType, sizeValue
+        Next index
+    ElseIf readback = "collected-corners-readback" Then
+2400         For index = LBound(corners) To UBound(corners)
+2401             Set cornerItem = corners(index)
+2402             CheckCornerSize cornerItem, index - LBound(corners), reliefType, sizeValue
+        Next index
+    End If
     stepLabel = currentIdentity & ": CreateFeature" & " " & apiInputs & " " & callInputs
-2179     Set CornerReliefFeature = doc.FeatureManager.CreateFeature(cornerData)
-2180     If CornerReliefFeature Is Nothing Then Err.Raise 5, , "CreateFeature(corner relief) returned no feature: " & callInputs
-2181     AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as SlotLength and SlotWidth of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "unverified meaning per relief type") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
+2406     Set CornerReliefFeature = doc.FeatureManager.CreateFeature(cornerData)
+2407     If CornerReliefFeature Is Nothing Then Err.Raise 5, , "CreateFeature(corner relief) returned no feature: " & callInputs
+2408     AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as SlotLength and SlotWidth of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "unverified meaning per relief type") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
 End Function
 
 Private Function FlangeSpan(ByVal edge As Object, ByVal kind As String, ByVal corner As Variant, ByVal firstValue As Double, ByVal secondValue As Double) As Variant
@@ -2188,98 +2415,96 @@ Private Function FlangeSpan(ByVal edge As Object, ByVal kind As String, ByVal co
     Dim a As Variant, b As Variant, swap As Variant, length As Double, unit(2) As Double
     Dim startAt As Double, endAt As Double, i As Long, k As Long, startPoint(2) As Double, endPoint(2) As Double
     stepLabel = currentIdentity & ": GetPoint"
-2191     a = edge.GetStartVertex().GetPoint()
+2418     a = edge.GetStartVertex().GetPoint()
     stepLabel = currentIdentity & ": GetPoint"
-2193     b = edge.GetEndVertex().GetPoint()
-2194     length = PointDistance(a, b)
-2195     If kind = "width" Then
-2196         If PointDistance(corner, b) < 0.000000001 Then
-2197             swap = a: a = b: b = swap
+2420     b = edge.GetEndVertex().GetPoint()
+2421     length = PointDistance(a, b)
+2422     If kind = "width" Then
+2423         If PointDistance(corner, b) < 0.000000001 Then
+2424             swap = a: a = b: b = swap
         ElseIf PointDistance(corner, a) >= 0.000000001 Then
-2199             Err.Raise 5, , "Flange width: from_corner is not an end of the flange edge"
+2426             Err.Raise 5, , "Flange width: from_corner is not an end of the flange edge"
         End If
-2201         startAt = firstValue: endAt = firstValue + secondValue
+2428         startAt = firstValue: endAt = firstValue + secondValue
     Else
-2203         k = 0
-2204         For i = 1 To 2
-2205             If Abs(b(i) - a(i)) > Abs(b(k) - a(k)) Then k = i
+2430         k = 0
+2431         For i = 1 To 2
+2432             If Abs(b(i) - a(i)) > Abs(b(k) - a(k)) Then k = i
         Next i
-2207         If b(k) < a(k) Then
-2208             swap = a: a = b: b = swap
+2434         If b(k) < a(k) Then
+2435             swap = a: a = b: b = swap
         End If
-2210         startAt = firstValue: endAt = length - secondValue
+2437         startAt = firstValue: endAt = length - secondValue
     End If
-2212     If startAt < 0 Or endAt <= startAt Or endAt > length + 0.000000001 Then Err.Raise 5, , "Flange width: span " & NumberList(Array(startAt, endAt)) & " m is outside the " & NumberList(Array(length)) & " m edge"
-2213     For i = 0 To 2
-2214         unit(i) = (b(i) - a(i)) / length
-2215         startPoint(i) = a(i) + unit(i) * startAt
-2216         endPoint(i) = a(i) + unit(i) * endAt
+2439     If startAt < 0 Or endAt <= startAt Or endAt > length + 0.000000001 Then Err.Raise 5, , "Flange width: span " & NumberList(Array(startAt, endAt)) & " m is outside the " & NumberList(Array(length)) & " m edge"
+2440     For i = 0 To 2
+2441         unit(i) = (b(i) - a(i)) / length
+2442         startPoint(i) = a(i) + unit(i) * startAt
+2443         endPoint(i) = a(i) + unit(i) * endAt
     Next i
-2218     FlangeSpan = Array(Array(startPoint(0), startPoint(1), startPoint(2)), Array(endPoint(0), endPoint(1), endPoint(2)))
+2445     FlangeSpan = Array(Array(startPoint(0), startPoint(1), startPoint(2)), Array(endPoint(0), endPoint(1), endPoint(2)))
 End Function
 
 Private Function ProfileOffset(ByVal matrix As Variant, ByVal pa As Variant, ByVal pb As Variant, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long) As Variant
     ' A sketch vector (u, v) is the model vector u * column 0 + v * column 1 of
     ' the transform's rotation; take the perpendicular of pa-pb along the axis.
     Dim first As Long, du As Double, dv As Double, length As Double, nu As Double, nv As Double, component As Double
-2225     first = LBound(matrix)
-2226     du = pb(0) - pa(0): dv = pb(1) - pa(1)
-2227     length = Sqr(du * du + dv * dv)
-2228     If length < 0.000000001 Then Err.Raise 5, , "Edge flange base line has zero length in the profile sketch"
-2229     nu = -dv / length: nv = du / length
-2230     component = nu * CDbl(matrix(first + 3 * axisIndex)) + nv * CDbl(matrix(first + 3 * axisIndex + 1))
-2231     If component * side < 0 Then
-2232         nu = -nu: nv = -nv: component = -component
+2452     first = LBound(matrix)
+2453     du = pb(0) - pa(0): dv = pb(1) - pa(1)
+2454     length = Sqr(du * du + dv * dv)
+2455     If length < 0.000000001 Then Err.Raise 5, , "Edge flange base line has zero length in the profile sketch"
+2456     nu = -dv / length: nv = du / length
+2457     component = nu * CDbl(matrix(first + 3 * axisIndex)) + nv * CDbl(matrix(first + 3 * axisIndex + 1))
+2458     If component * side < 0 Then
+2459         nu = -nu: nv = -nv: component = -component
     End If
-2234     If component * side < 0.000001 Then Err.Raise 5, , "Edge flange profile plane has no component along the requested direction"
-2235     ProfileOffset = Array(nu * height, nv * height)
+2461     If component * side < 0.000001 Then Err.Raise 5, , "Edge flange profile plane has no component along the requested direction"
+2462     ProfileOffset = Array(nu * height, nv * height)
 End Function
 
-Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long) As Object
-    ' Point and lengths in metres. A hem folded away from the requested side is
-    ' deleted once and rebuilt with Reverse; the side is measured, not assumed.
-    Dim feature As Object, attempt As Long, reverseSide As Boolean, before As Double, grew As Boolean, after As Double, measuredText As String
-2242     before = MeasuredExtreme(hemAxis, 1)
-2243     For attempt = 0 To 1
+Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long, ByVal thickness As Double) As Object
+    ' Point, lengths and thickness in metres. Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the
+    ' edge at the other face of the flange top (one sheet thickness away along the hem axis). The first one is also the one used outside
+    ' probe mode. The side of the hem is information, not a verdict: a hem rolls over the edge, so the + extreme along the hem axis rises
+    ' by thickness plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse values). The one thing that does prove a wrong
+    ' fold: a hem requested toward + the axis that left that extreme alone.
+    Dim feature As Object, reverseSide As Boolean, before As Double, after As Double, candidate As String, target(2) As Double, noteText As String
+2472     candidate = probeCandidate
+2473     If Len(candidate) = 0 Then candidate = "reverse-false"
+2474     reverseSide = (Right$(candidate, 12) = "reverse-true")
+2475     before = MeasuredExtreme(hemAxis, 1)
+2476     target(0) = x: target(1) = y: target(2) = z
+2477     If Left$(candidate, 15) = "edge-other-face" Then
+2478         If Abs(target(hemAxis) - before / 1000#) < 0.000000001 Then target(hemAxis) = target(hemAxis) - thickness Else target(hemAxis) = target(hemAxis) + thickness
+    End If
     stepLabel = currentIdentity & ": ClearSelection2"
-2245         doc.ClearSelection2 True
-2246         Pick Geom("edge", x, y, z, dx, dy, dz), False, 0
-2247         callInputs = "Type=" & CStr(hemType) & " Position=Inside(" & CStr(swHemPositionTypeInside) & ") Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap))
+2481     doc.ClearSelection2 True
+2482     Pick Geom("edge", target(0), target(1), target(2), dx, dy, dz), False, 0
+2483     callInputs = "Type=" & CStr(hemType) & " Position=Inside(" & CStr(swHemPositionTypeInside) & ") Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap)) & " edge(m)=" & NumberList(Array(target(0), target(1), target(2))) & " candidate=" & candidate
     stepLabel = currentIdentity & ": InsertSheetMetalHem2"
-2249         Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
-2250         If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
-2251         after = MeasuredExtreme(hemAxis, 1)
-2252         If Len(measuredText) > 0 Then measuredText = measuredText & ", "
-2253         measuredText = measuredText & "Reverse=" & CStr(reverseSide) & ": " & Replace(Format$(after, "0.0000"), ",", ".") & " mm"
-2254         grew = after > before + 0.001
-2255         If grew = (hemSide > 0) Then Exit For
-2256         If attempt = 1 Then Err.Raise 5, , "Hem folded away from the requested side with both Reverse values (" & callInputs & "); the " & Mid$("XYZ", hemAxis + 1, 1) & "+ extreme of the body was " & Replace(Format$(before, "0.0000"), ",", ".") & " mm before the hem and, after it, " & measuredText & " (a hem toward the requested side must " & IIf(hemSide > 0, "raise", "leave") & " it by more than 0.001 mm)"
-2257         RecordMitigation "hem-reverse-retry", True, True
-    stepLabel = currentIdentity & ": ClearSelection2"
-2259         doc.ClearSelection2 True
-    stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-2261         If Not feature.Select2(False, 0) Then Err.Raise 5, , "Wrong-side hem selection failed"
-    stepLabel = currentIdentity & ": DeleteSelection2"
-2263         If Not doc.Extension.DeleteSelection2(0) Then Err.Raise 5, , "DeleteSelection2 could not remove the hem folded the wrong way"
-2264         reverseSide = True
-    Next attempt
-2266     If reverseSide Then fallbackSuccesses("hem-reverse-retry") = fallbackSuccesses("hem-reverse-retry") + 1
+2485     Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
+2486     If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
     stepLabel = currentIdentity & ": GetTypeName2"
-2268     If feature.GetTypeName2() <> "Hem" Then Err.Raise 5, , "InsertSheetMetalHem2 returned a " & feature.GetTypeName2() & " feature"
-2269     Set HemFeature = feature
+2488     If feature.GetTypeName2() <> "Hem" Then Err.Raise 5, , "InsertSheetMetalHem2 returned a " & feature.GetTypeName2() & " feature"
+2489     after = MeasuredExtreme(hemAxis, 1)
+2490     noteText = Mid$("XYZ", hemAxis + 1, 1) & "+ extreme " & Replace(Format$(before, "0.0000"), ",", ".") & " -> " & Replace(Format$(after, "0.0000"), ",", ".") & " mm, recipe side " & IIf(hemSide > 0, "+", "-")
+2491     AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side (information): " & noteText & "; " & callInputs
+2492     If hemSide > 0 And Not (after > before + 0.001) Then Err.Raise 5, , "Hem requested toward + the axis did not raise the " & Mid$("XYZ", hemAxis + 1, 1) & "+ extreme (" & noteText & "): " & callInputs
+2493     probeNote = noteText
+2494     Set HemFeature = feature
 End Function
 
 Private Function FlangeTop(ByVal recipeValue As Double, ByVal axisIndex As Long, ByVal side As Long) As Double
     ' metres. The flange's free edge is at its measured far end.
-2274     FlangeTop = MeasuredExtreme(axisIndex, side) / 1000#
-2275     If Abs(FlangeTop - recipeValue) > 0.000000001 Then
-2276         RecordMitigation "hem-edge-at-flange-top", False, True
-2277         AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem edge: recipe coordinate " & NumberList(Array(recipeValue)) & " m, flange free edge at " & NumberList(Array(FlangeTop)) & " m"
+2499     FlangeTop = MeasuredExtreme(axisIndex, side) / 1000#
+2500     If Abs(FlangeTop - recipeValue) > 0.000000001 Then
+2501         RecordMitigation "hem-edge-at-flange-top", False, True
+2502         AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem edge: recipe coordinate " & NumberList(Array(recipeValue)) & " m, flange free edge at " & NumberList(Array(FlangeTop)) & " m"
     End If
 End Function
 
 Private Function DrawingDocument(ByVal model As Object) As SldWorks.DrawingDoc
-2282     Set DrawingDocument = model
+2507     Set DrawingDocument = model
 End Function
 
 Private Function ViewDrop(ByVal view As Object) As Long
@@ -2289,45 +2514,45 @@ Private Function ViewDrop(ByVal view As Object) As Long
     ' permutation (one +-1 and two zeros in every row and column, within 1e-9). A tilted view fails.
     Dim matrix As Variant, i As Long, j As Long, first As Long, ones As Long, zeros As Long, value As Double
     stepLabel = currentIdentity & ": ArrayData"
-2292     matrix = view.ModelToViewTransform.ArrayData
-2293     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
-2294     first = LBound(matrix)
-2295     For i = 0 To 5
-2296         ones = 0
-2297         zeros = 0
-2298         For j = 0 To 2
-2299             If i < 3 Then
-2300                 value = CDbl(matrix(first + 3 * i + j))
+2517     matrix = view.ModelToViewTransform.ArrayData
+2518     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
+2519     first = LBound(matrix)
+2520     For i = 0 To 5
+2521         ones = 0
+2522         zeros = 0
+2523         For j = 0 To 2
+2524             If i < 3 Then
+2525                 value = CDbl(matrix(first + 3 * i + j))
             Else
-2302                 value = CDbl(matrix(first + 3 * j + (i - 3)))
+2527                 value = CDbl(matrix(first + 3 * j + (i - 3)))
             End If
-2304             If Abs(Abs(value) - 1#) <= 0.000000001 Then ones = ones + 1
-2305             If Abs(value) <= 0.000000001 Then zeros = zeros + 1
+2529             If Abs(Abs(value) - 1#) <= 0.000000001 Then ones = ones + 1
+2530             If Abs(value) <= 0.000000001 Then zeros = zeros + 1
         Next j
-2307         If ones <> 1 Or zeros <> 2 Then Err.Raise 5, , "The drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: " & NumberList(matrix)
+2532         If ones <> 1 Or zeros <> 2 Then Err.Raise 5, , "The drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: " & NumberList(matrix)
     Next i
-2309     For i = 0 To 2
-2310         If Abs(CDbl(matrix(first + 3 * i + 2))) > 0.5 Then ViewDrop = i
+2534     For i = 0 To 2
+2535         If Abs(CDbl(matrix(first + 3 * i + 2))) > 0.5 Then ViewDrop = i
     Next i
 End Function
 
 Private Function ViewToModel(ByVal matrix As Variant, ByVal point As Variant) As Variant
     ' Undo IView.ModelToViewTransform: view = (model x R) * scale + t, R orthonormal.
     Dim first As Long, i As Long, j As Long, v(2) As Double, result(2) As Double
-2317     first = LBound(matrix)
-2318     For j = 0 To 2
-2319         v(j) = (CDbl(point(j)) - CDbl(matrix(first + 9 + j))) / CDbl(matrix(first + 12))
+2542     first = LBound(matrix)
+2543     For j = 0 To 2
+2544         v(j) = (CDbl(point(j)) - CDbl(matrix(first + 9 + j))) / CDbl(matrix(first + 12))
     Next j
-2321     For i = 0 To 2
-2322         For j = 0 To 2
-2323             result(i) = result(i) + v(j) * CDbl(matrix(first + 3 * i + j))
+2546     For i = 0 To 2
+2547         For j = 0 To 2
+2548             result(i) = result(i) + v(j) * CDbl(matrix(first + 3 * i + j))
         Next j
     Next i
-2326     ViewToModel = Array(result(0), result(1), result(2))
+2551     ViewToModel = Array(result(0), result(1), result(2))
 End Function
 
 Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Variant
-2330     Select Case drop
+2555     Select Case drop
         Case 0: FlatPoint = Array(CDbl(point(1)), CDbl(point(2)))
         Case 1: FlatPoint = Array(CDbl(point(0)), CDbl(point(2)))
         Case Else: FlatPoint = Array(CDbl(point(0)), CDbl(point(1)))
@@ -2335,25 +2560,25 @@ Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Varian
 End Function
 
 Private Function NearFlat(ByVal a As Variant, ByVal b As Variant) As Boolean
-2338     NearFlat = Abs(CDbl(a(0)) - CDbl(b(0))) <= 0.000001 And Abs(CDbl(a(1)) - CDbl(b(1))) <= 0.000001
+2563     NearFlat = Abs(CDbl(a(0)) - CDbl(b(0))) <= 0.000001 And Abs(CDbl(a(1)) - CDbl(b(1))) <= 0.000001
 End Function
 
 Private Function InsideBox(ByVal point As Variant, ByVal low As Variant, ByVal high As Variant) As Boolean
     Dim i As Long
-2343     For i = 0 To 2
-2344         If CDbl(point(i)) < CDbl(low(i)) - 0.000001 Or CDbl(point(i)) > CDbl(high(i)) + 0.000001 Then Exit Function
+2568     For i = 0 To 2
+2569         If CDbl(point(i)) < CDbl(low(i)) - 0.000001 Or CDbl(point(i)) > CDbl(high(i)) + 0.000001 Then Exit Function
     Next i
-2346     InsideBox = True
+2571     InsideBox = True
 End Function
 
 Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal convert As Long, ByVal matrix As Variant) As Variant
     ' A record's stored point as model metres: as reported (convert = 0) or with the view transform undone (1).
     Dim stored As Variant
-2352     stored = record(key)
-2353     If convert = 0 Then
-2354         RecordPoint = Array(CDbl(stored(0)), CDbl(stored(1)), CDbl(stored(2)))
+2577     stored = record(key)
+2578     If convert = 0 Then
+2579         RecordPoint = Array(CDbl(stored(0)), CDbl(stored(1)), CDbl(stored(2)))
     Else
-2356         RecordPoint = ViewToModel(matrix, stored)
+2581         RecordPoint = ViewToModel(matrix, stored)
     End If
 End Function
 
@@ -2364,74 +2589,74 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
     Dim matrix As Variant, raw As Variant, entity As Variant, curve As Object, found As Collection, record As Object
     Dim parameters As Variant, convert As Long, ok As Boolean, chosen As Long, viewName As String
     stepLabel = currentIdentity & ": GetName2"
-2367     viewName = view.GetName2()
+2592     viewName = view.GetName2()
     stepLabel = currentIdentity & ": ArrayData"
-2369     matrix = view.ModelToViewTransform.ArrayData
-2370     drop = ViewDrop(view)
+2594     matrix = view.ModelToViewTransform.ArrayData
+2595     drop = ViewDrop(view)
     stepLabel = currentIdentity & ": GetVisibleEntities2"
-2372     raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
-2373     If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
-2374     Set found = New Collection
-2375     For Each entity In raw
+2597     raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
+2598     If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
+2599     Set found = New Collection
+2600     For Each entity In raw
     stepLabel = currentIdentity & ": GetCurve"
-2377         Set curve = entity.GetCurve()
-2378         If Not curve Is Nothing Then
+2602         Set curve = entity.GetCurve()
+2603         If Not curve Is Nothing Then
     stepLabel = currentIdentity & ": IsLine"
-2380             If curve.IsLine() Then
-2381                 Set record = CreateObject("Scripting.Dictionary")
-2382                 record("kind") = "line"
-2383                 Set record("entity") = entity
+2605             If curve.IsLine() Then
+2606                 Set record = CreateObject("Scripting.Dictionary")
+2607                 record("kind") = "line"
+2608                 Set record("entity") = entity
     stepLabel = currentIdentity & ": GetPoint"
-2385                 record("p0") = entity.GetStartVertex().GetPoint()
+2610                 record("p0") = entity.GetStartVertex().GetPoint()
     stepLabel = currentIdentity & ": GetPoint"
-2387                 record("p1") = entity.GetEndVertex().GetPoint()
+2612                 record("p1") = entity.GetEndVertex().GetPoint()
     stepLabel = currentIdentity & ": Add"
-2389                 found.Add record
+2614                 found.Add record
             ElseIf curve.IsCircle() Then
     stepLabel = currentIdentity & ": CircleParams"
-2392                 parameters = curve.CircleParams
-2393                 Set record = CreateObject("Scripting.Dictionary")
-2394                 record("kind") = "circle"
-2395                 Set record("entity") = entity
-2396                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
+2617                 parameters = curve.CircleParams
+2618                 Set record = CreateObject("Scripting.Dictionary")
+2619                 record("kind") = "circle"
+2620                 Set record("entity") = entity
+2621                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
     stepLabel = currentIdentity & ": Add"
-2398                 found.Add record
+2623                 found.Add record
             End If
         End If
     Next entity
     stepLabel = currentIdentity & ": Count"
-2403     If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
-2404     chosen = -1
-2405     For convert = 0 To 1
-2406         ok = True
-2407         For Each record In found
-2408             If Not InsideBox(RecordPoint(record, "p0", convert, matrix), low, high) Then ok = False
-2409             If record("kind") = "line" Then
-2410                 If Not InsideBox(RecordPoint(record, "p1", convert, matrix), low, high) Then ok = False
+2628     If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
+2629     chosen = -1
+2630     For convert = 0 To 1
+2631         ok = True
+2632         For Each record In found
+2633             If Not InsideBox(RecordPoint(record, "p0", convert, matrix), low, high) Then ok = False
+2634             If record("kind") = "line" Then
+2635                 If Not InsideBox(RecordPoint(record, "p1", convert, matrix), low, high) Then ok = False
             End If
         Next record
-2413         If ok Then
-2414             chosen = convert
-2415             Exit For
+2638         If ok Then
+2639             chosen = convert
+2640             Exit For
         End If
     Next convert
-2418     If chosen < 0 Then Err.Raise 5, , viewName & ": the visible edge points lie outside the model box as model coordinates and as view coordinates (transform " & NumberList(matrix) & ")"
-2419     spaceName = IIf(chosen = 0, "model", "view")
-2420     For Each record In found
-2421         record("a") = FlatPoint(RecordPoint(record, "p0", chosen, matrix), drop)
-2422         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
+2643     If chosen < 0 Then Err.Raise 5, , viewName & ": the visible edge points lie outside the model box as model coordinates and as view coordinates (transform " & NumberList(matrix) & ")"
+2644     spaceName = IIf(chosen = 0, "model", "view")
+2645     For Each record In found
+2646         record("a") = FlatPoint(RecordPoint(record, "p0", chosen, matrix), drop)
+2647         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
     Next record
-2424     Set DrawingEdges = found
+2649     Set DrawingEdges = found
 End Function
 
 Private Function PlanSingle(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant) As Object
     ' A line whose two ends are the two points: selecting it alone dimensions its length.
     Dim record As Object
-2430     For Each record In records
-2431         If record("kind") = "line" Then
-2432             If (NearFlat(record("a"), first) And NearFlat(record("b"), second)) Or (NearFlat(record("a"), second) And NearFlat(record("b"), first)) Then
-2433                 Set PlanSingle = record
-2434                 Exit Function
+2655     For Each record In records
+2656         If record("kind") = "line" Then
+2657             If (NearFlat(record("a"), first) And NearFlat(record("b"), second)) Or (NearFlat(record("a"), second) And NearFlat(record("b"), first)) Then
+2658                 Set PlanSingle = record
+2659                 Exit Function
             End If
         End If
     Next record
@@ -2440,28 +2665,28 @@ End Function
 Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
     ' A circle centred on the point, else a line through it that is perpendicular to the measuring direction.
     Dim record As Object, a As Variant, b As Variant, runX As Double, runY As Double, size As Double, along As Double, off As Double
-2443     For Each record In records
-2444         If record("kind") = "circle" Then
-2445             If NearFlat(record("a"), point) Then
-2446                 Set PlanReference = record
-2447                 Exit Function
+2668     For Each record In records
+2669         If record("kind") = "circle" Then
+2670             If NearFlat(record("a"), point) Then
+2671                 Set PlanReference = record
+2672                 Exit Function
             End If
         End If
     Next record
-2451     For Each record In records
-2452         If record("kind") = "line" Then
-2453             a = record("a")
-2454             b = record("b")
-2455             runX = b(0) - a(0)
-2456             runY = b(1) - a(1)
-2457             size = Sqr(runX * runX + runY * runY)
-2458             If size > 0.000000001 Then
-2459                 If Abs(runX * ux + runY * uy) <= 0.000001 * size Then
-2460                     along = ((point(0) - a(0)) * runX + (point(1) - a(1)) * runY) / (size * size)
-2461                     off = Abs((point(0) - a(0)) * runY - (point(1) - a(1)) * runX) / size
-2462                     If along >= -0.000000001 And along <= 1.000000001 And off <= 0.000001 Then
-2463                         Set PlanReference = record
-2464                         Exit Function
+2676     For Each record In records
+2677         If record("kind") = "line" Then
+2678             a = record("a")
+2679             b = record("b")
+2680             runX = b(0) - a(0)
+2681             runY = b(1) - a(1)
+2682             size = Sqr(runX * runX + runY * runY)
+2683             If size > 0.000000001 Then
+2684                 If Abs(runX * ux + runY * uy) <= 0.000001 * size Then
+2685                     along = ((point(0) - a(0)) * runX + (point(1) - a(1)) * runY) / (size * size)
+2686                     off = Abs((point(0) - a(0)) * runY - (point(1) - a(1)) * runX) / size
+2687                     If along >= -0.000000001 And along <= 1.000000001 And off <= 0.000001 Then
+2688                         Set PlanReference = record
+2689                         Exit Function
                     End If
                 End If
             End If
@@ -2473,156 +2698,156 @@ Private Function DimensionPlan(ByVal records As Collection, ByVal first As Varia
     ' The one or two edges whose selection makes SolidWorks measure the distance between two flattened
     ' points, or Nothing when the view cannot show it.
     Dim lineRecord As Object, one As Object, two As Object, dx As Double, dy As Double, length As Double
-2476     dx = second(0) - first(0)
-2477     dy = second(1) - first(1)
-2478     length = Sqr(dx * dx + dy * dy)
-2479     If length < 0.000000001 Then Err.Raise 5, , "The two dimension points coincide in the view"
-2480     Set lineRecord = PlanSingle(records, first, second)
-2481     If Not lineRecord Is Nothing Then
-2482         Set DimensionPlan = New Collection
+2701     dx = second(0) - first(0)
+2702     dy = second(1) - first(1)
+2703     length = Sqr(dx * dx + dy * dy)
+2704     If length < 0.000000001 Then Err.Raise 5, , "The two dimension points coincide in the view"
+2705     Set lineRecord = PlanSingle(records, first, second)
+2706     If Not lineRecord Is Nothing Then
+2707         Set DimensionPlan = New Collection
     stepLabel = currentIdentity & ": Add"
-2484         DimensionPlan.Add lineRecord
-2485         Exit Function
+2709         DimensionPlan.Add lineRecord
+2710         Exit Function
     End If
-2487     Set one = PlanReference(records, first, dx / length, dy / length)
-2488     Set two = PlanReference(records, second, dx / length, dy / length)
-2489     If one Is Nothing Or two Is Nothing Then Exit Function
-2490     If one Is two Then Exit Function
-2491     Set DimensionPlan = New Collection
+2712     Set one = PlanReference(records, first, dx / length, dy / length)
+2713     Set two = PlanReference(records, second, dx / length, dy / length)
+2714     If one Is Nothing Or two Is Nothing Then Exit Function
+2715     If one Is two Then Exit Function
+2716     Set DimensionPlan = New Collection
     stepLabel = currentIdentity & ": Add"
-2493     DimensionPlan.Add one
+2718     DimensionPlan.Add one
     stepLabel = currentIdentity & ": Add"
-2495     DimensionPlan.Add two
+2720     DimensionPlan.Add two
 End Function
 
 Private Function TryPick(ByVal entity As Object, ByVal appendSelection As Boolean) As Boolean
-2499     On Error GoTo Failed
-2500     Pick entity, appendSelection, 0
-2501     TryPick = True
-2502     Exit Function
+2724     On Error GoTo Failed
+2725     Pick entity, appendSelection, 0
+2726     TryPick = True
+2727     Exit Function
 Failed:
-2504     TryPick = False
+2729     TryPick = False
 End Function
 
 Private Function DrawingView(ByVal path As String, ByVal orientation As String, ByVal label As String, ByVal x As Double, ByVal y As Double, ByVal source As Object) As Object
     ' The base view (a model view by name) or a projected view of `source`, at scale 1:1.
     Dim created As Object
     stepLabel = currentIdentity & ": ClearSelection2"
-2511     doc.ClearSelection2 True
-2512     If source Is Nothing Then
-2513         callInputs = "view=" & orientation & " at(m)=" & NumberList(Array(x, y))
+2736     doc.ClearSelection2 True
+2737     If source Is Nothing Then
+2738         callInputs = "view=" & orientation & " at(m)=" & NumberList(Array(x, y))
     stepLabel = currentIdentity & ": CreateDrawViewFromModelView3" & " " & apiInputs & " " & callInputs
-2515         Set created = drawingInterface.CreateDrawViewFromModelView3(path, orientation, x, y, 0#)
+2740         Set created = drawingInterface.CreateDrawViewFromModelView3(path, orientation, x, y, 0#)
     Else
     stepLabel = currentIdentity & ": GetName2"
-2518         callInputs = "projected from " & source.GetName2() & " at(m)=" & NumberList(Array(x, y))
+2743         callInputs = "projected from " & source.GetName2() & " at(m)=" & NumberList(Array(x, y))
     stepLabel = currentIdentity & ": SelectByID2" & " " & apiInputs & " " & callInputs
-2520         If Not doc.Extension.SelectByID2(source.GetName2(), "DRAWINGVIEW", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "The base view could not be selected to project from: " & callInputs
+2745         If Not doc.Extension.SelectByID2(source.GetName2(), "DRAWINGVIEW", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "The base view could not be selected to project from: " & callInputs
     stepLabel = currentIdentity & ": CreateUnfoldedViewAt3" & " " & apiInputs & " " & callInputs
-2522         Set created = drawingInterface.CreateUnfoldedViewAt3(x, y, 0#, False)
+2747         Set created = drawingInterface.CreateUnfoldedViewAt3(x, y, 0#, False)
     End If
-2524     Require created, "The " & label & " view was not created: " & callInputs
+2749     Require created, "The " & label & " view was not created: " & callInputs
     stepLabel = currentIdentity & ": ClearSelection2"
-2526     doc.ClearSelection2 True
+2751     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": ScaleDecimal"
-2528     If Abs(created.ScaleDecimal - 1#) > 0.000000001 Then
-2529         RecordMitigation "drawing-view-scale-explicit", True, True
+2753     If Abs(created.ScaleDecimal - 1#) > 0.000000001 Then
+2754         RecordMitigation "drawing-view-scale-explicit", True, True
     stepLabel = currentIdentity & ": UseSheetScale"
-2531         created.UseSheetScale = 0
+2756         created.UseSheetScale = 0
     stepLabel = currentIdentity & ": ScaleDecimal"
-2533         created.ScaleDecimal = 1#
+2758         created.ScaleDecimal = 1#
     stepLabel = currentIdentity & ": ScaleDecimal"
-2535         If Abs(created.ScaleDecimal - 1#) > 0.000000001 Then Err.Raise 5, , "The " & label & " view scale is " & NumberList(Array(created.ScaleDecimal)) & ", not 1:1, after setting it: " & callInputs
-2536         fallbackSuccesses("drawing-view-scale-explicit") = fallbackSuccesses("drawing-view-scale-explicit") + 1
+2760         If Abs(created.ScaleDecimal - 1#) > 0.000000001 Then Err.Raise 5, , "The " & label & " view scale is " & NumberList(Array(created.ScaleDecimal)) & ", not 1:1, after setting it: " & callInputs
+2761         fallbackSuccesses("drawing-view-scale-explicit") = fallbackSuccesses("drawing-view-scale-explicit") + 1
     End If
-2538     Set DrawingView = created
+2763     Set DrawingView = created
 End Function
 
 Private Function AddDrawingDimension(ByVal view As Object, ByVal plan As Collection, ByVal textX As Double, ByVal textY As Double, ByVal expectedMm As Double, ByVal label As String) As Double
     ' Select the planned edges in the view, add the dimension, and read its value back.
     Dim record As Object, i As Long, selected As Long, display As Object, measured As Double, kinds As String
-2544     For Each record In plan
-2545         If Len(kinds) > 0 Then kinds = kinds & "+"
-2546         kinds = kinds & CStr(record("kind"))
+2769     For Each record In plan
+2770         If Len(kinds) > 0 Then kinds = kinds & "+"
+2771         kinds = kinds & CStr(record("kind"))
     Next record
     stepLabel = currentIdentity & ": GetName2"
-2549     callInputs = label & " view=" & view.GetName2() & " edges=" & kinds & " text(m)=" & NumberList(Array(textX, textY)) & " expected(mm)=" & NumberList(Array(expectedMm))
+2774     callInputs = label & " view=" & view.GetName2() & " edges=" & kinds & " text(m)=" & NumberList(Array(textX, textY)) & " expected(mm)=" & NumberList(Array(expectedMm))
     stepLabel = currentIdentity & ": ActivateView"
-2551     If Not drawingInterface.ActivateView(view.GetName2()) Then Err.Raise 5, , "ActivateView failed: " & callInputs
+2776     If Not drawingInterface.ActivateView(view.GetName2()) Then Err.Raise 5, , "ActivateView failed: " & callInputs
     stepLabel = currentIdentity & ": ClearSelection2"
-2553     doc.ClearSelection2 True
-2554     Set pickView = view
-2555     i = 0
-2556     For Each record In plan
-2557         If Not TryPick(record("entity"), i > 0) Then
-2558             RecordMitigation "drawing-select-entity-via-view", True, True
+2778     doc.ClearSelection2 True
+2779     Set pickView = view
+2780     i = 0
+2781     For Each record In plan
+2782         If Not TryPick(record("entity"), i > 0) Then
+2783             RecordMitigation "drawing-select-entity-via-view", True, True
     stepLabel = currentIdentity & ": SelectEntity" & " " & apiInputs & " " & callInputs
-2560             If Not view.SelectEntity(record("entity"), i > 0) Then Err.Raise 5, , "IView.SelectEntity failed after the Select4 selection failed: " & callInputs
-2561             fallbackSuccesses("drawing-select-entity-via-view") = fallbackSuccesses("drawing-select-entity-via-view") + 1
+2785             If Not view.SelectEntity(record("entity"), i > 0) Then Err.Raise 5, , "IView.SelectEntity failed after the Select4 selection failed: " & callInputs
+2786             fallbackSuccesses("drawing-select-entity-via-view") = fallbackSuccesses("drawing-select-entity-via-view") + 1
         End If
-2563         i = i + 1
+2788         i = i + 1
     Next record
-2565     Set pickView = Nothing
+2790     Set pickView = Nothing
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-2567     selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
+2792     selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
     stepLabel = currentIdentity & ": Count"
-2569     If selected <> plan.Count Then Err.Raise 5, , CStr(selected) & " edges are selected, not " & CStr(plan.Count) & ": " & callInputs
+2794     If selected <> plan.Count Then Err.Raise 5, , CStr(selected) & " edges are selected, not " & CStr(plan.Count) & ": " & callInputs
     stepLabel = currentIdentity & ": AddDimension2"
-2571     Set display = doc.AddDimension2(textX, textY, 0#)
-2572     Require display, "AddDimension2 returned no dimension: " & callInputs
+2796     Set display = doc.AddDimension2(textX, textY, 0#)
+2797     Require display, "AddDimension2 returned no dimension: " & callInputs
     stepLabel = currentIdentity & ": GetDimension2"
-2574     Set dimensionValue = display.GetDimension2(0)
-2575     Require dimensionValue, "The new dimension has no value object: " & callInputs
+2799     Set dimensionValue = display.GetDimension2(0)
+2800     Require dimensionValue, "The new dimension has no value object: " & callInputs
     stepLabel = currentIdentity & ": SystemValue"
-2577     measured = dimensionValue.SystemValue / 0.001
-2578     If Abs(measured - expectedMm) > 0.000001 Then Err.Raise 5, , "The drawing dimension measured " & NumberList(Array(measured)) & " mm, not " & NumberList(Array(expectedMm)) & " mm: " & callInputs
+2802     measured = dimensionValue.SystemValue / 0.001
+2803     If Abs(measured - expectedMm) > 0.000001 Then Err.Raise 5, , "The drawing dimension measured " & NumberList(Array(measured)) & " mm, not " & NumberList(Array(expectedMm)) & " mm: " & callInputs
     stepLabel = currentIdentity & ": ClearSelection2"
-2580     doc.ClearSelection2 True
-2581     AddDrawingDimension = measured
+2805     doc.ClearSelection2 True
+2806     AddDrawingDimension = measured
 End Function
 
 Private Function DrawingReadBack(ByVal expected As Variant) As String
     ' Every display dimension in the drawing, read from the drawing, must be exactly the recipe's values.
     Dim seen As Object, view As Object, display As Object, key As String, listing As String, i As Long
-2587     Set seen = CreateObject("Scripting.Dictionary")
+2812     Set seen = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": GetFirstView"
-2589     Set view = drawingInterface.GetFirstView()
-2590     Do While Not view Is Nothing
+2814     Set view = drawingInterface.GetFirstView()
+2815     Do While Not view Is Nothing
     stepLabel = currentIdentity & ": GetFirstDisplayDimension5"
-2592         Set display = view.GetFirstDisplayDimension5()
-2593         Do While Not display Is Nothing
+2817         Set display = view.GetFirstDisplayDimension5()
+2818         Do While Not display Is Nothing
     stepLabel = currentIdentity & ": GetDimension2"
-2595             key = CStr(Round(display.GetDimension2(0).SystemValue * 1000#, 4))
-2596             If Len(listing) > 0 Then listing = listing & ", "
+2820             key = CStr(Round(display.GetDimension2(0).SystemValue * 1000#, 4))
+2821             If Len(listing) > 0 Then listing = listing & ", "
     stepLabel = currentIdentity & ": GetName2"
-2598             listing = listing & view.GetName2() & " " & key & " mm"
+2823             listing = listing & view.GetName2() & " " & key & " mm"
     stepLabel = currentIdentity & ": Exists"
-2600             If seen.Exists(key) Then
-2601                 seen(key) = seen(key) + 1
+2825             If seen.Exists(key) Then
+2826                 seen(key) = seen(key) + 1
             Else
     stepLabel = currentIdentity & ": Add"
-2604                 seen.Add key, 1
+2829                 seen.Add key, 1
             End If
     stepLabel = currentIdentity & ": GetNext3"
-2607             Set display = display.GetNext3()
+2832             Set display = display.GetNext3()
         Loop
     stepLabel = currentIdentity & ": GetNextView"
-2610         Set view = view.GetNextView()
+2835         Set view = view.GetNextView()
     Loop
-2612     For i = LBound(expected) To UBound(expected)
-2613         key = CStr(Round(CDbl(expected(i)), 4))
+2837     For i = LBound(expected) To UBound(expected)
+2838         key = CStr(Round(CDbl(expected(i)), 4))
     stepLabel = currentIdentity & ": Exists"
-2615         If Not seen.Exists(key) Then Err.Raise 5, , "The drawing is missing the dimension " & key & " mm; it holds: " & listing
-2616         If seen(key) = 1 Then
+2840         If Not seen.Exists(key) Then Err.Raise 5, , "The drawing is missing the dimension " & key & " mm; it holds: " & listing
+2841         If seen(key) = 1 Then
     stepLabel = currentIdentity & ": Remove"
-2618             seen.Remove key
+2843             seen.Remove key
         Else
-2620             seen(key) = seen(key) - 1
+2845             seen(key) = seen(key) - 1
         End If
     Next i
     stepLabel = currentIdentity & ": Count"
-2624     If seen.Count > 0 Then Err.Raise 5, , "The drawing holds more dimensions than the recipe's: " & listing
-2625     DrawingReadBack = listing
+2849     If seen.Count > 0 Then Err.Raise 5, , "The drawing holds more dimensions than the recipe's: " & listing
+2850     DrawingReadBack = listing
 End Function
 
 Private Sub BuildDrawing(ByVal modelId As String, ByVal low As Variant, ByVal high As Variant, ByVal dims As Variant, ByVal layout As Variant)
@@ -2633,108 +2858,108 @@ Private Sub BuildDrawing(ByVal modelId As String, ByVal low As Variant, ByVal hi
     Dim cacheRecords(2) As Collection, cacheDrop(2) As Long, cacheSpace(2) As String, cacheDone(2) As Boolean
     Dim dimensionItem As Variant, plan As Collection, chosenView As Long, activeView As Object, outline As Variant
     Dim expected() As Double, measured As Double, text As String, viewText As String
-2636     Set drawingInterface = DrawingDocument(doc)
+2861     Set drawingInterface = DrawingDocument(doc)
     stepLabel = currentIdentity & ": GetCurrentSheet"
-2638     Set sheetObject = drawingInterface.GetCurrentSheet()
-2639     Require sheetObject, "The new drawing has no current sheet"
-2640     callInputs = "Numerator=1 Denominator=1"
+2863     Set sheetObject = drawingInterface.GetCurrentSheet()
+2864     Require sheetObject, "The new drawing has no current sheet"
+2865     callInputs = "Numerator=1 Denominator=1"
     stepLabel = currentIdentity & ": SetScale"
-2642     If Not sheetObject.SetScale(1#, 1#, False, False) Then Err.Raise 5, , "ISheet.SetScale(1, 1) failed: " & callInputs
-2643     labels = Array("base", "vertical", "beside")
-2644     Set views(0) = DrawingView(currentFolder & "\" & modelId & ".sldprt", "*Top", "base", layout(0), layout(1), Nothing)
-2645     Set views(1) = DrawingView(currentFolder & "\" & modelId & ".sldprt", "", "vertical", layout(2), layout(3), views(0))
-2646     Set views(2) = DrawingView(currentFolder & "\" & modelId & ".sldprt", "", "beside", layout(4), layout(5), views(0))
-2647     For k = 0 To 2
-2648         Set activeView = views(k)
-2649         axes(k) = ViewDrop(activeView)
-2650         If Len(viewText) > 0 Then viewText = viewText & ", "
+2867     If Not sheetObject.SetScale(1#, 1#, False, False) Then Err.Raise 5, , "ISheet.SetScale(1, 1) failed: " & callInputs
+2868     labels = Array("base", "vertical", "beside")
+2869     Set views(0) = DrawingView(currentFolder & "\" & modelId & ".sldprt", "*Top", "base", layout(0), layout(1), Nothing)
+2870     Set views(1) = DrawingView(currentFolder & "\" & modelId & ".sldprt", "", "vertical", layout(2), layout(3), views(0))
+2871     Set views(2) = DrawingView(currentFolder & "\" & modelId & ".sldprt", "", "beside", layout(4), layout(5), views(0))
+2872     For k = 0 To 2
+2873         Set activeView = views(k)
+2874         axes(k) = ViewDrop(activeView)
+2875         If Len(viewText) > 0 Then viewText = viewText & ", "
     stepLabel = currentIdentity & ": GetName2"
-2652         viewText = viewText & labels(k) & " " & activeView.GetName2() & " looks along " & Mid$("XYZ", axes(k) + 1, 1)
+2877         viewText = viewText & labels(k) & " " & activeView.GetName2() & " looks along " & Mid$("XYZ", axes(k) + 1, 1)
     Next k
-2654     If axes(0) <> 1 Or axes(1) <> 2 Then Err.Raise 5, , "The views look along the wrong axes (" & viewText & "; the L is seen along Y and the hole along Z)"
-2655     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: sheet scale 1:1, views " & viewText
-2656     ReDim expected(UBound(dims))
-2657     For index = 0 To UBound(dims)
-2658         dimensionItem = dims(index)
-2659         expected(index) = CDbl(dimensionItem(0))
-2660         chosenView = -1
-2661         For k = 0 To 2
-2662             If Not cacheDone(k) Then
-2663                 Set activeView = views(k)
-2664                 Set cacheRecords(k) = DrawingEdges(activeView, low, high, cacheDrop(k), cacheSpace(k))
-2665                 cacheDone(k) = True
+2879     If axes(0) <> 1 Or axes(1) <> 2 Then Err.Raise 5, , "The views look along the wrong axes (" & viewText & "; the L is seen along Y and the hole along Z)"
+2880     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: sheet scale 1:1, views " & viewText
+2881     ReDim expected(UBound(dims))
+2882     For index = 0 To UBound(dims)
+2883         dimensionItem = dims(index)
+2884         expected(index) = CDbl(dimensionItem(0))
+2885         chosenView = -1
+2886         For k = 0 To 2
+2887             If Not cacheDone(k) Then
+2888                 Set activeView = views(k)
+2889                 Set cacheRecords(k) = DrawingEdges(activeView, low, high, cacheDrop(k), cacheSpace(k))
+2890                 cacheDone(k) = True
             End If
-2667             Set plan = DimensionPlan(cacheRecords(k), FlatPoint(dimensionItem(1), cacheDrop(k)), FlatPoint(dimensionItem(2), cacheDrop(k)))
-2668             If Not plan Is Nothing Then
-2669                 chosenView = k
-2670                 Exit For
+2892             Set plan = DimensionPlan(cacheRecords(k), FlatPoint(dimensionItem(1), cacheDrop(k)), FlatPoint(dimensionItem(2), cacheDrop(k)))
+2893             If Not plan Is Nothing Then
+2894                 chosenView = k
+2895                 Exit For
             End If
         Next k
-2673         If chosenView < 0 Then Err.Raise 5, , "No view shows the edges for the " & NumberList(Array(dimensionItem(0))) & " dimension between " & NumberList(dimensionItem(1)) & " and " & NumberList(dimensionItem(2)) & " (m)"
-2674         Set activeView = views(chosenView)
+2898         If chosenView < 0 Then Err.Raise 5, , "No view shows the edges for the " & NumberList(Array(dimensionItem(0))) & " dimension between " & NumberList(dimensionItem(1)) & " and " & NumberList(dimensionItem(2)) & " (m)"
+2899         Set activeView = views(chosenView)
     stepLabel = currentIdentity & ": GetOutline"
-2676         outline = activeView.GetOutline()
-2677         measured = AddDrawingDimension(activeView, plan, IIf(outline(0) > outline(2), outline(0), outline(2)) + layout(6) * (index + 1), IIf(outline(1) > outline(3), outline(1), outline(3)) + layout(6) * (index + 1), CDbl(dimensionItem(0)), "dimension " & CStr(index + 1))
-2678         text = ""
+2901         outline = activeView.GetOutline()
+2902         measured = AddDrawingDimension(activeView, plan, IIf(outline(0) > outline(2), outline(0), outline(2)) + layout(6) * (index + 1), IIf(outline(1) > outline(3), outline(1), outline(3)) + layout(6) * (index + 1), CDbl(dimensionItem(0)), "dimension " & CStr(index + 1))
+2903         text = ""
     stepLabel = currentIdentity & ": Count"
-2680         For k = 0 To plan.Count - 1
-2681             If k > 0 Then text = text & " + "
-2682             text = text & plan(k + 1)("kind")
+2905         For k = 0 To plan.Count - 1
+2906             If k > 0 Then text = text & " + "
+2907             text = text & plan(k + 1)("kind")
         Next k
     stepLabel = currentIdentity & ": GetName2"
-2685         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing dimension " & NumberList(Array(dimensionItem(0))) & ": " & labels(chosenView) & " view " & activeView.GetName2() & ", " & text & ", entity coordinates were " & cacheSpace(chosenView) & " coordinates, measured " & Replace(Format$(measured, "0.000000"), ",", ".") & " mm"
+2910         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing dimension " & NumberList(Array(dimensionItem(0))) & ": " & labels(chosenView) & " view " & activeView.GetName2() & ", " & text & ", entity coordinates were " & cacheSpace(chosenView) & " coordinates, measured " & Replace(Format$(measured, "0.000000"), ",", ".") & " mm"
     Next index
-2687     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing read-back: " & DrawingReadBack(expected)
+2912     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing read-back: " & DrawingReadBack(expected)
 End Sub
 
 Private Sub ExportDrawing(ByVal path As String)
     ' A copy of the sheet as DXF (R2000, which the recipe allows); the file must exist and hold data.
     Dim previous As Long, fs As Object, failureNumber As Long, failure As String, failingStep As String
     stepLabel = currentIdentity & ": GetUserPreferenceIntegerValue"
-2694     previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
+2919     previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
     stepLabel = currentIdentity & ": SetUserPreferenceIntegerValue"
-2696     If Not app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000) Then Err.Raise 5, , "Cannot set the DXF version"
-2697     On Error Resume Next
+2921     If Not app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000) Then Err.Raise 5, , "Cannot set the DXF version"
+2922     On Error Resume Next
     stepLabel = currentIdentity & ": GetUserPreferenceIntegerValue"
-2699     If app.GetUserPreferenceIntegerValue(swDxfVersion) <> swDxfFormat_R2000 Then Err.Raise 5, , "The DXF version did not stay at R2000"
-2700     If Err.Number = 0 Then SaveFile path
-2701     failureNumber = Err.Number
-2702     failure = Err.Description
-2703     failingStep = stepLabel
-2704     Err.Clear
+2924     If app.GetUserPreferenceIntegerValue(swDxfVersion) <> swDxfFormat_R2000 Then Err.Raise 5, , "The DXF version did not stay at R2000"
+2925     If Err.Number = 0 Then SaveFile path
+2926     failureNumber = Err.Number
+2927     failure = Err.Description
+2928     failingStep = stepLabel
+2929     Err.Clear
     stepLabel = currentIdentity & ": SetUserPreferenceIntegerValue"
-2706     app.SetUserPreferenceIntegerValue swDxfVersion, previous
-2707     stepLabel = failingStep
-2708     On Error GoTo 0
-2709     If failureNumber <> 0 Then Err.Raise failureNumber, , failure
-2710     stepLabel = currentIdentity & ": DXF file check"
-2711     Set fs = CreateObject("Scripting.FileSystemObject")
+2931     app.SetUserPreferenceIntegerValue swDxfVersion, previous
+2932     stepLabel = failingStep
+2933     On Error GoTo 0
+2934     If failureNumber <> 0 Then Err.Raise failureNumber, , failure
+2935     stepLabel = currentIdentity & ": DXF file check"
+2936     Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": FileExists"
-2713     If Not fs.FileExists(path) Then Err.Raise 5, , "The DXF export wrote no file"
+2938     If Not fs.FileExists(path) Then Err.Raise 5, , "The DXF export wrote no file"
     stepLabel = currentIdentity & ": GetFile"
-2715     If fs.GetFile(path).Size = 0 Then Err.Raise 5, , "The DXF export wrote an empty file"
+2940     If fs.GetFile(path).Size = 0 Then Err.Raise 5, , "The DXF export wrote an empty file"
     stepLabel = currentIdentity & ": GetFileName"
-2717     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing DXF: " & fs.GetFileName(path) & ", " & CStr(fs.GetFile(path).Size) & " bytes, DXF version R2000 (3), previous setting " & CStr(previous) & " restored; scale and text options left at the user defaults (the interop does not say what their values mean)"
+2942     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing DXF: " & fs.GetFileName(path) & ", " & CStr(fs.GetFile(path).Size) & " bytes, DXF version R2000 (3), previous setting " & CStr(previous) & " restored; scale and text options left at the user defaults (the interop does not say what their values mean)"
 End Sub
 
 Private Function BreakCornerFeature(ByVal radius As Double) As Object
     stepLabel = currentIdentity & ": InsertSheetMetalBreakCorner"
-2722     doc.InsertSheetMetalBreakCorner swBreakCornerTypeFillet, radius
-2723     Set BreakCornerFeature = NewestFeature()
-2724     Require BreakCornerFeature, "InsertSheetMetalBreakCorner created no feature"
+2947     doc.InsertSheetMetalBreakCorner swBreakCornerTypeFillet, radius
+2948     Set BreakCornerFeature = NewestFeature()
+2949     Require BreakCornerFeature, "InsertSheetMetalBreakCorner created no feature"
     stepLabel = currentIdentity & ": GetTypeName2"
-2726     If BreakCornerFeature.GetTypeName2() <> "BreakCorner" Then Err.Raise 5, , "InsertSheetMetalBreakCorner created no BreakCorner feature (newest: " & BreakCornerFeature.GetTypeName2() & ", radius(m)=" & NumberList(Array(radius)) & ")"
+2951     If BreakCornerFeature.GetTypeName2() <> "BreakCorner" Then Err.Raise 5, , "InsertSheetMetalBreakCorner created no BreakCorner feature (newest: " & BreakCornerFeature.GetTypeName2() & ", radius(m)=" & NumberList(Array(radius)) & ")"
 End Function
 
 Private Function FoldedFlatPattern() As Object
     ' Every SolidWorks sheet-metal part has a Flat-Pattern feature, suppressed while folded.
     Dim states As Variant
-2732     Set FoldedFlatPattern = FindFeature("FlatPattern")
-2733     Require FoldedFlatPattern, "No Flat-Pattern feature in the sheet-metal part"
+2957     Set FoldedFlatPattern = FindFeature("FlatPattern")
+2958     Require FoldedFlatPattern, "No Flat-Pattern feature in the sheet-metal part"
     stepLabel = currentIdentity & ": IsSuppressed2"
-2735     states = FoldedFlatPattern.IsSuppressed2(swThisConfiguration, Empty)
-2736     If Not IsArray(states) Then Err.Raise 5, , "Flat-Pattern suppression state unavailable"
-2737     If Not CBool(states(LBound(states))) Then Err.Raise 5, , "The flat pattern is unfolded; the recipe saves the folded part"
+2960     states = FoldedFlatPattern.IsSuppressed2(swThisConfiguration, Empty)
+2961     If Not IsArray(states) Then Err.Raise 5, , "Flat-Pattern suppression state unavailable"
+2962     If Not CBool(states(LBound(states))) Then Err.Raise 5, , "The flat pattern is unfolded; the recipe saves the folded part"
 End Function
 
 Private Function ChamferByReferenceFace(ByVal ex As Double, ByVal ey As Double, ByVal ez As Double, ByVal edx As Double, ByVal edy As Double, ByVal edz As Double, ByVal fx As Double, ByVal fy As Double, ByVal fz As Double, ByVal fnx As Double, ByVal fny As Double, ByVal fnz As Double, ByVal distance As Double, ByVal angle As Double, ByVal wantFlipped As Boolean) As Object
@@ -2746,55 +2971,55 @@ Private Function ChamferByReferenceFace(ByVal ex As Double, ByVal ey As Double, 
     ' rebuilt with the Flip option toggled once; anything else fails.
     Dim feature As Object, face As Object, closeFlag As Variant, attempt As Long, flipBit As Boolean
     Dim along As Double, across As Double, wanted As Double, other As Double, measured As Double
-2749     along = distance: across = distance * Tan(angle)
-2750     If wantFlipped Then
-2751         wanted = across: other = along
+2974     along = distance: across = distance * Tan(angle)
+2975     If wantFlipped Then
+2976         wanted = across: other = along
     Else
-2753         wanted = along: other = across
+2978         wanted = along: other = across
     End If
-2755     flipBit = wantFlipped
-2756     For attempt = 0 To 1
+2980     flipBit = wantFlipped
+2981     For attempt = 0 To 1
     stepLabel = currentIdentity & ": ClearSelection2"
-2758         doc.ClearSelection2 True
-2759         Pick Geom("edge", ex, ey, ez, edx, edy, edz), False, 0
-2760         callInputs = "InsertFeatureChamfer(" & CStr(IIf(flipBit, 5, 4)) & ", 1, " & NumberList(Array(distance, angle)) & ") ref face normal=" & NumberList(Array(fnx, fny, fnz)) & " flip option=" & CStr(flipBit)
+2983         doc.ClearSelection2 True
+2984         Pick Geom("edge", ex, ey, ez, edx, edy, edz), False, 0
+2985         callInputs = "InsertFeatureChamfer(" & CStr(IIf(flipBit, 5, 4)) & ", 1, " & NumberList(Array(distance, angle)) & ") ref face normal=" & NumberList(Array(fnx, fny, fnz)) & " flip option=" & CStr(flipBit)
     stepLabel = currentIdentity & ": InsertFeatureChamfer"
-2762         Set feature = doc.FeatureManager.InsertFeatureChamfer(IIf(flipBit, 5, 4), swChamferAngleDistance, distance, angle, 0#, 0#, 0#, 0#)
-2763         If feature Is Nothing Then Err.Raise 5, , "InsertFeatureChamfer returned no feature: " & callInputs & SelectionSummary()
-2764         Set face = Geom("face", fx, fy, fz, fnx, fny, fnz)
+2987         Set feature = doc.FeatureManager.InsertFeatureChamfer(IIf(flipBit, 5, 4), swChamferAngleDistance, distance, angle, 0#, 0#, 0#, 0#)
+2988         If feature Is Nothing Then Err.Raise 5, , "InsertFeatureChamfer returned no feature: " & callInputs & SelectionSummary()
+2989         Set face = Geom("face", fx, fy, fz, fnx, fny, fnz)
     stepLabel = currentIdentity & ": GetClosestPointOn"
-2766         closeFlag = face.GetClosestPointOn(ex, ey, ez)
-2767         measured = Sqr((closeFlag(0) - ex) ^ 2 + (closeFlag(1) - ey) ^ 2 + (closeFlag(2) - ez) ^ 2)
-2768         If Abs(measured - wanted) <= 0.000001 Or Abs(along - across) <= 0.000000001 Then Exit For
-2769         If attempt = 1 Or Abs(measured - other) > 0.000001 Then Err.Raise 5, , "Chamfer: the reference face is " & NumberList(Array(measured)) & " m from the chamfered edge, expected " & NumberList(Array(wanted)) & " m (distance on " & IIf(wantFlipped, "the other", "the reference") & " face) or " & NumberList(Array(other)) & " m (distance on the other face) (" & callInputs & ")"
-2770         RecordMitigation "chamfer-ref-face-flip-retry", True, True
+2991         closeFlag = face.GetClosestPointOn(ex, ey, ez)
+2992         measured = Sqr((closeFlag(0) - ex) ^ 2 + (closeFlag(1) - ey) ^ 2 + (closeFlag(2) - ez) ^ 2)
+2993         If Abs(measured - wanted) <= 0.000001 Or Abs(along - across) <= 0.000000001 Then Exit For
+2994         If attempt = 1 Or Abs(measured - other) > 0.000001 Then Err.Raise 5, , "Chamfer: the reference face is " & NumberList(Array(measured)) & " m from the chamfered edge, expected " & NumberList(Array(wanted)) & " m (distance on " & IIf(wantFlipped, "the other", "the reference") & " face) or " & NumberList(Array(other)) & " m (distance on the other face) (" & callInputs & ")"
+2995         RecordMitigation "chamfer-ref-face-flip-retry", True, True
     stepLabel = currentIdentity & ": ClearSelection2"
-2772         doc.ClearSelection2 True
+2997         doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-2774         If Not feature.Select2(False, 0) Then Err.Raise 5, , "Wrong-side chamfer selection failed"
+2999         If Not feature.Select2(False, 0) Then Err.Raise 5, , "Wrong-side chamfer selection failed"
     stepLabel = currentIdentity & ": DeleteSelection2"
-2776         If Not doc.Extension.DeleteSelection2(0) Then Err.Raise 5, , "DeleteSelection2 could not remove the chamfer built on the wrong face"
-2777         flipBit = Not flipBit
+3001         If Not doc.Extension.DeleteSelection2(0) Then Err.Raise 5, , "DeleteSelection2 could not remove the chamfer built on the wrong face"
+3002         flipBit = Not flipBit
     Next attempt
-2779     If attempt > 0 Then fallbackSuccesses("chamfer-ref-face-flip-retry") = fallbackSuccesses("chamfer-ref-face-flip-retry") + 1
-2780     Set ChamferByReferenceFace = feature
+3004     If attempt > 0 Then fallbackSuccesses("chamfer-ref-face-flip-retry") = fallbackSuccesses("chamfer-ref-face-flip-retry") + 1
+3005     Set ChamferByReferenceFace = feature
 End Function
 
 Private Function VariableFilletDocumented(ByVal edge As Object, ByVal radii As Variant, ByVal options As Long) As Object
     ' Round 3 (revision 34.4.0): FeatureFillet3 returned no feature with the edge
     ' at mark 1 (P04d/e). Retry in the API Help example's shape: options
     ' Propagate|UniformRadius|AttachEdges|KeepFeatures (195), 0 for unused arrays.
-2787     RecordMitigation "fillet3-variable-doc-example", True, True
-2788     callInputs = "first call: options=" & CStr(options) & " arrays=Empty" & SelectionSummary()
+3012     RecordMitigation "fillet3-variable-doc-example", True, True
+3013     callInputs = "first call: options=" & CStr(options) & " arrays=Empty" & SelectionSummary()
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-2790     If doc.SelectionManager.GetSelectedObjectCount2(1) <> 1 Then
+3015     If doc.SelectionManager.GetSelectedObjectCount2(1) <> 1 Then
     stepLabel = currentIdentity & ": ClearSelection2"
-2792         doc.ClearSelection2 True
-2793         Pick edge, False, 1
+3017         doc.ClearSelection2 True
+3018         Pick edge, False, 1
     End If
     stepLabel = currentIdentity & ": FeatureFillet3"
-2796     Set VariableFilletDocumented = doc.FeatureManager.FeatureFillet3(195 Or (options And 4), 0#, 0#, 0#, 1, 0, 0, radii, 0, 0, 0, 0, 0, 0)
-2797     If Not VariableFilletDocumented Is Nothing Then fallbackSuccesses("fillet3-variable-doc-example") = fallbackSuccesses("fillet3-variable-doc-example") + 1
+3021     Set VariableFilletDocumented = doc.FeatureManager.FeatureFillet3(195 Or (options And 4), 0#, 0#, 0#, 1, 0, 0, radii, 0, 0, 0, 0, 0, 0)
+3022     If Not VariableFilletDocumented Is Nothing Then fallbackSuccesses("fillet3-variable-doc-example") = fallbackSuccesses("fillet3-variable-doc-example") + 1
 End Function
 
 Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As Variant, ByVal options As Long) As Object
@@ -2805,97 +3030,97 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
     Dim filletData As Object, edgeArray(0) As Object, edgeList As Variant, count As Long, index As Long
     Dim filletItem As Object, point As Variant, ends(1) As Object, endRadius(1) As Double, matched As Long, k As Long
     Dim assigned(1) As Boolean, failure As String, firstCount As Long, accessed As Boolean, failureNumber As Long
-2808     RecordMitigation "fillet-variable-featuredata", True, True
-2809     endRadius(0) = radii(LBound(radii)): endRadius(1) = radii(LBound(radii) + 1)
-2810     callInputs = callInputs & "; doc-example retry (options 195, arrays 0) also returned no feature; featuredata: Type=VariableRadius edge radii(m) start,end=" & NumberList(Array(endRadius(0), endRadius(1)))
-2811     If (options And 4) <> 0 Then Err.Raise 5, , "Variable fillet feature data has no transition-type member (ISimpleFilletFeatureData2); the straight transition cannot be set on this route (" & callInputs & ")"
+3033     RecordMitigation "fillet-variable-featuredata", True, True
+3034     endRadius(0) = radii(LBound(radii)): endRadius(1) = radii(LBound(radii) + 1)
+3035     callInputs = callInputs & "; doc-example retry (options 195, arrays 0) also returned no feature; featuredata: Type=VariableRadius edge radii(m) start,end=" & NumberList(Array(endRadius(0), endRadius(1)))
+3036     If (options And 4) <> 0 Then Err.Raise 5, , "Variable fillet feature data has no transition-type member (ISimpleFilletFeatureData2); the straight transition cannot be set on this route (" & callInputs & ")"
     stepLabel = currentIdentity & ": ClearSelection2"
-2813     doc.ClearSelection2 True
+3038     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": CreateDefinition" & " " & apiInputs & " " & callInputs
-2815     Set filletData = doc.FeatureManager.CreateDefinition(swFmFillet)
-2816     If filletData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmFillet) returned nothing: " & callInputs
+3040     Set filletData = doc.FeatureManager.CreateDefinition(swFmFillet)
+3041     If filletData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmFillet) returned nothing: " & callInputs
     stepLabel = currentIdentity & ": Initialize"
-2818     If Not filletData.Initialize(swFeatureFilletType_VariableRadius) Then Err.Raise 5, , "ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: " & callInputs
-2819     Set edgeArray(0) = edge
-2820     edgeList = edgeArray
+3043     If Not filletData.Initialize(swFeatureFilletType_VariableRadius) Then Err.Raise 5, , "ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: " & callInputs
+3044     Set edgeArray(0) = edge
+3045     edgeList = edgeArray
     stepLabel = currentIdentity & ": Edges"
-2822     filletData.Edges = edgeList
+3047     filletData.Edges = edgeList
     stepLabel = currentIdentity & ": FilletItemsCount"
-2824     count = filletData.FilletItemsCount
-2825     If count <> 2 Then
+3049     count = filletData.FilletItemsCount
+3050     If count <> 2 Then
         ' Round 7 (field, 34.4.0): FilletItemsCount was -1 right after Edges. AccessSelections first, edge set again.
-2827         RecordMitigation "fillet-variable-access-selections", True, True
-2828         firstCount = count
-2829         callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " right after Edges"
-2830         On Error Resume Next
+3052         RecordMitigation "fillet-variable-access-selections", True, True
+3053         firstCount = count
+3054         callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " right after Edges"
+3055         On Error Resume Next
     stepLabel = currentIdentity & ": AccessSelections"
-2832         accessed = filletData.AccessSelections(doc, Nothing)
-2833         failureNumber = Err.Number
-2834         failure = Err.Description
-2835         Err.Clear
-2836         On Error GoTo 0
-2837         If failureNumber <> 0 Then
+3057         accessed = filletData.AccessSelections(doc, Nothing)
+3058         failureNumber = Err.Number
+3059         failure = Err.Description
+3060         Err.Clear
+3061         On Error GoTo 0
+3062         If failureNumber <> 0 Then
             ' Round 8 (field, 34.4.0, P04d/e): "Automation error: the object invoked has disconnected from its clients".
             ' The feature data object is gone after it, no member can read the fillet items of new data without it,
             ' and the other two routes returned no feature: nothing is left to try, so the recipe fails here, with that reason.
-2841             variableFilletDead = "ISimpleFilletFeatureData2.AccessSelections failed with """ & Replace(Replace(failure, vbCr, " "), vbLf, " ") & """ after FilletItemsCount was " & CStr(firstCount) & " right after Edges, FeatureFillet3 returned no feature in both shapes, and the feature data has no other way to reach its fillet items (" & callInputs & ")"
-2842             Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision: " & variableFilletDead
+3066             variableFilletDead = "ISimpleFilletFeatureData2.AccessSelections failed with """ & Replace(Replace(failure, vbCr, " "), vbLf, " ") & """ after FilletItemsCount was " & CStr(firstCount) & " right after Edges, FeatureFillet3 returned no feature in both shapes, and the feature data has no other way to reach its fillet items (" & callInputs & ")"
+3067             Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision: " & variableFilletDead
         End If
-2844         callInputs = callInputs & "; AccessSelections returned " & CStr(accessed)
+3069         callInputs = callInputs & "; AccessSelections returned " & CStr(accessed)
     stepLabel = currentIdentity & ": Edges"
-2846         filletData.Edges = edgeList
+3071         filletData.Edges = edgeList
     stepLabel = currentIdentity & ": FilletItemsCount"
-2848         count = filletData.FilletItemsCount
-2849         If count <> 2 Then
+3073         count = filletData.FilletItemsCount
+3074         If count <> 2 Then
     stepLabel = currentIdentity & ": ReleaseSelectionAccess"
-2851             If accessed Then filletData.ReleaseSelectionAccess
-2852             Err.Raise 5, , "Variable fillet feature data reports " & CStr(count) & " fillet items for one edge (" & CStr(firstCount) & " before AccessSelections); two end-vertex items expected (" & callInputs & ")"
+3076             If accessed Then filletData.ReleaseSelectionAccess
+3077             Err.Raise 5, , "Variable fillet feature data reports " & CStr(count) & " fillet items for one edge (" & CStr(firstCount) & " before AccessSelections); two end-vertex items expected (" & callInputs & ")"
         End If
-2854         fallbackSuccesses("fillet-variable-access-selections") = fallbackSuccesses("fillet-variable-access-selections") + 1
+3079         fallbackSuccesses("fillet-variable-access-selections") = fallbackSuccesses("fillet-variable-access-selections") + 1
     End If
     stepLabel = currentIdentity & ": GetStartVertex"
-2857     Set ends(0) = edge.GetStartVertex()
+3082     Set ends(0) = edge.GetStartVertex()
     stepLabel = currentIdentity & ": GetEndVertex"
-2859     Set ends(1) = edge.GetEndVertex()
-2860     For index = 0 To count - 1
+3084     Set ends(1) = edge.GetEndVertex()
+3085     For index = 0 To count - 1
     stepLabel = currentIdentity & ": GetFilletItemAtIndex"
-2862         Set filletItem = filletData.GetFilletItemAtIndex(index)
-2863         If filletItem Is Nothing Then Err.Raise 5, , "GetFilletItemAtIndex(" & CStr(index) & ") returned nothing"
-2864         On Error Resume Next
+3087         Set filletItem = filletData.GetFilletItemAtIndex(index)
+3088         If filletItem Is Nothing Then Err.Raise 5, , "GetFilletItemAtIndex(" & CStr(index) & ") returned nothing"
+3089         On Error Resume Next
     stepLabel = currentIdentity & ": GetPoint"
-2866         point = filletItem.GetPoint()
-2867         failure = Err.Description
-2868         If Err.Number <> 0 Then point = Empty
-2869         Err.Clear
-2870         On Error GoTo 0
-2871         If Not IsArray(point) Then Err.Raise 5, , "Fillet item " & CStr(index) & " is not a vertex (GetPoint failed: " & failure & "); cannot assign its radius (" & callInputs & ")"
-2872         matched = -1
-2873         For k = 0 To 1
+3091         point = filletItem.GetPoint()
+3092         failure = Err.Description
+3093         If Err.Number <> 0 Then point = Empty
+3094         Err.Clear
+3095         On Error GoTo 0
+3096         If Not IsArray(point) Then Err.Raise 5, , "Fillet item " & CStr(index) & " is not a vertex (GetPoint failed: " & failure & "); cannot assign its radius (" & callInputs & ")"
+3097         matched = -1
+3098         For k = 0 To 1
     stepLabel = currentIdentity & ": GetPoint"
-2875             If PointDistance(point, ends(k).GetPoint()) <= 0.0000001 Then matched = k
+3100             If PointDistance(point, ends(k).GetPoint()) <= 0.0000001 Then matched = k
         Next k
-2877         If matched < 0 Then Err.Raise 5, , "Fillet item " & CStr(index) & " matches no edge end (" & callInputs & ")"
-2878         If assigned(matched) Then Err.Raise 5, , "Fillet item " & CStr(index) & " repeats an edge end (" & callInputs & ")"
-2879         assigned(matched) = True
+3102         If matched < 0 Then Err.Raise 5, , "Fillet item " & CStr(index) & " matches no edge end (" & callInputs & ")"
+3103         If assigned(matched) Then Err.Raise 5, , "Fillet item " & CStr(index) & " repeats an edge end (" & callInputs & ")"
+3104         assigned(matched) = True
     stepLabel = currentIdentity & ": SetRadius"
-2881         filletData.SetRadius filletItem, endRadius(matched)
+3106         filletData.SetRadius filletItem, endRadius(matched)
     Next index
     stepLabel = currentIdentity & ": ReleaseSelectionAccess"
-2884     If accessed Then filletData.ReleaseSelectionAccess
+3109     If accessed Then filletData.ReleaseSelectionAccess
     stepLabel = currentIdentity & ": CreateFeature" & " " & apiInputs & " " & callInputs
-2886     Set VariableFilletFeatureData = doc.FeatureManager.CreateFeature(filletData)
-2887     If VariableFilletFeatureData Is Nothing Then
-2888         callInputs = callInputs & "; CreateFeature(ISimpleFilletFeatureData2) returned no feature"
+3111     Set VariableFilletFeatureData = doc.FeatureManager.CreateFeature(filletData)
+3112     If VariableFilletFeatureData Is Nothing Then
+3113         callInputs = callInputs & "; CreateFeature(ISimpleFilletFeatureData2) returned no feature"
     Else
-2890         fallbackSuccesses("fillet-variable-featuredata") = fallbackSuccesses("fillet-variable-featuredata") + 1
+3115         fallbackSuccesses("fillet-variable-featuredata") = fallbackSuccesses("fillet-variable-featuredata") + 1
     End If
 End Function
 
 Private Function YesNo(ByVal value As Boolean) As String
-2895     If value Then
-2896         YesNo = "True"
+3120     If value Then
+3121         YesNo = "True"
     Else
-2898         YesNo = "False"
+3123         YesNo = "False"
     End If
 End Function
 
@@ -2904,88 +3129,88 @@ Private Sub SelectFeature(ByVal target As Object, ByVal appendSelection As Boole
     ' selects it by name and type (a helix is REFERENCECURVES) with SelectByID2.
     Dim before As Long, after As Long, selected As Boolean
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-2907     If appendSelection Then before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+3132     If appendSelection Then before = doc.SelectionManager.GetSelectedObjectCount2(-1)
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-2909     selected = target.Select2(appendSelection, mark)
+3134     selected = target.Select2(appendSelection, mark)
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-2911     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
-2912     If selected Or after = before + 1 Then
-2913         If Not selected Then
-2914             RecordMitigation "feature-select2-false-but-selected", True, True
-2915             fallbackSuccesses("feature-select2-false-but-selected") = fallbackSuccesses("feature-select2-false-but-selected") + 1
+3136     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+3137     If selected Or after = before + 1 Then
+3138         If Not selected Then
+3139             RecordMitigation "feature-select2-false-but-selected", True, True
+3140             fallbackSuccesses("feature-select2-false-but-selected") = fallbackSuccesses("feature-select2-false-but-selected") + 1
         End If
-2917         Exit Sub
+3142         Exit Sub
     End If
-2919     If Len(byNameType) > 0 Then
-2920         RecordMitigation "feature-select-by-name", True, True
+3144     If Len(byNameType) > 0 Then
+3145         RecordMitigation "feature-select-by-name", True, True
     stepLabel = currentIdentity & ": SelectByID2" & " " & apiInputs & " " & callInputs
-2922         doc.Extension.SelectByID2 target.Name, byNameType, 0#, 0#, 0#, appendSelection, mark, Nothing, 0
+3147         doc.Extension.SelectByID2 target.Name, byNameType, 0#, 0#, 0#, appendSelection, mark, Nothing, 0
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-2924         If doc.SelectionManager.GetSelectedObjectCount2(-1) = before + 1 Then
-2925             fallbackSuccesses("feature-select-by-name") = fallbackSuccesses("feature-select-by-name") + 1
-2926             Exit Sub
+3149         If doc.SelectionManager.GetSelectedObjectCount2(-1) = before + 1 Then
+3150             fallbackSuccesses("feature-select-by-name") = fallbackSuccesses("feature-select-by-name") + 1
+3151             Exit Sub
         End If
     End If
-2929     Err.Raise 5, , label & " selection failed" & SelectionSummary()
+3154     Err.Raise 5, , label & " selection failed" & SelectionSummary()
 End Sub
 
 Private Sub SelectStartPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double)
     ' The helix start as the second selection: SelectByID2 at its coordinates, by the first point type that selects.
     Dim kinds As Variant, i As Long, before As Long, grew As Long, returned As Boolean, tried As String
-2935     kinds = Array("VERTEX", "POINT", "EXTSKETCHPOINT")
-2936     For i = 0 To UBound(kinds)
+3160     kinds = Array("VERTEX", "POINT", "EXTSKETCHPOINT")
+3161     For i = 0 To UBound(kinds)
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-2938         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+3163         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
     stepLabel = currentIdentity & ": SelectByID2" & " " & apiInputs & " " & callInputs
-2940         returned = doc.Extension.SelectByID2("", CStr(kinds(i)), x, y, z, True, 1, Nothing, 0)
+3165         returned = doc.Extension.SelectByID2("", CStr(kinds(i)), x, y, z, True, 1, Nothing, 0)
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-2942         grew = doc.SelectionManager.GetSelectedObjectCount2(-1) - before
-2943         tried = tried & CStr(kinds(i)) & " returned " & YesNo(returned) & ", selected " & CStr(grew) & "; "
-2944         If grew = 1 Then
-2945             If i > 0 Then
-2946                 RecordMitigation "start-point-select-type", True, True
-2947                 fallbackSuccesses("start-point-select-type") = fallbackSuccesses("start-point-select-type") + 1
+3167         grew = doc.SelectionManager.GetSelectedObjectCount2(-1) - before
+3168         tried = tried & CStr(kinds(i)) & " returned " & YesNo(returned) & ", selected " & CStr(grew) & "; "
+3169         If grew = 1 Then
+3170             If i > 0 Then
+3171                 RecordMitigation "start-point-select-type", True, True
+3172                 fallbackSuccesses("start-point-select-type") = fallbackSuccesses("start-point-select-type") + 1
             End If
-2949             Exit Sub
+3174             Exit Sub
         End If
     Next i
-2952     Err.Raise 5, , "The helix start point could not be selected at (" & NumberList(Array(x * 1000#, y * 1000#, z * 1000#)) & ") mm (" & tried & ")" & SelectionSummary()
+3177     Err.Raise 5, , "The helix start point could not be selected at (" & NumberList(Array(x * 1000#, y * 1000#, z * 1000#)) & ") mm (" & tried & ")" & SelectionSummary()
 End Sub
 
 Private Function NewFeatureAfter(ByVal beforeName As String, ByVal apiName As String, ByVal wanted As String, ByVal candidate As Object, ByVal detail As String) As Object
     ' The feature an API call just created, or an explicit failure when it created none of the wanted kind.
     Dim made As Object, typeName As String, found As Boolean, piece As Variant, shown As String
-2958     If candidate Is Nothing Then
-2959         Set made = NewestFeature()
+3183     If candidate Is Nothing Then
+3184         Set made = NewestFeature()
     Else
-2961         Set made = candidate
+3186         Set made = candidate
     End If
-2963     If made Is Nothing Then Err.Raise 5, , apiName & " created no " & wanted & " feature (the part has no features)"
+3188     If made Is Nothing Then Err.Raise 5, , apiName & " created no " & wanted & " feature (the part has no features)"
     stepLabel = currentIdentity & ": GetTypeName2"
-2965     typeName = made.GetTypeName2()
+3190     typeName = made.GetTypeName2()
     stepLabel = currentIdentity & ": Name"
-2967     shown = made.Name
-2968     For Each piece In Split(LCase$(wanted), "|")
-2969         If InStr(1, LCase$(typeName), CStr(piece), vbBinaryCompare) > 0 Then found = True
+3192     shown = made.Name
+3193     For Each piece In Split(LCase$(wanted), "|")
+3194         If InStr(1, LCase$(typeName), CStr(piece), vbBinaryCompare) > 0 Then found = True
     Next piece
-2971     If shown = beforeName Or Not found Then
-2972         stepLabel = currentIdentity & ": " & apiName
-2973         Err.Raise 5, , apiName & " created no " & Replace(wanted, "|", " or ") & " feature (the newest feature is " & typeName & " '" & shown & "')" & detail & SelectionSummary()
+3196     If shown = beforeName Or Not found Then
+3197         stepLabel = currentIdentity & ": " & apiName
+3198         Err.Raise 5, , apiName & " created no " & Replace(wanted, "|", " or ") & " feature (the newest feature is " & typeName & " '" & shown & "')" & detail & SelectionSummary()
     End If
-2975     Set NewFeatureAfter = made
+3200     Set NewFeatureAfter = made
 End Function
 
 Private Function NewestName() As String
     Dim made As Object
-2980     Set made = NewestFeature()
+3205     Set made = NewestFeature()
     stepLabel = currentIdentity & ": Name"
-2982     If Not made Is Nothing Then NewestName = made.Name
+3207     If Not made Is Nothing Then NewestName = made.Name
 End Function
 
 Private Sub NoteFalseCall(ByVal callName As String, ByVal returned As Boolean)
-2986     If returned Then Exit Sub
-2987     RecordMitigation "variable-helix-call-returned-false", False, True
-2988     AppendLog currentFolder, currentIdentity, "helix", 0, 0, callName & " returned False; continuing, the helix feature and its read-back decide"
+3211     If returned Then Exit Sub
+3212     RecordMitigation "variable-helix-call-returned-false", False, True
+3213     AppendLog currentFolder, currentIdentity, "helix", 0, 0, callName & " returned False; continuing, the helix feature and its read-back decide"
 End Sub
 
 Private Sub HelixReadBack(ByVal helix As Object, ByVal expected As Variant, ByVal label As String, ByVal wantVariable As Boolean)
@@ -2993,58 +3218,58 @@ Private Sub HelixReadBack(ByVal helix As Object, ByVal expected As Variant, ByVa
     ' expected = Array(height m, pitch m, revolutions); -1 means not checked.
     Dim helixData As Object, text As String, problems As String, pitchCount As String, variableFlag As Boolean
     stepLabel = currentIdentity & ": GetDefinition"
-2996     Set helixData = helix.GetDefinition()
-2997     If helixData Is Nothing Then
-2998         AppendLog currentFolder, currentIdentity, "helix read-back", 0, 0, label & ": the helix definition is unavailable (IFeature.GetDefinition returned nothing)"
-2999         Exit Sub
+3221     Set helixData = helix.GetDefinition()
+3222     If helixData Is Nothing Then
+3223         AppendLog currentFolder, currentIdentity, "helix read-back", 0, 0, label & ": the helix definition is unavailable (IFeature.GetDefinition returned nothing)"
+3224         Exit Sub
     End If
-3001     pitchCount = "n/a"
-3002     If wantVariable Then
-3003         pitchCount = "unreadable"
-3004         On Error Resume Next
+3226     pitchCount = "n/a"
+3227     If wantVariable Then
+3228         pitchCount = "unreadable"
+3229         On Error Resume Next
     stepLabel = currentIdentity & ": PitchCount"
-3006         pitchCount = CStr(helixData.PitchCount)
-3007         If Err.Number <> 0 Then pitchCount = "unreadable"
-3008         Err.Clear
-3009         On Error GoTo 0
+3231         pitchCount = CStr(helixData.PitchCount)
+3232         If Err.Number <> 0 Then pitchCount = "unreadable"
+3233         Err.Clear
+3234         On Error GoTo 0
     End If
     stepLabel = currentIdentity & ": VariablePitch"
-3012     variableFlag = helixData.VariablePitch
+3237     variableFlag = helixData.VariablePitch
     stepLabel = currentIdentity & ": DefinedBy"
-3014     text = label & ": DefinedBy=" & CStr(helixData.DefinedBy) & " Height=" & NumberList(Array(helixData.Height * 1000#)) & " mm Pitch=" & NumberList(Array(helixData.Pitch * 1000#)) & _
+3239     text = label & ": DefinedBy=" & CStr(helixData.DefinedBy) & " Height=" & NumberList(Array(helixData.Height * 1000#)) & " mm Pitch=" & NumberList(Array(helixData.Pitch * 1000#)) & _
         " mm Revolution=" & NumberList(Array(helixData.Revolution)) & " StartingAngle=" & NumberList(Array(helixData.StartingAngle * 180# / 3.14159265358979)) & _
         " deg Clockwise=" & YesNo(helixData.Clockwise) & " ReverseDirection=" & YesNo(helixData.ReverseDirection) & " Taper=" & YesNo(helixData.Taper) & _
         " TaperAngle=" & NumberList(Array(helixData.TaperAngle * 180# / 3.14159265358979)) & " deg TaperOutward=" & YesNo(helixData.TaperOutward) & _
         " VariablePitch=" & YesNo(variableFlag) & " PitchCount=" & pitchCount
-3019     AppendLog currentFolder, currentIdentity, "helix read-back", 0, 0, text
-3020     If expected(0) >= 0# Then
+3244     AppendLog currentFolder, currentIdentity, "helix read-back", 0, 0, text
+3245     If expected(0) >= 0# Then
     stepLabel = currentIdentity & ": Height"
-3022         If Abs(helixData.Height - expected(0)) > 0.000000001 Then problems = problems & "; Height " & NumberList(Array(helixData.Height * 1000#)) & ", expected " & NumberList(Array(expected(0) * 1000#))
+3247         If Abs(helixData.Height - expected(0)) > 0.000000001 Then problems = problems & "; Height " & NumberList(Array(helixData.Height * 1000#)) & ", expected " & NumberList(Array(expected(0) * 1000#))
     End If
-3024     If expected(1) >= 0# Then
+3249     If expected(1) >= 0# Then
     stepLabel = currentIdentity & ": Pitch"
-3026         If Abs(helixData.Pitch - expected(1)) > 0.000000001 Then problems = problems & "; Pitch " & NumberList(Array(helixData.Pitch * 1000#)) & ", expected " & NumberList(Array(expected(1) * 1000#))
+3251         If Abs(helixData.Pitch - expected(1)) > 0.000000001 Then problems = problems & "; Pitch " & NumberList(Array(helixData.Pitch * 1000#)) & ", expected " & NumberList(Array(expected(1) * 1000#))
     End If
-3028     If expected(2) >= 0# Then
+3253     If expected(2) >= 0# Then
     stepLabel = currentIdentity & ": Revolution"
-3030         If Abs(helixData.Revolution - expected(2)) > 0.000001 Then problems = problems & "; Revolution " & NumberList(Array(helixData.Revolution)) & ", expected " & NumberList(Array(expected(2)))
+3255         If Abs(helixData.Revolution - expected(2)) > 0.000001 Then problems = problems & "; Revolution " & NumberList(Array(helixData.Revolution)) & ", expected " & NumberList(Array(expected(2)))
     End If
-3032     If wantVariable And Not variableFlag Then problems = problems & "; VariablePitch False, expected a variable-pitch helix"
-3033     If Len(problems) > 0 Then Err.Raise 5, , "The " & label & " SolidWorks built differs from the recipe:" & Mid$(problems, 2) & " (" & text & ")"
+3257     If wantVariable And Not variableFlag Then problems = problems & "; VariablePitch False, expected a variable-pitch helix"
+3258     If Len(problems) > 0 Then Err.Raise 5, , "The " & label & " SolidWorks built differs from the recipe:" & Mid$(problems, 2) & " (" & text & ")"
 End Sub
 
 Private Function BuildHelix(ByVal sketchFeature As Object, ByVal defined As Long, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal tapered As Boolean, ByVal outward As Boolean, ByVal height As Double, ByVal pitch As Double, ByVal revolutions As Double, ByVal taper As Double, ByVal startAngle As Double, ByVal expected As Variant, ByVal label As String) As Object
     ' IModelDoc2.InsertHelix (a Sub; metres and radians) with the circle sketch selected; then find the new feature.
     Dim beforeName As String, made As Object
     stepLabel = currentIdentity & ": ClearSelection2"
-3040     doc.ClearSelection2 True
-3041     SelectFeature sketchFeature, False, 0, "Helix sketch", ""
-3042     beforeName = NewestName()
+3265     doc.ClearSelection2 True
+3266     SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+3267     beforeName = NewestName()
     stepLabel = currentIdentity & ": InsertHelix"
-3044     doc.InsertHelix reverse, clockwise, tapered, outward, defined, height, pitch, revolutions, taper, startAngle
-3045     Set made = NewFeatureAfter(beforeName, "InsertHelix", "helix|spiral", Nothing, "")
-3046     HelixReadBack made, expected, label, False
-3047     Set BuildHelix = made
+3269     doc.InsertHelix reverse, clockwise, tapered, outward, defined, height, pitch, revolutions, taper, startAngle
+3270     Set made = NewFeatureAfter(beforeName, "InsertHelix", "helix|spiral", Nothing, "")
+3271     HelixReadBack made, expected, label, False
+3272     Set BuildHelix = made
 End Function
 
 Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal startAngle As Double, ByVal regions As Variant, ByVal label As String) As Object
@@ -3052,99 +3277,99 @@ Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse
     ' region's Height argument carries its cumulative revolutions.
     Dim beforeName As String, candidate As Object, made As Object, i As Long
     stepLabel = currentIdentity & ": ClearSelection2"
-3055     doc.ClearSelection2 True
-3056     SelectFeature sketchFeature, False, 0, "Helix sketch", ""
-3057     beforeName = NewestName()
+3280     doc.ClearSelection2 True
+3281     SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+3282     beforeName = NewestName()
     stepLabel = currentIdentity & ": InsertVariablePitchHelix"
-3059     NoteFalseCall "InsertVariablePitchHelix", doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, swHelixDefinedBy_PitchAndRevolution, startAngle)
+3284     NoteFalseCall "InsertVariablePitchHelix", doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, swHelixDefinedBy_PitchAndRevolution, startAngle)
     stepLabel = currentIdentity & ": AddVariablePitchHelixFirstPitchAndDiameter"
-3061     NoteFalseCall "AddVariablePitchHelixFirstPitchAndDiameter", doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(regions(1), regions(2))
-3062     For i = 1 To (UBound(regions) + 1) \ 3 - 1
+3286     NoteFalseCall "AddVariablePitchHelixFirstPitchAndDiameter", doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(regions(1), regions(2))
+3287     For i = 1 To (UBound(regions) + 1) \ 3 - 1
     stepLabel = currentIdentity & ": AddVariablePitchHelixSegment"
-3064         NoteFalseCall "AddVariablePitchHelixSegment", doc.FeatureManager.AddVariablePitchHelixSegment(regions(3 * i), regions(3 * i + 2), regions(3 * i + 1))
+3289         NoteFalseCall "AddVariablePitchHelixSegment", doc.FeatureManager.AddVariablePitchHelixSegment(regions(3 * i), regions(3 * i + 2), regions(3 * i + 1))
     Next i
     stepLabel = currentIdentity & ": EndVariablePitchHelix"
-3067     Set candidate = doc.FeatureManager.EndVariablePitchHelix()
-3068     Set made = NewFeatureAfter(beforeName, "EndVariablePitchHelix", "helix|spiral", candidate, "")
-3069     HelixReadBack made, Array(-1#, -1#, -1#), label, True
-3070     Set BuildVariableHelix = made
+3292     Set candidate = doc.FeatureManager.EndVariablePitchHelix()
+3293     Set made = NewFeatureAfter(beforeName, "EndVariablePitchHelix", "helix|spiral", candidate, "")
+3294     HelixReadBack made, Array(-1#, -1#, -1#), label, True
+3295     Set BuildVariableHelix = made
 End Function
 
 Private Function PlaneNormalToCurve(ByVal curveFeature As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Object
     ' A reference plane perpendicular to the curve (mark 0) and coincident with its start point (mark 1).
     Dim beforeName As String, made As Object, summary As String
     stepLabel = currentIdentity & ": ClearSelection2"
-3077     doc.ClearSelection2 True
-3078     SelectFeature curveFeature, False, 0, "Helix (curve for the plane)", "REFERENCECURVES"
-3079     SelectStartPoint x, y, z
-3080     summary = SelectionSummary()
-3081     beforeName = NewestName()
+3302     doc.ClearSelection2 True
+3303     SelectFeature curveFeature, False, 0, "Helix (curve for the plane)", "REFERENCECURVES"
+3304     SelectStartPoint x, y, z
+3305     summary = SelectionSummary()
+3306     beforeName = NewestName()
     stepLabel = currentIdentity & ": InsertRefPlane"
-3083     Set made = doc.FeatureManager.InsertRefPlane(swRefPlaneReferenceConstraint_Perpendicular, 0#, swRefPlaneReferenceConstraint_Coincident, 0#, 0, 0#)
-3084     Set made = NewFeatureAfter(beforeName, "InsertRefPlane", "RefPlane", Nothing, " (perpendicular to the helix, coincident with its start; before the call)" & summary)
-3085     Set PlaneNormalToCurve = made
+3308     Set made = doc.FeatureManager.InsertRefPlane(swRefPlaneReferenceConstraint_Perpendicular, 0#, swRefPlaneReferenceConstraint_Coincident, 0#, 0, 0#)
+3309     Set made = NewFeatureAfter(beforeName, "InsertRefPlane", "RefPlane", Nothing, " (perpendicular to the helix, coincident with its start; before the call)" & summary)
+3310     Set PlaneNormalToCurve = made
 End Function
 
 Private Sub StartSketchOnFeature(ByVal planeFeature As Object)
     ' A sketch on a plane that is not a principal plane (the plane normal to a helix).
     stepLabel = currentIdentity & ": ClearSelection2"
-3091     doc.ClearSelection2 True
-3092     sketchPlane = "on_plane"
-3093     Require planeFeature, "Profile plane was not built"
-3094     SelectFeature planeFeature, False, 0, "Profile plane", ""
+3316     doc.ClearSelection2 True
+3317     sketchPlane = "on_plane"
+3318     Require planeFeature, "Profile plane was not built"
+3319     SelectFeature planeFeature, False, 0, "Profile plane", ""
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-3096     doc.SketchManager.InsertSketch True
+3321     doc.SketchManager.InsertSketch True
     stepLabel = currentIdentity & ": ActiveSketch" & " " & apiInputs & " " & callInputs
-3098     Require doc.SketchManager.ActiveSketch, "Sketch not active after InsertSketch"
+3323     Require doc.SketchManager.ActiveSketch, "Sketch not active after InsertSketch"
 End Sub
 
 Private Sub ProfileCentre(ByRef p As Variant)
     ' The circle centre in the tilted profile plane must lie in that plane (sketch z = 0); log where it is.
-3103     AppendLog currentFolder, currentIdentity, "profile circle", 0, 0, "centre in the profile plane sketch (m) = " & NumberList(Array(CDbl(p(0)), CDbl(p(1)), CDbl(p(2))))
-3104     If Abs(CDbl(p(2))) > 0.000001 Then Err.Raise 5, , "The profile plane does not contain the helix start: its sketch z is " & NumberList(Array(CDbl(p(2)))) & " m at the circle centre"
-3105     p(2) = 0#
+3328     AppendLog currentFolder, currentIdentity, "profile circle", 0, 0, "centre in the profile plane sketch (m) = " & NumberList(Array(CDbl(p(0)), CDbl(p(1)), CDbl(p(2))))
+3329     If Abs(CDbl(p(2))) > 0.000001 Then Err.Raise 5, , "The profile plane does not contain the helix start: its sketch z is " & NumberList(Array(CDbl(p(2)))) & " m at the circle centre"
+3330     p(2) = 0#
 End Sub
 
 Private Sub PierceCircle(ByVal circleSegment As Object, ByVal curveFeature As Object)
     ' A Pierce relation between the circle centre and the helix. The centre is already at the helix start (plane
     ' transform), so a relation that cannot be added is logged and skipped, never fatal.
     Dim centrePoint As Object, selectData As Object, held As Long, reason As String
-3112     On Error GoTo Skipped
+3337     On Error GoTo Skipped
     stepLabel = currentIdentity & ": ClearSelection2"
-3114     doc.ClearSelection2 True
+3339     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": GetCenterPoint2"
-3116     Set centrePoint = circleSegment.GetCenterPoint2()
-3117     If centrePoint Is Nothing Then Err.Raise 5, , "The circle centre point is unavailable"
+3341     Set centrePoint = circleSegment.GetCenterPoint2()
+3342     If centrePoint Is Nothing Then Err.Raise 5, , "The circle centre point is unavailable"
     stepLabel = currentIdentity & ": CreateSelectData" & " " & apiInputs & " " & callInputs
-3119     Set selectData = doc.SelectionManager.CreateSelectData()
+3344     Set selectData = doc.SelectionManager.CreateSelectData()
     stepLabel = currentIdentity & ": Mark"
-3121     selectData.Mark = 0
+3346     selectData.Mark = 0
     stepLabel = currentIdentity & ": Select4" & " " & apiInputs & " " & callInputs
-3123     centrePoint.Select4 False, selectData
+3348     centrePoint.Select4 False, selectData
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-3125     curveFeature.Select2 True, 0
+3350     curveFeature.Select2 True, 0
     stepLabel = currentIdentity & ": GetSelectedObjectCount2"
-3127     held = doc.SelectionManager.GetSelectedObjectCount2(-1)
-3128     If held <> 2 Then Err.Raise 5, , "The selection holds " & CStr(held) & " entities, expected the centre and the helix"
+3352     held = doc.SelectionManager.GetSelectedObjectCount2(-1)
+3353     If held <> 2 Then Err.Raise 5, , "The selection holds " & CStr(held) & " entities, expected the centre and the helix"
     stepLabel = currentIdentity & ": SketchAddConstraints"
-3130     doc.SketchAddConstraints "sgATPIERCE"
-3131     AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation added between the circle centre and the helix"
-3132     On Error Resume Next
+3355     doc.SketchAddConstraints "sgATPIERCE"
+3356     AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation added between the circle centre and the helix"
+3357     On Error Resume Next
     stepLabel = currentIdentity & ": ClearSelection2"
-3134     doc.ClearSelection2 True
-3135     Exit Sub
+3359     doc.ClearSelection2 True
+3360     Exit Sub
 Skipped:
-3137     reason = Err.Description
-3138     On Error Resume Next
-3139     RecordMitigation "pierce-relation-skipped", True, True
-3140     fallbackSuccesses("pierce-relation-skipped") = fallbackSuccesses("pierce-relation-skipped") + 1
-3141     AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation not added (" & reason & "); the centre stays where the plane transform put it, on the helix start"
+3362     reason = Err.Description
+3363     On Error Resume Next
+3364     RecordMitigation "pierce-relation-skipped", True, True
+3365     fallbackSuccesses("pierce-relation-skipped") = fallbackSuccesses("pierce-relation-skipped") + 1
+3366     AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation not added (" & reason & "); the centre stays where the plane transform put it, on the helix start"
     stepLabel = currentIdentity & ": ClearSelection2"
-3143     doc.ClearSelection2 True
+3368     doc.ClearSelection2 True
 End Sub
 
 Private Function DesignId(ByVal index As Long) As String
-3147     Select Case index
+3372     Select Case index
         Case 0: DesignId = "P01a"
         Case 1: DesignId = "P01b"
         Case 2: DesignId = "P02a"
@@ -3256,7 +3481,7 @@ Private Function DesignId(ByVal index As Long) As String
 End Function
 
 Private Function Unsupported(ByVal index As Long) As String
-3259     Select Case index
+3484     Select Case index
         Case 0: Unsupported = ""
         Case 1: Unsupported = ""
         Case 2: Unsupported = ""
@@ -3368,7 +3593,7 @@ Private Function Unsupported(ByVal index As Long) As String
 End Function
 
 Private Function VersionGate(ByVal index As Long, ByVal major As Long) As String
-3371     Select Case index
+3596     Select Case index
         Case 49: If major < 30 Then VersionGate = "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision " & CStr(major)
         Case 50: If major < 30 Then VersionGate = "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision " & CStr(major)
         Case 51: If major < 30 Then VersionGate = "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision " & CStr(major)
@@ -3380,7 +3605,7 @@ Private Function VersionGate(ByVal index As Long, ByVal major As Long) As String
 End Function
 
 Private Sub BuildDesign(ByVal index As Long)
-3383     Select Case index
+3608     Select Case index
         Case 0: Build0
         Case 1: Build1
         Case 2: Build2
@@ -3492,599 +3717,675 @@ Private Sub BuildDesign(ByVal index As Long)
 End Sub
 
 Private Sub VerifyDesign(ByVal index As Long)
-3495     checkFailures = ""
-3496     checkReport = ""
-3497     Select Case index
+3720     checkFailures = ""
+3721     checkReport = ""
+3722     Select Case index
         Case 0
-3499             ExpectVolume 6000.0#
-3500             ExpectBound 0, -1, -10.0#
-3501             ExpectBound 1, -1, -15.0#
-3502             ExpectBound 2, -1, 0.0#
-3503             ExpectBound 0, 1, 10.0#
-3504             ExpectBound 1, 1, 15.0#
-3505             ExpectBound 2, 1, 10.0#
+3724             ExpectVolume 6000.0#
+3725             ExpectBound 0, -1, -10.0#
+3726             ExpectBound 1, -1, -15.0#
+3727             ExpectBound 2, -1, 0.0#
+3728             ExpectBound 0, 1, 10.0#
+3729             ExpectBound 1, 1, 15.0#
+3730             ExpectBound 2, 1, 10.0#
         Case 1
-3507             ExpectVolume 7200.0#
-3508             ExpectBound 0, -1, -10.0#
-3509             ExpectBound 1, -1, -15.0#
-3510             ExpectBound 2, -1, 0.0#
-3511             ExpectBound 0, 1, 10.0#
-3512             ExpectBound 1, 1, 15.0#
-3513             ExpectBound 2, 1, 12.0#
+3732             ExpectVolume 7200.0#
+3733             ExpectBound 0, -1, -10.0#
+3734             ExpectBound 1, -1, -15.0#
+3735             ExpectBound 2, -1, 0.0#
+3736             ExpectBound 0, 1, 10.0#
+3737             ExpectBound 1, 1, 15.0#
+3738             ExpectBound 2, 1, 12.0#
         Case 2
-3515             ExpectVolume 62831.85#
-3516             ExpectBound 0, -1, -30.0#
-3517             ExpectBound 1, -1, -30.0#
-3518             ExpectBound 2, -1, 0.0#
-3519             ExpectBound 0, 1, 30.0#
-3520             ExpectBound 1, 1, 30.0#
-3521             ExpectBound 2, 1, 40.0#
+3740             ExpectVolume 62831.85#
+3741             ExpectBound 0, -1, -30.0#
+3742             ExpectBound 1, -1, -30.0#
+3743             ExpectBound 2, -1, 0.0#
+3744             ExpectBound 0, 1, 30.0#
+3745             ExpectBound 1, 1, 30.0#
+3746             ExpectBound 2, 1, 40.0#
         Case 3
-3523             ExpectVolume 47123.89#
-3524             ExpectBound 2, -1, 0.0#
-3525             ExpectBound 2, 1, 40.0#
+3748             ExpectVolume 47123.89#
+3749             ExpectBound 2, -1, 0.0#
+3750             ExpectBound 2, 1, 40.0#
         Case 4
-3527             ExpectVolume 5803.65#
-3528             ExpectBound 0, -1, -10.0#
-3529             ExpectBound 1, -1, -15.0#
-3530             ExpectBound 2, -1, 0.0#
-3531             ExpectBound 0, 1, 10.0#
-3532             ExpectBound 1, 1, 15.0#
-3533             ExpectBound 2, 1, 10.0#
+3752             ExpectVolume 5803.65#
+3753             ExpectBound 0, -1, -10.0#
+3754             ExpectBound 1, -1, -15.0#
+3755             ExpectBound 2, -1, 0.0#
+3756             ExpectBound 0, 1, 10.0#
+3757             ExpectBound 1, 1, 15.0#
+3758             ExpectBound 2, 1, 10.0#
         Case 5
-3535             ExpectVolume 5671.7#
-3536             ExpectBound 0, -1, -10.0#
-3537             ExpectBound 1, -1, -15.0#
-3538             ExpectBound 2, -1, 0.0#
-3539             ExpectBound 0, 1, 10.0#
-3540             ExpectBound 1, 1, 15.0#
-3541             ExpectBound 2, 1, 10.0#
+3760             ExpectVolume 5671.7#
+3761             ExpectBound 0, -1, -10.0#
+3762             ExpectBound 1, -1, -15.0#
+3763             ExpectBound 2, -1, 0.0#
+3764             ExpectBound 0, 1, 10.0#
+3765             ExpectBound 1, 1, 15.0#
+3766             ExpectBound 2, 1, 10.0#
         Case 6
-3543             ExpectVolume 5991.42#
-3544             ExpectBound 0, -1, -10.0#
-3545             ExpectBound 1, -1, -15.0#
-3546             ExpectBound 2, -1, 0.0#
-3547             ExpectBound 0, 1, 10.0#
-3548             ExpectBound 1, 1, 15.0#
-3549             ExpectBound 2, 1, 10.0#
+3768             ExpectVolume 5991.42#
+3769             ExpectBound 0, -1, -10.0#
+3770             ExpectBound 1, -1, -15.0#
+3771             ExpectBound 2, -1, 0.0#
+3772             ExpectBound 0, 1, 10.0#
+3773             ExpectBound 1, 1, 15.0#
+3774             ExpectBound 2, 1, 10.0#
         Case 7
-3551             ExpectVolume 5980.69#
-3552             ExpectBound 0, -1, -10.0#
-3553             ExpectBound 1, -1, -15.0#
-3554             ExpectBound 2, -1, 0.0#
-3555             ExpectBound 0, 1, 10.0#
-3556             ExpectBound 1, 1, 15.0#
-3557             ExpectBound 2, 1, 10.0#
+3776             ExpectVolume 5980.69#
+3777             ExpectBound 0, -1, -10.0#
+3778             ExpectBound 1, -1, -15.0#
+3779             ExpectBound 2, -1, 0.0#
+3780             ExpectBound 0, 1, 10.0#
+3781             ExpectBound 1, 1, 15.0#
+3782             ExpectBound 2, 1, 10.0#
         Case 8
-3559             ExpectVolume 5982.83#
-3560             ExpectBound 0, -1, -10.0#
-3561             ExpectBound 1, -1, -15.0#
-3562             ExpectBound 2, -1, 0.0#
-3563             ExpectBound 0, 1, 10.0#
-3564             ExpectBound 1, 1, 15.0#
-3565             ExpectBound 2, 1, 10.0#
-        Case 9
-3567             ExpectBound 0, -1, -10.0#
-3568             ExpectBound 1, -1, -15.0#
-3569             ExpectBound 2, -1, 0.0#
-3570             ExpectBound 0, 1, 10.0#
-3571             ExpectBound 1, 1, 15.0#
-3572             ExpectBound 2, 1, 10.0#
-        Case 10
-3574             ExpectBound 0, -1, -10.0#
-3575             ExpectBound 1, -1, -15.0#
-3576             ExpectBound 2, -1, 0.0#
-3577             ExpectBound 0, 1, 10.0#
-3578             ExpectBound 1, 1, 15.0#
-3579             ExpectBound 2, 1, 10.0#
-        Case 11
-3581             ExpectVolume 5990.0#
-3582             ExpectBound 0, -1, -10.0#
-3583             ExpectBound 1, -1, -15.0#
-3584             ExpectBound 2, -1, 0.0#
-3585             ExpectBound 0, 1, 10.0#
-3586             ExpectBound 1, 1, 15.0#
-3587             ExpectBound 2, 1, 10.0#
-        Case 12
-3589             ExpectVolume 5977.5#
-3590             ExpectBound 0, -1, -10.0#
-3591             ExpectBound 1, -1, -15.0#
-3592             ExpectBound 2, -1, 0.0#
-3593             ExpectBound 0, 1, 10.0#
-3594             ExpectBound 1, 1, 15.0#
-3595             ExpectBound 2, 1, 10.0#
-        Case 13
-3597             ExpectVolume 5980.0#
-3598             ExpectBound 0, -1, -10.0#
-3599             ExpectBound 1, -1, -15.0#
-3600             ExpectBound 2, -1, 0.0#
-3601             ExpectBound 0, 1, 10.0#
-3602             ExpectBound 1, 1, 15.0#
-3603             ExpectBound 2, 1, 10.0#
-        Case 14
-3605             ExpectVolume 5980.0#
-3606             ExpectBound 0, -1, -10.0#
-3607             ExpectBound 1, -1, -15.0#
-3608             ExpectBound 2, -1, 0.0#
-3609             ExpectBound 0, 1, 10.0#
-3610             ExpectBound 1, 1, 15.0#
-3611             ExpectBound 2, 1, 10.0#
-        Case 15
-3613             ExpectVolume 5976.91#
-3614             ExpectBound 0, -1, -10.0#
-3615             ExpectBound 1, -1, -15.0#
-3616             ExpectBound 2, -1, 0.0#
-3617             ExpectBound 0, 1, 10.0#
-3618             ExpectBound 1, 1, 15.0#
-3619             ExpectBound 2, 1, 10.0#
-        Case 16
-3621             ExpectVolume 5976.91#
-3622             ExpectBound 0, -1, -10.0#
-3623             ExpectBound 1, -1, -15.0#
-3624             ExpectBound 2, -1, 0.0#
-3625             ExpectBound 0, 1, 10.0#
-3626             ExpectBound 1, 1, 15.0#
-3627             ExpectBound 2, 1, 10.0#
-        Case 17
-3629             ExpectVolume 2098.5#
-3630             ExpectBound 0, -1, -10.0#
-3631             ExpectBound 1, -1, -15.0#
-3632             ExpectBound 2, -1, 0.0#
-3633             ExpectBound 0, 1, 10.0#
-3634             ExpectBound 1, 1, 15.0#
-3635             ExpectBound 2, 1, 10.0#
-        Case 18
-3637             ExpectVolume 2672.0#
-3638             ExpectBound 0, -1, -10.0#
-3639             ExpectBound 1, -1, -15.0#
-3640             ExpectBound 2, -1, 0.0#
-3641             ExpectBound 0, 1, 10.0#
-3642             ExpectBound 1, 1, 15.0#
-3643             ExpectBound 2, 1, 10.0#
-        Case 19
-3645             ExpectVolume 11623.01#
-3646             ExpectBound 0, -1, 0.0#
-3647             ExpectBound 1, -1, 0.0#
-3648             ExpectBound 2, -1, 0.0#
-3649             ExpectBound 0, 1, 60.0#
-3650             ExpectBound 1, 1, 40.0#
-3651             ExpectBound 2, 1, 5.0#
-        Case 20
-3653             ExpectVolume 11497.35#
-3654             ExpectBound 0, -1, 0.0#
-3655             ExpectBound 1, -1, 0.0#
-3656             ExpectBound 2, -1, 0.0#
-3657             ExpectBound 0, 1, 60.0#
-3658             ExpectBound 1, 1, 40.0#
-3659             ExpectBound 2, 1, 5.0#
-        Case 21
-3661             ExpectVolume 13288.94#
-3662             ExpectBound 0, -1, -30.0#
-3663             ExpectBound 1, -1, -30.0#
-3664             ExpectBound 2, -1, 0.0#
-3665             ExpectBound 0, 1, 30.0#
-3666             ExpectBound 1, 1, 30.0#
-3667             ExpectBound 2, 1, 5.0#
-        Case 22
-3669             ExpectVolume 13006.19#
-3670             ExpectBound 0, -1, -30.0#
-3671             ExpectBound 1, -1, -30.0#
-3672             ExpectBound 2, -1, 0.0#
-3673             ExpectBound 0, 1, 30.0#
-3674             ExpectBound 1, 1, 30.0#
-3675             ExpectBound 2, 1, 5.0#
-        Case 23
-3677             ExpectVolume 6250.0#
-3678             ExpectBound 0, -1, -10.0#
-3679             ExpectBound 1, -1, -20.0#
-3680             ExpectBound 2, -1, 0.0#
-3681             ExpectBound 0, 1, 10.0#
-3682             ExpectBound 1, 1, 20.0#
-3683             ExpectBound 2, 1, 10.0#
-        Case 24
-3685             ExpectVolume 6300.0#
-3686             ExpectBound 0, -1, -10.0#
-3687             ExpectBound 1, -1, -20.0#
-3688             ExpectBound 2, -1, 0.0#
-3689             ExpectBound 0, 1, 10.0#
-3690             ExpectBound 1, 1, 20.0#
-3691             ExpectBound 2, 1, 10.0#
-        Case 25
-3693             ExpectVolume 825.71#
-        Case 26
-3695             ExpectVolume 1290.17#
-        Case 27
-3697             ExpectBound 0, -1, -10.0#
-3698             ExpectBound 1, -1, -10.0#
-3699             ExpectBound 2, -1, 0.0#
-3700             ExpectBound 0, 1, 10.0#
-3701             ExpectBound 1, 1, 10.0#
-3702             ExpectBound 2, 1, 30.0#
-        Case 28
-3704             ExpectBound 0, -1, -10.0#
-3705             ExpectBound 1, -1, -10.0#
-3706             ExpectBound 2, -1, 0.0#
-3707             ExpectBound 0, 1, 10.0#
-3708             ExpectBound 1, 1, 10.0#
-3709             ExpectBound 2, 1, 40.0#
-        Case 29
-3711             ExpectVolume 6000.0#
-3712             ExpectSize 0, 20.0#
-3713             ExpectSize 1, 30.0#
-3714             ExpectSize 2, 10.0#
-        Case 30
-3716             ExpectVolume 9375.0#
-3717             ExpectSize 0, 25.0#
-3718             ExpectSize 1, 30.0#
-3719             ExpectSize 2, 12.5#
-        Case 31
-3721             ExpectVolume 392.7#
-3722             ExpectBound 0, -1, -5.0#
-3723             ExpectBound 1, -1, -5.0#
-3724             ExpectBound 2, -1, 15.0#
-3725             ExpectBound 0, 1, 5.0#
-3726             ExpectBound 1, 1, 5.0#
-3727             ExpectBound 2, 1, 20.0#
-        Case 32
-3729             ExpectVolume 392.7#
-3730             ExpectBound 0, -1, -5.0#
-3731             ExpectBound 1, -1, -5.0#
-3732             ExpectBound 2, -1, 20.0#
-3733             ExpectBound 0, 1, 5.0#
-3734             ExpectBound 1, 1, 5.0#
-3735             ExpectBound 2, 1, 25.0#
-        Case 33
-3737             ExpectVolume 299.43#
-        Case 34
-3739             ExpectVolume 318.09#
-        Case 35
-3741             ExpectVolume 6000.0#
-3742             ExpectBound 0, -1, -10.0#
-3743             ExpectBound 1, -1, -15.0#
-3744             ExpectBound 2, -1, 0.0#
-3745             ExpectBound 0, 1, 10.0#
-3746             ExpectBound 1, 1, 15.0#
-3747             ExpectBound 2, 1, 10.0#
-        Case 36
-3749             ExpectVolume 6000.0#
-3750             ExpectBound 0, -1, -10.0#
-3751             ExpectBound 1, -1, -15.0#
-3752             ExpectBound 2, -1, 0.0#
-3753             ExpectBound 0, 1, 10.0#
-3754             ExpectBound 1, 1, 15.0#
-3755             ExpectBound 2, 1, 10.0#
-        Case 37
-3757             ExpectVolume 392.7#
-3758             ExpectSize 0, 5.0#
-3759             ExpectSize 1, 5.0#
-3760             ExpectSize 2, 20.0#
-        Case 38
-3762             ExpectVolume 12000.0#
-3763             ExpectBound 0, -1, 0.0#
-3764             ExpectBound 1, -1, 0.0#
-3765             ExpectBound 2, -1, 0.0#
-3766             ExpectBound 0, 1, 100.0#
-3767             ExpectBound 1, 1, 60.0#
-3768             ExpectBound 2, 1, 2.0#
-3769             ExpectSheet "bend_radius", 1.0#
-3770             ExpectSheet "k_factor", 0.44#
-3771             ExpectSheet "thickness", 2.0#
-        Case 39
-3773             ExpectVolume 15000.0#
-3774             ExpectBound 0, -1, 0.0#
-3775             ExpectBound 1, -1, 0.0#
-3776             ExpectBound 2, -1, 0.0#
-3777             ExpectBound 0, 1, 100.0#
-3778             ExpectBound 1, 1, 60.0#
-3779             ExpectBound 2, 1, 2.5#
-3780             ExpectSheet "bend_radius", 1.0#
-3781             ExpectSheet "k_factor", 0.44#
-3782             ExpectSheet "thickness", 2.5#
-        Case 40
-3784             ExpectVolume 15428.32#
-3785             ExpectBound 0, -1, 0.0#
-3786             ExpectBound 1, -1, 0.0#
+3784             ExpectVolume 5982.83#
+3785             ExpectBound 0, -1, -10.0#
+3786             ExpectBound 1, -1, -15.0#
 3787             ExpectBound 2, -1, 0.0#
-3788             ExpectBound 0, 1, 100.0#
-3789             ExpectBound 2, 1, 20.0#
-3790             ExpectSheet "bend_radius", 1.0#
-3791             ExpectSheet "k_factor", 0.44#
-3792             ExpectSheet "thickness", 2.0#
-        Case 41
-3794             ExpectVolume 16428.32#
-3795             ExpectBound 0, -1, 0.0#
-3796             ExpectBound 1, -1, 0.0#
-3797             ExpectBound 2, -1, 0.0#
-3798             ExpectBound 0, 1, 100.0#
-3799             ExpectBound 2, 1, 25.0#
-3800             ExpectSheet "bend_radius", 1.0#
-3801             ExpectSheet "k_factor", 0.44#
-3802             ExpectSheet "thickness", 2.0#
-        Case 42
-3804             ExpectSheet "bend_radius", 1.0#
-3805             ExpectSheet "k_factor", 0.44#
-3806             ExpectSheet "thickness", 2.0#
-        Case 43
-3808             ExpectSheet "bend_radius", 1.0#
-3809             ExpectSheet "k_factor", 0.44#
-3810             ExpectSheet "thickness", 2.0#
-        Case 44
-3812             ExpectSheet "bend_radius", 1.0#
-3813             ExpectSheet "k_factor", 0.44#
-3814             ExpectSheet "thickness", 2.0#
-        Case 45
-3816             ExpectBound 0, -1, 0.0#
-3817             ExpectBound 1, -1, 0.0#
-3818             ExpectBound 2, -1, 0.0#
-3819             ExpectBound 0, 1, 100.0#
-3820             ExpectBound 2, 1, 20.0#
-3821             ExpectSheet "bend_radius", 1.0#
-3822             ExpectSheet "k_factor", 0.44#
-3823             ExpectSheet "thickness", 2.0#
-        Case 46
-3825             ExpectBound 0, -1, 0.0#
-3826             ExpectBound 1, -1, 0.0#
-3827             ExpectBound 2, -1, 0.0#
-3828             ExpectBound 0, 1, 100.0#
-3829             ExpectBound 2, 1, 20.0#
-3830             ExpectSheet "bend_radius", 1.0#
-3831             ExpectSheet "k_factor", 0.44#
-3832             ExpectSheet "thickness", 2.0#
-        Case 47
-3834             ExpectVolume 15428.32#
-3835             ExpectBound 0, -1, 0.0#
-3836             ExpectBound 1, -1, 0.0#
-3837             ExpectBound 2, -1, 0.0#
-3838             ExpectBound 0, 1, 100.0#
-3839             ExpectBound 2, 1, 20.0#
-3840             ExpectSheet "bend_radius", 1.0#
-3841             ExpectSheet "k_factor", 0.44#
-3842             ExpectSheet "thickness", 2.0#
-        Case 49
-3844             ExpectBound 0, -1, 0.0#
-3845             ExpectBound 1, -1, 0.0#
-3846             ExpectBound 2, -1, 0.0#
-3847             ExpectBound 2, 1, 20.0#
-3848             ExpectSheet "bend_radius", 1.0#
-3849             ExpectSheet "k_factor", 0.44#
-3850             ExpectSheet "thickness", 2.0#
-        Case 50
-3852             ExpectBound 0, -1, 0.0#
-3853             ExpectBound 1, -1, 0.0#
-3854             ExpectBound 2, -1, 0.0#
-3855             ExpectBound 2, 1, 20.0#
-3856             ExpectSheet "bend_radius", 1.0#
-3857             ExpectSheet "k_factor", 0.44#
-3858             ExpectSheet "thickness", 2.0#
-        Case 51
-3860             ExpectBound 0, -1, 0.0#
-3861             ExpectBound 1, -1, 0.0#
-3862             ExpectBound 2, -1, 0.0#
-3863             ExpectBound 2, 1, 20.0#
-3864             ExpectSheet "bend_radius", 1.0#
-3865             ExpectSheet "k_factor", 0.44#
-3866             ExpectSheet "thickness", 2.0#
-        Case 52
-3868             ExpectBound 0, -1, 0.0#
-3869             ExpectBound 1, -1, 0.0#
-3870             ExpectBound 2, -1, 0.0#
-3871             ExpectBound 2, 1, 20.0#
-3872             ExpectSheet "bend_radius", 1.0#
-3873             ExpectSheet "k_factor", 0.44#
-3874             ExpectSheet "thickness", 2.0#
-        Case 53
-3876             ExpectBound 0, -1, 0.0#
-3877             ExpectBound 1, -1, 0.0#
-3878             ExpectBound 2, -1, 0.0#
-3879             ExpectBound 2, 1, 20.0#
-3880             ExpectSheet "bend_radius", 1.0#
-3881             ExpectSheet "k_factor", 0.44#
-3882             ExpectSheet "thickness", 2.0#
-        Case 54
-3884             ExpectBound 0, -1, 0.0#
-3885             ExpectBound 1, -1, 0.0#
-3886             ExpectBound 2, -1, 0.0#
-3887             ExpectBound 2, 1, 20.0#
-3888             ExpectSheet "bend_radius", 1.0#
-3889             ExpectSheet "k_factor", 0.44#
-3890             ExpectSheet "thickness", 2.0#
-        Case 55
-3892             ExpectVolume 16970.8#
-3893             ExpectSheet "bend_radius", 1.0#
-3894             ExpectSheet "k_factor", 0.44#
-3895             ExpectSheet "thickness", 2.0#
-        Case 56
-3897             ExpectVolume 17027.88#
-3898             ExpectSheet "bend_radius", 1.0#
-3899             ExpectSheet "k_factor", 0.44#
-3900             ExpectSheet "thickness", 2.0#
-        Case 60
-3902             ExpectVolume 16970.8#
-3903             ExpectSheet "bend_radius", 1.0#
-3904             ExpectSheet "k_factor", 0.44#
-3905             ExpectSheet "thickness", 2.0#
-        Case 61
-3907             ExpectSheet "bend_radius", 1.0#
-3908             ExpectSheet "k_factor", 0.44#
-3909             ExpectSheet "thickness", 2.0#
-        Case 62
-3911             ExpectBound 0, -1, 0.0#
-3912             ExpectBound 1, -1, 0.0#
+3788             ExpectBound 0, 1, 10.0#
+3789             ExpectBound 1, 1, 15.0#
+3790             ExpectBound 2, 1, 10.0#
+        Case 9
+3792             ExpectBound 0, -1, -10.0#
+3793             ExpectBound 1, -1, -15.0#
+3794             ExpectBound 2, -1, 0.0#
+3795             ExpectBound 0, 1, 10.0#
+3796             ExpectBound 1, 1, 15.0#
+3797             ExpectBound 2, 1, 10.0#
+        Case 10
+3799             ExpectBound 0, -1, -10.0#
+3800             ExpectBound 1, -1, -15.0#
+3801             ExpectBound 2, -1, 0.0#
+3802             ExpectBound 0, 1, 10.0#
+3803             ExpectBound 1, 1, 15.0#
+3804             ExpectBound 2, 1, 10.0#
+        Case 11
+3806             ExpectVolume 5990.0#
+3807             ExpectBound 0, -1, -10.0#
+3808             ExpectBound 1, -1, -15.0#
+3809             ExpectBound 2, -1, 0.0#
+3810             ExpectBound 0, 1, 10.0#
+3811             ExpectBound 1, 1, 15.0#
+3812             ExpectBound 2, 1, 10.0#
+        Case 12
+3814             ExpectVolume 5977.5#
+3815             ExpectBound 0, -1, -10.0#
+3816             ExpectBound 1, -1, -15.0#
+3817             ExpectBound 2, -1, 0.0#
+3818             ExpectBound 0, 1, 10.0#
+3819             ExpectBound 1, 1, 15.0#
+3820             ExpectBound 2, 1, 10.0#
+        Case 13
+3822             ExpectVolume 5980.0#
+3823             ExpectBound 0, -1, -10.0#
+3824             ExpectBound 1, -1, -15.0#
+3825             ExpectBound 2, -1, 0.0#
+3826             ExpectBound 0, 1, 10.0#
+3827             ExpectBound 1, 1, 15.0#
+3828             ExpectBound 2, 1, 10.0#
+        Case 14
+3830             ExpectVolume 5980.0#
+3831             ExpectBound 0, -1, -10.0#
+3832             ExpectBound 1, -1, -15.0#
+3833             ExpectBound 2, -1, 0.0#
+3834             ExpectBound 0, 1, 10.0#
+3835             ExpectBound 1, 1, 15.0#
+3836             ExpectBound 2, 1, 10.0#
+        Case 15
+3838             ExpectVolume 5976.91#
+3839             ExpectBound 0, -1, -10.0#
+3840             ExpectBound 1, -1, -15.0#
+3841             ExpectBound 2, -1, 0.0#
+3842             ExpectBound 0, 1, 10.0#
+3843             ExpectBound 1, 1, 15.0#
+3844             ExpectBound 2, 1, 10.0#
+        Case 16
+3846             ExpectVolume 5976.91#
+3847             ExpectBound 0, -1, -10.0#
+3848             ExpectBound 1, -1, -15.0#
+3849             ExpectBound 2, -1, 0.0#
+3850             ExpectBound 0, 1, 10.0#
+3851             ExpectBound 1, 1, 15.0#
+3852             ExpectBound 2, 1, 10.0#
+        Case 17
+3854             ExpectVolume 2098.5#
+3855             ExpectBound 0, -1, -10.0#
+3856             ExpectBound 1, -1, -15.0#
+3857             ExpectBound 2, -1, 0.0#
+3858             ExpectBound 0, 1, 10.0#
+3859             ExpectBound 1, 1, 15.0#
+3860             ExpectBound 2, 1, 10.0#
+        Case 18
+3862             ExpectVolume 2672.0#
+3863             ExpectBound 0, -1, -10.0#
+3864             ExpectBound 1, -1, -15.0#
+3865             ExpectBound 2, -1, 0.0#
+3866             ExpectBound 0, 1, 10.0#
+3867             ExpectBound 1, 1, 15.0#
+3868             ExpectBound 2, 1, 10.0#
+        Case 19
+3870             ExpectVolume 11623.01#
+3871             ExpectBound 0, -1, 0.0#
+3872             ExpectBound 1, -1, 0.0#
+3873             ExpectBound 2, -1, 0.0#
+3874             ExpectBound 0, 1, 60.0#
+3875             ExpectBound 1, 1, 40.0#
+3876             ExpectBound 2, 1, 5.0#
+        Case 20
+3878             ExpectVolume 11497.35#
+3879             ExpectBound 0, -1, 0.0#
+3880             ExpectBound 1, -1, 0.0#
+3881             ExpectBound 2, -1, 0.0#
+3882             ExpectBound 0, 1, 60.0#
+3883             ExpectBound 1, 1, 40.0#
+3884             ExpectBound 2, 1, 5.0#
+        Case 21
+3886             ExpectVolume 13288.94#
+3887             ExpectBound 0, -1, -30.0#
+3888             ExpectBound 1, -1, -30.0#
+3889             ExpectBound 2, -1, 0.0#
+3890             ExpectBound 0, 1, 30.0#
+3891             ExpectBound 1, 1, 30.0#
+3892             ExpectBound 2, 1, 5.0#
+        Case 22
+3894             ExpectVolume 13006.19#
+3895             ExpectBound 0, -1, -30.0#
+3896             ExpectBound 1, -1, -30.0#
+3897             ExpectBound 2, -1, 0.0#
+3898             ExpectBound 0, 1, 30.0#
+3899             ExpectBound 1, 1, 30.0#
+3900             ExpectBound 2, 1, 5.0#
+        Case 23
+3902             ExpectVolume 6250.0#
+3903             ExpectBound 0, -1, -10.0#
+3904             ExpectBound 1, -1, -20.0#
+3905             ExpectBound 2, -1, 0.0#
+3906             ExpectBound 0, 1, 10.0#
+3907             ExpectBound 1, 1, 20.0#
+3908             ExpectBound 2, 1, 10.0#
+        Case 24
+3910             ExpectVolume 6300.0#
+3911             ExpectBound 0, -1, -10.0#
+3912             ExpectBound 1, -1, -20.0#
 3913             ExpectBound 2, -1, 0.0#
-3914             ExpectBound 2, 1, 20.0#
-3915             ExpectSheet "bend_radius", 1.0#
-3916             ExpectSheet "k_factor", 0.44#
-3917             ExpectSheet "thickness", 2.0#
+3914             ExpectBound 0, 1, 10.0#
+3915             ExpectBound 1, 1, 20.0#
+3916             ExpectBound 2, 1, 10.0#
+        Case 25
+3918             ExpectVolume 825.71#
+        Case 26
+3920             ExpectVolume 1290.17#
+        Case 27
+3922             ExpectBound 0, -1, -10.0#
+3923             ExpectBound 1, -1, -10.0#
+3924             ExpectBound 2, -1, 0.0#
+3925             ExpectBound 0, 1, 10.0#
+3926             ExpectBound 1, 1, 10.0#
+3927             ExpectBound 2, 1, 30.0#
+        Case 28
+3929             ExpectBound 0, -1, -10.0#
+3930             ExpectBound 1, -1, -10.0#
+3931             ExpectBound 2, -1, 0.0#
+3932             ExpectBound 0, 1, 10.0#
+3933             ExpectBound 1, 1, 10.0#
+3934             ExpectBound 2, 1, 40.0#
+        Case 29
+3936             ExpectVolume 6000.0#
+3937             ExpectSize 0, 20.0#
+3938             ExpectSize 1, 30.0#
+3939             ExpectSize 2, 10.0#
+        Case 30
+3941             ExpectVolume 9375.0#
+3942             ExpectSize 0, 25.0#
+3943             ExpectSize 1, 30.0#
+3944             ExpectSize 2, 12.5#
+        Case 31
+3946             ExpectVolume 392.7#
+3947             ExpectBound 0, -1, -5.0#
+3948             ExpectBound 1, -1, -5.0#
+3949             ExpectBound 2, -1, 15.0#
+3950             ExpectBound 0, 1, 5.0#
+3951             ExpectBound 1, 1, 5.0#
+3952             ExpectBound 2, 1, 20.0#
+        Case 32
+3954             ExpectVolume 392.7#
+3955             ExpectBound 0, -1, -5.0#
+3956             ExpectBound 1, -1, -5.0#
+3957             ExpectBound 2, -1, 20.0#
+3958             ExpectBound 0, 1, 5.0#
+3959             ExpectBound 1, 1, 5.0#
+3960             ExpectBound 2, 1, 25.0#
+        Case 33
+3962             ExpectVolume 299.43#
+        Case 34
+3964             ExpectVolume 318.09#
+        Case 35
+3966             ExpectVolume 6000.0#
+3967             ExpectBound 0, -1, -10.0#
+3968             ExpectBound 1, -1, -15.0#
+3969             ExpectBound 2, -1, 0.0#
+3970             ExpectBound 0, 1, 10.0#
+3971             ExpectBound 1, 1, 15.0#
+3972             ExpectBound 2, 1, 10.0#
+        Case 36
+3974             ExpectVolume 6000.0#
+3975             ExpectBound 0, -1, -10.0#
+3976             ExpectBound 1, -1, -15.0#
+3977             ExpectBound 2, -1, 0.0#
+3978             ExpectBound 0, 1, 10.0#
+3979             ExpectBound 1, 1, 15.0#
+3980             ExpectBound 2, 1, 10.0#
+        Case 37
+3982             ExpectVolume 392.7#
+3983             ExpectSize 0, 5.0#
+3984             ExpectSize 1, 5.0#
+3985             ExpectSize 2, 20.0#
+        Case 38
+3987             ExpectVolume 12000.0#
+3988             ExpectBound 0, -1, 0.0#
+3989             ExpectBound 1, -1, 0.0#
+3990             ExpectBound 2, -1, 0.0#
+3991             ExpectBound 0, 1, 100.0#
+3992             ExpectBound 1, 1, 60.0#
+3993             ExpectBound 2, 1, 2.0#
+3994             ExpectSheet "bend_radius", 1.0#
+3995             ExpectSheet "k_factor", 0.44#
+3996             ExpectSheet "thickness", 2.0#
+        Case 39
+3998             ExpectVolume 15000.0#
+3999             ExpectBound 0, -1, 0.0#
+4000             ExpectBound 1, -1, 0.0#
+4001             ExpectBound 2, -1, 0.0#
+4002             ExpectBound 0, 1, 100.0#
+4003             ExpectBound 1, 1, 60.0#
+4004             ExpectBound 2, 1, 2.5#
+4005             ExpectSheet "bend_radius", 1.0#
+4006             ExpectSheet "k_factor", 0.44#
+4007             ExpectSheet "thickness", 2.5#
+        Case 40
+4009             ExpectVolume 15428.32#
+4010             ExpectBound 0, -1, 0.0#
+4011             ExpectBound 1, -1, 0.0#
+4012             ExpectBound 2, -1, 0.0#
+4013             ExpectBound 0, 1, 100.0#
+4014             ExpectBound 2, 1, 20.0#
+4015             ExpectSheet "bend_radius", 1.0#
+4016             ExpectSheet "k_factor", 0.44#
+4017             ExpectSheet "thickness", 2.0#
+        Case 41
+4019             ExpectVolume 16428.32#
+4020             ExpectBound 0, -1, 0.0#
+4021             ExpectBound 1, -1, 0.0#
+4022             ExpectBound 2, -1, 0.0#
+4023             ExpectBound 0, 1, 100.0#
+4024             ExpectBound 2, 1, 25.0#
+4025             ExpectSheet "bend_radius", 1.0#
+4026             ExpectSheet "k_factor", 0.44#
+4027             ExpectSheet "thickness", 2.0#
+        Case 42
+4029             ExpectSheet "bend_radius", 1.0#
+4030             ExpectSheet "k_factor", 0.44#
+4031             ExpectSheet "thickness", 2.0#
+        Case 43
+4033             ExpectSheet "bend_radius", 1.0#
+4034             ExpectSheet "k_factor", 0.44#
+4035             ExpectSheet "thickness", 2.0#
+        Case 44
+4037             ExpectSheet "bend_radius", 1.0#
+4038             ExpectSheet "k_factor", 0.44#
+4039             ExpectSheet "thickness", 2.0#
+        Case 45
+4041             ExpectBound 0, -1, 0.0#
+4042             ExpectBound 1, -1, 0.0#
+4043             ExpectBound 2, -1, 0.0#
+4044             ExpectBound 0, 1, 100.0#
+4045             ExpectBound 2, 1, 20.0#
+4046             ExpectSheet "bend_radius", 1.0#
+4047             ExpectSheet "k_factor", 0.44#
+4048             ExpectSheet "thickness", 2.0#
+        Case 46
+4050             ExpectBound 0, -1, 0.0#
+4051             ExpectBound 1, -1, 0.0#
+4052             ExpectBound 2, -1, 0.0#
+4053             ExpectBound 0, 1, 100.0#
+4054             ExpectBound 2, 1, 20.0#
+4055             ExpectSheet "bend_radius", 1.0#
+4056             ExpectSheet "k_factor", 0.44#
+4057             ExpectSheet "thickness", 2.0#
+        Case 47
+4059             ExpectVolume 15428.32#
+4060             ExpectBound 0, -1, 0.0#
+4061             ExpectBound 1, -1, 0.0#
+4062             ExpectBound 2, -1, 0.0#
+4063             ExpectBound 0, 1, 100.0#
+4064             ExpectBound 2, 1, 20.0#
+4065             ExpectSheet "bend_radius", 1.0#
+4066             ExpectSheet "k_factor", 0.44#
+4067             ExpectSheet "thickness", 2.0#
+        Case 49
+4069             ExpectBound 0, -1, 0.0#
+4070             ExpectBound 1, -1, 0.0#
+4071             ExpectBound 2, -1, 0.0#
+4072             ExpectBound 2, 1, 20.0#
+4073             ExpectSheet "bend_radius", 1.0#
+4074             ExpectSheet "k_factor", 0.44#
+4075             ExpectSheet "thickness", 2.0#
+        Case 50
+4077             ExpectBound 0, -1, 0.0#
+4078             ExpectBound 1, -1, 0.0#
+4079             ExpectBound 2, -1, 0.0#
+4080             ExpectBound 2, 1, 20.0#
+4081             ExpectSheet "bend_radius", 1.0#
+4082             ExpectSheet "k_factor", 0.44#
+4083             ExpectSheet "thickness", 2.0#
+        Case 51
+4085             ExpectBound 0, -1, 0.0#
+4086             ExpectBound 1, -1, 0.0#
+4087             ExpectBound 2, -1, 0.0#
+4088             ExpectBound 2, 1, 20.0#
+4089             ExpectSheet "bend_radius", 1.0#
+4090             ExpectSheet "k_factor", 0.44#
+4091             ExpectSheet "thickness", 2.0#
+        Case 52
+4093             ExpectBound 0, -1, 0.0#
+4094             ExpectBound 1, -1, 0.0#
+4095             ExpectBound 2, -1, 0.0#
+4096             ExpectBound 2, 1, 20.0#
+4097             ExpectSheet "bend_radius", 1.0#
+4098             ExpectSheet "k_factor", 0.44#
+4099             ExpectSheet "thickness", 2.0#
+        Case 53
+4101             ExpectBound 0, -1, 0.0#
+4102             ExpectBound 1, -1, 0.0#
+4103             ExpectBound 2, -1, 0.0#
+4104             ExpectBound 2, 1, 20.0#
+4105             ExpectSheet "bend_radius", 1.0#
+4106             ExpectSheet "k_factor", 0.44#
+4107             ExpectSheet "thickness", 2.0#
+        Case 54
+4109             ExpectBound 0, -1, 0.0#
+4110             ExpectBound 1, -1, 0.0#
+4111             ExpectBound 2, -1, 0.0#
+4112             ExpectBound 2, 1, 20.0#
+4113             ExpectSheet "bend_radius", 1.0#
+4114             ExpectSheet "k_factor", 0.44#
+4115             ExpectSheet "thickness", 2.0#
+        Case 55
+4117             ExpectVolume 16970.8#
+4118             ExpectSheet "bend_radius", 1.0#
+4119             ExpectSheet "k_factor", 0.44#
+4120             ExpectSheet "thickness", 2.0#
+        Case 56
+4122             ExpectVolume 17027.88#
+4123             ExpectSheet "bend_radius", 1.0#
+4124             ExpectSheet "k_factor", 0.44#
+4125             ExpectSheet "thickness", 2.0#
+        Case 60
+4127             ExpectVolume 16970.8#
+4128             ExpectSheet "bend_radius", 1.0#
+4129             ExpectSheet "k_factor", 0.44#
+4130             ExpectSheet "thickness", 2.0#
+        Case 61
+4132             ExpectSheet "bend_radius", 1.0#
+4133             ExpectSheet "k_factor", 0.44#
+4134             ExpectSheet "thickness", 2.0#
+        Case 62
+4136             ExpectBound 0, -1, 0.0#
+4137             ExpectBound 1, -1, 0.0#
+4138             ExpectBound 2, -1, 0.0#
+4139             ExpectBound 2, 1, 20.0#
+4140             ExpectSheet "bend_radius", 1.0#
+4141             ExpectSheet "k_factor", 0.44#
+4142             ExpectSheet "thickness", 2.0#
         Case 63
-3919             ExpectVolume 15428.32#
-3920             ExpectSheet "bend_radius", 1.0#
-3921             ExpectSheet "k_factor", 0.44#
-3922             ExpectSheet "thickness", 2.0#
+4144             ExpectVolume 15428.32#
+4145             ExpectSheet "bend_radius", 1.0#
+4146             ExpectSheet "k_factor", 0.44#
+4147             ExpectSheet "thickness", 2.0#
         Case 64
-3924             ExpectVolume 15428.32#
-3925             ExpectSheet "bend_radius", 1.0#
-3926             ExpectSheet "k_factor", 0.44#
-3927             ExpectSheet "thickness", 2.0#
+4149             ExpectVolume 15428.32#
+4150             ExpectSheet "bend_radius", 1.0#
+4151             ExpectSheet "k_factor", 0.44#
+4152             ExpectSheet "thickness", 2.0#
         Case 65
-3929             ExpectVolume 15428.32#
-3930             ExpectSheet "bend_radius", 1.0#
-3931             ExpectSheet "k_factor", 0.44#
-3932             ExpectSheet "thickness", 2.0#
+4154             ExpectVolume 15428.32#
+4155             ExpectSheet "bend_radius", 1.0#
+4156             ExpectSheet "k_factor", 0.44#
+4157             ExpectSheet "thickness", 2.0#
         Case 66
-3934             ExpectVolume 15428.32#
-3935             ExpectSheet "bend_radius", 1.0#
-3936             ExpectSheet "k_factor", 0.44#
-3937             ExpectSheet "thickness", 2.0#
+4159             ExpectVolume 15428.32#
+4160             ExpectSheet "bend_radius", 1.0#
+4161             ExpectSheet "k_factor", 0.44#
+4162             ExpectSheet "thickness", 2.0#
         Case 67
-3939             ExpectVolume 11996.14#
-3940             ExpectBound 0, -1, 0.0#
-3941             ExpectBound 1, -1, 0.0#
-3942             ExpectBound 2, -1, 0.0#
-3943             ExpectBound 0, 1, 100.0#
-3944             ExpectBound 1, 1, 60.0#
-3945             ExpectBound 2, 1, 2.0#
-3946             ExpectSheet "bend_radius", 1.0#
-3947             ExpectSheet "k_factor", 0.44#
-3948             ExpectSheet "thickness", 2.0#
+4164             ExpectVolume 11996.14#
+4165             ExpectBound 0, -1, 0.0#
+4166             ExpectBound 1, -1, 0.0#
+4167             ExpectBound 2, -1, 0.0#
+4168             ExpectBound 0, 1, 100.0#
+4169             ExpectBound 1, 1, 60.0#
+4170             ExpectBound 2, 1, 2.0#
+4171             ExpectSheet "bend_radius", 1.0#
+4172             ExpectSheet "k_factor", 0.44#
+4173             ExpectSheet "thickness", 2.0#
         Case 68
-3950             ExpectVolume 11989.27#
-3951             ExpectBound 0, -1, 0.0#
-3952             ExpectBound 1, -1, 0.0#
-3953             ExpectBound 2, -1, 0.0#
-3954             ExpectBound 0, 1, 100.0#
-3955             ExpectBound 1, 1, 60.0#
-3956             ExpectBound 2, 1, 2.0#
-3957             ExpectSheet "bend_radius", 1.0#
-3958             ExpectSheet "k_factor", 0.44#
-3959             ExpectSheet "thickness", 2.0#
+4175             ExpectVolume 11989.27#
+4176             ExpectBound 0, -1, 0.0#
+4177             ExpectBound 1, -1, 0.0#
+4178             ExpectBound 2, -1, 0.0#
+4179             ExpectBound 0, 1, 100.0#
+4180             ExpectBound 1, 1, 60.0#
+4181             ExpectBound 2, 1, 2.0#
+4182             ExpectSheet "bend_radius", 1.0#
+4183             ExpectSheet "k_factor", 0.44#
+4184             ExpectSheet "thickness", 2.0#
         Case 69
-3961             ExpectVolume 11984.55#
-3962             ExpectBound 0, -1, 0.0#
-3963             ExpectBound 1, -1, 0.0#
-3964             ExpectBound 2, -1, 0.0#
-3965             ExpectBound 0, 1, 100.0#
-3966             ExpectBound 1, 1, 60.0#
-3967             ExpectBound 2, 1, 2.0#
-3968             ExpectSheet "bend_radius", 1.0#
-3969             ExpectSheet "k_factor", 0.44#
-3970             ExpectSheet "thickness", 2.0#
+4186             ExpectVolume 11984.55#
+4187             ExpectBound 0, -1, 0.0#
+4188             ExpectBound 1, -1, 0.0#
+4189             ExpectBound 2, -1, 0.0#
+4190             ExpectBound 0, 1, 100.0#
+4191             ExpectBound 1, 1, 60.0#
+4192             ExpectBound 2, 1, 2.0#
+4193             ExpectSheet "bend_radius", 1.0#
+4194             ExpectSheet "k_factor", 0.44#
+4195             ExpectSheet "thickness", 2.0#
         Case 70
-3972             ExpectVolume 11943.45#
-3973             ExpectBound 0, -1, 0.0#
-3974             ExpectBound 1, -1, 0.0#
-3975             ExpectBound 2, -1, 0.0#
-3976             ExpectBound 0, 1, 100.0#
-3977             ExpectBound 1, 1, 60.0#
-3978             ExpectBound 2, 1, 2.0#
-3979             ExpectSheet "bend_radius", 1.0#
-3980             ExpectSheet "k_factor", 0.44#
-3981             ExpectSheet "thickness", 2.0#
+4197             ExpectVolume 11943.45#
+4198             ExpectBound 0, -1, 0.0#
+4199             ExpectBound 1, -1, 0.0#
+4200             ExpectBound 2, -1, 0.0#
+4201             ExpectBound 0, 1, 100.0#
+4202             ExpectBound 1, 1, 60.0#
+4203             ExpectBound 2, 1, 2.0#
+4204             ExpectSheet "bend_radius", 1.0#
+4205             ExpectSheet "k_factor", 0.44#
+4206             ExpectSheet "thickness", 2.0#
         Case 71
-3983             ExpectVolume 11830.35#
-3984             ExpectBound 0, -1, 0.0#
-3985             ExpectBound 1, -1, 0.0#
-3986             ExpectBound 2, -1, 0.0#
-3987             ExpectBound 0, 1, 100.0#
-3988             ExpectBound 1, 1, 60.0#
-3989             ExpectBound 2, 1, 2.0#
-3990             ExpectSheet "bend_radius", 1.0#
-3991             ExpectSheet "k_factor", 0.44#
-3992             ExpectSheet "thickness", 2.0#
+4208             ExpectVolume 11830.35#
+4209             ExpectBound 0, -1, 0.0#
+4210             ExpectBound 1, -1, 0.0#
+4211             ExpectBound 2, -1, 0.0#
+4212             ExpectBound 0, 1, 100.0#
+4213             ExpectBound 1, 1, 60.0#
+4214             ExpectBound 2, 1, 2.0#
+4215             ExpectSheet "bend_radius", 1.0#
+4216             ExpectSheet "k_factor", 0.44#
+4217             ExpectSheet "thickness", 2.0#
         Case 72
-3994             ExpectVolume 11660.71#
-3995             ExpectBound 0, -1, 0.0#
-3996             ExpectBound 1, -1, 0.0#
-3997             ExpectBound 2, -1, 0.0#
-3998             ExpectBound 0, 1, 100.0#
-3999             ExpectBound 1, 1, 60.0#
-4000             ExpectBound 2, 1, 2.0#
-4001             ExpectSheet "bend_radius", 1.0#
-4002             ExpectSheet "k_factor", 0.44#
-4003             ExpectSheet "thickness", 2.0#
+4219             ExpectVolume 11660.71#
+4220             ExpectBound 0, -1, 0.0#
+4221             ExpectBound 1, -1, 0.0#
+4222             ExpectBound 2, -1, 0.0#
+4223             ExpectBound 0, 1, 100.0#
+4224             ExpectBound 1, 1, 60.0#
+4225             ExpectBound 2, 1, 2.0#
+4226             ExpectSheet "bend_radius", 1.0#
+4227             ExpectSheet "k_factor", 0.44#
+4228             ExpectSheet "thickness", 2.0#
         Case 73
-4005             ExpectVolume 11660.71#
-4006             ExpectBound 0, -1, 0.0#
-4007             ExpectBound 1, -1, 0.0#
-4008             ExpectBound 2, -1, 0.0#
-4009             ExpectBound 0, 1, 100.0#
-4010             ExpectBound 1, 1, 60.0#
-4011             ExpectBound 2, 1, 2.0#
-4012             ExpectSheet "bend_radius", 1.0#
-4013             ExpectSheet "k_factor", 0.44#
-4014             ExpectSheet "thickness", 2.0#
+4230             ExpectVolume 11660.71#
+4231             ExpectBound 0, -1, 0.0#
+4232             ExpectBound 1, -1, 0.0#
+4233             ExpectBound 2, -1, 0.0#
+4234             ExpectBound 0, 1, 100.0#
+4235             ExpectBound 1, 1, 60.0#
+4236             ExpectBound 2, 1, 2.0#
+4237             ExpectSheet "bend_radius", 1.0#
+4238             ExpectSheet "k_factor", 0.44#
+4239             ExpectSheet "thickness", 2.0#
         Case 97
-4016             ExpectVolume 792.06#
-4017             ExpectBound 0, -1, -11.0#
-4018             ExpectBound 1, -1, -0.997#
-4019             ExpectBound 2, -1, -11.0#
-4020             ExpectBound 0, 1, 11.0#
-4021             ExpectBound 1, 1, 20.997#
-4022             ExpectBound 2, 1, 11.0#
+4241             ExpectVolume 792.06#
+4242             ExpectBound 0, -1, -11.0#
+4243             ExpectBound 1, -1, -0.997#
+4244             ExpectBound 2, -1, -11.0#
+4245             ExpectBound 0, 1, 11.0#
+4246             ExpectBound 1, 1, 20.997#
+4247             ExpectBound 2, 1, 11.0#
         Case 98
-4024             ExpectVolume 792.06#
-4025             ExpectBound 0, -1, -11.0#
-4026             ExpectBound 1, -1, -20.997#
-4027             ExpectBound 2, -1, -11.0#
-4028             ExpectBound 0, 1, 11.0#
-4029             ExpectBound 1, 1, 0.997#
-4030             ExpectBound 2, 1, 11.0#
+4249             ExpectVolume 792.06#
+4250             ExpectBound 0, -1, -11.0#
+4251             ExpectBound 1, -1, -20.997#
+4252             ExpectBound 2, -1, -11.0#
+4253             ExpectBound 0, 1, 11.0#
+4254             ExpectBound 1, 1, 0.997#
+4255             ExpectBound 2, 1, 11.0#
         Case 99
-4032             ExpectVolume 792.06#
-4033             ExpectBound 0, -1, -11.0#
-4034             ExpectBound 1, -1, -0.997#
-4035             ExpectBound 2, -1, -11.0#
-4036             ExpectBound 0, 1, 11.0#
-4037             ExpectBound 1, 1, 20.997#
-4038             ExpectBound 2, 1, 11.0#
+4257             ExpectVolume 792.06#
+4258             ExpectBound 0, -1, -11.0#
+4259             ExpectBound 1, -1, -0.997#
+4260             ExpectBound 2, -1, -11.0#
+4261             ExpectBound 0, 1, 11.0#
+4262             ExpectBound 1, 1, 20.997#
+4263             ExpectBound 2, 1, 11.0#
         Case 100
-4040             ExpectVolume 792.06#
-4041             ExpectBound 0, -1, -11.0#
-4042             ExpectBound 1, -1, -0.997#
-4043             ExpectBound 2, -1, -11.0#
-4044             ExpectBound 0, 1, 11.0#
-4045             ExpectBound 1, 1, 20.997#
-4046             ExpectBound 2, 1, 11.0#
+4265             ExpectVolume 792.06#
+4266             ExpectBound 0, -1, -11.0#
+4267             ExpectBound 1, -1, -0.997#
+4268             ExpectBound 2, -1, -11.0#
+4269             ExpectBound 0, 1, 11.0#
+4270             ExpectBound 1, 1, 20.997#
+4271             ExpectBound 2, 1, 11.0#
         Case 101
-4048             ExpectVolume 792.06#
-4049             ExpectBound 0, -1, -11.0#
-4050             ExpectBound 1, -1, -0.997#
-4051             ExpectBound 2, -1, -11.0#
-4052             ExpectBound 0, 1, 11.0#
-4053             ExpectBound 1, 1, 20.997#
-4054             ExpectBound 2, 1, 11.0#
+4273             ExpectVolume 792.06#
+4274             ExpectBound 0, -1, -11.0#
+4275             ExpectBound 1, -1, -0.997#
+4276             ExpectBound 2, -1, -11.0#
+4277             ExpectBound 0, 1, 11.0#
+4278             ExpectBound 1, 1, 20.997#
+4279             ExpectBound 2, 1, 11.0#
         Case 102
-4056             ExpectVolume 1580.51#
-4057             ExpectBound 1, -1, -1.0#
-4058             ExpectBound 1, 1, 1.0#
-4059             ExpectSize 0, 59.512#
-4060             ExpectSize 1, 2.0#
-4061             ExpectSize 2, 57.023#
+4281             ExpectVolume 1580.51#
+4282             ExpectBound 1, -1, -1.0#
+4283             ExpectBound 1, 1, 1.0#
+4284             ExpectSize 0, 59.512#
+4285             ExpectSize 1, 2.0#
+4286             ExpectSize 2, 57.023#
         Case 103
-4063             ExpectBound 1, -1, -0.997#
-4064             ExpectBound 1, 1, 20.998#
-4065             ExpectSize 0, 28.612#
-4066             ExpectSize 1, 21.995#
-4067             ExpectSize 2, 28.173#
+4288             ExpectBound 1, -1, -0.997#
+4289             ExpectBound 1, 1, 20.998#
+4290             ExpectSize 0, 28.612#
+4291             ExpectSize 1, 21.995#
+4292             ExpectSize 2, 28.173#
         Case 104
-4069             ExpectBound 0, -1, -11.0#
-4070             ExpectBound 1, -1, -0.997#
-4071             ExpectBound 2, -1, -11.0#
-4072             ExpectBound 0, 1, 11.0#
-4073             ExpectBound 2, 1, 11.0#
+4294             ExpectBound 0, -1, -11.0#
+4295             ExpectBound 1, -1, -0.997#
+4296             ExpectBound 2, -1, -11.0#
+4297             ExpectBound 0, 1, 11.0#
+4298             ExpectBound 2, 1, 11.0#
         Case 105
-4075             ExpectVolume 9608.63#
-4076             ExpectBound 0, -1, 0.0#
-4077             ExpectBound 1, -1, 0.0#
-4078             ExpectBound 2, -1, 0.0#
-4079             ExpectBound 0, 1, 40.0#
-4080             ExpectBound 1, 1, 30.0#
-4081             ExpectBound 2, 1, 30.0#
+4300             ExpectVolume 9608.63#
+4301             ExpectBound 0, -1, 0.0#
+4302             ExpectBound 1, -1, 0.0#
+4303             ExpectBound 2, -1, 0.0#
+4304             ExpectBound 0, 1, 40.0#
+4305             ExpectBound 1, 1, 30.0#
+4306             ExpectBound 2, 1, 30.0#
     End Select
-4083     FinishChecks
+4308     FinishChecks
 End Sub
 
+Private Function CandidateCount(ByVal index As Long) As Long
+4312     Select Case index
+        Case 49: CandidateCount = 3
+        Case 50: CandidateCount = 3
+        Case 51: CandidateCount = 3
+        Case 52: CandidateCount = 3
+        Case 53: CandidateCount = 3
+        Case 54: CandidateCount = 3
+        Case 55: CandidateCount = 4
+        Case 56: CandidateCount = 4
+        Case 60: CandidateCount = 4
+        Case 61: CandidateCount = 4
+        Case 62: CandidateCount = 3
+        Case 86: CandidateCount = 5
+    End Select
+End Function
+
+Private Function CandidateName(ByVal index As Long, ByVal number As Long) As String
+4329     Select Case index
+        Case 49
+4331             If number = 1 Then CandidateName = "getcorner-as-object"
+4332             If number = 2 Then CandidateName = "collected-corners-readback"
+4333             If number = 3 Then CandidateName = "no-readback"
+        Case 50
+4335             If number = 1 Then CandidateName = "getcorner-as-object"
+4336             If number = 2 Then CandidateName = "collected-corners-readback"
+4337             If number = 3 Then CandidateName = "no-readback"
+        Case 51
+4339             If number = 1 Then CandidateName = "getcorner-as-object"
+4340             If number = 2 Then CandidateName = "collected-corners-readback"
+4341             If number = 3 Then CandidateName = "no-readback"
+        Case 52
+4343             If number = 1 Then CandidateName = "getcorner-as-object"
+4344             If number = 2 Then CandidateName = "collected-corners-readback"
+4345             If number = 3 Then CandidateName = "no-readback"
+        Case 53
+4347             If number = 1 Then CandidateName = "getcorner-as-object"
+4348             If number = 2 Then CandidateName = "collected-corners-readback"
+4349             If number = 3 Then CandidateName = "no-readback"
+        Case 54
+4351             If number = 1 Then CandidateName = "getcorner-as-object"
+4352             If number = 2 Then CandidateName = "collected-corners-readback"
+4353             If number = 3 Then CandidateName = "no-readback"
+        Case 55
+4355             If number = 1 Then CandidateName = "reverse-false"
+4356             If number = 2 Then CandidateName = "reverse-true"
+4357             If number = 3 Then CandidateName = "edge-other-face-reverse-false"
+4358             If number = 4 Then CandidateName = "edge-other-face-reverse-true"
+        Case 56
+4360             If number = 1 Then CandidateName = "reverse-false"
+4361             If number = 2 Then CandidateName = "reverse-true"
+4362             If number = 3 Then CandidateName = "edge-other-face-reverse-false"
+4363             If number = 4 Then CandidateName = "edge-other-face-reverse-true"
+        Case 60
+4365             If number = 1 Then CandidateName = "reverse-false"
+4366             If number = 2 Then CandidateName = "reverse-true"
+4367             If number = 3 Then CandidateName = "edge-other-face-reverse-false"
+4368             If number = 4 Then CandidateName = "edge-other-face-reverse-true"
+        Case 61
+4370             If number = 1 Then CandidateName = "reverse-false"
+4371             If number = 2 Then CandidateName = "reverse-true"
+4372             If number = 3 Then CandidateName = "edge-other-face-reverse-false"
+4373             If number = 4 Then CandidateName = "edge-other-face-reverse-true"
+        Case 62
+4375             If number = 1 Then CandidateName = "getcorner-as-object"
+4376             If number = 2 Then CandidateName = "collected-corners-readback"
+4377             If number = 3 Then CandidateName = "no-readback"
+        Case 86
+4379             If number = 1 Then CandidateName = "edge-distance-align1"
+4380             If number = 2 Then CandidateName = "edge-distance-align2"
+4381             If number = 3 Then CandidateName = "face-distance-align1"
+4382             If number = 4 Then CandidateName = "face-distance-align2"
+4383             If number = 5 Then CandidateName = "face-distance-flip"
+    End Select
+End Function
+
 Private Function IsAssembly(ByVal index As Long) As Boolean
-4087     Select Case index
+4388     Select Case index
         Case 0: IsAssembly = False
         Case 1: IsAssembly = False
         Case 2: IsAssembly = False
@@ -4196,17 +4497,17 @@ Private Function IsAssembly(ByVal index As Long) As Boolean
 End Function
 
 Private Function IsDrawing(ByVal index As Long) As Boolean
-4199     IsDrawing = Len(DrawingModel(index)) > 0
+4500     IsDrawing = Len(DrawingModel(index)) > 0
 End Function
 
 Private Function DrawingModel(ByVal index As Long) As String
-4203     Select Case index
+4504     Select Case index
         Case 106: DrawingModel = "D04a"
     End Select
 End Function
 
 Private Function MissingDependency(ByVal index As Long, ByVal folder As String) As String
-4209     Select Case index
+4510     Select Case index
         Case 0
         Case 1
         Case 2
@@ -4282,74 +4583,74 @@ Private Function MissingDependency(ByVal index As Long, ByVal folder As String) 
         Case 72
         Case 73
         Case 74
-4285             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4286             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4586             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4587             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 75
-4288             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4289             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4589             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4590             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 76
-4291             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4292             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4592             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4593             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 77
-4294             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4295             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4595             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4596             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 78
-4297             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4298             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4598             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4599             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 79
-4300             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4301             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4601             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4602             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 80
-4303             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4304             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4604             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4605             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 81
-4306             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4307             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4607             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4608             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 82
-4309             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4310             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4610             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4611             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 83
-4312             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4313             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4613             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4614             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 84
-4315             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4316             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4616             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4617             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 85
-4318             If Len(Dir$(folder & "\" & "P03a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P03a was not built successfully"
-4319             If Len(Dir$(folder & "\" & "P16a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P16a was not built successfully"
+4619             If Len(Dir$(folder & "\" & "P03a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P03a was not built successfully"
+4620             If Len(Dir$(folder & "\" & "P16a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P16a was not built successfully"
         Case 86
-4321             If Len(Dir$(folder & "\" & "P03a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P03a was not built successfully"
-4322             If Len(Dir$(folder & "\" & "P16a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P16a was not built successfully"
+4622             If Len(Dir$(folder & "\" & "P03a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P03a was not built successfully"
+4623             If Len(Dir$(folder & "\" & "P16a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P16a was not built successfully"
         Case 87
-4324             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4325             If Len(Dir$(folder & "\" & "P16a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P16a was not built successfully"
+4625             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4626             If Len(Dir$(folder & "\" & "P16a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P16a was not built successfully"
         Case 88
-4327             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4328             If Len(Dir$(folder & "\" & "P16a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P16a was not built successfully"
+4628             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4629             If Len(Dir$(folder & "\" & "P16a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P16a was not built successfully"
         Case 89
-4330             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4331             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4631             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4632             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 90
-4333             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4334             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4634             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4635             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 91
-4336             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4337             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4637             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4638             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 92
-4339             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4340             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4640             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4641             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 93
-4342             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4343             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4643             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4644             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 94
-4345             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4346             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4646             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4647             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 95
-4348             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4349             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4649             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4650             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 96
-4351             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
-4352             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
+4652             If Len(Dir$(folder & "\" & "P01a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P01a was not built successfully"
+4653             If Len(Dir$(folder & "\" & "P02a.sldprt")) = 0 Then MissingDependency = "assembly insert: component P02a was not built successfully"
         Case 97
         Case 98
         Case 99
@@ -4360,7 +4661,7 @@ Private Function MissingDependency(ByVal index As Long, ByVal folder As String) 
         Case 104
         Case 105
         Case 106
-4363             If Len(Dir$(folder & "\" & "D04a.sldprt")) = 0 Then MissingDependency = "drawing: the model D04a was not built successfully"
+4664             If Len(Dir$(folder & "\" & "D04a.sldprt")) = 0 Then MissingDependency = "drawing: the model D04a was not built successfully"
     End Select
 End Function
 
@@ -4369,41 +4670,41 @@ Private Sub Build0()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-4372     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4373     callInputs = ""
+4673     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+4674     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4375     doc.ClearSelection2 True
-4376     StartSketch "XY", Nothing, 0.0#
-4377     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4378     q = p
-4379     p(0) = p(0) - 0.01#
-4380     p(1) = p(1) - 0.015#
-4381     q(0) = q(0) + 0.01#
-4382     q(1) = q(1) + 0.015#
-4383     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4384     BeginEntity
+4676     doc.ClearSelection2 True
+4677     StartSketch "XY", Nothing, 0.0#
+4678     p = LocalPoint(0.0#, 0.0#, 0.0#)
+4679     q = p
+4680     p(0) = p(0) - 0.01#
+4681     p(1) = p(1) - 0.015#
+4682     q(0) = q(0) + 0.01#
+4683     q(1) = q(1) + 0.015#
+4684     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+4685     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4386     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4387     EndEntity
-4388     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4389     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4390     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+4687     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+4688     EndEntity
+4689     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+4690     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+4691     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4392     doc.ClearSelection2 True
+4693     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4394     doc.SketchManager.InsertSketch True
-4395     Set feature = NewestFeature()
-4396     Remember "0", feature
-4397     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4398     callInputs = ""
+4695     doc.SketchManager.InsertSketch True
+4696     Set feature = NewestFeature()
+4697     Remember "0", feature
+4698     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+4699     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4400     doc.ClearSelection2 True
-4401     Set feature = Ref("last")
+4701     doc.ClearSelection2 True
+4702     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4403     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+4704     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4405     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4406     Remember "1", feature
+4706     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+4707     Remember "1", feature
 End Sub
 
 Private Sub Build1()
@@ -4411,41 +4712,41 @@ Private Sub Build1()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-4414     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4415     callInputs = ""
+4715     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+4716     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4417     doc.ClearSelection2 True
-4418     StartSketch "XY", Nothing, 0.0#
-4419     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4420     q = p
-4421     p(0) = p(0) - 0.01#
-4422     p(1) = p(1) - 0.015#
-4423     q(0) = q(0) + 0.01#
-4424     q(1) = q(1) + 0.015#
-4425     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4426     BeginEntity
+4718     doc.ClearSelection2 True
+4719     StartSketch "XY", Nothing, 0.0#
+4720     p = LocalPoint(0.0#, 0.0#, 0.0#)
+4721     q = p
+4722     p(0) = p(0) - 0.01#
+4723     p(1) = p(1) - 0.015#
+4724     q(0) = q(0) + 0.01#
+4725     q(1) = q(1) + 0.015#
+4726     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+4727     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4428     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4429     EndEntity
-4430     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4431     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4432     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+4729     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+4730     EndEntity
+4731     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+4732     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+4733     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4434     doc.ClearSelection2 True
+4735     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4436     doc.SketchManager.InsertSketch True
-4437     Set feature = NewestFeature()
-4438     Remember "0", feature
-4439     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 12, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4440     callInputs = ""
+4737     doc.SketchManager.InsertSketch True
+4738     Set feature = NewestFeature()
+4739     Remember "0", feature
+4740     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 12, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+4741     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4442     doc.ClearSelection2 True
-4443     Set feature = Ref("last")
+4743     doc.ClearSelection2 True
+4744     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4445     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+4746     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4447     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.012#, 0.012#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4448     Remember "1", feature
+4748     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.012#, 0.012#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+4749     Remember "1", feature
 End Sub
 
 Private Sub Build2()
@@ -4454,42 +4755,42 @@ Private Sub Build2()
     Dim p As Variant
     Dim q As Variant
     Dim axis1 As Object
-4457     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [20, 0, 0], ""p2"": [30, 0, 40], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-4458     callInputs = ""
+4758     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [20, 0, 0], ""p2"": [30, 0, 40], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+4759     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4460     doc.ClearSelection2 True
-4461     StartSketch "XZ", Nothing, 0.0#
-4462     p = LocalPoint(0.02#, 0.0#, 0.0#)
-4463     q = LocalPoint(0.03#, 0.0#, 0.04#)
-4464     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4465     BeginEntity
+4761     doc.ClearSelection2 True
+4762     StartSketch "XZ", Nothing, 0.0#
+4763     p = LocalPoint(0.02#, 0.0#, 0.0#)
+4764     q = LocalPoint(0.03#, 0.0#, 0.04#)
+4765     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+4766     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4467     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4468     EndEntity
-4469     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4470     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4471     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+4768     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+4769     EndEntity
+4770     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+4771     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+4772     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4473     doc.ClearSelection2 True
+4774     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4475     doc.SketchManager.InsertSketch True
-4476     Set feature = NewestFeature()
-4477     Remember "0", feature
-4478     apiInputs = "op=1 inputs(mm)={""angle"": 360, ""axis"": ""Z"", ""kind"": ""revolve"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""revolve""}"
-4479     callInputs = ""
+4776     doc.SketchManager.InsertSketch True
+4777     Set feature = NewestFeature()
+4778     Remember "0", feature
+4779     apiInputs = "op=1 inputs(mm)={""angle"": 360, ""axis"": ""Z"", ""kind"": ""revolve"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""revolve""}"
+4780     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4481     doc.ClearSelection2 True
-4482     Set feature = Ref("last")
-4483     Set axis1 = WorldAxis(0, 0, 1)
+4782     doc.ClearSelection2 True
+4783     Set feature = Ref("last")
+4784     Set axis1 = WorldAxis(0, 0, 1)
     stepLabel = currentIdentity & ": ClearSelection2"
-4485     doc.ClearSelection2 True
+4786     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4487     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Revolve selection failed"
+4788     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Revolve selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4489     If Not axis1.Select2(True, 16) Then Err.Raise 5, , "Revolve axis selection failed"
+4790     If Not axis1.Select2(True, 16) Then Err.Raise 5, , "Revolve axis selection failed"
     stepLabel = currentIdentity & ": FeatureRevolve2"
-4491     Set feature = doc.FeatureManager.FeatureRevolve2(True, True, False, False, False, False, 0, 0, 6.283185307179586#, 0#, False, False, 0#, 0#, 0, 0#, 0#, False, True, True)
-4492     Remember "1", feature
+4792     Set feature = doc.FeatureManager.FeatureRevolve2(True, True, False, False, False, False, 0, 0, 6.283185307179586#, 0#, False, False, 0#, 0#, 0, 0#, 0#, False, True, True)
+4793     Remember "1", feature
 End Sub
 
 Private Sub Build3()
@@ -4498,42 +4799,42 @@ Private Sub Build3()
     Dim p As Variant
     Dim q As Variant
     Dim axis1 As Object
-4501     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [20, 0, 0], ""p2"": [30, 0, 40], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-4502     callInputs = ""
+4802     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [20, 0, 0], ""p2"": [30, 0, 40], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+4803     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4504     doc.ClearSelection2 True
-4505     StartSketch "XZ", Nothing, 0.0#
-4506     p = LocalPoint(0.02#, 0.0#, 0.0#)
-4507     q = LocalPoint(0.03#, 0.0#, 0.04#)
-4508     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4509     BeginEntity
+4805     doc.ClearSelection2 True
+4806     StartSketch "XZ", Nothing, 0.0#
+4807     p = LocalPoint(0.02#, 0.0#, 0.0#)
+4808     q = LocalPoint(0.03#, 0.0#, 0.04#)
+4809     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+4810     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4511     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4512     EndEntity
-4513     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4514     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4515     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+4812     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+4813     EndEntity
+4814     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+4815     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+4816     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4517     doc.ClearSelection2 True
+4818     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4519     doc.SketchManager.InsertSketch True
-4520     Set feature = NewestFeature()
-4521     Remember "0", feature
-4522     apiInputs = "op=1 inputs(mm)={""angle"": 270, ""axis"": ""Z"", ""kind"": ""revolve"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""revolve""}"
-4523     callInputs = ""
+4820     doc.SketchManager.InsertSketch True
+4821     Set feature = NewestFeature()
+4822     Remember "0", feature
+4823     apiInputs = "op=1 inputs(mm)={""angle"": 270, ""axis"": ""Z"", ""kind"": ""revolve"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""revolve""}"
+4824     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4525     doc.ClearSelection2 True
-4526     Set feature = Ref("last")
-4527     Set axis1 = WorldAxis(0, 0, 1)
+4826     doc.ClearSelection2 True
+4827     Set feature = Ref("last")
+4828     Set axis1 = WorldAxis(0, 0, 1)
     stepLabel = currentIdentity & ": ClearSelection2"
-4529     doc.ClearSelection2 True
+4830     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4531     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Revolve selection failed"
+4832     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Revolve selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4533     If Not axis1.Select2(True, 16) Then Err.Raise 5, , "Revolve axis selection failed"
+4834     If Not axis1.Select2(True, 16) Then Err.Raise 5, , "Revolve axis selection failed"
     stepLabel = currentIdentity & ": FeatureRevolve2"
-4535     Set feature = doc.FeatureManager.FeatureRevolve2(True, True, False, False, False, False, 0, 0, 4.71238898038469#, 0#, False, False, 0#, 0#, 0, 0#, 0#, False, True, True)
-4536     Remember "1", feature
+4836     Set feature = doc.FeatureManager.FeatureRevolve2(True, True, False, False, False, False, 0, 0, 4.71238898038469#, 0#, False, False, 0#, 0#, 0, 0#, 0#, False, True, True)
+4837     Remember "1", feature
 End Sub
 
 Private Sub Build4()
@@ -4542,50 +4843,50 @@ Private Sub Build4()
     Dim p As Variant
     Dim q As Variant
     Dim support As Object
-4545     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4546     callInputs = ""
+4846     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+4847     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4548     doc.ClearSelection2 True
-4549     StartSketch "XY", Nothing, 0.0#
-4550     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4551     q = p
-4552     p(0) = p(0) - 0.01#
-4553     p(1) = p(1) - 0.015#
-4554     q(0) = q(0) + 0.01#
-4555     q(1) = q(1) + 0.015#
-4556     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4557     BeginEntity
+4849     doc.ClearSelection2 True
+4850     StartSketch "XY", Nothing, 0.0#
+4851     p = LocalPoint(0.0#, 0.0#, 0.0#)
+4852     q = p
+4853     p(0) = p(0) - 0.01#
+4854     p(1) = p(1) - 0.015#
+4855     q(0) = q(0) + 0.01#
+4856     q(1) = q(1) + 0.015#
+4857     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+4858     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4559     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4560     EndEntity
-4561     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4562     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4563     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+4860     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+4861     EndEntity
+4862     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+4863     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+4864     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4565     doc.ClearSelection2 True
+4866     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4567     doc.SketchManager.InsertSketch True
-4568     Set feature = NewestFeature()
-4569     Remember "0", feature
-4570     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4571     callInputs = ""
+4868     doc.SketchManager.InsertSketch True
+4869     Set feature = NewestFeature()
+4870     Remember "0", feature
+4871     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+4872     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4573     doc.ClearSelection2 True
-4574     Set feature = Ref("last")
+4874     doc.ClearSelection2 True
+4875     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4576     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+4877     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4578     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4579     Remember "1", feature
-4580     apiInputs = "op=2 inputs(mm)={""at"": [0, 0, 10], ""dia"": 5, ""hole_type"": ""simple"", ""kind"": ""hole"", ""on_face"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-4581     callInputs = ""
+4879     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+4880     Remember "1", feature
+4881     apiInputs = "op=2 inputs(mm)={""at"": [0, 0, 10], ""dia"": 5, ""hole_type"": ""simple"", ""kind"": ""hole"", ""on_face"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+4882     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4583     doc.ClearSelection2 True
-4584     Set support = Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1)
-4585     HolePosition support, Array(0.0#, 0.0#, 0.01#), Array(0, 0, 1), False
+4884     doc.ClearSelection2 True
+4885     Set support = Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1)
+4886     HolePosition support, Array(0.0#, 0.0#, 0.01#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-4587     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.005#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-4588     Remember "2", feature
+4888     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.005#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+4889     Remember "2", feature
 End Sub
 
 Private Sub Build5()
@@ -4594,50 +4895,50 @@ Private Sub Build5()
     Dim p As Variant
     Dim q As Variant
     Dim support As Object
-4597     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4598     callInputs = ""
+4898     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+4899     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4600     doc.ClearSelection2 True
-4601     StartSketch "XY", Nothing, 0.0#
-4602     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4603     q = p
-4604     p(0) = p(0) - 0.01#
-4605     p(1) = p(1) - 0.015#
-4606     q(0) = q(0) + 0.01#
-4607     q(1) = q(1) + 0.015#
-4608     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4609     BeginEntity
+4901     doc.ClearSelection2 True
+4902     StartSketch "XY", Nothing, 0.0#
+4903     p = LocalPoint(0.0#, 0.0#, 0.0#)
+4904     q = p
+4905     p(0) = p(0) - 0.01#
+4906     p(1) = p(1) - 0.015#
+4907     q(0) = q(0) + 0.01#
+4908     q(1) = q(1) + 0.015#
+4909     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+4910     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4611     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4612     EndEntity
-4613     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4614     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4615     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+4912     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+4913     EndEntity
+4914     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+4915     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+4916     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4617     doc.ClearSelection2 True
+4918     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4619     doc.SketchManager.InsertSketch True
-4620     Set feature = NewestFeature()
-4621     Remember "0", feature
-4622     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4623     callInputs = ""
+4920     doc.SketchManager.InsertSketch True
+4921     Set feature = NewestFeature()
+4922     Remember "0", feature
+4923     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+4924     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4625     doc.ClearSelection2 True
-4626     Set feature = Ref("last")
+4926     doc.ClearSelection2 True
+4927     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4628     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+4929     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4630     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4631     Remember "1", feature
-4632     apiInputs = "op=2 inputs(mm)={""at"": [0, 0, 10], ""cb_depth"": 3, ""cb_dia"": 9, ""dia"": 5, ""hole_type"": ""counterbore"", ""kind"": ""hole"", ""on_face"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-4633     callInputs = ""
+4931     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+4932     Remember "1", feature
+4933     apiInputs = "op=2 inputs(mm)={""at"": [0, 0, 10], ""cb_depth"": 3, ""cb_dia"": 9, ""dia"": 5, ""hole_type"": ""counterbore"", ""kind"": ""hole"", ""on_face"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+4934     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4635     doc.ClearSelection2 True
-4636     Set support = Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1)
-4637     HolePosition support, Array(0.0#, 0.0#, 0.01#), Array(0, 0, 1), False
+4936     doc.ClearSelection2 True
+4937     Set support = Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1)
+4938     HolePosition support, Array(0.0#, 0.0#, 0.01#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-4639     Set feature = doc.FeatureManager.HoleWizard5(0, 8, 139, "M5", 1, 0.005#, 0.0#, -1, 0.009000000000000001#, 0.003#, 0, 0, 3.141592653589793#, 0, 0, 0, 0, 0, 0, -1.0#, "", False, False, True, False, False, False)
-4640     Remember "2", feature
+4940     Set feature = doc.FeatureManager.HoleWizard5(0, 8, 139, "M5", 1, 0.005#, 0.0#, -1, 0.009000000000000001#, 0.003#, 0, 0, 3.141592653589793#, 0, 0, 0, 0, 0, 0, -1.0#, "", False, False, True, False, False, False)
+4941     Remember "2", feature
 End Sub
 
 Private Sub Build6()
@@ -4645,50 +4946,50 @@ Private Sub Build6()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-4648     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4649     callInputs = ""
+4949     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+4950     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4651     doc.ClearSelection2 True
-4652     StartSketch "XY", Nothing, 0.0#
-4653     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4654     q = p
-4655     p(0) = p(0) - 0.01#
-4656     p(1) = p(1) - 0.015#
-4657     q(0) = q(0) + 0.01#
-4658     q(1) = q(1) + 0.015#
-4659     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4660     BeginEntity
+4952     doc.ClearSelection2 True
+4953     StartSketch "XY", Nothing, 0.0#
+4954     p = LocalPoint(0.0#, 0.0#, 0.0#)
+4955     q = p
+4956     p(0) = p(0) - 0.01#
+4957     p(1) = p(1) - 0.015#
+4958     q(0) = q(0) + 0.01#
+4959     q(1) = q(1) + 0.015#
+4960     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+4961     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4662     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4663     EndEntity
-4664     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4665     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4666     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+4963     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+4964     EndEntity
+4965     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+4966     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+4967     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4668     doc.ClearSelection2 True
+4969     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4670     doc.SketchManager.InsertSketch True
-4671     Set feature = NewestFeature()
-4672     Remember "0", feature
-4673     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4674     callInputs = ""
+4971     doc.SketchManager.InsertSketch True
+4972     Set feature = NewestFeature()
+4973     Remember "0", feature
+4974     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+4975     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4676     doc.ClearSelection2 True
-4677     Set feature = Ref("last")
+4977     doc.ClearSelection2 True
+4978     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4679     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+4980     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4681     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4682     Remember "1", feature
-4683     apiInputs = "op=2 inputs(mm)={""edges"": [{""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}], ""kind"": ""fillet"", ""r"": 2, ""type"": ""fillet""}"
-4684     callInputs = ""
+4982     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+4983     Remember "1", feature
+4984     apiInputs = "op=2 inputs(mm)={""edges"": [{""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}], ""kind"": ""fillet"", ""r"": 2, ""type"": ""fillet""}"
+4985     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4686     doc.ClearSelection2 True
-4687     Pick Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1), False, 1
+4987     doc.ClearSelection2 True
+4988     Pick Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1), False, 1
     stepLabel = currentIdentity & ": FeatureFillet3"
-4689     Set feature = doc.FeatureManager.FeatureFillet3(195, 0.002#, 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)
-4690     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
-4691     Remember "2", feature
+4990     Set feature = doc.FeatureManager.FeatureFillet3(195, 0.002#, 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)
+4991     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
+4992     Remember "2", feature
 End Sub
 
 Private Sub Build7()
@@ -4696,50 +4997,50 @@ Private Sub Build7()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-4699     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4700     callInputs = ""
+5000     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5001     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4702     doc.ClearSelection2 True
-4703     StartSketch "XY", Nothing, 0.0#
-4704     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4705     q = p
-4706     p(0) = p(0) - 0.01#
-4707     p(1) = p(1) - 0.015#
-4708     q(0) = q(0) + 0.01#
-4709     q(1) = q(1) + 0.015#
-4710     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4711     BeginEntity
+5003     doc.ClearSelection2 True
+5004     StartSketch "XY", Nothing, 0.0#
+5005     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5006     q = p
+5007     p(0) = p(0) - 0.01#
+5008     p(1) = p(1) - 0.015#
+5009     q(0) = q(0) + 0.01#
+5010     q(1) = q(1) + 0.015#
+5011     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5012     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4713     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4714     EndEntity
-4715     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4716     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4717     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5014     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5015     EndEntity
+5016     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5017     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5018     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4719     doc.ClearSelection2 True
+5020     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4721     doc.SketchManager.InsertSketch True
-4722     Set feature = NewestFeature()
-4723     Remember "0", feature
-4724     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4725     callInputs = ""
+5022     doc.SketchManager.InsertSketch True
+5023     Set feature = NewestFeature()
+5024     Remember "0", feature
+5025     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5026     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4727     doc.ClearSelection2 True
-4728     Set feature = Ref("last")
+5028     doc.ClearSelection2 True
+5029     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4730     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5031     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4732     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4733     Remember "1", feature
-4734     apiInputs = "op=2 inputs(mm)={""edges"": [{""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}], ""kind"": ""fillet"", ""r"": 3, ""type"": ""fillet""}"
-4735     callInputs = ""
+5033     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5034     Remember "1", feature
+5035     apiInputs = "op=2 inputs(mm)={""edges"": [{""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}], ""kind"": ""fillet"", ""r"": 3, ""type"": ""fillet""}"
+5036     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4737     doc.ClearSelection2 True
-4738     Pick Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1), False, 1
+5038     doc.ClearSelection2 True
+5039     Pick Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1), False, 1
     stepLabel = currentIdentity & ": FeatureFillet3"
-4740     Set feature = doc.FeatureManager.FeatureFillet3(195, 0.003#, 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)
-4741     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
-4742     Remember "2", feature
+5041     Set feature = doc.FeatureManager.FeatureFillet3(195, 0.003#, 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)
+5042     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
+5043     Remember "2", feature
 End Sub
 
 Private Sub Build8()
@@ -4747,51 +5048,51 @@ Private Sub Build8()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-4750     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4751     callInputs = ""
+5051     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5052     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4753     doc.ClearSelection2 True
-4754     StartSketch "XY", Nothing, 0.0#
-4755     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4756     q = p
-4757     p(0) = p(0) - 0.01#
-4758     p(1) = p(1) - 0.015#
-4759     q(0) = q(0) + 0.01#
-4760     q(1) = q(1) + 0.015#
-4761     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4762     BeginEntity
+5054     doc.ClearSelection2 True
+5055     StartSketch "XY", Nothing, 0.0#
+5056     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5057     q = p
+5058     p(0) = p(0) - 0.01#
+5059     p(1) = p(1) - 0.015#
+5060     q(0) = q(0) + 0.01#
+5061     q(1) = q(1) + 0.015#
+5062     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5063     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4764     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4765     EndEntity
-4766     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4767     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4768     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5065     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5066     EndEntity
+5067     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5068     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5069     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4770     doc.ClearSelection2 True
+5071     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4772     doc.SketchManager.InsertSketch True
-4773     Set feature = NewestFeature()
-4774     Remember "0", feature
-4775     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4776     callInputs = ""
+5073     doc.SketchManager.InsertSketch True
+5074     Set feature = NewestFeature()
+5075     Remember "0", feature
+5076     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5077     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4778     doc.ClearSelection2 True
-4779     Set feature = Ref("last")
+5079     doc.ClearSelection2 True
+5080     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4781     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5082     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4783     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4784     Remember "1", feature
-4785     apiInputs = "op=2 inputs(mm)={""edges"": [{""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}, {""edge"": {""dir"": ""Z"", ""through"": [-10, 15, 5]}}], ""kind"": ""fillet"", ""r"": 2, ""type"": ""fillet""}"
-4786     callInputs = ""
+5084     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5085     Remember "1", feature
+5086     apiInputs = "op=2 inputs(mm)={""edges"": [{""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}, {""edge"": {""dir"": ""Z"", ""through"": [-10, 15, 5]}}], ""kind"": ""fillet"", ""r"": 2, ""type"": ""fillet""}"
+5087     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4788     doc.ClearSelection2 True
-4789     Pick Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1), False, 1
-4790     Pick Geom("edge", -0.01#, 0.015#, 0.005#, 0, 0, 1), True, 1
+5089     doc.ClearSelection2 True
+5090     Pick Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1), False, 1
+5091     Pick Geom("edge", -0.01#, 0.015#, 0.005#, 0, 0, 1), True, 1
     stepLabel = currentIdentity & ": FeatureFillet3"
-4792     Set feature = doc.FeatureManager.FeatureFillet3(195, 0.002#, 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)
-4793     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
-4794     Remember "2", feature
+5093     Set feature = doc.FeatureManager.FeatureFillet3(195, 0.002#, 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)
+5094     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
+5095     Remember "2", feature
 End Sub
 
 Private Sub Build9()
@@ -4801,55 +5102,55 @@ Private Sub Build9()
     Dim p As Variant
     Dim q As Variant
     Dim radii As Variant
-4804     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4805     callInputs = ""
+5105     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5106     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4807     doc.ClearSelection2 True
-4808     StartSketch "XY", Nothing, 0.0#
-4809     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4810     q = p
-4811     p(0) = p(0) - 0.01#
-4812     p(1) = p(1) - 0.015#
-4813     q(0) = q(0) + 0.01#
-4814     q(1) = q(1) + 0.015#
-4815     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4816     BeginEntity
+5108     doc.ClearSelection2 True
+5109     StartSketch "XY", Nothing, 0.0#
+5110     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5111     q = p
+5112     p(0) = p(0) - 0.01#
+5113     p(1) = p(1) - 0.015#
+5114     q(0) = q(0) + 0.01#
+5115     q(1) = q(1) + 0.015#
+5116     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5117     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4818     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4819     EndEntity
-4820     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4821     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4822     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5119     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5120     EndEntity
+5121     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5122     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5123     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4824     doc.ClearSelection2 True
+5125     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4826     doc.SketchManager.InsertSketch True
-4827     Set feature = NewestFeature()
-4828     Remember "0", feature
-4829     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4830     callInputs = ""
+5127     doc.SketchManager.InsertSketch True
+5128     Set feature = NewestFeature()
+5129     Remember "0", feature
+5130     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5131     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4832     doc.ClearSelection2 True
-4833     Set feature = Ref("last")
+5133     doc.ClearSelection2 True
+5134     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4835     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5136     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4837     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4838     Remember "1", feature
-4839     apiInputs = "op=2 inputs(mm)={""edge"": {""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}, ""intermediate_points"": [], ""kind"": ""fillet_variable"", ""r_end"": {""at"": [10, 15, 10], ""r"": 3}, ""r_start"": {""at"": [10, 15, 0], ""r"": 1}, ""transition"": ""default"", ""type"": ""fillet_variable""}"
-4840     callInputs = ""
+5138     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5139     Remember "1", feature
+5140     apiInputs = "op=2 inputs(mm)={""edge"": {""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}, ""intermediate_points"": [], ""kind"": ""fillet_variable"", ""r_end"": {""at"": [10, 15, 10], ""r"": 3}, ""r_start"": {""at"": [10, 15, 0], ""r"": 1}, ""transition"": ""default"", ""type"": ""fillet_variable""}"
+5141     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4842     doc.ClearSelection2 True
-4843     Set segment = Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1)
-4844     radii = EndpointRadii(segment, Array(0.01#, 0.015#, 0.0#), 0.001#, Array(0.01#, 0.015#, 0.01#), 0.003#)
-4845     If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead
-4846     Pick segment, False, 1
+5143     doc.ClearSelection2 True
+5144     Set segment = Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1)
+5145     radii = EndpointRadii(segment, Array(0.01#, 0.015#, 0.0#), 0.001#, Array(0.01#, 0.015#, 0.01#), 0.003#)
+5146     If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead
+5147     Pick segment, False, 1
     stepLabel = currentIdentity & ": FeatureFillet3"
-4848     Set feature = doc.FeatureManager.FeatureFillet3(33, 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
-4849     If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, 33)
-4850     If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, 33)
-4851     If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs
-4852     Remember "2", feature
+5149     Set feature = doc.FeatureManager.FeatureFillet3(33, 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
+5150     If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, 33)
+5151     If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, 33)
+5152     If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs
+5153     Remember "2", feature
 End Sub
 
 Private Sub Build10()
@@ -4859,55 +5160,55 @@ Private Sub Build10()
     Dim p As Variant
     Dim q As Variant
     Dim radii As Variant
-4862     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4863     callInputs = ""
+5163     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5164     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4865     doc.ClearSelection2 True
-4866     StartSketch "XY", Nothing, 0.0#
-4867     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4868     q = p
-4869     p(0) = p(0) - 0.01#
-4870     p(1) = p(1) - 0.015#
-4871     q(0) = q(0) + 0.01#
-4872     q(1) = q(1) + 0.015#
-4873     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4874     BeginEntity
+5166     doc.ClearSelection2 True
+5167     StartSketch "XY", Nothing, 0.0#
+5168     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5169     q = p
+5170     p(0) = p(0) - 0.01#
+5171     p(1) = p(1) - 0.015#
+5172     q(0) = q(0) + 0.01#
+5173     q(1) = q(1) + 0.015#
+5174     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5175     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4876     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4877     EndEntity
-4878     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4879     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4880     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5177     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5178     EndEntity
+5179     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5180     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5181     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4882     doc.ClearSelection2 True
+5183     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4884     doc.SketchManager.InsertSketch True
-4885     Set feature = NewestFeature()
-4886     Remember "0", feature
-4887     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4888     callInputs = ""
+5185     doc.SketchManager.InsertSketch True
+5186     Set feature = NewestFeature()
+5187     Remember "0", feature
+5188     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5189     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4890     doc.ClearSelection2 True
-4891     Set feature = Ref("last")
+5191     doc.ClearSelection2 True
+5192     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4893     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5194     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4895     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4896     Remember "1", feature
-4897     apiInputs = "op=2 inputs(mm)={""edge"": {""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}, ""intermediate_points"": [], ""kind"": ""fillet_variable"", ""r_end"": {""at"": [10, 15, 10], ""r"": 1}, ""r_start"": {""at"": [10, 15, 0], ""r"": 3}, ""transition"": ""default"", ""type"": ""fillet_variable""}"
-4898     callInputs = ""
+5196     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5197     Remember "1", feature
+5198     apiInputs = "op=2 inputs(mm)={""edge"": {""edge"": {""dir"": ""Z"", ""through"": [10, 15, 5]}}, ""intermediate_points"": [], ""kind"": ""fillet_variable"", ""r_end"": {""at"": [10, 15, 10], ""r"": 1}, ""r_start"": {""at"": [10, 15, 0], ""r"": 3}, ""transition"": ""default"", ""type"": ""fillet_variable""}"
+5199     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4900     doc.ClearSelection2 True
-4901     Set segment = Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1)
-4902     radii = EndpointRadii(segment, Array(0.01#, 0.015#, 0.0#), 0.003#, Array(0.01#, 0.015#, 0.01#), 0.001#)
-4903     If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead
-4904     Pick segment, False, 1
+5201     doc.ClearSelection2 True
+5202     Set segment = Geom("edge", 0.01#, 0.015#, 0.005#, 0, 0, 1)
+5203     radii = EndpointRadii(segment, Array(0.01#, 0.015#, 0.0#), 0.003#, Array(0.01#, 0.015#, 0.01#), 0.001#)
+5204     If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead
+5205     Pick segment, False, 1
     stepLabel = currentIdentity & ": FeatureFillet3"
-4906     Set feature = doc.FeatureManager.FeatureFillet3(33, 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
-4907     If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, 33)
-4908     If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, 33)
-4909     If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs
-4910     Remember "2", feature
+5207     Set feature = doc.FeatureManager.FeatureFillet3(33, 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
+5208     If feature Is Nothing Then Set feature = VariableFilletDocumented(segment, radii, 33)
+5209     If feature Is Nothing Then Set feature = VariableFilletFeatureData(segment, radii, 33)
+5210     If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs
+5211     Remember "2", feature
 End Sub
 
 Private Sub Build11()
@@ -4915,50 +5216,50 @@ Private Sub Build11()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-4918     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4919     callInputs = ""
+5219     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5220     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4921     doc.ClearSelection2 True
-4922     StartSketch "XY", Nothing, 0.0#
-4923     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4924     q = p
-4925     p(0) = p(0) - 0.01#
-4926     p(1) = p(1) - 0.015#
-4927     q(0) = q(0) + 0.01#
-4928     q(1) = q(1) + 0.015#
-4929     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4930     BeginEntity
+5222     doc.ClearSelection2 True
+5223     StartSketch "XY", Nothing, 0.0#
+5224     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5225     q = p
+5226     p(0) = p(0) - 0.01#
+5227     p(1) = p(1) - 0.015#
+5228     q(0) = q(0) + 0.01#
+5229     q(1) = q(1) + 0.015#
+5230     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5231     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4932     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4933     EndEntity
-4934     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4935     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4936     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5233     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5234     EndEntity
+5235     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5236     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5237     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4938     doc.ClearSelection2 True
+5239     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4940     doc.SketchManager.InsertSketch True
-4941     Set feature = NewestFeature()
-4942     Remember "0", feature
-4943     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4944     callInputs = ""
+5241     doc.SketchManager.InsertSketch True
+5242     Set feature = NewestFeature()
+5243     Remember "0", feature
+5244     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5245     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4946     doc.ClearSelection2 True
-4947     Set feature = Ref("last")
+5247     doc.ClearSelection2 True
+5248     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-4949     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5250     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-4951     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-4952     Remember "1", feature
-4953     apiInputs = "op=2 inputs(mm)={""d1"": 1, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""distance"", ""type"": ""chamfer""}"
-4954     callInputs = ""
+5252     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5253     Remember "1", feature
+5254     apiInputs = "op=2 inputs(mm)={""d1"": 1, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""distance"", ""type"": ""chamfer""}"
+5255     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4956     doc.ClearSelection2 True
-4957     Pick Geom("edge", 0.0#, 0.015#, 0.01#, 1, 0, 0), False, 0
+5257     doc.ClearSelection2 True
+5258     Pick Geom("edge", 0.0#, 0.015#, 0.01#, 1, 0, 0), False, 0
     stepLabel = currentIdentity & ": InsertFeatureChamfer"
-4959     Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 1, 0.001#, 0.7853981633974483#, 0, 0, 0, 0)
-4960     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
-4961     Remember "2", feature
+5260     Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 1, 0.001#, 0.7853981633974483#, 0, 0, 0, 0)
+5261     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
+5262     Remember "2", feature
 End Sub
 
 Private Sub Build12()
@@ -4966,50 +5267,50 @@ Private Sub Build12()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-4969     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-4970     callInputs = ""
+5270     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5271     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4972     doc.ClearSelection2 True
-4973     StartSketch "XY", Nothing, 0.0#
-4974     p = LocalPoint(0.0#, 0.0#, 0.0#)
-4975     q = p
-4976     p(0) = p(0) - 0.01#
-4977     p(1) = p(1) - 0.015#
-4978     q(0) = q(0) + 0.01#
-4979     q(1) = q(1) + 0.015#
-4980     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-4981     BeginEntity
+5273     doc.ClearSelection2 True
+5274     StartSketch "XY", Nothing, 0.0#
+5275     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5276     q = p
+5277     p(0) = p(0) - 0.01#
+5278     p(1) = p(1) - 0.015#
+5279     q(0) = q(0) + 0.01#
+5280     q(1) = q(1) + 0.015#
+5281     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5282     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-4983     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-4984     EndEntity
-4985     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-4986     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-4987     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5284     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5285     EndEntity
+5286     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5287     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5288     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-4989     doc.ClearSelection2 True
+5290     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-4991     doc.SketchManager.InsertSketch True
-4992     Set feature = NewestFeature()
-4993     Remember "0", feature
-4994     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-4995     callInputs = ""
+5292     doc.SketchManager.InsertSketch True
+5293     Set feature = NewestFeature()
+5294     Remember "0", feature
+5295     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5296     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-4997     doc.ClearSelection2 True
-4998     Set feature = Ref("last")
+5298     doc.ClearSelection2 True
+5299     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5000     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5301     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5002     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5003     Remember "1", feature
-5004     apiInputs = "op=2 inputs(mm)={""d1"": 1.5, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""distance"", ""type"": ""chamfer""}"
-5005     callInputs = ""
+5303     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5304     Remember "1", feature
+5305     apiInputs = "op=2 inputs(mm)={""d1"": 1.5, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""distance"", ""type"": ""chamfer""}"
+5306     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5007     doc.ClearSelection2 True
-5008     Pick Geom("edge", 0.0#, 0.015#, 0.01#, 1, 0, 0), False, 0
+5308     doc.ClearSelection2 True
+5309     Pick Geom("edge", 0.0#, 0.015#, 0.01#, 1, 0, 0), False, 0
     stepLabel = currentIdentity & ": InsertFeatureChamfer"
-5010     Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 1, 0.0015#, 0.7853981633974483#, 0, 0, 0, 0)
-5011     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
-5012     Remember "2", feature
+5311     Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 1, 0.0015#, 0.7853981633974483#, 0, 0, 0, 0)
+5312     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
+5313     Remember "2", feature
 End Sub
 
 Private Sub Build13()
@@ -5017,56 +5318,56 @@ Private Sub Build13()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-5020     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5021     callInputs = ""
+5321     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5322     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5023     doc.ClearSelection2 True
-5024     StartSketch "XY", Nothing, 0.0#
-5025     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5026     q = p
-5027     p(0) = p(0) - 0.01#
-5028     p(1) = p(1) - 0.015#
-5029     q(0) = q(0) + 0.01#
-5030     q(1) = q(1) + 0.015#
-5031     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5032     BeginEntity
+5324     doc.ClearSelection2 True
+5325     StartSketch "XY", Nothing, 0.0#
+5326     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5327     q = p
+5328     p(0) = p(0) - 0.01#
+5329     p(1) = p(1) - 0.015#
+5330     q(0) = q(0) + 0.01#
+5331     q(1) = q(1) + 0.015#
+5332     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5333     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5034     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5035     EndEntity
-5036     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5037     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5038     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5335     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5336     EndEntity
+5337     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5338     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5339     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5040     doc.ClearSelection2 True
+5341     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5042     doc.SketchManager.InsertSketch True
-5043     Set feature = NewestFeature()
-5044     Remember "0", feature
-5045     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5046     callInputs = ""
+5343     doc.SketchManager.InsertSketch True
+5344     Set feature = NewestFeature()
+5345     Remember "0", feature
+5346     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5347     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5048     doc.ClearSelection2 True
-5049     Set feature = Ref("last")
+5349     doc.ClearSelection2 True
+5350     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5051     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5352     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5053     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5054     Remember "1", feature
-5055     apiInputs = "op=2 inputs(mm)={""d1"": 1, ""d2"": 2, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""two_distances"", ""type"": ""chamfer""}"
-5056     callInputs = ""
+5354     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5355     Remember "1", feature
+5356     apiInputs = "op=2 inputs(mm)={""d1"": 1, ""d2"": 2, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""two_distances"", ""type"": ""chamfer""}"
+5357     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5058     doc.ClearSelection2 True
-5059     Pick Geom("edge", 0.0#, 0.015#, 0.01#, 1, 0, 0), False, 0
-5060     If swMajor >= 34 Then
-5061         RecordMitigation "chamfer-dd-both-slots"
+5359     doc.ClearSelection2 True
+5360     Pick Geom("edge", 0.0#, 0.015#, 0.01#, 1, 0, 0), False, 0
+5361     If swMajor >= 34 Then
+5362         RecordMitigation "chamfer-dd-both-slots"
     stepLabel = currentIdentity & ": InsertFeatureChamfer"
-5063         Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 2, 0.001#, 0, 0.002#, 0.001#, 0.002#, 0)
+5364         Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 2, 0.001#, 0, 0.002#, 0.001#, 0.002#, 0)
     Else
     stepLabel = currentIdentity & ": InsertFeatureChamfer"
-5066         Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 2, 0, 0, 0, 0.001#, 0.002#, 0)
+5367         Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 2, 0, 0, 0, 0.001#, 0.002#, 0)
     End If
-5068     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
-5069     Remember "2", feature
+5369     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
+5370     Remember "2", feature
 End Sub
 
 Private Sub Build14()
@@ -5074,56 +5375,56 @@ Private Sub Build14()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-5077     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5078     callInputs = ""
+5378     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5379     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5080     doc.ClearSelection2 True
-5081     StartSketch "XY", Nothing, 0.0#
-5082     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5083     q = p
-5084     p(0) = p(0) - 0.01#
-5085     p(1) = p(1) - 0.015#
-5086     q(0) = q(0) + 0.01#
-5087     q(1) = q(1) + 0.015#
-5088     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5089     BeginEntity
+5381     doc.ClearSelection2 True
+5382     StartSketch "XY", Nothing, 0.0#
+5383     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5384     q = p
+5385     p(0) = p(0) - 0.01#
+5386     p(1) = p(1) - 0.015#
+5387     q(0) = q(0) + 0.01#
+5388     q(1) = q(1) + 0.015#
+5389     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5390     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5091     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5092     EndEntity
-5093     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5094     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5095     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5392     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5393     EndEntity
+5394     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5395     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5396     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5097     doc.ClearSelection2 True
+5398     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5099     doc.SketchManager.InsertSketch True
-5100     Set feature = NewestFeature()
-5101     Remember "0", feature
-5102     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5103     callInputs = ""
+5400     doc.SketchManager.InsertSketch True
+5401     Set feature = NewestFeature()
+5402     Remember "0", feature
+5403     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5404     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5105     doc.ClearSelection2 True
-5106     Set feature = Ref("last")
+5406     doc.ClearSelection2 True
+5407     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5108     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5409     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5110     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5111     Remember "1", feature
-5112     apiInputs = "op=2 inputs(mm)={""d1"": 2, ""d2"": 1, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""two_distances"", ""type"": ""chamfer""}"
-5113     callInputs = ""
+5411     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5412     Remember "1", feature
+5413     apiInputs = "op=2 inputs(mm)={""d1"": 2, ""d2"": 1, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""two_distances"", ""type"": ""chamfer""}"
+5414     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5115     doc.ClearSelection2 True
-5116     Pick Geom("edge", 0.0#, 0.015#, 0.01#, 1, 0, 0), False, 0
-5117     If swMajor >= 34 Then
-5118         RecordMitigation "chamfer-dd-both-slots"
+5416     doc.ClearSelection2 True
+5417     Pick Geom("edge", 0.0#, 0.015#, 0.01#, 1, 0, 0), False, 0
+5418     If swMajor >= 34 Then
+5419         RecordMitigation "chamfer-dd-both-slots"
     stepLabel = currentIdentity & ": InsertFeatureChamfer"
-5120         Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 2, 0.002#, 0, 0.001#, 0.002#, 0.001#, 0)
+5421         Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 2, 0.002#, 0, 0.001#, 0.002#, 0.001#, 0)
     Else
     stepLabel = currentIdentity & ": InsertFeatureChamfer"
-5123         Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 2, 0, 0, 0, 0.002#, 0.001#, 0)
+5424         Set feature = doc.FeatureManager.InsertFeatureChamfer(4, 2, 0, 0, 0, 0.002#, 0.001#, 0)
     End If
-5125     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
-5126     Remember "2", feature
+5426     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
+5427     Remember "2", feature
 End Sub
 
 Private Sub Build15()
@@ -5131,48 +5432,48 @@ Private Sub Build15()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-5134     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5135     callInputs = ""
+5435     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5436     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5137     doc.ClearSelection2 True
-5138     StartSketch "XY", Nothing, 0.0#
-5139     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5140     q = p
-5141     p(0) = p(0) - 0.01#
-5142     p(1) = p(1) - 0.015#
-5143     q(0) = q(0) + 0.01#
-5144     q(1) = q(1) + 0.015#
-5145     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5146     BeginEntity
+5438     doc.ClearSelection2 True
+5439     StartSketch "XY", Nothing, 0.0#
+5440     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5441     q = p
+5442     p(0) = p(0) - 0.01#
+5443     p(1) = p(1) - 0.015#
+5444     q(0) = q(0) + 0.01#
+5445     q(1) = q(1) + 0.015#
+5446     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5447     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5148     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5149     EndEntity
-5150     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5151     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5152     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5449     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5450     EndEntity
+5451     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5452     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5453     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5154     doc.ClearSelection2 True
+5455     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5156     doc.SketchManager.InsertSketch True
-5157     Set feature = NewestFeature()
-5158     Remember "0", feature
-5159     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5160     callInputs = ""
+5457     doc.SketchManager.InsertSketch True
+5458     Set feature = NewestFeature()
+5459     Remember "0", feature
+5460     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5461     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5162     doc.ClearSelection2 True
-5163     Set feature = Ref("last")
+5463     doc.ClearSelection2 True
+5464     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5165     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5466     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5167     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5168     Remember "1", feature
-5169     apiInputs = "op=2 inputs(mm)={""angle"": 30, ""d1"": 2, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""distance_angle"", ""ref_face"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""type"": ""chamfer""}"
-5170     callInputs = ""
+5468     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5469     Remember "1", feature
+5470     apiInputs = "op=2 inputs(mm)={""angle"": 30, ""d1"": 2, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": false, ""kind"": ""chamfer"", ""mode"": ""distance_angle"", ""ref_face"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""type"": ""chamfer""}"
+5471     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5172     doc.ClearSelection2 True
-5173     Set feature = ChamferByReferenceFace(0.0#, 0.015#, 0.01#, 1, 0, 0, 0.0#, 0.0#, 0.01#, 0, 0, 1, 0.002#, 0.5235987755982988#, False)
-5174     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
-5175     Remember "2", feature
+5473     doc.ClearSelection2 True
+5474     Set feature = ChamferByReferenceFace(0.0#, 0.015#, 0.01#, 1, 0, 0, 0.0#, 0.0#, 0.01#, 0, 0, 1, 0.002#, 0.5235987755982988#, False)
+5475     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
+5476     Remember "2", feature
 End Sub
 
 Private Sub Build16()
@@ -5180,48 +5481,48 @@ Private Sub Build16()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-5183     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5184     callInputs = ""
+5484     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5485     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5186     doc.ClearSelection2 True
-5187     StartSketch "XY", Nothing, 0.0#
-5188     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5189     q = p
-5190     p(0) = p(0) - 0.01#
-5191     p(1) = p(1) - 0.015#
-5192     q(0) = q(0) + 0.01#
-5193     q(1) = q(1) + 0.015#
-5194     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5195     BeginEntity
+5487     doc.ClearSelection2 True
+5488     StartSketch "XY", Nothing, 0.0#
+5489     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5490     q = p
+5491     p(0) = p(0) - 0.01#
+5492     p(1) = p(1) - 0.015#
+5493     q(0) = q(0) + 0.01#
+5494     q(1) = q(1) + 0.015#
+5495     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5496     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5197     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5198     EndEntity
-5199     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5200     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5201     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5498     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5499     EndEntity
+5500     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5501     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5502     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5203     doc.ClearSelection2 True
+5504     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5205     doc.SketchManager.InsertSketch True
-5206     Set feature = NewestFeature()
-5207     Remember "0", feature
-5208     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5209     callInputs = ""
+5506     doc.SketchManager.InsertSketch True
+5507     Set feature = NewestFeature()
+5508     Remember "0", feature
+5509     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5510     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5211     doc.ClearSelection2 True
-5212     Set feature = Ref("last")
+5512     doc.ClearSelection2 True
+5513     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5214     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5515     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5216     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5217     Remember "1", feature
-5218     apiInputs = "op=2 inputs(mm)={""angle"": 30, ""d1"": 2, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": true, ""kind"": ""chamfer"", ""mode"": ""distance_angle"", ""ref_face"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""type"": ""chamfer""}"
-5219     callInputs = ""
+5517     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5518     Remember "1", feature
+5519     apiInputs = "op=2 inputs(mm)={""angle"": 30, ""d1"": 2, ""edge"": {""edge"": {""dir"": ""X"", ""through"": [0, 15, 10]}}, ""flip"": true, ""kind"": ""chamfer"", ""mode"": ""distance_angle"", ""ref_face"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""type"": ""chamfer""}"
+5520     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5221     doc.ClearSelection2 True
-5222     Set feature = ChamferByReferenceFace(0.0#, 0.015#, 0.01#, 1, 0, 0, 0.0#, 0.0#, 0.01#, 0, 0, 1, 0.002#, 0.5235987755982988#, True)
-5223     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
-5224     Remember "2", feature
+5522     doc.ClearSelection2 True
+5523     Set feature = ChamferByReferenceFace(0.0#, 0.015#, 0.01#, 1, 0, 0, 0.0#, 0.0#, 0.01#, 0, 0, 1, 0.002#, 0.5235987755982988#, True)
+5524     If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()
+5525     Remember "2", feature
 End Sub
 
 Private Sub Build17()
@@ -5229,53 +5530,53 @@ Private Sub Build17()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-5232     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5233     callInputs = ""
+5533     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5534     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5235     doc.ClearSelection2 True
-5236     StartSketch "XY", Nothing, 0.0#
-5237     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5238     q = p
-5239     p(0) = p(0) - 0.01#
-5240     p(1) = p(1) - 0.015#
-5241     q(0) = q(0) + 0.01#
-5242     q(1) = q(1) + 0.015#
-5243     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5244     BeginEntity
+5536     doc.ClearSelection2 True
+5537     StartSketch "XY", Nothing, 0.0#
+5538     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5539     q = p
+5540     p(0) = p(0) - 0.01#
+5541     p(1) = p(1) - 0.015#
+5542     q(0) = q(0) + 0.01#
+5543     q(1) = q(1) + 0.015#
+5544     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5545     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5246     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5247     EndEntity
-5248     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5249     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5250     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5547     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5548     EndEntity
+5549     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5550     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5551     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5252     doc.ClearSelection2 True
+5553     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5254     doc.SketchManager.InsertSketch True
-5255     Set feature = NewestFeature()
-5256     Remember "0", feature
-5257     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5258     callInputs = ""
+5555     doc.SketchManager.InsertSketch True
+5556     Set feature = NewestFeature()
+5557     Remember "0", feature
+5558     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5559     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5260     doc.ClearSelection2 True
-5261     Set feature = Ref("last")
+5561     doc.ClearSelection2 True
+5562     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5263     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5564     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5265     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5266     Remember "1", feature
-5267     apiInputs = "op=2 inputs(mm)={""direction"": ""inside"", ""kind"": ""shell"", ""remove_faces"": [{""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}], ""thickness"": 1.5, ""type"": ""shell""}"
-5268     callInputs = ""
+5566     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5567     Remember "1", feature
+5568     apiInputs = "op=2 inputs(mm)={""direction"": ""inside"", ""kind"": ""shell"", ""remove_faces"": [{""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}], ""thickness"": 1.5, ""type"": ""shell""}"
+5569     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5270     doc.ClearSelection2 True
-5271     Pick Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1), False, 1
+5571     doc.ClearSelection2 True
+5572     Pick Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1), False, 1
     stepLabel = currentIdentity & ": InsertFeatureShell"
-5273     doc.InsertFeatureShell 0.0015#, False
-5274     Set feature = NewestFeature()
-5275     Require feature, "Shell API created no feature"
+5574     doc.InsertFeatureShell 0.0015#, False
+5575     Set feature = NewestFeature()
+5576     Require feature, "Shell API created no feature"
     stepLabel = currentIdentity & ": GetTypeName2"
-5277     If feature.GetTypeName2() <> "Shell" Then Err.Raise 5, , "Shell API created no shell feature"
-5278     Remember "2", feature
+5578     If feature.GetTypeName2() <> "Shell" Then Err.Raise 5, , "Shell API created no shell feature"
+5579     Remember "2", feature
 End Sub
 
 Private Sub Build18()
@@ -5283,53 +5584,53 @@ Private Sub Build18()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-5286     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5287     callInputs = ""
+5587     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5588     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5289     doc.ClearSelection2 True
-5290     StartSketch "XY", Nothing, 0.0#
-5291     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5292     q = p
-5293     p(0) = p(0) - 0.01#
-5294     p(1) = p(1) - 0.015#
-5295     q(0) = q(0) + 0.01#
-5296     q(1) = q(1) + 0.015#
-5297     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5298     BeginEntity
+5590     doc.ClearSelection2 True
+5591     StartSketch "XY", Nothing, 0.0#
+5592     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5593     q = p
+5594     p(0) = p(0) - 0.01#
+5595     p(1) = p(1) - 0.015#
+5596     q(0) = q(0) + 0.01#
+5597     q(1) = q(1) + 0.015#
+5598     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5599     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5300     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5301     EndEntity
-5302     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5303     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5304     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5601     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5602     EndEntity
+5603     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5604     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5605     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5306     doc.ClearSelection2 True
+5607     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5308     doc.SketchManager.InsertSketch True
-5309     Set feature = NewestFeature()
-5310     Remember "0", feature
-5311     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5312     callInputs = ""
+5609     doc.SketchManager.InsertSketch True
+5610     Set feature = NewestFeature()
+5611     Remember "0", feature
+5612     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5613     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5314     doc.ClearSelection2 True
-5315     Set feature = Ref("last")
+5615     doc.ClearSelection2 True
+5616     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5317     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5618     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5319     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5320     Remember "1", feature
-5321     apiInputs = "op=2 inputs(mm)={""direction"": ""inside"", ""kind"": ""shell"", ""remove_faces"": [{""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}], ""thickness"": 2, ""type"": ""shell""}"
-5322     callInputs = ""
+5620     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5621     Remember "1", feature
+5622     apiInputs = "op=2 inputs(mm)={""direction"": ""inside"", ""kind"": ""shell"", ""remove_faces"": [{""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}], ""thickness"": 2, ""type"": ""shell""}"
+5623     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5324     doc.ClearSelection2 True
-5325     Pick Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1), False, 1
+5625     doc.ClearSelection2 True
+5626     Pick Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1), False, 1
     stepLabel = currentIdentity & ": InsertFeatureShell"
-5327     doc.InsertFeatureShell 0.002#, False
-5328     Set feature = NewestFeature()
-5329     Require feature, "Shell API created no feature"
+5628     doc.InsertFeatureShell 0.002#, False
+5629     Set feature = NewestFeature()
+5630     Require feature, "Shell API created no feature"
     stepLabel = currentIdentity & ": GetTypeName2"
-5331     If feature.GetTypeName2() <> "Shell" Then Err.Raise 5, , "Shell API created no shell feature"
-5332     Remember "2", feature
+5632     If feature.GetTypeName2() <> "Shell" Then Err.Raise 5, , "Shell API created no shell feature"
+5633     Remember "2", feature
 End Sub
 
 Private Sub Build19()
@@ -5340,64 +5641,64 @@ Private Sub Build19()
     Dim support As Object
     Dim axis1 As Object
     Dim axis2 As Object
-5343     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [60, 40, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5344     callInputs = ""
+5644     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [60, 40, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5645     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5346     doc.ClearSelection2 True
-5347     StartSketch "XY", Nothing, 0.0#
-5348     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5349     q = LocalPoint(0.06#, 0.04#, 0.0#)
-5350     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5351     BeginEntity
+5647     doc.ClearSelection2 True
+5648     StartSketch "XY", Nothing, 0.0#
+5649     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5650     q = LocalPoint(0.06#, 0.04#, 0.0#)
+5651     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5652     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5353     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5354     EndEntity
-5355     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5356     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5357     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5654     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5655     EndEntity
+5656     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5657     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5658     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5359     doc.ClearSelection2 True
+5660     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5361     doc.SketchManager.InsertSketch True
-5362     Set feature = NewestFeature()
-5363     Remember "0", feature
-5364     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5365     callInputs = ""
+5662     doc.SketchManager.InsertSketch True
+5663     Set feature = NewestFeature()
+5664     Remember "0", feature
+5665     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5666     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5367     doc.ClearSelection2 True
-5368     Set feature = Ref("last")
+5668     doc.ClearSelection2 True
+5669     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5370     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5671     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5372     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5373     Remember "1", feature
-5374     apiInputs = "op=2 inputs(mm)={""at"": [5, 5, 5], ""dia"": 4, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [5, 5, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-5375     callInputs = ""
+5673     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5674     Remember "1", feature
+5675     apiInputs = "op=2 inputs(mm)={""at"": [5, 5, 5], ""dia"": 4, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [5, 5, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+5676     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5377     doc.ClearSelection2 True
-5378     Set support = Geom("face", 0.005#, 0.005#, 0.005#, 0, 0, 1)
-5379     HolePosition support, Array(0.005#, 0.005#, 0.005#), Array(0, 0, 1), False
+5678     doc.ClearSelection2 True
+5679     Set support = Geom("face", 0.005#, 0.005#, 0.005#, 0, 0, 1)
+5680     HolePosition support, Array(0.005#, 0.005#, 0.005#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-5381     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.004#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-5382     Remember "hole", feature
-5383     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 10}, ""dir2"": {""axis"": ""Y"", ""count"": 2, ""spacing"": 10}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""type"": ""pattern_rect""}"
-5384     callInputs = ""
+5682     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.004#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+5683     Remember "hole", feature
+5684     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 10}, ""dir2"": {""axis"": ""Y"", ""count"": 2, ""spacing"": 10}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""type"": ""pattern_rect""}"
+5685     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5386     doc.ClearSelection2 True
-5387     Set axis1 = WorldAxis(1, 0, 0)
-5388     Set axis2 = WorldAxis(0, 1, 0)
+5687     doc.ClearSelection2 True
+5688     Set axis1 = WorldAxis(1, 0, 0)
+5689     Set axis2 = WorldAxis(0, 1, 0)
     stepLabel = currentIdentity & ": ClearSelection2"
-5390     doc.ClearSelection2 True
+5691     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5392     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
+5693     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5394     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
-5395     Set feature = Ref("hole")
+5695     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
+5696     Set feature = Ref("hole")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5397     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
+5698     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
     stepLabel = currentIdentity & ": FeatureLinearPattern3"
-5399     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.01#, 2, 0.01#, False, False, "", "", False, False)
-5400     Remember "3", feature
+5700     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.01#, 2, 0.01#, False, False, "", "", False, False)
+5701     Remember "3", feature
 End Sub
 
 Private Sub Build20()
@@ -5408,64 +5709,64 @@ Private Sub Build20()
     Dim support As Object
     Dim axis1 As Object
     Dim axis2 As Object
-5411     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [60, 40, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5412     callInputs = ""
+5712     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [60, 40, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5713     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5414     doc.ClearSelection2 True
-5415     StartSketch "XY", Nothing, 0.0#
-5416     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5417     q = LocalPoint(0.06#, 0.04#, 0.0#)
-5418     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5419     BeginEntity
+5715     doc.ClearSelection2 True
+5716     StartSketch "XY", Nothing, 0.0#
+5717     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5718     q = LocalPoint(0.06#, 0.04#, 0.0#)
+5719     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5720     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5421     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5422     EndEntity
-5423     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5424     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5425     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5722     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5723     EndEntity
+5724     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5725     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5726     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5427     doc.ClearSelection2 True
+5728     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5429     doc.SketchManager.InsertSketch True
-5430     Set feature = NewestFeature()
-5431     Remember "0", feature
-5432     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5433     callInputs = ""
+5730     doc.SketchManager.InsertSketch True
+5731     Set feature = NewestFeature()
+5732     Remember "0", feature
+5733     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5734     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5435     doc.ClearSelection2 True
-5436     Set feature = Ref("last")
+5736     doc.ClearSelection2 True
+5737     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5438     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5739     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5440     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5441     Remember "1", feature
-5442     apiInputs = "op=2 inputs(mm)={""at"": [5, 5, 5], ""dia"": 4, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [5, 5, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-5443     callInputs = ""
+5741     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5742     Remember "1", feature
+5743     apiInputs = "op=2 inputs(mm)={""at"": [5, 5, 5], ""dia"": 4, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [5, 5, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+5744     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5445     doc.ClearSelection2 True
-5446     Set support = Geom("face", 0.005#, 0.005#, 0.005#, 0, 0, 1)
-5447     HolePosition support, Array(0.005#, 0.005#, 0.005#), Array(0, 0, 1), False
+5746     doc.ClearSelection2 True
+5747     Set support = Geom("face", 0.005#, 0.005#, 0.005#, 0, 0, 1)
+5748     HolePosition support, Array(0.005#, 0.005#, 0.005#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-5449     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.004#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-5450     Remember "hole", feature
-5451     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 4, ""spacing"": 10}, ""dir2"": {""axis"": ""Y"", ""count"": 2, ""spacing"": 10}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""type"": ""pattern_rect""}"
-5452     callInputs = ""
+5750     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.004#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+5751     Remember "hole", feature
+5752     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 4, ""spacing"": 10}, ""dir2"": {""axis"": ""Y"", ""count"": 2, ""spacing"": 10}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""type"": ""pattern_rect""}"
+5753     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5454     doc.ClearSelection2 True
-5455     Set axis1 = WorldAxis(1, 0, 0)
-5456     Set axis2 = WorldAxis(0, 1, 0)
+5755     doc.ClearSelection2 True
+5756     Set axis1 = WorldAxis(1, 0, 0)
+5757     Set axis2 = WorldAxis(0, 1, 0)
     stepLabel = currentIdentity & ": ClearSelection2"
-5458     doc.ClearSelection2 True
+5759     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5460     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
+5761     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5462     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
-5463     Set feature = Ref("hole")
+5763     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
+5764     Set feature = Ref("hole")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5465     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
+5766     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
     stepLabel = currentIdentity & ": FeatureLinearPattern3"
-5467     Set feature = doc.FeatureManager.FeatureLinearPattern3(4, 0.01#, 2, 0.01#, False, False, "", "", False, False)
-5468     Remember "3", feature
+5768     Set feature = doc.FeatureManager.FeatureLinearPattern3(4, 0.01#, 2, 0.01#, False, False, "", "", False, False)
+5769     Remember "3", feature
 End Sub
 
 Private Sub Build21()
@@ -5474,59 +5775,59 @@ Private Sub Build21()
     Dim p As Variant
     Dim support As Object
     Dim axis1 As Object
-5477     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 30, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5478     callInputs = ""
+5778     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 30, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5779     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5480     doc.ClearSelection2 True
-5481     StartSketch "XY", Nothing, 0.0#
-5482     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5483     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.03#)
-5484     BeginEntity
+5781     doc.ClearSelection2 True
+5782     StartSketch "XY", Nothing, 0.0#
+5783     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5784     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.03#)
+5785     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-5486     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.03#)
-5487     EndEntity
-5488     Require segment, "Sketch entity creation failed"
-5489     Dimension segment, 0.06#, p(0) + 0.01, p(1) + 0.01, p(2)
+5787     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.03#)
+5788     EndEntity
+5789     Require segment, "Sketch entity creation failed"
+5790     Dimension segment, 0.06#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-5491     doc.ClearSelection2 True
+5792     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5493     doc.SketchManager.InsertSketch True
-5494     Set feature = NewestFeature()
-5495     Remember "0", feature
-5496     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5497     callInputs = ""
+5794     doc.SketchManager.InsertSketch True
+5795     Set feature = NewestFeature()
+5796     Remember "0", feature
+5797     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5798     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5499     doc.ClearSelection2 True
-5500     Set feature = Ref("last")
+5800     doc.ClearSelection2 True
+5801     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5502     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5803     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5504     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5505     Remember "1", feature
-5506     apiInputs = "op=2 inputs(mm)={""at"": [20, 0, 5], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [20, 0, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-5507     callInputs = ""
+5805     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5806     Remember "1", feature
+5807     apiInputs = "op=2 inputs(mm)={""at"": [20, 0, 5], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [20, 0, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+5808     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5509     doc.ClearSelection2 True
-5510     Set support = Geom("face", 0.02#, 0.0#, 0.005#, 0, 0, 1)
-5511     HolePosition support, Array(0.02#, 0.0#, 0.005#), Array(0, 0, 1), False
+5810     doc.ClearSelection2 True
+5811     Set support = Geom("face", 0.02#, 0.0#, 0.005#, 0, 0, 1)
+5812     HolePosition support, Array(0.02#, 0.0#, 0.005#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-5513     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-5514     Remember "hole", feature
-5515     apiInputs = "op=3 inputs(mm)={""angle"": 360, ""axis"": ""Z"", ""count"": 6, ""feature"": ""hole"", ""kind"": ""pattern_circ"", ""type"": ""pattern_circ""}"
-5516     callInputs = ""
+5814     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+5815     Remember "hole", feature
+5816     apiInputs = "op=3 inputs(mm)={""angle"": 360, ""axis"": ""Z"", ""count"": 6, ""feature"": ""hole"", ""kind"": ""pattern_circ"", ""type"": ""pattern_circ""}"
+5817     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5518     doc.ClearSelection2 True
-5519     Set axis1 = WorldAxis(0, 0, 1)
+5819     doc.ClearSelection2 True
+5820     Set axis1 = WorldAxis(0, 0, 1)
     stepLabel = currentIdentity & ": ClearSelection2"
-5521     doc.ClearSelection2 True
+5822     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5523     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
-5524     Set feature = Ref("hole")
+5824     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
+5825     Set feature = Ref("hole")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5526     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
+5827     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
     stepLabel = currentIdentity & ": FeatureCircularPattern4"
-5528     Set feature = doc.FeatureManager.FeatureCircularPattern4(6, 6.283185307179586#, False, "", False, True, False)
-5529     Remember "3", feature
+5829     Set feature = doc.FeatureManager.FeatureCircularPattern4(6, 6.283185307179586#, False, "", False, True, False)
+5830     Remember "3", feature
 End Sub
 
 Private Sub Build22()
@@ -5535,59 +5836,59 @@ Private Sub Build22()
     Dim p As Variant
     Dim support As Object
     Dim axis1 As Object
-5538     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 30, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5539     callInputs = ""
+5839     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 30, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5840     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5541     doc.ClearSelection2 True
-5542     StartSketch "XY", Nothing, 0.0#
-5543     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5544     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.03#)
-5545     BeginEntity
+5842     doc.ClearSelection2 True
+5843     StartSketch "XY", Nothing, 0.0#
+5844     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5845     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.03#)
+5846     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-5547     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.03#)
-5548     EndEntity
-5549     Require segment, "Sketch entity creation failed"
-5550     Dimension segment, 0.06#, p(0) + 0.01, p(1) + 0.01, p(2)
+5848     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.03#)
+5849     EndEntity
+5850     Require segment, "Sketch entity creation failed"
+5851     Dimension segment, 0.06#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-5552     doc.ClearSelection2 True
+5853     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5554     doc.SketchManager.InsertSketch True
-5555     Set feature = NewestFeature()
-5556     Remember "0", feature
-5557     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5558     callInputs = ""
+5855     doc.SketchManager.InsertSketch True
+5856     Set feature = NewestFeature()
+5857     Remember "0", feature
+5858     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5859     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5560     doc.ClearSelection2 True
-5561     Set feature = Ref("last")
+5861     doc.ClearSelection2 True
+5862     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5563     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5864     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5565     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5566     Remember "1", feature
-5567     apiInputs = "op=2 inputs(mm)={""at"": [20, 0, 5], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [20, 0, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-5568     callInputs = ""
+5866     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5867     Remember "1", feature
+5868     apiInputs = "op=2 inputs(mm)={""at"": [20, 0, 5], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [20, 0, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+5869     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5570     doc.ClearSelection2 True
-5571     Set support = Geom("face", 0.02#, 0.0#, 0.005#, 0, 0, 1)
-5572     HolePosition support, Array(0.02#, 0.0#, 0.005#), Array(0, 0, 1), False
+5871     doc.ClearSelection2 True
+5872     Set support = Geom("face", 0.02#, 0.0#, 0.005#, 0, 0, 1)
+5873     HolePosition support, Array(0.02#, 0.0#, 0.005#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-5574     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-5575     Remember "hole", feature
-5576     apiInputs = "op=3 inputs(mm)={""angle"": 360, ""axis"": ""Z"", ""count"": 8, ""feature"": ""hole"", ""kind"": ""pattern_circ"", ""type"": ""pattern_circ""}"
-5577     callInputs = ""
+5875     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+5876     Remember "hole", feature
+5877     apiInputs = "op=3 inputs(mm)={""angle"": 360, ""axis"": ""Z"", ""count"": 8, ""feature"": ""hole"", ""kind"": ""pattern_circ"", ""type"": ""pattern_circ""}"
+5878     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5579     doc.ClearSelection2 True
-5580     Set axis1 = WorldAxis(0, 0, 1)
+5880     doc.ClearSelection2 True
+5881     Set axis1 = WorldAxis(0, 0, 1)
     stepLabel = currentIdentity & ": ClearSelection2"
-5582     doc.ClearSelection2 True
+5883     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5584     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
-5585     Set feature = Ref("hole")
+5885     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
+5886     Set feature = Ref("hole")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5587     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
+5888     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
     stepLabel = currentIdentity & ": FeatureCircularPattern4"
-5589     Set feature = doc.FeatureManager.FeatureCircularPattern4(8, 6.283185307179586#, False, "", False, True, False)
-5590     Remember "3", feature
+5890     Set feature = doc.FeatureManager.FeatureCircularPattern4(8, 6.283185307179586#, False, "", False, True, False)
+5891     Remember "3", feature
 End Sub
 
 Private Sub Build23()
@@ -5595,91 +5896,91 @@ Private Sub Build23()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-5598     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5599     callInputs = ""
+5899     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5900     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5601     doc.ClearSelection2 True
-5602     StartSketch "XY", Nothing, 0.0#
-5603     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5604     q = p
-5605     p(0) = p(0) - 0.01#
-5606     p(1) = p(1) - 0.015#
-5607     q(0) = q(0) + 0.01#
-5608     q(1) = q(1) + 0.015#
-5609     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5610     BeginEntity
+5902     doc.ClearSelection2 True
+5903     StartSketch "XY", Nothing, 0.0#
+5904     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5905     q = p
+5906     p(0) = p(0) - 0.01#
+5907     p(1) = p(1) - 0.015#
+5908     q(0) = q(0) + 0.01#
+5909     q(1) = q(1) + 0.015#
+5910     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5911     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5612     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5613     EndEntity
-5614     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5615     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5616     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5913     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5914     EndEntity
+5915     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5916     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5917     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5618     doc.ClearSelection2 True
+5919     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5620     doc.SketchManager.InsertSketch True
-5621     Set feature = NewestFeature()
-5622     Remember "0", feature
-5623     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5624     callInputs = ""
+5921     doc.SketchManager.InsertSketch True
+5922     Set feature = NewestFeature()
+5923     Remember "0", feature
+5924     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+5925     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5626     doc.ClearSelection2 True
-5627     Set feature = Ref("last")
+5927     doc.ClearSelection2 True
+5928     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5629     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5930     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5631     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5632     Remember "1", feature
-5633     apiInputs = "op=2 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 15, 5], ""h"": 5, ""type"": ""rect_center"", ""w"": 5}], ""kind"": ""sketch"", ""name"": ""boss_profile"", ""on_face"": {""face"": {""contains"": [0, 15, 5], ""normal"": ""+Y""}}, ""plane"": ""XY"", ""type"": ""sketch""}"
-5634     callInputs = ""
+5932     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+5933     Remember "1", feature
+5934     apiInputs = "op=2 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 15, 5], ""h"": 5, ""type"": ""rect_center"", ""w"": 5}], ""kind"": ""sketch"", ""name"": ""boss_profile"", ""on_face"": {""face"": {""contains"": [0, 15, 5], ""normal"": ""+Y""}}, ""plane"": ""XY"", ""type"": ""sketch""}"
+5935     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5636     doc.ClearSelection2 True
-5637     StartSketch "XY", Geom("face", 0.0#, 0.015#, 0.005#, 0, 1, 0), 0.0#
-5638     p = LocalPoint(0.0#, 0.015#, 0.005#)
-5639     q = p
-5640     p(0) = p(0) - 0.0025#
-5641     p(1) = p(1) - 0.0025#
-5642     q(0) = q(0) + 0.0025#
-5643     q(1) = q(1) + 0.0025#
-5644     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5645     BeginEntity
+5937     doc.ClearSelection2 True
+5938     StartSketch "XY", Geom("face", 0.0#, 0.015#, 0.005#, 0, 1, 0), 0.0#
+5939     p = LocalPoint(0.0#, 0.015#, 0.005#)
+5940     q = p
+5941     p(0) = p(0) - 0.0025#
+5942     p(1) = p(1) - 0.0025#
+5943     q(0) = q(0) + 0.0025#
+5944     q(1) = q(1) + 0.0025#
+5945     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+5946     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5647     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5648     EndEntity
-5649     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5650     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5651     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+5948     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+5949     EndEntity
+5950     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+5951     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+5952     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5653     doc.ClearSelection2 True
+5954     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5655     doc.SketchManager.InsertSketch True
-5656     Set feature = NewestFeature()
-5657     Remember "boss_profile", feature
-5658     apiInputs = "op=3 inputs(mm)={""axis"": ""Y"", ""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""name"": ""boss"", ""op"": ""join"", ""profile"": ""last"", ""type"": ""extrude""}"
-5659     callInputs = ""
+5956     doc.SketchManager.InsertSketch True
+5957     Set feature = NewestFeature()
+5958     Remember "boss_profile", feature
+5959     apiInputs = "op=3 inputs(mm)={""axis"": ""Y"", ""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""name"": ""boss"", ""op"": ""join"", ""profile"": ""last"", ""type"": ""extrude""}"
+5960     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5661     doc.ClearSelection2 True
-5662     Set feature = Ref("last")
+5962     doc.ClearSelection2 True
+5963     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5664     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+5965     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5666     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, True, True, True, 0, 0#, False)
-5667     Remember "boss", feature
-5668     apiInputs = "op=4 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""mirror"", ""params"": {""features"": [""boss""], ""plane"": ""XZ""}, ""type"": ""app_specific""}"
-5669     callInputs = ""
+5967     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, True, True, True, 0, 0#, False)
+5968     Remember "boss", feature
+5969     apiInputs = "op=4 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""mirror"", ""params"": {""features"": [""boss""], ""plane"": ""XZ""}, ""type"": ""app_specific""}"
+5970     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5671     doc.ClearSelection2 True
-5672     Set feature = ReferencePlane("XZ", 0.0#)
+5972     doc.ClearSelection2 True
+5973     Set feature = ReferencePlane("XZ", 0.0#)
     stepLabel = currentIdentity & ": ClearSelection2"
-5674     doc.ClearSelection2 True
+5975     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5676     If Not feature.Select2(False, 2) Then Err.Raise 5, , "Mirror plane selection failed"
-5677     Set feature = Ref("boss")
+5977     If Not feature.Select2(False, 2) Then Err.Raise 5, , "Mirror plane selection failed"
+5978     Set feature = Ref("boss")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5679     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
+5980     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
     stepLabel = currentIdentity & ": InsertMirrorFeature"
-5681     Set feature = doc.FeatureManager.InsertMirrorFeature(False, False, False, False)
-5682     Remember "4", feature
+5982     Set feature = doc.FeatureManager.InsertMirrorFeature(False, False, False, False)
+5983     Remember "4", feature
 End Sub
 
 Private Sub Build24()
@@ -5687,91 +5988,91 @@ Private Sub Build24()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-5690     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5691     callInputs = ""
+5991     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+5992     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5693     doc.ClearSelection2 True
-5694     StartSketch "XY", Nothing, 0.0#
-5695     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5696     q = p
-5697     p(0) = p(0) - 0.01#
-5698     p(1) = p(1) - 0.015#
-5699     q(0) = q(0) + 0.01#
-5700     q(1) = q(1) + 0.015#
-5701     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5702     BeginEntity
+5994     doc.ClearSelection2 True
+5995     StartSketch "XY", Nothing, 0.0#
+5996     p = LocalPoint(0.0#, 0.0#, 0.0#)
+5997     q = p
+5998     p(0) = p(0) - 0.01#
+5999     p(1) = p(1) - 0.015#
+6000     q(0) = q(0) + 0.01#
+6001     q(1) = q(1) + 0.015#
+6002     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6003     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5704     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5705     EndEntity
-5706     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5707     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5708     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6005     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6006     EndEntity
+6007     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6008     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6009     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5710     doc.ClearSelection2 True
+6011     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5712     doc.SketchManager.InsertSketch True
-5713     Set feature = NewestFeature()
-5714     Remember "0", feature
-5715     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-5716     callInputs = ""
+6013     doc.SketchManager.InsertSketch True
+6014     Set feature = NewestFeature()
+6015     Remember "0", feature
+6016     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+6017     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5718     doc.ClearSelection2 True
-5719     Set feature = Ref("last")
+6019     doc.ClearSelection2 True
+6020     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5721     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+6022     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5723     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-5724     Remember "1", feature
-5725     apiInputs = "op=2 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 15, 5], ""h"": 5, ""type"": ""rect_center"", ""w"": 6}], ""kind"": ""sketch"", ""name"": ""boss_profile"", ""on_face"": {""face"": {""contains"": [0, 15, 5], ""normal"": ""+Y""}}, ""plane"": ""XY"", ""type"": ""sketch""}"
-5726     callInputs = ""
+6024     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+6025     Remember "1", feature
+6026     apiInputs = "op=2 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 15, 5], ""h"": 5, ""type"": ""rect_center"", ""w"": 6}], ""kind"": ""sketch"", ""name"": ""boss_profile"", ""on_face"": {""face"": {""contains"": [0, 15, 5], ""normal"": ""+Y""}}, ""plane"": ""XY"", ""type"": ""sketch""}"
+6027     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5728     doc.ClearSelection2 True
-5729     StartSketch "XY", Geom("face", 0.0#, 0.015#, 0.005#, 0, 1, 0), 0.0#
-5730     p = LocalPoint(0.0#, 0.015#, 0.005#)
-5731     q = p
-5732     p(0) = p(0) - 0.003#
-5733     p(1) = p(1) - 0.0025#
-5734     q(0) = q(0) + 0.003#
-5735     q(1) = q(1) + 0.0025#
-5736     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5737     BeginEntity
+6029     doc.ClearSelection2 True
+6030     StartSketch "XY", Geom("face", 0.0#, 0.015#, 0.005#, 0, 1, 0), 0.0#
+6031     p = LocalPoint(0.0#, 0.015#, 0.005#)
+6032     q = p
+6033     p(0) = p(0) - 0.003#
+6034     p(1) = p(1) - 0.0025#
+6035     q(0) = q(0) + 0.003#
+6036     q(1) = q(1) + 0.0025#
+6037     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6038     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5739     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5740     EndEntity
-5741     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5742     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5743     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6040     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6041     EndEntity
+6042     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6043     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6044     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5745     doc.ClearSelection2 True
+6046     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5747     doc.SketchManager.InsertSketch True
-5748     Set feature = NewestFeature()
-5749     Remember "boss_profile", feature
-5750     apiInputs = "op=3 inputs(mm)={""axis"": ""Y"", ""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""name"": ""boss"", ""op"": ""join"", ""profile"": ""last"", ""type"": ""extrude""}"
-5751     callInputs = ""
+6048     doc.SketchManager.InsertSketch True
+6049     Set feature = NewestFeature()
+6050     Remember "boss_profile", feature
+6051     apiInputs = "op=3 inputs(mm)={""axis"": ""Y"", ""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""name"": ""boss"", ""op"": ""join"", ""profile"": ""last"", ""type"": ""extrude""}"
+6052     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5753     doc.ClearSelection2 True
-5754     Set feature = Ref("last")
+6054     doc.ClearSelection2 True
+6055     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5756     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+6057     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-5758     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, True, True, True, 0, 0#, False)
-5759     Remember "boss", feature
-5760     apiInputs = "op=4 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""mirror"", ""params"": {""features"": [""boss""], ""plane"": ""XZ""}, ""type"": ""app_specific""}"
-5761     callInputs = ""
+6059     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, True, True, True, 0, 0#, False)
+6060     Remember "boss", feature
+6061     apiInputs = "op=4 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""mirror"", ""params"": {""features"": [""boss""], ""plane"": ""XZ""}, ""type"": ""app_specific""}"
+6062     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5763     doc.ClearSelection2 True
-5764     Set feature = ReferencePlane("XZ", 0.0#)
+6064     doc.ClearSelection2 True
+6065     Set feature = ReferencePlane("XZ", 0.0#)
     stepLabel = currentIdentity & ": ClearSelection2"
-5766     doc.ClearSelection2 True
+6067     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5768     If Not feature.Select2(False, 2) Then Err.Raise 5, , "Mirror plane selection failed"
-5769     Set feature = Ref("boss")
+6069     If Not feature.Select2(False, 2) Then Err.Raise 5, , "Mirror plane selection failed"
+6070     Set feature = Ref("boss")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5771     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
+6072     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
     stepLabel = currentIdentity & ": InsertMirrorFeature"
-5773     Set feature = doc.FeatureManager.InsertMirrorFeature(False, False, False, False)
-5774     Remember "4", feature
+6074     Set feature = doc.FeatureManager.InsertMirrorFeature(False, False, False, False)
+6075     Remember "4", feature
 End Sub
 
 Private Sub Build25()
@@ -5780,81 +6081,81 @@ Private Sub Build25()
     Dim p As Variant
     Dim q As Variant
     Dim middle As Variant
-5783     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [30, 0, 0], ""type"": ""line""}, {""a"": [30, 0, 0], ""b"": [40, 10, 0], ""c"": [30, 10, 0], ""r"": 10, ""type"": ""arc""}, {""a"": [40, 10, 0], ""b"": [40, 30, 0], ""type"": ""line""}], ""kind"": ""sketch"", ""name"": ""path"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5784     callInputs = ""
+6084     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [30, 0, 0], ""type"": ""line""}, {""a"": [30, 0, 0], ""b"": [40, 10, 0], ""c"": [30, 10, 0], ""r"": 10, ""type"": ""arc""}, {""a"": [40, 10, 0], ""b"": [40, 30, 0], ""type"": ""line""}], ""kind"": ""sketch"", ""name"": ""path"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6085     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5786     doc.ClearSelection2 True
-5787     StartSketch "XY", Nothing, 0.0#
-5788     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5789     q = LocalPoint(0.03#, 0.0#, 0.0#)
-5790     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5791     BeginEntity
+6087     doc.ClearSelection2 True
+6088     StartSketch "XY", Nothing, 0.0#
+6089     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6090     q = LocalPoint(0.03#, 0.0#, 0.0#)
+6091     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6092     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-5793     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-5794     EndEntity
-5795     Require segment, "Sketch entity creation failed"
+6094     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+6095     EndEntity
+6096     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-5797     segment.ConstructionGeometry = False
-5798     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
-5799     p = LocalPoint(0.03#, 0.0#, 0.0#)
-5800     q = LocalPoint(0.04#, 0.01#, 0.0#)
-5801     middle = LocalPoint(0.03707106781186548#, 0.0029289321881345253#, 0.0#)
-5802     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2)) & "," & CStr(middle(0)) & "," & CStr(middle(1)) & "," & CStr(middle(2))
-5803     BeginEntity
+6098     segment.ConstructionGeometry = False
+6099     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+6100     p = LocalPoint(0.03#, 0.0#, 0.0#)
+6101     q = LocalPoint(0.04#, 0.01#, 0.0#)
+6102     middle = LocalPoint(0.03707106781186548#, 0.0029289321881345253#, 0.0#)
+6103     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2)) & "," & CStr(middle(0)) & "," & CStr(middle(1)) & "," & CStr(middle(2))
+6104     BeginEntity
     stepLabel = currentIdentity & ": Create3PointArc" & " " & apiInputs & " " & callInputs
-5805     Set segment = doc.SketchManager.Create3PointArc(p(0), p(1), p(2), q(0), q(1), q(2), middle(0), middle(1), middle(2))
-5806     EndEntity
-5807     Require segment, "Sketch entity creation failed"
-5808     Dimension segment, 0.01#, middle(0), middle(1), middle(2)
-5809     p = LocalPoint(0.04#, 0.01#, 0.0#)
-5810     q = LocalPoint(0.04#, 0.03#, 0.0#)
-5811     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5812     BeginEntity
+6106     Set segment = doc.SketchManager.Create3PointArc(p(0), p(1), p(2), q(0), q(1), q(2), middle(0), middle(1), middle(2))
+6107     EndEntity
+6108     Require segment, "Sketch entity creation failed"
+6109     Dimension segment, 0.01#, middle(0), middle(1), middle(2)
+6110     p = LocalPoint(0.04#, 0.01#, 0.0#)
+6111     q = LocalPoint(0.04#, 0.03#, 0.0#)
+6112     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6113     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-5814     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-5815     EndEntity
-5816     Require segment, "Sketch entity creation failed"
+6115     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+6116     EndEntity
+6117     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-5818     segment.ConstructionGeometry = False
-5819     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+6119     segment.ConstructionGeometry = False
+6120     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-5821     doc.ClearSelection2 True
+6122     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5823     doc.SketchManager.InsertSketch True
-5824     Set feature = NewestFeature()
-5825     Remember "path", feature
-5826     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 2, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""plane"": {""normal"": ""X"", ""origin"": [0, 0, 0]}, ""type"": ""sketch""}"
-5827     callInputs = ""
+6124     doc.SketchManager.InsertSketch True
+6125     Set feature = NewestFeature()
+6126     Remember "path", feature
+6127     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 2, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""plane"": {""normal"": ""X"", ""origin"": [0, 0, 0]}, ""type"": ""sketch""}"
+6128     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5829     doc.ClearSelection2 True
-5830     StartSketch "YZ", Nothing, 0.0#
-5831     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5832     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.002#)
-5833     BeginEntity
+6130     doc.ClearSelection2 True
+6131     StartSketch "YZ", Nothing, 0.0#
+6132     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6133     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.002#)
+6134     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-5835     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.002#)
-5836     EndEntity
-5837     Require segment, "Sketch entity creation failed"
-5838     Dimension segment, 0.004#, p(0) + 0.01, p(1) + 0.01, p(2)
+6136     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.002#)
+6137     EndEntity
+6138     Require segment, "Sketch entity creation failed"
+6139     Dimension segment, 0.004#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-5840     doc.ClearSelection2 True
+6141     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5842     doc.SketchManager.InsertSketch True
-5843     Set feature = NewestFeature()
-5844     Remember "profile", feature
-5845     apiInputs = "op=2 inputs(mm)={""kind"": ""sweep"", ""path"": ""path"", ""profile"": ""profile"", ""type"": ""sweep""}"
-5846     callInputs = ""
+6143     doc.SketchManager.InsertSketch True
+6144     Set feature = NewestFeature()
+6145     Remember "profile", feature
+6146     apiInputs = "op=2 inputs(mm)={""kind"": ""sweep"", ""path"": ""path"", ""profile"": ""profile"", ""type"": ""sweep""}"
+6147     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5848     doc.ClearSelection2 True
-5849     Set feature = Ref("profile")
+6149     doc.ClearSelection2 True
+6150     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5851     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-5852     Set feature = Ref("path")
+6152     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+6153     Set feature = Ref("path")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5854     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
+6155     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-5856     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-5857     Remember "2", feature
+6157     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+6158     Remember "2", feature
 End Sub
 
 Private Sub Build26()
@@ -5863,81 +6164,81 @@ Private Sub Build26()
     Dim p As Variant
     Dim q As Variant
     Dim middle As Variant
-5866     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [30, 0, 0], ""type"": ""line""}, {""a"": [30, 0, 0], ""b"": [40, 10, 0], ""c"": [30, 10, 0], ""r"": 10, ""type"": ""arc""}, {""a"": [40, 10, 0], ""b"": [40, 30, 0], ""type"": ""line""}], ""kind"": ""sketch"", ""name"": ""path"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5867     callInputs = ""
+6167     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [30, 0, 0], ""type"": ""line""}, {""a"": [30, 0, 0], ""b"": [40, 10, 0], ""c"": [30, 10, 0], ""r"": 10, ""type"": ""arc""}, {""a"": [40, 10, 0], ""b"": [40, 30, 0], ""type"": ""line""}], ""kind"": ""sketch"", ""name"": ""path"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6168     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5869     doc.ClearSelection2 True
-5870     StartSketch "XY", Nothing, 0.0#
-5871     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5872     q = LocalPoint(0.03#, 0.0#, 0.0#)
-5873     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5874     BeginEntity
+6170     doc.ClearSelection2 True
+6171     StartSketch "XY", Nothing, 0.0#
+6172     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6173     q = LocalPoint(0.03#, 0.0#, 0.0#)
+6174     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6175     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-5876     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-5877     EndEntity
-5878     Require segment, "Sketch entity creation failed"
+6177     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+6178     EndEntity
+6179     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-5880     segment.ConstructionGeometry = False
-5881     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
-5882     p = LocalPoint(0.03#, 0.0#, 0.0#)
-5883     q = LocalPoint(0.04#, 0.01#, 0.0#)
-5884     middle = LocalPoint(0.03707106781186548#, 0.0029289321881345253#, 0.0#)
-5885     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2)) & "," & CStr(middle(0)) & "," & CStr(middle(1)) & "," & CStr(middle(2))
-5886     BeginEntity
+6181     segment.ConstructionGeometry = False
+6182     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+6183     p = LocalPoint(0.03#, 0.0#, 0.0#)
+6184     q = LocalPoint(0.04#, 0.01#, 0.0#)
+6185     middle = LocalPoint(0.03707106781186548#, 0.0029289321881345253#, 0.0#)
+6186     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2)) & "," & CStr(middle(0)) & "," & CStr(middle(1)) & "," & CStr(middle(2))
+6187     BeginEntity
     stepLabel = currentIdentity & ": Create3PointArc" & " " & apiInputs & " " & callInputs
-5888     Set segment = doc.SketchManager.Create3PointArc(p(0), p(1), p(2), q(0), q(1), q(2), middle(0), middle(1), middle(2))
-5889     EndEntity
-5890     Require segment, "Sketch entity creation failed"
-5891     Dimension segment, 0.01#, middle(0), middle(1), middle(2)
-5892     p = LocalPoint(0.04#, 0.01#, 0.0#)
-5893     q = LocalPoint(0.04#, 0.03#, 0.0#)
-5894     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5895     BeginEntity
+6189     Set segment = doc.SketchManager.Create3PointArc(p(0), p(1), p(2), q(0), q(1), q(2), middle(0), middle(1), middle(2))
+6190     EndEntity
+6191     Require segment, "Sketch entity creation failed"
+6192     Dimension segment, 0.01#, middle(0), middle(1), middle(2)
+6193     p = LocalPoint(0.04#, 0.01#, 0.0#)
+6194     q = LocalPoint(0.04#, 0.03#, 0.0#)
+6195     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6196     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-5897     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-5898     EndEntity
-5899     Require segment, "Sketch entity creation failed"
+6198     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+6199     EndEntity
+6200     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-5901     segment.ConstructionGeometry = False
-5902     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+6202     segment.ConstructionGeometry = False
+6203     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-5904     doc.ClearSelection2 True
+6205     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5906     doc.SketchManager.InsertSketch True
-5907     Set feature = NewestFeature()
-5908     Remember "path", feature
-5909     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 2.5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""plane"": {""normal"": ""X"", ""origin"": [0, 0, 0]}, ""type"": ""sketch""}"
-5910     callInputs = ""
+6207     doc.SketchManager.InsertSketch True
+6208     Set feature = NewestFeature()
+6209     Remember "path", feature
+6210     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 2.5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""plane"": {""normal"": ""X"", ""origin"": [0, 0, 0]}, ""type"": ""sketch""}"
+6211     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5912     doc.ClearSelection2 True
-5913     StartSketch "YZ", Nothing, 0.0#
-5914     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5915     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.0025#)
-5916     BeginEntity
+6213     doc.ClearSelection2 True
+6214     StartSketch "YZ", Nothing, 0.0#
+6215     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6216     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.0025#)
+6217     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-5918     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.0025#)
-5919     EndEntity
-5920     Require segment, "Sketch entity creation failed"
-5921     Dimension segment, 0.005#, p(0) + 0.01, p(1) + 0.01, p(2)
+6219     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.0025#)
+6220     EndEntity
+6221     Require segment, "Sketch entity creation failed"
+6222     Dimension segment, 0.005#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-5923     doc.ClearSelection2 True
+6224     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5925     doc.SketchManager.InsertSketch True
-5926     Set feature = NewestFeature()
-5927     Remember "profile", feature
-5928     apiInputs = "op=2 inputs(mm)={""kind"": ""sweep"", ""path"": ""path"", ""profile"": ""profile"", ""type"": ""sweep""}"
-5929     callInputs = ""
+6226     doc.SketchManager.InsertSketch True
+6227     Set feature = NewestFeature()
+6228     Remember "profile", feature
+6229     apiInputs = "op=2 inputs(mm)={""kind"": ""sweep"", ""path"": ""path"", ""profile"": ""profile"", ""type"": ""sweep""}"
+6230     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5931     doc.ClearSelection2 True
-5932     Set feature = Ref("profile")
+6232     doc.ClearSelection2 True
+6233     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5934     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-5935     Set feature = Ref("path")
+6235     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+6236     Set feature = Ref("path")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5937     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
+6238     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-5939     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-5940     Remember "2", feature
+6240     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+6241     Remember "2", feature
 End Sub
 
 Private Sub Build27()
@@ -5946,63 +6247,63 @@ Private Sub Build27()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-5949     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 20, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""name"": ""bottom"", ""plane"": ""XY"", ""type"": ""sketch""}"
-5950     callInputs = ""
+6250     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 20, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""name"": ""bottom"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6251     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5952     doc.ClearSelection2 True
-5953     StartSketch "XY", Nothing, 0.0#
-5954     p = LocalPoint(0.0#, 0.0#, 0.0#)
-5955     q = p
-5956     p(0) = p(0) - 0.01#
-5957     p(1) = p(1) - 0.01#
-5958     q(0) = q(0) + 0.01#
-5959     q(1) = q(1) + 0.01#
-5960     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-5961     BeginEntity
+6253     doc.ClearSelection2 True
+6254     StartSketch "XY", Nothing, 0.0#
+6255     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6256     q = p
+6257     p(0) = p(0) - 0.01#
+6258     p(1) = p(1) - 0.01#
+6259     q(0) = q(0) + 0.01#
+6260     q(1) = q(1) + 0.01#
+6261     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6262     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-5963     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-5964     EndEntity
-5965     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-5966     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-5967     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6264     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6265     EndEntity
+6266     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6267     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6268     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-5969     doc.ClearSelection2 True
+6270     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5971     doc.SketchManager.InsertSketch True
-5972     Set feature = NewestFeature()
-5973     Remember "bottom", feature
-5974     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 30], ""r"": 5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""top"", ""plane"": {""base"": ""XY"", ""offset"": 30}, ""type"": ""sketch""}"
-5975     callInputs = ""
+6272     doc.SketchManager.InsertSketch True
+6273     Set feature = NewestFeature()
+6274     Remember "bottom", feature
+6275     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 30], ""r"": 5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""top"", ""plane"": {""base"": ""XY"", ""offset"": 30}, ""type"": ""sketch""}"
+6276     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5977     doc.ClearSelection2 True
-5978     StartSketch "XY", Nothing, 0.03#
-5979     p = LocalPoint(0.0#, 0.0#, 0.03#)
-5980     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.005#)
-5981     BeginEntity
+6278     doc.ClearSelection2 True
+6279     StartSketch "XY", Nothing, 0.03#
+6280     p = LocalPoint(0.0#, 0.0#, 0.03#)
+6281     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.005#)
+6282     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-5983     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.005#)
-5984     EndEntity
-5985     Require segment, "Sketch entity creation failed"
-5986     Dimension segment, 0.01#, p(0) + 0.01, p(1) + 0.01, p(2)
+6284     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.005#)
+6285     EndEntity
+6286     Require segment, "Sketch entity creation failed"
+6287     Dimension segment, 0.01#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-5988     doc.ClearSelection2 True
+6289     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-5990     doc.SketchManager.InsertSketch True
-5991     Set feature = NewestFeature()
-5992     Remember "top", feature
-5993     apiInputs = "op=2 inputs(mm)={""kind"": ""loft"", ""profiles"": [""bottom"", ""top""], ""type"": ""loft""}"
-5994     callInputs = ""
+6291     doc.SketchManager.InsertSketch True
+6292     Set feature = NewestFeature()
+6293     Remember "top", feature
+6294     apiInputs = "op=2 inputs(mm)={""kind"": ""loft"", ""profiles"": [""bottom"", ""top""], ""type"": ""loft""}"
+6295     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-5996     doc.ClearSelection2 True
-5997     Set feature = Ref("bottom")
+6297     doc.ClearSelection2 True
+6298     Set feature = Ref("bottom")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-5999     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Loft selection failed"
-6000     Set feature = Ref("top")
+6300     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Loft selection failed"
+6301     Set feature = Ref("top")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6002     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Loft selection failed"
+6303     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Loft selection failed"
     stepLabel = currentIdentity & ": InsertProtrusionBlend2"
-6004     Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)
-6005     Remember "2", feature
+6305     Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)
+6306     Remember "2", feature
 End Sub
 
 Private Sub Build28()
@@ -6011,63 +6312,63 @@ Private Sub Build28()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6014     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 20, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""name"": ""bottom"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6015     callInputs = ""
+6315     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 20, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""name"": ""bottom"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6316     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6017     doc.ClearSelection2 True
-6018     StartSketch "XY", Nothing, 0.0#
-6019     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6020     q = p
-6021     p(0) = p(0) - 0.01#
-6022     p(1) = p(1) - 0.01#
-6023     q(0) = q(0) + 0.01#
-6024     q(1) = q(1) + 0.01#
-6025     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6026     BeginEntity
+6318     doc.ClearSelection2 True
+6319     StartSketch "XY", Nothing, 0.0#
+6320     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6321     q = p
+6322     p(0) = p(0) - 0.01#
+6323     p(1) = p(1) - 0.01#
+6324     q(0) = q(0) + 0.01#
+6325     q(1) = q(1) + 0.01#
+6326     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6327     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6028     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6029     EndEntity
-6030     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6031     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6032     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6329     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6330     EndEntity
+6331     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6332     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6333     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6034     doc.ClearSelection2 True
+6335     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6036     doc.SketchManager.InsertSketch True
-6037     Set feature = NewestFeature()
-6038     Remember "bottom", feature
-6039     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 40], ""r"": 5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""top"", ""plane"": {""base"": ""XY"", ""offset"": 40}, ""type"": ""sketch""}"
-6040     callInputs = ""
+6337     doc.SketchManager.InsertSketch True
+6338     Set feature = NewestFeature()
+6339     Remember "bottom", feature
+6340     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 40], ""r"": 5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""top"", ""plane"": {""base"": ""XY"", ""offset"": 40}, ""type"": ""sketch""}"
+6341     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6042     doc.ClearSelection2 True
-6043     StartSketch "XY", Nothing, 0.04#
-6044     p = LocalPoint(0.0#, 0.0#, 0.04#)
-6045     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.005#)
-6046     BeginEntity
+6343     doc.ClearSelection2 True
+6344     StartSketch "XY", Nothing, 0.04#
+6345     p = LocalPoint(0.0#, 0.0#, 0.04#)
+6346     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.005#)
+6347     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-6048     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.005#)
-6049     EndEntity
-6050     Require segment, "Sketch entity creation failed"
-6051     Dimension segment, 0.01#, p(0) + 0.01, p(1) + 0.01, p(2)
+6349     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.005#)
+6350     EndEntity
+6351     Require segment, "Sketch entity creation failed"
+6352     Dimension segment, 0.01#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-6053     doc.ClearSelection2 True
+6354     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6055     doc.SketchManager.InsertSketch True
-6056     Set feature = NewestFeature()
-6057     Remember "top", feature
-6058     apiInputs = "op=2 inputs(mm)={""kind"": ""loft"", ""profiles"": [""bottom"", ""top""], ""type"": ""loft""}"
-6059     callInputs = ""
+6356     doc.SketchManager.InsertSketch True
+6357     Set feature = NewestFeature()
+6358     Remember "top", feature
+6359     apiInputs = "op=2 inputs(mm)={""kind"": ""loft"", ""profiles"": [""bottom"", ""top""], ""type"": ""loft""}"
+6360     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6061     doc.ClearSelection2 True
-6062     Set feature = Ref("bottom")
+6362     doc.ClearSelection2 True
+6363     Set feature = Ref("bottom")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6064     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Loft selection failed"
-6065     Set feature = Ref("top")
+6365     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Loft selection failed"
+6366     Set feature = Ref("top")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6067     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Loft selection failed"
+6368     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Loft selection failed"
     stepLabel = currentIdentity & ": InsertProtrusionBlend2"
-6069     Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)
-6070     Remember "2", feature
+6370     Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)
+6371     Remember "2", feature
 End Sub
 
 Private Sub Build29()
@@ -6076,58 +6377,58 @@ Private Sub Build29()
     Dim p As Variant
     Dim q As Variant
     Dim display As Object
-6079     apiInputs = "op=0 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""parameter"", ""params"": {""name"": ""plate_w"", ""units"": ""mm"", ""value"": 20}, ""type"": ""app_specific""}"
-6080     callInputs = ""
+6380     apiInputs = "op=0 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""parameter"", ""params"": {""name"": ""plate_w"", ""units"": ""mm"", ""value"": 20}, ""type"": ""app_specific""}"
+6381     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6082     doc.ClearSelection2 True
-6083     AddEquation """plate_w"" = 20.0mm"
+6383     doc.ClearSelection2 True
+6384     AddEquation """plate_w"" = 20.0mm"
     stepLabel = currentIdentity & ": FirstFeature"
-6085     Set feature = doc.FirstFeature()
-6086     Remember "0", feature
-6087     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch"", ""width_expression"": ""plate_w""}"
-6088     callInputs = ""
+6386     Set feature = doc.FirstFeature()
+6387     Remember "0", feature
+6388     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch"", ""width_expression"": ""plate_w""}"
+6389     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6090     doc.ClearSelection2 True
-6091     StartSketch "XY", Nothing, 0.0#
-6092     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6093     q = p
-6094     p(0) = p(0) - 0.01#
-6095     p(1) = p(1) - 0.015#
-6096     q(0) = q(0) + 0.01#
-6097     q(1) = q(1) + 0.015#
-6098     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6099     BeginEntity
+6391     doc.ClearSelection2 True
+6392     StartSketch "XY", Nothing, 0.0#
+6393     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6394     q = p
+6395     p(0) = p(0) - 0.01#
+6396     p(1) = p(1) - 0.015#
+6397     q(0) = q(0) + 0.01#
+6398     q(1) = q(1) + 0.015#
+6399     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6400     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6101     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6102     EndEntity
-6103     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6104     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6105     Set widthDimension = lastDimension
-6106     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6402     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6403     EndEntity
+6404     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6405     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6406     Set widthDimension = lastDimension
+6407     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6108     doc.ClearSelection2 True
+6409     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6110     doc.SketchManager.InsertSketch True
-6111     Set feature = NewestFeature()
-6112     DriveDimension widthDimension, """plate_w""", 0.02#, "sketch width"
-6113     Set widthDimension = Nothing
-6114     Remember "1", feature
-6115     apiInputs = "op=2 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""distance_expression"": ""plate_w/2"", ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-6116     callInputs = ""
+6411     doc.SketchManager.InsertSketch True
+6412     Set feature = NewestFeature()
+6413     DriveDimension widthDimension, """plate_w""", 0.02#, "sketch width"
+6414     Set widthDimension = Nothing
+6415     Remember "1", feature
+6416     apiInputs = "op=2 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""distance_expression"": ""plate_w/2"", ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+6417     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6118     doc.ClearSelection2 True
-6119     Set feature = Ref("last")
+6419     doc.ClearSelection2 True
+6420     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6121     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+6422     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-6123     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-6124     Require feature, "Extrude API returned no feature"
+6424     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+6425     Require feature, "Extrude API returned no feature"
     stepLabel = currentIdentity & ": GetFirstDisplayDimension"
-6126     Set display = feature.GetFirstDisplayDimension()
-6127     Require display, "The extrude has no depth dimension to drive"
+6427     Set display = feature.GetFirstDisplayDimension()
+6428     Require display, "The extrude has no depth dimension to drive"
     stepLabel = currentIdentity & ": GetDimension2"
-6129     DriveDimension display.GetDimension2(0), """plate_w""/2", 0.01#, "extrude depth"
-6130     Remember "2", feature
+6430     DriveDimension display.GetDimension2(0), """plate_w""/2", 0.01#, "extrude depth"
+6431     Remember "2", feature
 End Sub
 
 Private Sub Build30()
@@ -6136,128 +6437,128 @@ Private Sub Build30()
     Dim p As Variant
     Dim q As Variant
     Dim display As Object
-6139     apiInputs = "op=0 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""parameter"", ""params"": {""name"": ""plate_w"", ""units"": ""mm"", ""value"": 25}, ""type"": ""app_specific""}"
-6140     callInputs = ""
+6440     apiInputs = "op=0 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""parameter"", ""params"": {""name"": ""plate_w"", ""units"": ""mm"", ""value"": 25}, ""type"": ""app_specific""}"
+6441     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6142     doc.ClearSelection2 True
-6143     AddEquation """plate_w"" = 25.0mm"
+6443     doc.ClearSelection2 True
+6444     AddEquation """plate_w"" = 25.0mm"
     stepLabel = currentIdentity & ": FirstFeature"
-6145     Set feature = doc.FirstFeature()
-6146     Remember "0", feature
-6147     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 25}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch"", ""width_expression"": ""plate_w""}"
-6148     callInputs = ""
+6446     Set feature = doc.FirstFeature()
+6447     Remember "0", feature
+6448     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 25}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch"", ""width_expression"": ""plate_w""}"
+6449     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6150     doc.ClearSelection2 True
-6151     StartSketch "XY", Nothing, 0.0#
-6152     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6153     q = p
-6154     p(0) = p(0) - 0.0125#
-6155     p(1) = p(1) - 0.015#
-6156     q(0) = q(0) + 0.0125#
-6157     q(1) = q(1) + 0.015#
-6158     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6159     BeginEntity
+6451     doc.ClearSelection2 True
+6452     StartSketch "XY", Nothing, 0.0#
+6453     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6454     q = p
+6455     p(0) = p(0) - 0.0125#
+6456     p(1) = p(1) - 0.015#
+6457     q(0) = q(0) + 0.0125#
+6458     q(1) = q(1) + 0.015#
+6459     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6460     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6161     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6162     EndEntity
-6163     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6164     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6165     Set widthDimension = lastDimension
-6166     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6462     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6463     EndEntity
+6464     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6465     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6466     Set widthDimension = lastDimension
+6467     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6168     doc.ClearSelection2 True
+6469     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6170     doc.SketchManager.InsertSketch True
-6171     Set feature = NewestFeature()
-6172     DriveDimension widthDimension, """plate_w""", 0.025#, "sketch width"
-6173     Set widthDimension = Nothing
-6174     Remember "1", feature
-6175     apiInputs = "op=2 inputs(mm)={""direction"": ""+"", ""distance"": 12.5, ""distance_expression"": ""plate_w/2"", ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-6176     callInputs = ""
+6471     doc.SketchManager.InsertSketch True
+6472     Set feature = NewestFeature()
+6473     DriveDimension widthDimension, """plate_w""", 0.025#, "sketch width"
+6474     Set widthDimension = Nothing
+6475     Remember "1", feature
+6476     apiInputs = "op=2 inputs(mm)={""direction"": ""+"", ""distance"": 12.5, ""distance_expression"": ""plate_w/2"", ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+6477     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6178     doc.ClearSelection2 True
-6179     Set feature = Ref("last")
+6479     doc.ClearSelection2 True
+6480     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6181     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+6482     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-6183     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.0125#, 0.0125#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-6184     Require feature, "Extrude API returned no feature"
+6484     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.0125#, 0.0125#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+6485     Require feature, "Extrude API returned no feature"
     stepLabel = currentIdentity & ": GetFirstDisplayDimension"
-6186     Set display = feature.GetFirstDisplayDimension()
-6187     Require display, "The extrude has no depth dimension to drive"
+6487     Set display = feature.GetFirstDisplayDimension()
+6488     Require display, "The extrude has no depth dimension to drive"
     stepLabel = currentIdentity & ": GetDimension2"
-6189     DriveDimension display.GetDimension2(0), """plate_w""/2", 0.0125#, "extrude depth"
-6190     Remember "2", feature
+6490     DriveDimension display.GetDimension2(0), """plate_w""/2", 0.0125#, "extrude depth"
+6491     Remember "2", feature
 End Sub
 
 Private Sub Build31()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-6197     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 15], ""r"": 5, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": {""base"": ""XY"", ""offset"": 15}, ""type"": ""sketch""}"
-6198     callInputs = ""
+6498     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 15], ""r"": 5, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": {""base"": ""XY"", ""offset"": 15}, ""type"": ""sketch""}"
+6499     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6200     doc.ClearSelection2 True
-6201     StartSketch "XY", Nothing, 0.015#
-6202     p = LocalPoint(0.0#, 0.0#, 0.015#)
-6203     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.005#)
-6204     BeginEntity
+6501     doc.ClearSelection2 True
+6502     StartSketch "XY", Nothing, 0.015#
+6503     p = LocalPoint(0.0#, 0.0#, 0.015#)
+6504     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.005#)
+6505     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-6206     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.005#)
-6207     EndEntity
-6208     Require segment, "Sketch entity creation failed"
-6209     Dimension segment, 0.01#, p(0) + 0.01, p(1) + 0.01, p(2)
+6507     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.005#)
+6508     EndEntity
+6509     Require segment, "Sketch entity creation failed"
+6510     Dimension segment, 0.01#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-6211     doc.ClearSelection2 True
+6512     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6213     doc.SketchManager.InsertSketch True
-6214     Set feature = NewestFeature()
-6215     Remember "0", feature
-6216     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-6217     callInputs = ""
+6514     doc.SketchManager.InsertSketch True
+6515     Set feature = NewestFeature()
+6516     Remember "0", feature
+6517     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+6518     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6219     doc.ClearSelection2 True
-6220     Set feature = Ref("last")
+6520     doc.ClearSelection2 True
+6521     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6222     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+6523     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-6224     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-6225     Remember "1", feature
+6525     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+6526     Remember "1", feature
 End Sub
 
 Private Sub Build32()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-6232     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 20], ""r"": 5, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": {""base"": ""XY"", ""offset"": 20}, ""type"": ""sketch""}"
-6233     callInputs = ""
+6533     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 20], ""r"": 5, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": {""base"": ""XY"", ""offset"": 20}, ""type"": ""sketch""}"
+6534     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6235     doc.ClearSelection2 True
-6236     StartSketch "XY", Nothing, 0.02#
-6237     p = LocalPoint(0.0#, 0.0#, 0.02#)
-6238     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.005#)
-6239     BeginEntity
+6536     doc.ClearSelection2 True
+6537     StartSketch "XY", Nothing, 0.02#
+6538     p = LocalPoint(0.0#, 0.0#, 0.02#)
+6539     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.005#)
+6540     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-6241     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.005#)
-6242     EndEntity
-6243     Require segment, "Sketch entity creation failed"
-6244     Dimension segment, 0.01#, p(0) + 0.01, p(1) + 0.01, p(2)
+6542     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.005#)
+6543     EndEntity
+6544     Require segment, "Sketch entity creation failed"
+6545     Dimension segment, 0.01#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-6246     doc.ClearSelection2 True
+6547     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6248     doc.SketchManager.InsertSketch True
-6249     Set feature = NewestFeature()
-6250     Remember "0", feature
-6251     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-6252     callInputs = ""
+6549     doc.SketchManager.InsertSketch True
+6550     Set feature = NewestFeature()
+6551     Remember "0", feature
+6552     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 5, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+6553     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6254     doc.ClearSelection2 True
-6255     Set feature = Ref("last")
+6555     doc.ClearSelection2 True
+6556     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6257     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+6558     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-6259     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-6260     Remember "1", feature
+6560     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+6561     Remember "1", feature
 End Sub
 
 Private Sub Build33()
@@ -6265,72 +6566,72 @@ Private Sub Build33()
     Dim segment As Object
     Dim p As Variant
     Dim q As Variant
-6268     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [20, 0, 0], ""type"": ""line""}, {""a"": [20, 0, 0], ""b"": [20, 20, 10], ""type"": ""line""}], ""kind"": ""sketch"", ""name"": ""path"", ""three_d"": true}"
-6269     callInputs = ""
+6569     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [20, 0, 0], ""type"": ""line""}, {""a"": [20, 0, 0], ""b"": [20, 20, 10], ""type"": ""line""}], ""kind"": ""sketch"", ""name"": ""path"", ""three_d"": true}"
+6570     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6271     doc.ClearSelection2 True
+6572     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Insert3DSketch" & " " & apiInputs & " " & callInputs
-6273     doc.SketchManager.Insert3DSketch True
-6274     p = Array(0.0#, 0.0#, 0.0#)
-6275     q = Array(0.02#, 0.0#, 0.0#)
-6276     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6277     BeginEntity
+6574     doc.SketchManager.Insert3DSketch True
+6575     p = Array(0.0#, 0.0#, 0.0#)
+6576     q = Array(0.02#, 0.0#, 0.0#)
+6577     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6578     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-6279     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-6280     EndEntity
-6281     Require segment, "Sketch entity creation failed"
+6580     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+6581     EndEntity
+6582     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-6283     segment.ConstructionGeometry = False
-6284     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
-6285     p = Array(0.02#, 0.0#, 0.0#)
-6286     q = Array(0.02#, 0.02#, 0.01#)
-6287     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6288     BeginEntity
+6584     segment.ConstructionGeometry = False
+6585     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+6586     p = Array(0.02#, 0.0#, 0.0#)
+6587     q = Array(0.02#, 0.02#, 0.01#)
+6588     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6589     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-6290     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-6291     EndEntity
-6292     Require segment, "Sketch entity creation failed"
+6591     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+6592     EndEntity
+6593     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-6294     segment.ConstructionGeometry = False
-6295     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+6595     segment.ConstructionGeometry = False
+6596     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-6297     doc.ClearSelection2 True
+6598     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Insert3DSketch" & " " & apiInputs & " " & callInputs
-6299     doc.SketchManager.Insert3DSketch True
-6300     Set feature = NewestFeature()
-6301     Remember "path", feature
-6302     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 1.5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""plane"": {""normal"": ""X"", ""origin"": [0, 0, 0]}, ""type"": ""sketch""}"
-6303     callInputs = ""
+6600     doc.SketchManager.Insert3DSketch True
+6601     Set feature = NewestFeature()
+6602     Remember "path", feature
+6603     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 1.5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""plane"": {""normal"": ""X"", ""origin"": [0, 0, 0]}, ""type"": ""sketch""}"
+6604     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6305     doc.ClearSelection2 True
-6306     StartSketch "YZ", Nothing, 0.0#
-6307     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6308     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.0015#)
-6309     BeginEntity
+6606     doc.ClearSelection2 True
+6607     StartSketch "YZ", Nothing, 0.0#
+6608     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6609     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.0015#)
+6610     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-6311     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.0015#)
-6312     EndEntity
-6313     Require segment, "Sketch entity creation failed"
-6314     Dimension segment, 0.003#, p(0) + 0.01, p(1) + 0.01, p(2)
+6612     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.0015#)
+6613     EndEntity
+6614     Require segment, "Sketch entity creation failed"
+6615     Dimension segment, 0.003#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-6316     doc.ClearSelection2 True
+6617     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6318     doc.SketchManager.InsertSketch True
-6319     Set feature = NewestFeature()
-6320     Remember "profile", feature
-6321     apiInputs = "op=2 inputs(mm)={""kind"": ""sweep"", ""path"": ""path"", ""profile"": ""profile"", ""type"": ""sweep""}"
-6322     callInputs = ""
+6619     doc.SketchManager.InsertSketch True
+6620     Set feature = NewestFeature()
+6621     Remember "profile", feature
+6622     apiInputs = "op=2 inputs(mm)={""kind"": ""sweep"", ""path"": ""path"", ""profile"": ""profile"", ""type"": ""sweep""}"
+6623     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6324     doc.ClearSelection2 True
-6325     Set feature = Ref("profile")
+6625     doc.ClearSelection2 True
+6626     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6327     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-6328     Set feature = Ref("path")
+6628     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+6629     Set feature = Ref("path")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6330     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
+6631     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-6332     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-6333     Remember "2", feature
+6633     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+6634     Remember "2", feature
 End Sub
 
 Private Sub Build34()
@@ -6338,72 +6639,72 @@ Private Sub Build34()
     Dim segment As Object
     Dim p As Variant
     Dim q As Variant
-6341     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [20, 0, 0], ""type"": ""line""}, {""a"": [20, 0, 0], ""b"": [20, 20, 15], ""type"": ""line""}], ""kind"": ""sketch"", ""name"": ""path"", ""three_d"": true}"
-6342     callInputs = ""
+6642     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [20, 0, 0], ""type"": ""line""}, {""a"": [20, 0, 0], ""b"": [20, 20, 15], ""type"": ""line""}], ""kind"": ""sketch"", ""name"": ""path"", ""three_d"": true}"
+6643     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6344     doc.ClearSelection2 True
+6645     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Insert3DSketch" & " " & apiInputs & " " & callInputs
-6346     doc.SketchManager.Insert3DSketch True
-6347     p = Array(0.0#, 0.0#, 0.0#)
-6348     q = Array(0.02#, 0.0#, 0.0#)
-6349     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6350     BeginEntity
+6647     doc.SketchManager.Insert3DSketch True
+6648     p = Array(0.0#, 0.0#, 0.0#)
+6649     q = Array(0.02#, 0.0#, 0.0#)
+6650     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6651     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-6352     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-6353     EndEntity
-6354     Require segment, "Sketch entity creation failed"
+6653     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+6654     EndEntity
+6655     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-6356     segment.ConstructionGeometry = False
-6357     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
-6358     p = Array(0.02#, 0.0#, 0.0#)
-6359     q = Array(0.02#, 0.02#, 0.015#)
-6360     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6361     BeginEntity
+6657     segment.ConstructionGeometry = False
+6658     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+6659     p = Array(0.02#, 0.0#, 0.0#)
+6660     q = Array(0.02#, 0.02#, 0.015#)
+6661     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6662     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-6363     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-6364     EndEntity
-6365     Require segment, "Sketch entity creation failed"
+6664     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+6665     EndEntity
+6666     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-6367     segment.ConstructionGeometry = False
-6368     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+6668     segment.ConstructionGeometry = False
+6669     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-6370     doc.ClearSelection2 True
+6671     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Insert3DSketch" & " " & apiInputs & " " & callInputs
-6372     doc.SketchManager.Insert3DSketch True
-6373     Set feature = NewestFeature()
-6374     Remember "path", feature
-6375     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 1.5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""plane"": {""normal"": ""X"", ""origin"": [0, 0, 0]}, ""type"": ""sketch""}"
-6376     callInputs = ""
+6673     doc.SketchManager.Insert3DSketch True
+6674     Set feature = NewestFeature()
+6675     Remember "path", feature
+6676     apiInputs = "op=1 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 1.5, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""plane"": {""normal"": ""X"", ""origin"": [0, 0, 0]}, ""type"": ""sketch""}"
+6677     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6378     doc.ClearSelection2 True
-6379     StartSketch "YZ", Nothing, 0.0#
-6380     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6381     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.0015#)
-6382     BeginEntity
+6679     doc.ClearSelection2 True
+6680     StartSketch "YZ", Nothing, 0.0#
+6681     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6682     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.0015#)
+6683     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-6384     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.0015#)
-6385     EndEntity
-6386     Require segment, "Sketch entity creation failed"
-6387     Dimension segment, 0.003#, p(0) + 0.01, p(1) + 0.01, p(2)
+6685     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.0015#)
+6686     EndEntity
+6687     Require segment, "Sketch entity creation failed"
+6688     Dimension segment, 0.003#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-6389     doc.ClearSelection2 True
+6690     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6391     doc.SketchManager.InsertSketch True
-6392     Set feature = NewestFeature()
-6393     Remember "profile", feature
-6394     apiInputs = "op=2 inputs(mm)={""kind"": ""sweep"", ""path"": ""path"", ""profile"": ""profile"", ""type"": ""sweep""}"
-6395     callInputs = ""
+6692     doc.SketchManager.InsertSketch True
+6693     Set feature = NewestFeature()
+6694     Remember "profile", feature
+6695     apiInputs = "op=2 inputs(mm)={""kind"": ""sweep"", ""path"": ""path"", ""profile"": ""profile"", ""type"": ""sweep""}"
+6696     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6397     doc.ClearSelection2 True
-6398     Set feature = Ref("profile")
+6698     doc.ClearSelection2 True
+6699     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6400     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-6401     Set feature = Ref("path")
+6701     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+6702     Set feature = Ref("path")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6403     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
+6704     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Sweep selection failed"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-6405     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-6406     Remember "2", feature
+6706     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+6707     Remember "2", feature
 End Sub
 
 Private Sub Build35()
@@ -6412,52 +6713,52 @@ Private Sub Build35()
     Dim p As Variant
     Dim q As Variant
     Dim support As Object
-6415     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6416     callInputs = ""
+6716     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6717     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6418     doc.ClearSelection2 True
-6419     StartSketch "XY", Nothing, 0.0#
-6420     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6421     q = p
-6422     p(0) = p(0) - 0.01#
-6423     p(1) = p(1) - 0.015#
-6424     q(0) = q(0) + 0.01#
-6425     q(1) = q(1) + 0.015#
-6426     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6427     BeginEntity
+6719     doc.ClearSelection2 True
+6720     StartSketch "XY", Nothing, 0.0#
+6721     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6722     q = p
+6723     p(0) = p(0) - 0.01#
+6724     p(1) = p(1) - 0.015#
+6725     q(0) = q(0) + 0.01#
+6726     q(1) = q(1) + 0.015#
+6727     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6728     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6429     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6430     EndEntity
-6431     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6432     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6433     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6730     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6731     EndEntity
+6732     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6733     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6734     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6435     doc.ClearSelection2 True
+6736     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6437     doc.SketchManager.InsertSketch True
-6438     Set feature = NewestFeature()
-6439     Remember "0", feature
-6440     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-6441     callInputs = ""
+6738     doc.SketchManager.InsertSketch True
+6739     Set feature = NewestFeature()
+6740     Remember "0", feature
+6741     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+6742     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6443     doc.ClearSelection2 True
-6444     Set feature = Ref("last")
+6744     doc.ClearSelection2 True
+6745     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6446     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+6747     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-6448     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-6449     Remember "1", feature
-6450     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""red"", ""target"": ""part""}, ""type"": ""app_specific""}"
-6451     callInputs = ""
+6749     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+6750     Remember "1", feature
+6751     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""red"", ""target"": ""part""}, ""type"": ""app_specific""}"
+6752     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6453     doc.ClearSelection2 True
-6454     Set support = PartDocument(doc)
+6754     doc.ClearSelection2 True
+6755     Set support = PartDocument(doc)
     stepLabel = currentIdentity & ": MaterialPropertyValues"
-6456     support.MaterialPropertyValues = DoubleValues(Array(1, 0, 0, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
+6757     support.MaterialPropertyValues = DoubleValues(Array(1, 0, 0, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
     stepLabel = currentIdentity & ": GraphicsRedraw2"
-6458     doc.GraphicsRedraw2
-6459     Set feature = lastFeature
-6460     Remember "2", feature
+6759     doc.GraphicsRedraw2
+6760     Set feature = lastFeature
+6761     Remember "2", feature
 End Sub
 
 Private Sub Build36()
@@ -6466,98 +6767,98 @@ Private Sub Build36()
     Dim p As Variant
     Dim q As Variant
     Dim support As Object
-6469     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6470     callInputs = ""
+6770     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""h"": 30, ""type"": ""rect_center"", ""w"": 20}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6771     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6472     doc.ClearSelection2 True
-6473     StartSketch "XY", Nothing, 0.0#
-6474     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6475     q = p
-6476     p(0) = p(0) - 0.01#
-6477     p(1) = p(1) - 0.015#
-6478     q(0) = q(0) + 0.01#
-6479     q(1) = q(1) + 0.015#
-6480     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6481     BeginEntity
+6773     doc.ClearSelection2 True
+6774     StartSketch "XY", Nothing, 0.0#
+6775     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6776     q = p
+6777     p(0) = p(0) - 0.01#
+6778     p(1) = p(1) - 0.015#
+6779     q(0) = q(0) + 0.01#
+6780     q(1) = q(1) + 0.015#
+6781     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6782     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6483     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6484     EndEntity
-6485     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6486     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6487     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6784     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6785     EndEntity
+6786     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6787     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6788     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6489     doc.ClearSelection2 True
+6790     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6491     doc.SketchManager.InsertSketch True
-6492     Set feature = NewestFeature()
-6493     Remember "0", feature
-6494     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-6495     callInputs = ""
+6792     doc.SketchManager.InsertSketch True
+6793     Set feature = NewestFeature()
+6794     Remember "0", feature
+6795     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 10, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+6796     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6497     doc.ClearSelection2 True
-6498     Set feature = Ref("last")
+6798     doc.ClearSelection2 True
+6799     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6500     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+6801     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-6502     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-6503     Remember "1", feature
-6504     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""red"", ""target"": ""part""}, ""type"": ""app_specific""}"
-6505     callInputs = ""
+6803     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+6804     Remember "1", feature
+6805     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""red"", ""target"": ""part""}, ""type"": ""app_specific""}"
+6806     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6507     doc.ClearSelection2 True
-6508     Set support = PartDocument(doc)
+6808     doc.ClearSelection2 True
+6809     Set support = PartDocument(doc)
     stepLabel = currentIdentity & ": MaterialPropertyValues"
-6510     support.MaterialPropertyValues = DoubleValues(Array(1, 0, 0, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
+6811     support.MaterialPropertyValues = DoubleValues(Array(1, 0, 0, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
     stepLabel = currentIdentity & ": GraphicsRedraw2"
-6512     doc.GraphicsRedraw2
-6513     Set feature = lastFeature
-6514     Remember "2", feature
-6515     apiInputs = "op=3 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""blue"", ""target"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}}, ""type"": ""app_specific""}"
-6516     callInputs = ""
+6813     doc.GraphicsRedraw2
+6814     Set feature = lastFeature
+6815     Remember "2", feature
+6816     apiInputs = "op=3 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""blue"", ""target"": {""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}}, ""type"": ""app_specific""}"
+6817     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6518     doc.ClearSelection2 True
-6519     Set support = Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1)
+6819     doc.ClearSelection2 True
+6820     Set support = Geom("face", 0.0#, 0.0#, 0.01#, 0, 0, 1)
     stepLabel = currentIdentity & ": MaterialPropertyValues"
-6521     support.MaterialPropertyValues = DoubleValues(Array(0, 0, 1, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
+6822     support.MaterialPropertyValues = DoubleValues(Array(0, 0, 1, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
     stepLabel = currentIdentity & ": GraphicsRedraw2"
-6523     doc.GraphicsRedraw2
-6524     Set feature = lastFeature
-6525     Remember "3", feature
+6824     doc.GraphicsRedraw2
+6825     Set feature = lastFeature
+6826     Remember "3", feature
 End Sub
 
 Private Sub Build37()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-6532     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 2.5, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6533     callInputs = ""
+6833     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 2.5, ""type"": ""circle""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6834     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6535     doc.ClearSelection2 True
-6536     StartSketch "XY", Nothing, 0.0#
-6537     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6538     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.0025#)
-6539     BeginEntity
+6836     doc.ClearSelection2 True
+6837     StartSketch "XY", Nothing, 0.0#
+6838     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6839     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.0025#)
+6840     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-6541     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.0025#)
-6542     EndEntity
-6543     Require segment, "Sketch entity creation failed"
-6544     Dimension segment, 0.005#, p(0) + 0.01, p(1) + 0.01, p(2)
+6842     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.0025#)
+6843     EndEntity
+6844     Require segment, "Sketch entity creation failed"
+6845     Dimension segment, 0.005#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-6546     doc.ClearSelection2 True
+6847     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6548     doc.SketchManager.InsertSketch True
-6549     Set feature = NewestFeature()
-6550     Remember "0", feature
-6551     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 20, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-6552     callInputs = ""
+6849     doc.SketchManager.InsertSketch True
+6850     Set feature = NewestFeature()
+6851     Remember "0", feature
+6852     apiInputs = "op=1 inputs(mm)={""direction"": ""+"", ""distance"": 20, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+6853     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6554     doc.ClearSelection2 True
-6555     Set feature = Ref("last")
+6855     doc.ClearSelection2 True
+6856     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-6557     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+6858     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-6559     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.02#, 0.02#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-6560     Remember "1", feature
+6860     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.02#, 0.02#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+6861     Remember "1", feature
 End Sub
 
 Private Sub Build38()
@@ -6565,33 +6866,33 @@ Private Sub Build38()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6568     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6569     callInputs = ""
+6869     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6870     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6571     doc.ClearSelection2 True
-6572     StartSketch "XY", Nothing, 0.0#
-6573     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6574     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6575     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6576     BeginEntity
+6872     doc.ClearSelection2 True
+6873     StartSketch "XY", Nothing, 0.0#
+6874     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6875     q = LocalPoint(0.1#, 0.06#, 0.0#)
+6876     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6877     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6578     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6579     EndEntity
-6580     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6581     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6582     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6879     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6880     EndEntity
+6881     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6882     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6883     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6584     doc.ClearSelection2 True
+6885     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6586     doc.SketchManager.InsertSketch True
-6587     Set feature = NewestFeature()
-6588     Remember "0", feature
-6589     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6590     callInputs = ""
+6887     doc.SketchManager.InsertSketch True
+6888     Set feature = NewestFeature()
+6889     Remember "0", feature
+6890     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+6891     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6592     doc.ClearSelection2 True
-6593     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-6594     Remember "1", feature
+6893     doc.ClearSelection2 True
+6894     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+6895     Remember "1", feature
 End Sub
 
 Private Sub Build39()
@@ -6599,33 +6900,33 @@ Private Sub Build39()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6602     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6603     callInputs = ""
+6903     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6904     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6605     doc.ClearSelection2 True
-6606     StartSketch "XY", Nothing, 0.0#
-6607     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6608     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6609     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6610     BeginEntity
+6906     doc.ClearSelection2 True
+6907     StartSketch "XY", Nothing, 0.0#
+6908     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6909     q = LocalPoint(0.1#, 0.06#, 0.0#)
+6910     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6911     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6612     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6613     EndEntity
-6614     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6615     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6616     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6913     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6914     EndEntity
+6915     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6916     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6917     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6618     doc.ClearSelection2 True
+6919     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6620     doc.SketchManager.InsertSketch True
-6621     Set feature = NewestFeature()
-6622     Remember "0", feature
-6623     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2.5}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6624     callInputs = ""
+6921     doc.SketchManager.InsertSketch True
+6922     Set feature = NewestFeature()
+6923     Remember "0", feature
+6924     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2.5}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+6925     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6626     doc.ClearSelection2 True
-6627     Set feature = BaseFlange(0.0025#, 0.001#, 0.44#, 2, 1, 0.0#)
-6628     Remember "1", feature
+6927     doc.ClearSelection2 True
+6928     Set feature = BaseFlange(0.0025#, 0.001#, 0.44#, 2, 1, 0.0#)
+6929     Remember "1", feature
 End Sub
 
 Private Sub Build40()
@@ -6634,40 +6935,40 @@ Private Sub Build40()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6637     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6638     callInputs = ""
+6938     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6939     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6640     doc.ClearSelection2 True
-6641     StartSketch "XY", Nothing, 0.0#
-6642     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6643     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6644     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6645     BeginEntity
+6941     doc.ClearSelection2 True
+6942     StartSketch "XY", Nothing, 0.0#
+6943     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6944     q = LocalPoint(0.1#, 0.06#, 0.0#)
+6945     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6946     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6647     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6648     EndEntity
-6649     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6650     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6651     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6948     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6949     EndEntity
+6950     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6951     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6952     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6653     doc.ClearSelection2 True
+6954     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6655     doc.SketchManager.InsertSketch True
-6656     Set feature = NewestFeature()
-6657     Remember "0", feature
-6658     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6659     callInputs = ""
+6956     doc.SketchManager.InsertSketch True
+6957     Set feature = NewestFeature()
+6958     Remember "0", feature
+6959     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+6960     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6661     doc.ClearSelection2 True
-6662     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-6663     Remember "1", feature
-6664     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6665     callInputs = ""
+6962     doc.ClearSelection2 True
+6963     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+6964     Remember "1", feature
+6965     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+6966     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6667     doc.ClearSelection2 True
-6668     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-6669     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-6670     Remember "2", feature
+6968     doc.ClearSelection2 True
+6969     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+6970     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
+6971     Remember "2", feature
 End Sub
 
 Private Sub Build41()
@@ -6676,40 +6977,40 @@ Private Sub Build41()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6679     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6680     callInputs = ""
+6980     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+6981     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6682     doc.ClearSelection2 True
-6683     StartSketch "XY", Nothing, 0.0#
-6684     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6685     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6686     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6687     BeginEntity
+6983     doc.ClearSelection2 True
+6984     StartSketch "XY", Nothing, 0.0#
+6985     p = LocalPoint(0.0#, 0.0#, 0.0#)
+6986     q = LocalPoint(0.1#, 0.06#, 0.0#)
+6987     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+6988     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6689     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6690     EndEntity
-6691     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6692     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6693     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+6990     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+6991     EndEntity
+6992     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+6993     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+6994     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6695     doc.ClearSelection2 True
+6996     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6697     doc.SketchManager.InsertSketch True
-6698     Set feature = NewestFeature()
-6699     Remember "0", feature
-6700     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6701     callInputs = ""
+6998     doc.SketchManager.InsertSketch True
+6999     Set feature = NewestFeature()
+7000     Remember "0", feature
+7001     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7002     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6703     doc.ClearSelection2 True
-6704     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-6705     Remember "1", feature
-6706     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 25, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6707     callInputs = ""
+7004     doc.ClearSelection2 True
+7005     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7006     Remember "1", feature
+7007     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 25, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7008     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6709     doc.ClearSelection2 True
-6710     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-6711     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.025#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-6712     Remember "2", feature
+7010     doc.ClearSelection2 True
+7011     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7012     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.025#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
+7013     Remember "2", feature
 End Sub
 
 Private Sub Build42()
@@ -6718,40 +7019,40 @@ Private Sub Build42()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6721     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6722     callInputs = ""
+7022     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7023     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6724     doc.ClearSelection2 True
-6725     StartSketch "XY", Nothing, 0.0#
-6726     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6727     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6728     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6729     BeginEntity
+7025     doc.ClearSelection2 True
+7026     StartSketch "XY", Nothing, 0.0#
+7027     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7028     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7029     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7030     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6731     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6732     EndEntity
-6733     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6734     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6735     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7032     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7033     EndEntity
+7034     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7035     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7036     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6737     doc.ClearSelection2 True
+7038     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6739     doc.SketchManager.InsertSketch True
-6740     Set feature = NewestFeature()
-6741     Remember "0", feature
-6742     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6743     callInputs = ""
+7040     doc.SketchManager.InsertSketch True
+7041     Set feature = NewestFeature()
+7042     Remember "0", feature
+7043     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7044     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6745     doc.ClearSelection2 True
-6746     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-6747     Remember "1", feature
-6748     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 60, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6749     callInputs = ""
+7046     doc.ClearSelection2 True
+7047     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7048     Remember "1", feature
+7049     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 60, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7050     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6751     doc.ClearSelection2 True
-6752     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-6753     Set feature = EdgeFlange(segment, 1.0471975511965976#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-6754     Remember "2", feature
+7052     doc.ClearSelection2 True
+7053     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7054     Set feature = EdgeFlange(segment, 1.0471975511965976#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
+7055     Remember "2", feature
 End Sub
 
 Private Sub Build43()
@@ -6760,40 +7061,40 @@ Private Sub Build43()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6763     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6764     callInputs = ""
+7064     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7065     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6766     doc.ClearSelection2 True
-6767     StartSketch "XY", Nothing, 0.0#
-6768     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6769     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6770     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6771     BeginEntity
+7067     doc.ClearSelection2 True
+7068     StartSketch "XY", Nothing, 0.0#
+7069     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7070     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7071     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7072     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6773     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6774     EndEntity
-6775     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6776     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6777     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7074     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7075     EndEntity
+7076     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7077     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7078     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6779     doc.ClearSelection2 True
+7080     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6781     doc.SketchManager.InsertSketch True
-6782     Set feature = NewestFeature()
-6783     Remember "0", feature
-6784     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6785     callInputs = ""
+7082     doc.SketchManager.InsertSketch True
+7083     Set feature = NewestFeature()
+7084     Remember "0", feature
+7085     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7086     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6787     doc.ClearSelection2 True
-6788     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-6789     Remember "1", feature
-6790     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""alternative_default_record_option""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6791     callInputs = ""
+7088     doc.ClearSelection2 True
+7089     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7090     Remember "1", feature
+7091     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""alternative_default_record_option""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7092     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6793     doc.ClearSelection2 True
-6794     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-6795     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 2, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-6796     Remember "2", feature
+7094     doc.ClearSelection2 True
+7095     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7096     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 2, 1, 0.0#, 0, 1, 0.0#, 0.0#)
+7097     Remember "2", feature
 End Sub
 
 Private Sub Build44()
@@ -6802,40 +7103,40 @@ Private Sub Build44()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6805     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6806     callInputs = ""
+7106     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7107     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6808     doc.ClearSelection2 True
-6809     StartSketch "XY", Nothing, 0.0#
-6810     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6811     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6812     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6813     BeginEntity
+7109     doc.ClearSelection2 True
+7110     StartSketch "XY", Nothing, 0.0#
+7111     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7112     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7113     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7114     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6815     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6816     EndEntity
-6817     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6818     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6819     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7116     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7117     EndEntity
+7118     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7119     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7120     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6821     doc.ClearSelection2 True
+7122     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6823     doc.SketchManager.InsertSketch True
-6824     Set feature = NewestFeature()
-6825     Remember "0", feature
-6826     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6827     callInputs = ""
+7124     doc.SketchManager.InsertSketch True
+7125     Set feature = NewestFeature()
+7126     Remember "0", feature
+7127     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7128     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6829     doc.ClearSelection2 True
-6830     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-6831     Remember "1", feature
-6832     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""alternative_default_record_option"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6833     callInputs = ""
+7130     doc.ClearSelection2 True
+7131     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7132     Remember "1", feature
+7133     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""alternative_default_record_option"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7134     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6835     doc.ClearSelection2 True
-6836     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-6837     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 2, 0.0#, 0, 1, 0.0#, 0.0#)
-6838     Remember "2", feature
+7136     doc.ClearSelection2 True
+7137     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7138     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 2, 0.0#, 0, 1, 0.0#, 0.0#)
+7139     Remember "2", feature
 End Sub
 
 Private Sub Build45()
@@ -6845,41 +7146,41 @@ Private Sub Build45()
     Dim p As Variant
     Dim q As Variant
     Dim span As Variant
-6848     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6849     callInputs = ""
+7149     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7150     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6851     doc.ClearSelection2 True
-6852     StartSketch "XY", Nothing, 0.0#
-6853     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6854     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6855     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6856     BeginEntity
+7152     doc.ClearSelection2 True
+7153     StartSketch "XY", Nothing, 0.0#
+7154     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7155     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7156     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7157     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6858     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6859     EndEntity
-6860     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6861     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6862     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7159     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7160     EndEntity
+7161     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7162     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7163     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6864     doc.ClearSelection2 True
+7165     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6866     doc.SketchManager.InsertSketch True
-6867     Set feature = NewestFeature()
-6868     Remember "0", feature
-6869     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6870     callInputs = ""
+7167     doc.SketchManager.InsertSketch True
+7168     Set feature = NewestFeature()
+7169     Remember "0", feature
+7170     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7171     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6872     doc.ClearSelection2 True
-6873     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-6874     Remember "1", feature
-6875     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""from_corner"": [0, 60, 2], ""height"": 20, ""height_datum"": ""default"", ""offset"": 20, ""width"": 50, ""width_type"": ""width""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6876     callInputs = ""
+7173     doc.ClearSelection2 True
+7174     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7175     Remember "1", feature
+7176     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""from_corner"": [0, 60, 2], ""height"": 20, ""height_datum"": ""default"", ""offset"": 20, ""width"": 50, ""width_type"": ""width""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7177     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6878     doc.ClearSelection2 True
-6879     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-6880     span = FlangeSpan(segment, "width", Array(0.0#, 0.06#, 0.002#), 0.02#, 0.05#)
-6881     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, span(0), span(1), 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-6882     Remember "2", feature
+7179     doc.ClearSelection2 True
+7180     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7181     span = FlangeSpan(segment, "width", Array(0.0#, 0.06#, 0.002#), 0.02#, 0.05#)
+7182     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, span(0), span(1), 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
+7183     Remember "2", feature
 End Sub
 
 Private Sub Build46()
@@ -6889,41 +7190,41 @@ Private Sub Build46()
     Dim p As Variant
     Dim q As Variant
     Dim span As Variant
-6892     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6893     callInputs = ""
+7193     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7194     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6895     doc.ClearSelection2 True
-6896     StartSketch "XY", Nothing, 0.0#
-6897     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6898     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6899     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6900     BeginEntity
+7196     doc.ClearSelection2 True
+7197     StartSketch "XY", Nothing, 0.0#
+7198     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7199     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7200     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7201     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6902     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6903     EndEntity
-6904     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6905     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6906     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7203     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7204     EndEntity
+7205     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7206     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7207     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6908     doc.ClearSelection2 True
+7209     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6910     doc.SketchManager.InsertSketch True
-6911     Set feature = NewestFeature()
-6912     Remember "0", feature
-6913     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6914     callInputs = ""
+7211     doc.SketchManager.InsertSketch True
+7212     Set feature = NewestFeature()
+7213     Remember "0", feature
+7214     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7215     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6916     doc.ClearSelection2 True
-6917     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-6918     Remember "1", feature
-6919     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default"", ""offset1"": 10, ""offset2"": 30, ""width_type"": ""offset""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6920     callInputs = ""
+7217     doc.ClearSelection2 True
+7218     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7219     Remember "1", feature
+7220     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default"", ""offset1"": 10, ""offset2"": 30, ""width_type"": ""offset""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7221     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6922     doc.ClearSelection2 True
-6923     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-6924     span = FlangeSpan(segment, "offset", Empty, 0.01#, 0.03#)
-6925     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, span(0), span(1), 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-6926     Remember "2", feature
+7223     doc.ClearSelection2 True
+7224     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7225     span = FlangeSpan(segment, "offset", Empty, 0.01#, 0.03#)
+7226     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, span(0), span(1), 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
+7227     Remember "2", feature
 End Sub
 
 Private Sub Build47()
@@ -6932,40 +7233,40 @@ Private Sub Build47()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6935     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6936     callInputs = ""
+7236     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7237     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6938     doc.ClearSelection2 True
-6939     StartSketch "XY", Nothing, 0.0#
-6940     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6941     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6942     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6943     BeginEntity
+7239     doc.ClearSelection2 True
+7240     StartSketch "XY", Nothing, 0.0#
+7241     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7242     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7243     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7244     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6945     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6946     EndEntity
-6947     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6948     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6949     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7246     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7247     EndEntity
+7248     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7249     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7250     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6951     doc.ClearSelection2 True
+7252     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6953     doc.SketchManager.InsertSketch True
-6954     Set feature = NewestFeature()
-6955     Remember "0", feature
-6956     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6957     callInputs = ""
+7254     doc.SketchManager.InsertSketch True
+7255     Set feature = NewestFeature()
+7256     Remember "0", feature
+7257     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7258     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6959     doc.ClearSelection2 True
-6960     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-6961     Remember "1", feature
-6962     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief_depth"": 1, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-6963     callInputs = ""
+7260     doc.ClearSelection2 True
+7261     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7262     Remember "1", feature
+7263     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief_depth"": 1, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7264     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6965     doc.ClearSelection2 True
-6966     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-6967     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 2, 1, 0.001#, 0.001#)
-6968     Remember "2", feature
+7266     doc.ClearSelection2 True
+7267     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7268     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 2, 1, 0.001#, 0.001#)
+7269     Remember "2", feature
 End Sub
 
 Private Sub Build48()
@@ -6978,47 +7279,47 @@ Private Sub Build49()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-6981     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-6982     callInputs = ""
+7282     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7283     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-6984     doc.ClearSelection2 True
-6985     StartSketch "XY", Nothing, 0.0#
-6986     p = LocalPoint(0.0#, 0.0#, 0.0#)
-6987     q = LocalPoint(0.1#, 0.06#, 0.0#)
-6988     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-6989     BeginEntity
+7285     doc.ClearSelection2 True
+7286     StartSketch "XY", Nothing, 0.0#
+7287     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7288     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7289     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7290     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-6991     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-6992     EndEntity
-6993     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-6994     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-6995     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7292     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7293     EndEntity
+7294     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7295     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7296     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-6997     doc.ClearSelection2 True
+7298     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-6999     doc.SketchManager.InsertSketch True
-7000     Set feature = NewestFeature()
-7001     Remember "0", feature
-7002     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7003     callInputs = ""
+7300     doc.SketchManager.InsertSketch True
+7301     Set feature = NewestFeature()
+7302     Remember "0", feature
+7303     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7304     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7005     doc.ClearSelection2 True
-7006     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7007     Remember "1", feature
-7008     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7009     callInputs = ""
+7306     doc.ClearSelection2 True
+7307     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7308     Remember "1", feature
+7309     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7310     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7011     doc.ClearSelection2 True
-7012     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
-7013     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7014     Set flangeEdges(0) = segment
-7015     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7016     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
-7017     Set flangeEdges(1) = segment
-7018     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7019     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
-7020     Set feature = CornerReliefFeature(0, 0.004#, "round", 0.0005#)
-7021     Remember "2", feature
+7312     doc.ClearSelection2 True
+7313     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
+7314     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7315     Set flangeEdges(0) = segment
+7316     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7317     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
+7318     Set flangeEdges(1) = segment
+7319     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7320     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
+7321     Set feature = CornerReliefFeature(0, 0.004#, "round", 0.0005#)
+7322     Remember "2", feature
 End Sub
 
 Private Sub Build50()
@@ -7027,47 +7328,47 @@ Private Sub Build50()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7030     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7031     callInputs = ""
+7331     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7332     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7033     doc.ClearSelection2 True
-7034     StartSketch "XY", Nothing, 0.0#
-7035     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7036     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7037     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7038     BeginEntity
+7334     doc.ClearSelection2 True
+7335     StartSketch "XY", Nothing, 0.0#
+7336     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7337     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7338     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7339     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7040     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7041     EndEntity
-7042     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7043     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7044     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7341     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7342     EndEntity
+7343     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7344     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7345     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7046     doc.ClearSelection2 True
+7347     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7048     doc.SketchManager.InsertSketch True
-7049     Set feature = NewestFeature()
-7050     Remember "0", feature
-7051     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7052     callInputs = ""
+7349     doc.SketchManager.InsertSketch True
+7350     Set feature = NewestFeature()
+7351     Remember "0", feature
+7352     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7353     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7054     doc.ClearSelection2 True
-7055     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7056     Remember "1", feature
-7057     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""square"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7058     callInputs = ""
+7355     doc.ClearSelection2 True
+7356     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7357     Remember "1", feature
+7358     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""square"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7359     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7060     doc.ClearSelection2 True
-7061     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
-7062     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7063     Set flangeEdges(0) = segment
-7064     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7065     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
-7066     Set flangeEdges(1) = segment
-7067     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7068     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
-7069     Set feature = CornerReliefFeature(1, 0.004#, "square", 0.0005#)
-7070     Remember "2", feature
+7361     doc.ClearSelection2 True
+7362     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
+7363     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7364     Set flangeEdges(0) = segment
+7365     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7366     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
+7367     Set flangeEdges(1) = segment
+7368     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7369     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
+7370     Set feature = CornerReliefFeature(1, 0.004#, "square", 0.0005#)
+7371     Remember "2", feature
 End Sub
 
 Private Sub Build51()
@@ -7076,47 +7377,47 @@ Private Sub Build51()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7079     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7080     callInputs = ""
+7380     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7381     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7082     doc.ClearSelection2 True
-7083     StartSketch "XY", Nothing, 0.0#
-7084     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7085     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7086     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7087     BeginEntity
+7383     doc.ClearSelection2 True
+7384     StartSketch "XY", Nothing, 0.0#
+7385     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7386     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7387     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7388     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7089     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7090     EndEntity
-7091     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7092     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7093     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7390     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7391     EndEntity
+7392     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7393     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7394     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7095     doc.ClearSelection2 True
+7396     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7097     doc.SketchManager.InsertSketch True
-7098     Set feature = NewestFeature()
-7099     Remember "0", feature
-7100     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7101     callInputs = ""
+7398     doc.SketchManager.InsertSketch True
+7399     Set feature = NewestFeature()
+7400     Remember "0", feature
+7401     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7402     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7103     doc.ClearSelection2 True
-7104     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7105     Remember "1", feature
-7106     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""tear"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7107     callInputs = ""
+7404     doc.ClearSelection2 True
+7405     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7406     Remember "1", feature
+7407     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""tear"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7408     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7109     doc.ClearSelection2 True
-7110     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
-7111     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7112     Set flangeEdges(0) = segment
-7113     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7114     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
-7115     Set flangeEdges(1) = segment
-7116     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7117     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
-7118     Set feature = CornerReliefFeature(3, 0.004#, "tear", 0.0005#)
-7119     Remember "2", feature
+7410     doc.ClearSelection2 True
+7411     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
+7412     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7413     Set flangeEdges(0) = segment
+7414     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7415     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
+7416     Set flangeEdges(1) = segment
+7417     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7418     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
+7419     Set feature = CornerReliefFeature(3, 0.004#, "tear", 0.0005#)
+7420     Remember "2", feature
 End Sub
 
 Private Sub Build52()
@@ -7125,47 +7426,47 @@ Private Sub Build52()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7128     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7129     callInputs = ""
+7429     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7430     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7131     doc.ClearSelection2 True
-7132     StartSketch "XY", Nothing, 0.0#
-7133     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7134     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7135     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7136     BeginEntity
+7432     doc.ClearSelection2 True
+7433     StartSketch "XY", Nothing, 0.0#
+7434     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7435     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7436     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7437     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7138     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7139     EndEntity
-7140     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7141     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7142     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7439     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7440     EndEntity
+7441     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7442     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7443     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7144     doc.ClearSelection2 True
+7445     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7146     doc.SketchManager.InsertSketch True
-7147     Set feature = NewestFeature()
-7148     Remember "0", feature
-7149     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7150     callInputs = ""
+7447     doc.SketchManager.InsertSketch True
+7448     Set feature = NewestFeature()
+7449     Remember "0", feature
+7450     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7451     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7152     doc.ClearSelection2 True
-7153     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7154     Remember "1", feature
-7155     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 5, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7156     callInputs = ""
+7453     doc.ClearSelection2 True
+7454     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7455     Remember "1", feature
+7456     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 5, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7457     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7158     doc.ClearSelection2 True
-7159     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
-7160     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7161     Set flangeEdges(0) = segment
-7162     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7163     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
-7164     Set flangeEdges(1) = segment
-7165     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7166     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
-7167     Set feature = CornerReliefFeature(0, 0.005#, "round", 0.0005#)
-7168     Remember "2", feature
+7459     doc.ClearSelection2 True
+7460     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
+7461     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7462     Set flangeEdges(0) = segment
+7463     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7464     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
+7465     Set flangeEdges(1) = segment
+7466     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7467     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
+7468     Set feature = CornerReliefFeature(0, 0.005#, "round", 0.0005#)
+7469     Remember "2", feature
 End Sub
 
 Private Sub Build53()
@@ -7174,47 +7475,47 @@ Private Sub Build53()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7177     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7178     callInputs = ""
+7478     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7479     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7180     doc.ClearSelection2 True
-7181     StartSketch "XY", Nothing, 0.0#
-7182     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7183     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7184     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7185     BeginEntity
+7481     doc.ClearSelection2 True
+7482     StartSketch "XY", Nothing, 0.0#
+7483     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7484     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7485     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7486     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7187     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7188     EndEntity
-7189     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7190     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7191     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7488     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7489     EndEntity
+7490     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7491     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7492     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7193     doc.ClearSelection2 True
+7494     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7195     doc.SketchManager.InsertSketch True
-7196     Set feature = NewestFeature()
-7197     Remember "0", feature
-7198     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7199     callInputs = ""
+7496     doc.SketchManager.InsertSketch True
+7497     Set feature = NewestFeature()
+7498     Remember "0", feature
+7499     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7500     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7201     doc.ClearSelection2 True
-7202     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7203     Remember "1", feature
-7204     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.8, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7205     callInputs = ""
+7502     doc.ClearSelection2 True
+7503     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7504     Remember "1", feature
+7505     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.8, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7506     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7207     doc.ClearSelection2 True
-7208     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
-7209     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7210     Set flangeEdges(0) = segment
-7211     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7212     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
-7213     Set flangeEdges(1) = segment
-7214     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7215     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0008#)
-7216     Set feature = CornerReliefFeature(0, 0.004#, "round", 0.0008#)
-7217     Remember "2", feature
+7508     doc.ClearSelection2 True
+7509     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
+7510     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7511     Set flangeEdges(0) = segment
+7512     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7513     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
+7514     Set flangeEdges(1) = segment
+7515     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7516     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0008#)
+7517     Set feature = CornerReliefFeature(0, 0.004#, "round", 0.0008#)
+7518     Remember "2", feature
 End Sub
 
 Private Sub Build54()
@@ -7223,47 +7524,47 @@ Private Sub Build54()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7226     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7227     callInputs = ""
+7527     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7528     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7229     doc.ClearSelection2 True
-7230     StartSketch "XY", Nothing, 0.0#
-7231     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7232     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7233     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7234     BeginEntity
+7530     doc.ClearSelection2 True
+7531     StartSketch "XY", Nothing, 0.0#
+7532     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7533     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7534     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7535     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7236     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7237     EndEntity
-7238     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7239     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7240     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7537     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7538     EndEntity
+7539     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7540     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7541     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7242     doc.ClearSelection2 True
+7543     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7244     doc.SketchManager.InsertSketch True
-7245     Set feature = NewestFeature()
-7246     Remember "0", feature
-7247     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7248     callInputs = ""
+7545     doc.SketchManager.InsertSketch True
+7546     Set feature = NewestFeature()
+7547     Remember "0", feature
+7548     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7549     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7250     doc.ClearSelection2 True
-7251     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7252     Remember "1", feature
-7253     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""bend_relief"": ""round"", ""bend_relief_width"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7254     callInputs = ""
+7551     doc.ClearSelection2 True
+7552     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7553     Remember "1", feature
+7554     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""bend_relief"": ""round"", ""bend_relief_width"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7555     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7256     doc.ClearSelection2 True
-7257     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
-7258     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7259     Set flangeEdges(0) = segment
-7260     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7261     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
-7262     Set flangeEdges(1) = segment
-7263     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7264     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 1, 3, 0.0#, 0.0#, 0.0005#)
-7265     Set feature = CornerReliefFeature(0, 0.004#, "round", 0.0005#)
-7266     Remember "2", feature
+7557     doc.ClearSelection2 True
+7558     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
+7559     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7560     Set flangeEdges(0) = segment
+7561     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7562     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
+7563     Set flangeEdges(1) = segment
+7564     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7565     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 1, 3, 0.0#, 0.0#, 0.0005#)
+7566     Set feature = CornerReliefFeature(0, 0.004#, "round", 0.0005#)
+7567     Remember "2", feature
 End Sub
 
 Private Sub Build55()
@@ -7272,352 +7573,51 @@ Private Sub Build55()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7275     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7276     callInputs = ""
+7576     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7577     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7278     doc.ClearSelection2 True
-7279     StartSketch "XY", Nothing, 0.0#
-7280     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7281     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7282     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7283     BeginEntity
+7579     doc.ClearSelection2 True
+7580     StartSketch "XY", Nothing, 0.0#
+7581     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7582     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7583     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7584     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7285     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7286     EndEntity
-7287     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7288     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7289     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7586     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7587     EndEntity
+7588     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7589     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7590     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7291     doc.ClearSelection2 True
+7592     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7293     doc.SketchManager.InsertSketch True
-7294     Set feature = NewestFeature()
-7295     Remember "0", feature
-7296     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7297     callInputs = ""
+7594     doc.SketchManager.InsertSketch True
+7595     Set feature = NewestFeature()
+7596     Remember "0", feature
+7597     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7598     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7299     doc.ClearSelection2 True
-7300     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7301     Remember "1", feature
-7302     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7303     callInputs = ""
+7600     doc.ClearSelection2 True
+7601     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7602     Remember "1", feature
+7603     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7604     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7305     doc.ClearSelection2 True
-7306     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7307     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-7308     Remember "2", feature
-7309     apiInputs = "op=3 inputs(mm)={""action"": ""hem"", ""app"": {""direction"": ""-Y"", ""edge"": {""edge"": {""dir"": ""X"", ""through"": [50, 60, 22]}, ""feature"": ""flange_free_edge""}, ""gap"": 1, ""hem_type"": ""single"", ""length"": 8}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7310     callInputs = ""
+7606     doc.ClearSelection2 True
+7607     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7608     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
+7609     Remember "2", feature
+7610     apiInputs = "op=3 inputs(mm)={""action"": ""hem"", ""app"": {""direction"": ""-Y"", ""edge"": {""edge"": {""dir"": ""X"", ""through"": [50, 60, 22]}, ""feature"": ""flange_free_edge""}, ""gap"": 1, ""hem_type"": ""single"", ""length"": 8}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7611     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7312     doc.ClearSelection2 True
-7313     p = Array(0.05#, 0.06#, 0.022#)
-7314     p(2) = FlangeTop(p(2), 2, 1)
-7315     Set feature = HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.008#, 0.001#, 1, -1)
-7316     Remember "3", feature
+7613     doc.ClearSelection2 True
+7614     p = Array(0.05#, 0.06#, 0.022#)
+7615     p(2) = FlangeTop(p(2), 2, 1)
+7616     Set feature = HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.008#, 0.001#, 1, -1, 0.002#)
+7617     Remember "3", feature
 End Sub
 
 Private Sub Build56()
-    Dim feature As Object
-    Dim segment As Object
-    Dim segments As Variant
-    Dim p As Variant
-    Dim q As Variant
-7325     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7326     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7328     doc.ClearSelection2 True
-7329     StartSketch "XY", Nothing, 0.0#
-7330     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7331     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7332     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7333     BeginEntity
-    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7335     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7336     EndEntity
-7337     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7338     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7339     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
-    stepLabel = currentIdentity & ": ClearSelection2"
-7341     doc.ClearSelection2 True
-    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7343     doc.SketchManager.InsertSketch True
-7344     Set feature = NewestFeature()
-7345     Remember "0", feature
-7346     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7347     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7349     doc.ClearSelection2 True
-7350     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7351     Remember "1", feature
-7352     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7353     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7355     doc.ClearSelection2 True
-7356     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7357     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-7358     Remember "2", feature
-7359     apiInputs = "op=3 inputs(mm)={""action"": ""hem"", ""app"": {""direction"": ""-Y"", ""edge"": {""edge"": {""dir"": ""X"", ""through"": [50, 60, 22]}, ""feature"": ""flange_free_edge""}, ""gap"": 1.5, ""hem_type"": ""single"", ""length"": 8}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7360     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7362     doc.ClearSelection2 True
-7363     p = Array(0.05#, 0.06#, 0.022#)
-7364     p(2) = FlangeTop(p(2), 2, 1)
-7365     Set feature = HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.008#, 0.0015#, 1, -1)
-7366     Remember "3", feature
-End Sub
-
-Private Sub Build57()
-
-End Sub
-
-Private Sub Build58()
-
-End Sub
-
-Private Sub Build59()
-
-End Sub
-
-Private Sub Build60()
-    Dim feature As Object
-    Dim segment As Object
-    Dim segments As Variant
-    Dim p As Variant
-    Dim q As Variant
-7387     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7388     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7390     doc.ClearSelection2 True
-7391     StartSketch "XY", Nothing, 0.0#
-7392     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7393     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7394     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7395     BeginEntity
-    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7397     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7398     EndEntity
-7399     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7400     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7401     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
-    stepLabel = currentIdentity & ": ClearSelection2"
-7403     doc.ClearSelection2 True
-    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7405     doc.SketchManager.InsertSketch True
-7406     Set feature = NewestFeature()
-7407     Remember "0", feature
-7408     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7409     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7411     doc.ClearSelection2 True
-7412     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7413     Remember "1", feature
-7414     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7415     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7417     doc.ClearSelection2 True
-7418     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7419     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-7420     Remember "2", feature
-7421     apiInputs = "op=3 inputs(mm)={""action"": ""hem"", ""app"": {""direction"": ""+Y"", ""edge"": {""edge"": {""dir"": ""X"", ""through"": [50, 60, 22]}, ""feature"": ""flange_free_edge""}, ""gap"": 1, ""hem_type"": ""single"", ""length"": 8}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7422     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7424     doc.ClearSelection2 True
-7425     p = Array(0.05#, 0.06#, 0.022#)
-7426     p(2) = FlangeTop(p(2), 2, 1)
-7427     Set feature = HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.008#, 0.001#, 1, 1)
-7428     Remember "3", feature
-End Sub
-
-Private Sub Build61()
-    Dim feature As Object
-    Dim segment As Object
-    Dim segments As Variant
-    Dim p As Variant
-    Dim q As Variant
-7437     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7438     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7440     doc.ClearSelection2 True
-7441     StartSketch "XY", Nothing, 0.0#
-7442     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7443     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7444     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7445     BeginEntity
-    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7447     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7448     EndEntity
-7449     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7450     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7451     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
-    stepLabel = currentIdentity & ": ClearSelection2"
-7453     doc.ClearSelection2 True
-    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7455     doc.SketchManager.InsertSketch True
-7456     Set feature = NewestFeature()
-7457     Remember "0", feature
-7458     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7459     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7461     doc.ClearSelection2 True
-7462     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7463     Remember "1", feature
-7464     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7465     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7467     doc.ClearSelection2 True
-7468     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7469     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
-7470     Remember "2", feature
-7471     apiInputs = "op=3 inputs(mm)={""action"": ""hem"", ""app"": {""direction"": ""-Y"", ""edge"": {""edge"": {""dir"": ""X"", ""through"": [50, 60, 22]}, ""feature"": ""flange_free_edge""}, ""gap"": 1, ""hem_type"": ""single"", ""length"": 12}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7472     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7474     doc.ClearSelection2 True
-7475     p = Array(0.05#, 0.06#, 0.022#)
-7476     p(2) = FlangeTop(p(2), 2, 1)
-7477     Set feature = HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.012#, 0.001#, 1, -1)
-7478     Remember "3", feature
-End Sub
-
-Private Sub Build62()
-    Dim feature As Object
-    Dim segment As Object
-    Dim segments As Variant
-    Dim p As Variant
-    Dim q As Variant
-7487     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7488     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7490     doc.ClearSelection2 True
-7491     StartSketch "XY", Nothing, 0.0#
-7492     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7493     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7494     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7495     BeginEntity
-    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7497     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7498     EndEntity
-7499     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7500     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7501     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
-    stepLabel = currentIdentity & ": ClearSelection2"
-7503     doc.ClearSelection2 True
-    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7505     doc.SketchManager.InsertSketch True
-7506     Set feature = NewestFeature()
-7507     Remember "0", feature
-7508     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7509     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7511     doc.ClearSelection2 True
-7512     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7513     Remember "1", feature
-7514     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7515     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7517     doc.ClearSelection2 True
-7518     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
-7519     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7520     Set flangeEdges(0) = segment
-7521     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7522     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
-7523     Set flangeEdges(1) = segment
-7524     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
-7525     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
-7526     Set feature = CornerReliefFeature(0, 0.004#, "round", 0.0005#)
-7527     Remember "2", feature
-7528     apiInputs = "op=3 inputs(mm)={""action"": ""flat_pattern"", ""app"": {""save_state"": ""folded""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7529     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7531     doc.ClearSelection2 True
-7532     Set feature = FoldedFlatPattern()
-7533     Remember "3", feature
-End Sub
-
-Private Sub Build63()
-    Dim feature As Object
-    Dim segment As Object
-    Dim segments As Variant
-    Dim p As Variant
-    Dim q As Variant
-7542     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7543     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7545     doc.ClearSelection2 True
-7546     StartSketch "XY", Nothing, 0.0#
-7547     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7548     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7549     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7550     BeginEntity
-    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7552     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7553     EndEntity
-7554     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7555     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7556     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
-    stepLabel = currentIdentity & ": ClearSelection2"
-7558     doc.ClearSelection2 True
-    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7560     doc.SketchManager.InsertSketch True
-7561     Set feature = NewestFeature()
-7562     Remember "0", feature
-7563     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7564     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7566     doc.ClearSelection2 True
-7567     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7568     Remember "1", feature
-7569     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief"": ""round"", ""bend_relief_width"": 3, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7570     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7572     doc.ClearSelection2 True
-7573     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7574     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 2, 3, 0.003#, 0.001#)
-7575     Remember "2", feature
-End Sub
-
-Private Sub Build64()
-    Dim feature As Object
-    Dim segment As Object
-    Dim segments As Variant
-    Dim p As Variant
-    Dim q As Variant
-7584     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7585     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7587     doc.ClearSelection2 True
-7588     StartSketch "XY", Nothing, 0.0#
-7589     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7590     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7591     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7592     BeginEntity
-    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7594     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7595     EndEntity
-7596     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7597     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7598     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
-    stepLabel = currentIdentity & ": ClearSelection2"
-7600     doc.ClearSelection2 True
-    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7602     doc.SketchManager.InsertSketch True
-7603     Set feature = NewestFeature()
-7604     Remember "0", feature
-7605     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7606     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7608     doc.ClearSelection2 True
-7609     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7610     Remember "1", feature
-7611     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief"": ""straight"", ""bend_relief_width"": 3, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7612     callInputs = ""
-    stepLabel = currentIdentity & ": ClearSelection2"
-7614     doc.ClearSelection2 True
-7615     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7616     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 2, 1, 0.003#, 0.001#)
-7617     Remember "2", feature
-End Sub
-
-Private Sub Build65()
     Dim feature As Object
     Dim segment As Object
     Dim segments As Variant
@@ -7650,13 +7650,314 @@ Private Sub Build65()
 7650     doc.ClearSelection2 True
 7651     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
 7652     Remember "1", feature
-7653     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief"": ""default"", ""bend_relief_width"": 3, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7653     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
 7654     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
 7656     doc.ClearSelection2 True
 7657     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7658     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 2, 1, 0.003#, 0.001#)
+7658     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
 7659     Remember "2", feature
+7660     apiInputs = "op=3 inputs(mm)={""action"": ""hem"", ""app"": {""direction"": ""-Y"", ""edge"": {""edge"": {""dir"": ""X"", ""through"": [50, 60, 22]}, ""feature"": ""flange_free_edge""}, ""gap"": 1.5, ""hem_type"": ""single"", ""length"": 8}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7661     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7663     doc.ClearSelection2 True
+7664     p = Array(0.05#, 0.06#, 0.022#)
+7665     p(2) = FlangeTop(p(2), 2, 1)
+7666     Set feature = HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.008#, 0.0015#, 1, -1, 0.002#)
+7667     Remember "3", feature
+End Sub
+
+Private Sub Build57()
+
+End Sub
+
+Private Sub Build58()
+
+End Sub
+
+Private Sub Build59()
+
+End Sub
+
+Private Sub Build60()
+    Dim feature As Object
+    Dim segment As Object
+    Dim segments As Variant
+    Dim p As Variant
+    Dim q As Variant
+7688     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7689     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7691     doc.ClearSelection2 True
+7692     StartSketch "XY", Nothing, 0.0#
+7693     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7694     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7695     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7696     BeginEntity
+    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
+7698     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7699     EndEntity
+7700     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7701     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7702     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+    stepLabel = currentIdentity & ": ClearSelection2"
+7704     doc.ClearSelection2 True
+    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
+7706     doc.SketchManager.InsertSketch True
+7707     Set feature = NewestFeature()
+7708     Remember "0", feature
+7709     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7710     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7712     doc.ClearSelection2 True
+7713     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7714     Remember "1", feature
+7715     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7716     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7718     doc.ClearSelection2 True
+7719     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7720     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
+7721     Remember "2", feature
+7722     apiInputs = "op=3 inputs(mm)={""action"": ""hem"", ""app"": {""direction"": ""+Y"", ""edge"": {""edge"": {""dir"": ""X"", ""through"": [50, 60, 22]}, ""feature"": ""flange_free_edge""}, ""gap"": 1, ""hem_type"": ""single"", ""length"": 8}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7723     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7725     doc.ClearSelection2 True
+7726     p = Array(0.05#, 0.06#, 0.022#)
+7727     p(2) = FlangeTop(p(2), 2, 1)
+7728     Set feature = HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.008#, 0.001#, 1, 1, 0.002#)
+7729     Remember "3", feature
+End Sub
+
+Private Sub Build61()
+    Dim feature As Object
+    Dim segment As Object
+    Dim segments As Variant
+    Dim p As Variant
+    Dim q As Variant
+7738     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7739     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7741     doc.ClearSelection2 True
+7742     StartSketch "XY", Nothing, 0.0#
+7743     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7744     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7745     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7746     BeginEntity
+    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
+7748     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7749     EndEntity
+7750     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7751     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7752     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+    stepLabel = currentIdentity & ": ClearSelection2"
+7754     doc.ClearSelection2 True
+    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
+7756     doc.SketchManager.InsertSketch True
+7757     Set feature = NewestFeature()
+7758     Remember "0", feature
+7759     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7760     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7762     doc.ClearSelection2 True
+7763     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7764     Remember "1", feature
+7765     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7766     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7768     doc.ClearSelection2 True
+7769     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7770     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)
+7771     Remember "2", feature
+7772     apiInputs = "op=3 inputs(mm)={""action"": ""hem"", ""app"": {""direction"": ""-Y"", ""edge"": {""edge"": {""dir"": ""X"", ""through"": [50, 60, 22]}, ""feature"": ""flange_free_edge""}, ""gap"": 1, ""hem_type"": ""single"", ""length"": 12}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7773     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7775     doc.ClearSelection2 True
+7776     p = Array(0.05#, 0.06#, 0.022#)
+7777     p(2) = FlangeTop(p(2), 2, 1)
+7778     Set feature = HemFeature(p(0), p(1), p(2), 1, 0, 0, 0, 0.012#, 0.001#, 1, -1, 0.002#)
+7779     Remember "3", feature
+End Sub
+
+Private Sub Build62()
+    Dim feature As Object
+    Dim segment As Object
+    Dim segments As Variant
+    Dim p As Variant
+    Dim q As Variant
+7788     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7789     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7791     doc.ClearSelection2 True
+7792     StartSketch "XY", Nothing, 0.0#
+7793     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7794     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7795     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7796     BeginEntity
+    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
+7798     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7799     EndEntity
+7800     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7801     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7802     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+    stepLabel = currentIdentity & ": ClearSelection2"
+7804     doc.ClearSelection2 True
+    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
+7806     doc.SketchManager.InsertSketch True
+7807     Set feature = NewestFeature()
+7808     Remember "0", feature
+7809     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7810     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7812     doc.ClearSelection2 True
+7813     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7814     Remember "1", feature
+7815     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_radius"": 1, ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}, {""edge"": {""dir"": ""Y"", ""through"": [100, 30, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7816     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7818     doc.ClearSelection2 True
+7819     If swMajor < 30 Then Err.Raise 5, , "Several-edge flange needs SolidWorks 2022 (revision 30): this is revision " & CStr(swMajor)
+7820     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7821     Set flangeEdges(0) = segment
+7822     Set flangeSketches(0) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7823     Set segment = Geom("edge", 0.1#, 0.03#, 0.002#, 0, 1, 0)
+7824     Set flangeEdges(1) = segment
+7825     Set flangeSketches(1) = FlangeProfile(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty)
+7826     Set feature = FlangeFeature(2, 1.5707963267948966#, 0.02#, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0.0005#)
+7827     Set feature = CornerReliefFeature(0, 0.004#, "round", 0.0005#)
+7828     Remember "2", feature
+7829     apiInputs = "op=3 inputs(mm)={""action"": ""flat_pattern"", ""app"": {""save_state"": ""folded""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7830     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7832     doc.ClearSelection2 True
+7833     Set feature = FoldedFlatPattern()
+7834     Remember "3", feature
+End Sub
+
+Private Sub Build63()
+    Dim feature As Object
+    Dim segment As Object
+    Dim segments As Variant
+    Dim p As Variant
+    Dim q As Variant
+7843     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7844     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7846     doc.ClearSelection2 True
+7847     StartSketch "XY", Nothing, 0.0#
+7848     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7849     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7850     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7851     BeginEntity
+    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
+7853     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7854     EndEntity
+7855     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7856     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7857     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+    stepLabel = currentIdentity & ": ClearSelection2"
+7859     doc.ClearSelection2 True
+    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
+7861     doc.SketchManager.InsertSketch True
+7862     Set feature = NewestFeature()
+7863     Remember "0", feature
+7864     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7865     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7867     doc.ClearSelection2 True
+7868     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7869     Remember "1", feature
+7870     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief"": ""round"", ""bend_relief_width"": 3, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7871     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7873     doc.ClearSelection2 True
+7874     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7875     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 2, 3, 0.003#, 0.001#)
+7876     Remember "2", feature
+End Sub
+
+Private Sub Build64()
+    Dim feature As Object
+    Dim segment As Object
+    Dim segments As Variant
+    Dim p As Variant
+    Dim q As Variant
+7885     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7886     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7888     doc.ClearSelection2 True
+7889     StartSketch "XY", Nothing, 0.0#
+7890     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7891     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7892     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7893     BeginEntity
+    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
+7895     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7896     EndEntity
+7897     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7898     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7899     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+    stepLabel = currentIdentity & ": ClearSelection2"
+7901     doc.ClearSelection2 True
+    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
+7903     doc.SketchManager.InsertSketch True
+7904     Set feature = NewestFeature()
+7905     Remember "0", feature
+7906     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7907     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7909     doc.ClearSelection2 True
+7910     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7911     Remember "1", feature
+7912     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief"": ""straight"", ""bend_relief_width"": 3, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7913     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7915     doc.ClearSelection2 True
+7916     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7917     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 2, 1, 0.003#, 0.001#)
+7918     Remember "2", feature
+End Sub
+
+Private Sub Build65()
+    Dim feature As Object
+    Dim segment As Object
+    Dim segments As Variant
+    Dim p As Variant
+    Dim q As Variant
+7927     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7928     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7930     doc.ClearSelection2 True
+7931     StartSketch "XY", Nothing, 0.0#
+7932     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7933     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7934     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7935     BeginEntity
+    stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
+7937     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7938     EndEntity
+7939     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7940     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7941     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+    stepLabel = currentIdentity & ": ClearSelection2"
+7943     doc.ClearSelection2 True
+    stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
+7945     doc.SketchManager.InsertSketch True
+7946     Set feature = NewestFeature()
+7947     Remember "0", feature
+7948     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7949     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7951     doc.ClearSelection2 True
+7952     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7953     Remember "1", feature
+7954     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief"": ""default"", ""bend_relief_width"": 3, ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7955     callInputs = ""
+    stepLabel = currentIdentity & ": ClearSelection2"
+7957     doc.ClearSelection2 True
+7958     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+7959     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 2, 1, 0.003#, 0.001#)
+7960     Remember "2", feature
 End Sub
 
 Private Sub Build66()
@@ -7665,40 +7966,40 @@ Private Sub Build66()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7668     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7669     callInputs = ""
+7969     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+7970     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7671     doc.ClearSelection2 True
-7672     StartSketch "XY", Nothing, 0.0#
-7673     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7674     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7675     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7676     BeginEntity
+7972     doc.ClearSelection2 True
+7973     StartSketch "XY", Nothing, 0.0#
+7974     p = LocalPoint(0.0#, 0.0#, 0.0#)
+7975     q = LocalPoint(0.1#, 0.06#, 0.0#)
+7976     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+7977     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7678     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7679     EndEntity
-7680     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7681     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7682     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+7979     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+7980     EndEntity
+7981     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+7982     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+7983     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7684     doc.ClearSelection2 True
+7985     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7686     doc.SketchManager.InsertSketch True
-7687     Set feature = NewestFeature()
-7688     Remember "0", feature
-7689     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7690     callInputs = ""
+7987     doc.SketchManager.InsertSketch True
+7988     Set feature = NewestFeature()
+7989     Remember "0", feature
+7990     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7991     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7692     doc.ClearSelection2 True
-7693     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7694     Remember "1", feature
-7695     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief"": ""round"", ""bend_relief_width"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7696     callInputs = ""
+7993     doc.ClearSelection2 True
+7994     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+7995     Remember "1", feature
+7996     apiInputs = "op=2 inputs(mm)={""action"": ""flange"", ""app"": {""angle"": 90, ""bend_position"": ""default"", ""bend_relief"": ""round"", ""bend_relief_width"": ""default"", ""direction"": ""+Z"", ""edges"": [{""edge"": {""dir"": ""X"", ""through"": [50, 60, 2]}}], ""height"": 20, ""height_datum"": ""default""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+7997     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7698     doc.ClearSelection2 True
-7699     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
-7700     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 1, 3, 0.0#, 0.0#)
-7701     Remember "2", feature
+7999     doc.ClearSelection2 True
+8000     Set segment = Geom("edge", 0.05#, 0.06#, 0.002#, 1, 0, 0)
+8001     Set feature = EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 1, 3, 0.0#, 0.0#)
+8002     Remember "2", feature
 End Sub
 
 Private Sub Build67()
@@ -7706,42 +8007,42 @@ Private Sub Build67()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7709     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7710     callInputs = ""
+8010     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+8011     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7712     doc.ClearSelection2 True
-7713     StartSketch "XY", Nothing, 0.0#
-7714     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7715     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7716     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7717     BeginEntity
+8013     doc.ClearSelection2 True
+8014     StartSketch "XY", Nothing, 0.0#
+8015     p = LocalPoint(0.0#, 0.0#, 0.0#)
+8016     q = LocalPoint(0.1#, 0.06#, 0.0#)
+8017     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+8018     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7719     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7720     EndEntity
-7721     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7722     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7723     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+8020     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+8021     EndEntity
+8022     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+8023     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+8024     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7725     doc.ClearSelection2 True
+8026     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7727     doc.SketchManager.InsertSketch True
-7728     Set feature = NewestFeature()
-7729     Remember "0", feature
-7730     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7731     callInputs = ""
+8028     doc.SketchManager.InsertSketch True
+8029     Set feature = NewestFeature()
+8030     Remember "0", feature
+8031     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8032     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7733     doc.ClearSelection2 True
-7734     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7735     Remember "1", feature
-7736     apiInputs = "op=2 inputs(mm)={""action"": ""corner_round"", ""app"": {""corners"": [[100, 60, 2]], ""r"": 3}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7737     callInputs = ""
+8034     doc.ClearSelection2 True
+8035     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+8036     Remember "1", feature
+8037     apiInputs = "op=2 inputs(mm)={""action"": ""corner_round"", ""app"": {""corners"": [[100, 60, 2]], ""r"": 3}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8038     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7739     doc.ClearSelection2 True
+8040     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": ClearSelection2"
-7741     doc.ClearSelection2 True
-7742     Pick Geom("edge", 0.1#, 0.06#, 0.002#, 0, 0, 1), False, 0
-7743     Set feature = BreakCornerFeature(0.003#)
-7744     Remember "2", feature
+8042     doc.ClearSelection2 True
+8043     Pick Geom("edge", 0.1#, 0.06#, 0.002#, 0, 0, 1), False, 0
+8044     Set feature = BreakCornerFeature(0.003#)
+8045     Remember "2", feature
 End Sub
 
 Private Sub Build68()
@@ -7749,42 +8050,42 @@ Private Sub Build68()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7752     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7753     callInputs = ""
+8053     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+8054     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7755     doc.ClearSelection2 True
-7756     StartSketch "XY", Nothing, 0.0#
-7757     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7758     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7759     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7760     BeginEntity
+8056     doc.ClearSelection2 True
+8057     StartSketch "XY", Nothing, 0.0#
+8058     p = LocalPoint(0.0#, 0.0#, 0.0#)
+8059     q = LocalPoint(0.1#, 0.06#, 0.0#)
+8060     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+8061     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7762     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7763     EndEntity
-7764     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7765     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7766     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+8063     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+8064     EndEntity
+8065     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+8066     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+8067     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7768     doc.ClearSelection2 True
+8069     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7770     doc.SketchManager.InsertSketch True
-7771     Set feature = NewestFeature()
-7772     Remember "0", feature
-7773     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7774     callInputs = ""
+8071     doc.SketchManager.InsertSketch True
+8072     Set feature = NewestFeature()
+8073     Remember "0", feature
+8074     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8075     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7776     doc.ClearSelection2 True
-7777     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7778     Remember "1", feature
-7779     apiInputs = "op=2 inputs(mm)={""action"": ""corner_round"", ""app"": {""corners"": [[100, 60, 2]], ""r"": 5}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7780     callInputs = ""
+8077     doc.ClearSelection2 True
+8078     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+8079     Remember "1", feature
+8080     apiInputs = "op=2 inputs(mm)={""action"": ""corner_round"", ""app"": {""corners"": [[100, 60, 2]], ""r"": 5}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8081     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7782     doc.ClearSelection2 True
+8083     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": ClearSelection2"
-7784     doc.ClearSelection2 True
-7785     Pick Geom("edge", 0.1#, 0.06#, 0.002#, 0, 0, 1), False, 0
-7786     Set feature = BreakCornerFeature(0.005#)
-7787     Remember "2", feature
+8085     doc.ClearSelection2 True
+8086     Pick Geom("edge", 0.1#, 0.06#, 0.002#, 0, 0, 1), False, 0
+8087     Set feature = BreakCornerFeature(0.005#)
+8088     Remember "2", feature
 End Sub
 
 Private Sub Build69()
@@ -7792,45 +8093,45 @@ Private Sub Build69()
     Dim segments As Variant
     Dim p As Variant
     Dim q As Variant
-7795     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7796     callInputs = ""
+8096     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+8097     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7798     doc.ClearSelection2 True
-7799     StartSketch "XY", Nothing, 0.0#
-7800     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7801     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7802     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7803     BeginEntity
+8099     doc.ClearSelection2 True
+8100     StartSketch "XY", Nothing, 0.0#
+8101     p = LocalPoint(0.0#, 0.0#, 0.0#)
+8102     q = LocalPoint(0.1#, 0.06#, 0.0#)
+8103     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+8104     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7805     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7806     EndEntity
-7807     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7808     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7809     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+8106     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+8107     EndEntity
+8108     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+8109     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+8110     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7811     doc.ClearSelection2 True
+8112     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7813     doc.SketchManager.InsertSketch True
-7814     Set feature = NewestFeature()
-7815     Remember "0", feature
-7816     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7817     callInputs = ""
+8114     doc.SketchManager.InsertSketch True
+8115     Set feature = NewestFeature()
+8116     Remember "0", feature
+8117     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8118     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7819     doc.ClearSelection2 True
-7820     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7821     Remember "1", feature
-7822     apiInputs = "op=2 inputs(mm)={""action"": ""corner_round"", ""app"": {""corners"": [[0, 0, 2], [100, 0, 2], [100, 60, 2], [0, 60, 2]], ""r"": 3}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7823     callInputs = ""
+8120     doc.ClearSelection2 True
+8121     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+8122     Remember "1", feature
+8123     apiInputs = "op=2 inputs(mm)={""action"": ""corner_round"", ""app"": {""corners"": [[0, 0, 2], [100, 0, 2], [100, 60, 2], [0, 60, 2]], ""r"": 3}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8124     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7825     doc.ClearSelection2 True
+8126     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": ClearSelection2"
-7827     doc.ClearSelection2 True
-7828     Pick Geom("edge", 0.0#, 0.0#, 0.002#, 0, 0, 1), False, 0
-7829     Pick Geom("edge", 0.1#, 0.0#, 0.002#, 0, 0, 1), True, 0
-7830     Pick Geom("edge", 0.1#, 0.06#, 0.002#, 0, 0, 1), True, 0
-7831     Pick Geom("edge", 0.0#, 0.06#, 0.002#, 0, 0, 1), True, 0
-7832     Set feature = BreakCornerFeature(0.003#)
-7833     Remember "2", feature
+8128     doc.ClearSelection2 True
+8129     Pick Geom("edge", 0.0#, 0.0#, 0.002#, 0, 0, 1), False, 0
+8130     Pick Geom("edge", 0.1#, 0.0#, 0.002#, 0, 0, 1), True, 0
+8131     Pick Geom("edge", 0.1#, 0.06#, 0.002#, 0, 0, 1), True, 0
+8132     Pick Geom("edge", 0.0#, 0.06#, 0.002#, 0, 0, 1), True, 0
+8133     Set feature = BreakCornerFeature(0.003#)
+8134     Remember "2", feature
 End Sub
 
 Private Sub Build70()
@@ -7839,42 +8140,42 @@ Private Sub Build70()
     Dim p As Variant
     Dim q As Variant
     Dim support As Object
-7842     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7843     callInputs = ""
+8143     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+8144     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7845     doc.ClearSelection2 True
-7846     StartSketch "XY", Nothing, 0.0#
-7847     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7848     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7849     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7850     BeginEntity
+8146     doc.ClearSelection2 True
+8147     StartSketch "XY", Nothing, 0.0#
+8148     p = LocalPoint(0.0#, 0.0#, 0.0#)
+8149     q = LocalPoint(0.1#, 0.06#, 0.0#)
+8150     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+8151     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7852     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7853     EndEntity
-7854     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7855     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7856     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+8153     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+8154     EndEntity
+8155     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+8156     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+8157     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7858     doc.ClearSelection2 True
+8159     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7860     doc.SketchManager.InsertSketch True
-7861     Set feature = NewestFeature()
-7862     Remember "0", feature
-7863     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7864     callInputs = ""
+8161     doc.SketchManager.InsertSketch True
+8162     Set feature = NewestFeature()
+8163     Remember "0", feature
+8164     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8165     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7866     doc.ClearSelection2 True
-7867     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7868     Remember "1", feature
-7869     apiInputs = "op=2 inputs(mm)={""at"": [10, 10, 2], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [10, 10, 2], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-7870     callInputs = ""
+8167     doc.ClearSelection2 True
+8168     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+8169     Remember "1", feature
+8170     apiInputs = "op=2 inputs(mm)={""at"": [10, 10, 2], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [10, 10, 2], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+8171     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7872     doc.ClearSelection2 True
-7873     Set support = Geom("face", 0.01#, 0.01#, 0.002#, 0, 0, 1)
-7874     HolePosition support, Array(0.01#, 0.01#, 0.002#), Array(0, 0, 1), False
+8173     doc.ClearSelection2 True
+8174     Set support = Geom("face", 0.01#, 0.01#, 0.002#, 0, 0, 1)
+8175     HolePosition support, Array(0.01#, 0.01#, 0.002#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-7876     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-7877     Remember "hole", feature
+8177     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+8178     Remember "hole", feature
 End Sub
 
 Private Sub Build71()
@@ -7885,60 +8186,60 @@ Private Sub Build71()
     Dim support As Object
     Dim axis1 As Object
     Dim axis2 As Object
-7888     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7889     callInputs = ""
+8189     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+8190     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7891     doc.ClearSelection2 True
-7892     StartSketch "XY", Nothing, 0.0#
-7893     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7894     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7895     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7896     BeginEntity
+8192     doc.ClearSelection2 True
+8193     StartSketch "XY", Nothing, 0.0#
+8194     p = LocalPoint(0.0#, 0.0#, 0.0#)
+8195     q = LocalPoint(0.1#, 0.06#, 0.0#)
+8196     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+8197     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7898     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7899     EndEntity
-7900     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7901     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7902     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+8199     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+8200     EndEntity
+8201     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+8202     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+8203     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7904     doc.ClearSelection2 True
+8205     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7906     doc.SketchManager.InsertSketch True
-7907     Set feature = NewestFeature()
-7908     Remember "0", feature
-7909     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7910     callInputs = ""
+8207     doc.SketchManager.InsertSketch True
+8208     Set feature = NewestFeature()
+8209     Remember "0", feature
+8210     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8211     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7912     doc.ClearSelection2 True
-7913     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7914     Remember "1", feature
-7915     apiInputs = "op=2 inputs(mm)={""at"": [10, 10, 2], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [10, 10, 2], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-7916     callInputs = ""
+8213     doc.ClearSelection2 True
+8214     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+8215     Remember "1", feature
+8216     apiInputs = "op=2 inputs(mm)={""at"": [10, 10, 2], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [10, 10, 2], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+8217     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7918     doc.ClearSelection2 True
-7919     Set support = Geom("face", 0.01#, 0.01#, 0.002#, 0, 0, 1)
-7920     HolePosition support, Array(0.01#, 0.01#, 0.002#), Array(0, 0, 1), False
+8219     doc.ClearSelection2 True
+8220     Set support = Geom("face", 0.01#, 0.01#, 0.002#, 0, 0, 1)
+8221     HolePosition support, Array(0.01#, 0.01#, 0.002#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-7922     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-7923     Remember "hole", feature
-7924     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 15}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 15}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""name"": ""pattern"", ""type"": ""pattern_rect""}"
-7925     callInputs = ""
+8223     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+8224     Remember "hole", feature
+8225     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 15}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 15}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""name"": ""pattern"", ""type"": ""pattern_rect""}"
+8226     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7927     doc.ClearSelection2 True
-7928     Set axis1 = WorldAxis(1, 0, 0)
-7929     Set axis2 = WorldAxis(0, 1, 0)
+8228     doc.ClearSelection2 True
+8229     Set axis1 = WorldAxis(1, 0, 0)
+8230     Set axis2 = WorldAxis(0, 1, 0)
     stepLabel = currentIdentity & ": ClearSelection2"
-7931     doc.ClearSelection2 True
+8232     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-7933     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
+8234     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-7935     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
-7936     Set feature = Ref("hole")
+8236     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
+8237     Set feature = Ref("hole")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-7938     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
+8239     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
     stepLabel = currentIdentity & ": FeatureLinearPattern3"
-7940     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.015#, 1, 0.015#, False, False, "", "", False, False)
-7941     Remember "pattern", feature
+8241     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.015#, 1, 0.015#, False, False, "", "", False, False)
+8242     Remember "pattern", feature
 End Sub
 
 Private Sub Build72()
@@ -7949,84 +8250,84 @@ Private Sub Build72()
     Dim support As Object
     Dim axis1 As Object
     Dim axis2 As Object
-7952     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-7953     callInputs = ""
+8253     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+8254     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7955     doc.ClearSelection2 True
-7956     StartSketch "XY", Nothing, 0.0#
-7957     p = LocalPoint(0.0#, 0.0#, 0.0#)
-7958     q = LocalPoint(0.1#, 0.06#, 0.0#)
-7959     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-7960     BeginEntity
+8256     doc.ClearSelection2 True
+8257     StartSketch "XY", Nothing, 0.0#
+8258     p = LocalPoint(0.0#, 0.0#, 0.0#)
+8259     q = LocalPoint(0.1#, 0.06#, 0.0#)
+8260     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+8261     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-7962     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-7963     EndEntity
-7964     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-7965     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-7966     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+8263     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+8264     EndEntity
+8265     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+8266     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+8267     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-7968     doc.ClearSelection2 True
+8269     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-7970     doc.SketchManager.InsertSketch True
-7971     Set feature = NewestFeature()
-7972     Remember "0", feature
-7973     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-7974     callInputs = ""
+8271     doc.SketchManager.InsertSketch True
+8272     Set feature = NewestFeature()
+8273     Remember "0", feature
+8274     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8275     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7976     doc.ClearSelection2 True
-7977     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-7978     Remember "1", feature
-7979     apiInputs = "op=2 inputs(mm)={""at"": [10, 10, 2], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [10, 10, 2], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-7980     callInputs = ""
+8277     doc.ClearSelection2 True
+8278     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+8279     Remember "1", feature
+8280     apiInputs = "op=2 inputs(mm)={""at"": [10, 10, 2], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [10, 10, 2], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+8281     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7982     doc.ClearSelection2 True
-7983     Set support = Geom("face", 0.01#, 0.01#, 0.002#, 0, 0, 1)
-7984     HolePosition support, Array(0.01#, 0.01#, 0.002#), Array(0, 0, 1), False
+8283     doc.ClearSelection2 True
+8284     Set support = Geom("face", 0.01#, 0.01#, 0.002#, 0, 0, 1)
+8285     HolePosition support, Array(0.01#, 0.01#, 0.002#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-7986     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-7987     Remember "hole", feature
-7988     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 15}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 15}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""name"": ""pattern"", ""type"": ""pattern_rect""}"
-7989     callInputs = ""
+8287     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+8288     Remember "hole", feature
+8289     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 15}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 15}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""name"": ""pattern"", ""type"": ""pattern_rect""}"
+8290     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-7991     doc.ClearSelection2 True
-7992     Set axis1 = WorldAxis(1, 0, 0)
-7993     Set axis2 = WorldAxis(0, 1, 0)
+8292     doc.ClearSelection2 True
+8293     Set axis1 = WorldAxis(1, 0, 0)
+8294     Set axis2 = WorldAxis(0, 1, 0)
     stepLabel = currentIdentity & ": ClearSelection2"
-7995     doc.ClearSelection2 True
+8296     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-7997     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
+8298     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-7999     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
-8000     Set feature = Ref("hole")
+8300     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
+8301     Set feature = Ref("hole")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8002     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
+8303     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
     stepLabel = currentIdentity & ": FeatureLinearPattern3"
-8004     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.015#, 1, 0.015#, False, False, "", "", False, False)
-8005     Remember "pattern", feature
-8006     apiInputs = "op=4 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""work_plane"", ""params"": {""offset"": 50, ""plane"": ""YZ""}, ""type"": ""app_specific""}"
-8007     callInputs = ""
+8305     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.015#, 1, 0.015#, False, False, "", "", False, False)
+8306     Remember "pattern", feature
+8307     apiInputs = "op=4 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""work_plane"", ""params"": {""offset"": 50, ""plane"": ""YZ""}, ""type"": ""app_specific""}"
+8308     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8009     doc.ClearSelection2 True
-8010     Set feature = ReferencePlane("YZ", 0.05#)
-8011     Remember "4", feature
-8012     apiInputs = "op=5 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""mirror"", ""params"": {""features"": [""hole"", ""pattern""], ""plane"": {""base"": ""YZ"", ""offset"": 50}}, ""type"": ""app_specific""}"
-8013     callInputs = ""
+8310     doc.ClearSelection2 True
+8311     Set feature = ReferencePlane("YZ", 0.05#)
+8312     Remember "4", feature
+8313     apiInputs = "op=5 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""mirror"", ""params"": {""features"": [""hole"", ""pattern""], ""plane"": {""base"": ""YZ"", ""offset"": 50}}, ""type"": ""app_specific""}"
+8314     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8015     doc.ClearSelection2 True
-8016     Set feature = ReferencePlane("YZ", 0.05#)
+8316     doc.ClearSelection2 True
+8317     Set feature = ReferencePlane("YZ", 0.05#)
     stepLabel = currentIdentity & ": ClearSelection2"
-8018     doc.ClearSelection2 True
+8319     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8020     If Not feature.Select2(False, 2) Then Err.Raise 5, , "Mirror plane selection failed"
-8021     Set feature = Ref("hole")
+8321     If Not feature.Select2(False, 2) Then Err.Raise 5, , "Mirror plane selection failed"
+8322     Set feature = Ref("hole")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8023     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
-8024     Set feature = Ref("pattern")
+8324     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
+8325     Set feature = Ref("pattern")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8026     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
+8327     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
     stepLabel = currentIdentity & ": InsertMirrorFeature"
-8028     Set feature = doc.FeatureManager.InsertMirrorFeature(False, False, False, False)
-8029     Remember "5", feature
+8329     Set feature = doc.FeatureManager.InsertMirrorFeature(False, False, False, False)
+8330     Remember "5", feature
 End Sub
 
 Private Sub Build73()
@@ -8037,467 +8338,467 @@ Private Sub Build73()
     Dim support As Object
     Dim axis1 As Object
     Dim axis2 As Object
-8040     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
-8041     callInputs = ""
+8341     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""p1"": [0, 0, 0], ""p2"": [100, 60, 0], ""type"": ""rect_2pt""}], ""kind"": ""sketch"", ""plane"": ""XY"", ""type"": ""sketch""}"
+8342     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8043     doc.ClearSelection2 True
-8044     StartSketch "XY", Nothing, 0.0#
-8045     p = LocalPoint(0.0#, 0.0#, 0.0#)
-8046     q = LocalPoint(0.1#, 0.06#, 0.0#)
-8047     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-8048     BeginEntity
+8344     doc.ClearSelection2 True
+8345     StartSketch "XY", Nothing, 0.0#
+8346     p = LocalPoint(0.0#, 0.0#, 0.0#)
+8347     q = LocalPoint(0.1#, 0.06#, 0.0#)
+8348     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+8349     BeginEntity
     stepLabel = currentIdentity & ": CreateCornerRectangle" & " " & apiInputs & " " & callInputs
-8050     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
-8051     EndEntity
-8052     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
-8053     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
-8054     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
+8351     segments = doc.SketchManager.CreateCornerRectangle(p(0), p(1), p(2), q(0), q(1), q(2))
+8352     EndEntity
+8353     If Not IsArray(segments) Then Err.Raise 5, , "Rectangle creation failed"
+8354     Dimension segments(0), Abs(q(0) - p(0)), q(0), p(1) - 0.005, 0#
+8355     Dimension segments(1), Abs(q(1) - p(1)), q(0) + 0.005, q(1), 0#
     stepLabel = currentIdentity & ": ClearSelection2"
-8056     doc.ClearSelection2 True
+8357     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-8058     doc.SketchManager.InsertSketch True
-8059     Set feature = NewestFeature()
-8060     Remember "0", feature
-8061     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-8062     callInputs = ""
+8359     doc.SketchManager.InsertSketch True
+8360     Set feature = NewestFeature()
+8361     Remember "0", feature
+8362     apiInputs = "op=1 inputs(mm)={""action"": ""base_flange"", ""app"": {""bend_radius"": 1, ""bend_relief"": ""default"", ""corner_gap"": 0.5, ""corner_relief"": ""round"", ""corner_relief_size"": 4, ""direction"": ""+Z"", ""k_factor"": 0.44, ""profile"": ""last"", ""thickness"": 2}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8363     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8064     doc.ClearSelection2 True
-8065     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
-8066     Remember "1", feature
-8067     apiInputs = "op=2 inputs(mm)={""at"": [10, 10, 2], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [10, 10, 2], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-8068     callInputs = ""
+8365     doc.ClearSelection2 True
+8366     Set feature = BaseFlange(0.002#, 0.001#, 0.44#, 2, 1, 0.0#)
+8367     Remember "1", feature
+8368     apiInputs = "op=2 inputs(mm)={""at"": [10, 10, 2], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""name"": ""hole"", ""on_face"": {""face"": {""contains"": [10, 10, 2], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+8369     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8070     doc.ClearSelection2 True
-8071     Set support = Geom("face", 0.01#, 0.01#, 0.002#, 0, 0, 1)
-8072     HolePosition support, Array(0.01#, 0.01#, 0.002#), Array(0, 0, 1), False
+8371     doc.ClearSelection2 True
+8372     Set support = Geom("face", 0.01#, 0.01#, 0.002#, 0, 0, 1)
+8373     HolePosition support, Array(0.01#, 0.01#, 0.002#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-8074     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-8075     Remember "hole", feature
-8076     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 15}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 15}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""name"": ""pattern"", ""type"": ""pattern_rect""}"
-8077     callInputs = ""
+8375     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+8376     Remember "hole", feature
+8377     apiInputs = "op=3 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 15}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 15}, ""feature"": ""hole"", ""kind"": ""pattern_rect"", ""name"": ""pattern"", ""type"": ""pattern_rect""}"
+8378     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8079     doc.ClearSelection2 True
-8080     Set axis1 = WorldAxis(1, 0, 0)
-8081     Set axis2 = WorldAxis(0, 1, 0)
+8380     doc.ClearSelection2 True
+8381     Set axis1 = WorldAxis(1, 0, 0)
+8382     Set axis2 = WorldAxis(0, 1, 0)
     stepLabel = currentIdentity & ": ClearSelection2"
-8083     doc.ClearSelection2 True
+8384     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8085     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
+8386     If Not axis1.Select2(False, 1) Then Err.Raise 5, , "Pattern axis selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8087     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
-8088     Set feature = Ref("hole")
+8388     If Not axis2.Select2(True, 2) Then Err.Raise 5, , "Pattern axis selection failed"
+8389     Set feature = Ref("hole")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8090     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
+8391     If Not feature.Select2(True, 4) Then Err.Raise 5, , "Pattern seed selection failed"
     stepLabel = currentIdentity & ": FeatureLinearPattern3"
-8092     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.015#, 1, 0.015#, False, False, "", "", False, False)
-8093     Remember "pattern", feature
-8094     apiInputs = "op=4 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""work_plane"", ""params"": {""offset"": 50, ""plane"": ""YZ""}, ""type"": ""app_specific""}"
-8095     callInputs = ""
+8393     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.015#, 1, 0.015#, False, False, "", "", False, False)
+8394     Remember "pattern", feature
+8395     apiInputs = "op=4 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""work_plane"", ""params"": {""offset"": 50, ""plane"": ""YZ""}, ""type"": ""app_specific""}"
+8396     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8097     doc.ClearSelection2 True
-8098     Set feature = ReferencePlane("YZ", 0.05#)
-8099     Remember "4", feature
-8100     apiInputs = "op=5 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""mirror"", ""params"": {""features"": [""hole"", ""pattern""], ""plane"": {""base"": ""YZ"", ""offset"": 50}}, ""type"": ""app_specific""}"
-8101     callInputs = ""
+8398     doc.ClearSelection2 True
+8399     Set feature = ReferencePlane("YZ", 0.05#)
+8400     Remember "4", feature
+8401     apiInputs = "op=5 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""mirror"", ""params"": {""features"": [""hole"", ""pattern""], ""plane"": {""base"": ""YZ"", ""offset"": 50}}, ""type"": ""app_specific""}"
+8402     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8103     doc.ClearSelection2 True
-8104     Set feature = ReferencePlane("YZ", 0.05#)
+8404     doc.ClearSelection2 True
+8405     Set feature = ReferencePlane("YZ", 0.05#)
     stepLabel = currentIdentity & ": ClearSelection2"
-8106     doc.ClearSelection2 True
+8407     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8108     If Not feature.Select2(False, 2) Then Err.Raise 5, , "Mirror plane selection failed"
-8109     Set feature = Ref("hole")
+8409     If Not feature.Select2(False, 2) Then Err.Raise 5, , "Mirror plane selection failed"
+8410     Set feature = Ref("hole")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8111     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
-8112     Set feature = Ref("pattern")
+8412     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
+8413     Set feature = Ref("pattern")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8114     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
+8415     If Not feature.Select2(True, 1) Then Err.Raise 5, , "Mirror seed selection failed"
     stepLabel = currentIdentity & ": InsertMirrorFeature"
-8116     Set feature = doc.FeatureManager.InsertMirrorFeature(False, False, False, False)
-8117     Remember "5", feature
-8118     apiInputs = "op=6 inputs(mm)={""action"": ""flat_pattern"", ""app"": {""save_state"": ""folded""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
-8119     callInputs = ""
+8417     Set feature = doc.FeatureManager.InsertMirrorFeature(False, False, False, False)
+8418     Remember "5", feature
+8419     apiInputs = "op=6 inputs(mm)={""action"": ""flat_pattern"", ""app"": {""save_state"": ""folded""}, ""kind"": ""sheetmetal"", ""type"": ""sheetmetal""}"
+8420     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8121     doc.ClearSelection2 True
-8122     Set feature = FoldedFlatPattern()
-8123     Remember "6", feature
+8422     doc.ClearSelection2 True
+8423     Set feature = FoldedFlatPattern()
+8424     Remember "6", feature
 End Sub
 
 Private Sub Build74()
     Dim feature As Object
     Dim transform As Variant
-8129     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8130     callInputs = ""
+8430     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8431     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8132     doc.ClearSelection2 True
-8133     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8134     Set feature = InsertComponent("P01a", "block", transform, True)
-8135     Remember "0", feature
-8136     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8137     callInputs = ""
+8433     doc.ClearSelection2 True
+8434     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8435     Set feature = InsertComponent("P01a", "block", transform, True)
+8436     Remember "0", feature
+8437     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8438     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8139     doc.ClearSelection2 True
-8140     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8141     Set feature = InsertComponent("P02a", "ring", transform, False)
-8142     Remember "1", feature
+8440     doc.ClearSelection2 True
+8441     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8442     Set feature = InsertComponent("P02a", "ring", transform, False)
+8443     Remember "1", feature
 End Sub
 
 Private Sub Build75()
     Dim feature As Object
     Dim transform As Variant
-8148     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8149     callInputs = ""
+8449     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8450     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8151     doc.ClearSelection2 True
-8152     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8153     Set feature = InsertComponent("P01a", "block", transform, True)
-8154     Remember "0", feature
-8155     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8156     callInputs = ""
+8452     doc.ClearSelection2 True
+8453     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8454     Set feature = InsertComponent("P01a", "block", transform, True)
+8455     Remember "0", feature
+8456     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8457     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8158     doc.ClearSelection2 True
-8159     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8160     Set feature = InsertComponent("P02a", "ring", transform, False)
-8161     Remember "1", feature
-8162     apiInputs = "op=2 inputs(mm)={""component"": ""block"", ""grounded"": false, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8163     callInputs = ""
+8459     doc.ClearSelection2 True
+8460     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8461     Set feature = InsertComponent("P02a", "ring", transform, False)
+8462     Remember "1", feature
+8463     apiInputs = "op=2 inputs(mm)={""component"": ""block"", ""grounded"": false, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8464     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8165     doc.ClearSelection2 True
-8166     Set feature = components("block")
-8167     Ground feature, False
-8168     Remember "2", feature
+8466     doc.ClearSelection2 True
+8467     Set feature = components("block")
+8468     Ground feature, False
+8469     Remember "2", feature
 End Sub
 
 Private Sub Build76()
     Dim feature As Object
     Dim transform As Variant
-8174     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8175     callInputs = ""
+8475     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8476     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8177     doc.ClearSelection2 True
-8178     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8179     Set feature = InsertComponent("P01a", "block", transform, True)
-8180     Remember "0", feature
-8181     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8182     callInputs = ""
+8478     doc.ClearSelection2 True
+8479     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8480     Set feature = InsertComponent("P01a", "block", transform, True)
+8481     Remember "0", feature
+8482     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8483     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8184     doc.ClearSelection2 True
-8185     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8186     Set feature = InsertComponent("P02a", "ring", transform, False)
-8187     Remember "1", feature
-8188     apiInputs = "op=2 inputs(mm)={""component"": ""ring"", ""grounded"": true, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8189     callInputs = ""
+8485     doc.ClearSelection2 True
+8486     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8487     Set feature = InsertComponent("P02a", "ring", transform, False)
+8488     Remember "1", feature
+8489     apiInputs = "op=2 inputs(mm)={""component"": ""ring"", ""grounded"": true, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8490     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8191     doc.ClearSelection2 True
-8192     Set feature = components("ring")
-8193     Ground feature, True
-8194     Remember "2", feature
+8492     doc.ClearSelection2 True
+8493     Set feature = components("ring")
+8494     Ground feature, True
+8495     Remember "2", feature
 End Sub
 
 Private Sub Build77()
     Dim feature As Object
     Dim transform As Variant
-8200     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8201     callInputs = ""
+8501     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8502     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8203     doc.ClearSelection2 True
-8204     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8205     Set feature = InsertComponent("P01a", "block", transform, True)
-8206     Remember "0", feature
-8207     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8208     callInputs = ""
+8504     doc.ClearSelection2 True
+8505     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8506     Set feature = InsertComponent("P01a", "block", transform, True)
+8507     Remember "0", feature
+8508     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8509     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8210     doc.ClearSelection2 True
-8211     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8212     Set feature = InsertComponent("P02a", "ring", transform, False)
-8213     Remember "1", feature
-8214     apiInputs = "op=2 inputs(mm)={""component"": ""ring"", ""kind"": ""assembly"", ""type"": ""assembly"", ""visible"": false}"
-8215     callInputs = ""
+8511     doc.ClearSelection2 True
+8512     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8513     Set feature = InsertComponent("P02a", "ring", transform, False)
+8514     Remember "1", feature
+8515     apiInputs = "op=2 inputs(mm)={""component"": ""ring"", ""kind"": ""assembly"", ""type"": ""assembly"", ""visible"": false}"
+8516     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8217     doc.ClearSelection2 True
-8218     Set feature = components("ring")
+8518     doc.ClearSelection2 True
+8519     Set feature = components("ring")
     stepLabel = currentIdentity & ": Visible"
-8220     feature.Visible = 0
-8221     Remember "2", feature
+8521     feature.Visible = 0
+8522     Remember "2", feature
 End Sub
 
 Private Sub Build78()
     Dim feature As Object
     Dim transform As Variant
-8227     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8228     callInputs = ""
+8528     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8529     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8230     doc.ClearSelection2 True
-8231     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8232     Set feature = InsertComponent("P01a", "block", transform, True)
-8233     Remember "0", feature
-8234     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8235     callInputs = ""
+8531     doc.ClearSelection2 True
+8532     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8533     Set feature = InsertComponent("P01a", "block", transform, True)
+8534     Remember "0", feature
+8535     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8536     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8237     doc.ClearSelection2 True
-8238     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8239     Set feature = InsertComponent("P02a", "ring", transform, False)
-8240     Remember "1", feature
-8241     apiInputs = "op=2 inputs(mm)={""component"": ""ring"", ""kind"": ""assembly"", ""suppressed"": true, ""type"": ""assembly""}"
-8242     callInputs = ""
+8538     doc.ClearSelection2 True
+8539     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8540     Set feature = InsertComponent("P02a", "ring", transform, False)
+8541     Remember "1", feature
+8542     apiInputs = "op=2 inputs(mm)={""component"": ""ring"", ""kind"": ""assembly"", ""suppressed"": true, ""type"": ""assembly""}"
+8543     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8244     doc.ClearSelection2 True
-8245     Set feature = components("ring")
+8545     doc.ClearSelection2 True
+8546     Set feature = components("ring")
     stepLabel = currentIdentity & ": SetSuppression2"
-8247     If feature.SetSuppression2(0) <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: SetSuppression2 did not return swSuppressionChangeOk (2)"
-8248     Remember "2", feature
+8548     If feature.SetSuppression2(0) <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: SetSuppression2 did not return swSuppressionChangeOk (2)"
+8549     Remember "2", feature
 End Sub
 
 Private Sub Build79()
     Dim feature As Object
     Dim transform As Variant
-8254     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8255     callInputs = ""
+8555     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8556     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8257     doc.ClearSelection2 True
-8258     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8259     Set feature = InsertComponent("P01a", "block", transform, True)
-8260     Remember "0", feature
-8261     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8262     callInputs = ""
+8558     doc.ClearSelection2 True
+8559     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8560     Set feature = InsertComponent("P01a", "block", transform, True)
+8561     Remember "0", feature
+8562     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8563     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8264     doc.ClearSelection2 True
-8265     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8266     Set feature = InsertComponent("P02a", "ring", transform, False)
-8267     Remember "1", feature
-8268     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}}, ""b"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""offset"": 0, ""type"": ""mate""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8269     callInputs = ""
+8565     doc.ClearSelection2 True
+8566     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8567     Set feature = InsertComponent("P02a", "ring", transform, False)
+8568     Remember "1", feature
+8569     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}}, ""b"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""offset"": 0, ""type"": ""mate""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8570     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8271     doc.ClearSelection2 True
-8272     callInputs = "mate mate a={""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}} b={""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}"
+8572     doc.ClearSelection2 True
+8573     callInputs = "mate mate a={""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}} b={""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8274     doc.ClearSelection2 True
-8275     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.0#, 0, 0, -1), False, 1
-8276     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), True, 1
-8277     Set feature = CreateMate(0, 1, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
-8278     Remember "2", feature
+8575     doc.ClearSelection2 True
+8576     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.0#, 0, 0, -1), False, 1
+8577     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), True, 1
+8578     Set feature = CreateMate(0, 1, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
+8579     Remember "2", feature
 End Sub
 
 Private Sub Build80()
     Dim feature As Object
     Dim transform As Variant
-8284     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8285     callInputs = ""
+8585     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8586     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8287     doc.ClearSelection2 True
-8288     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8289     Set feature = InsertComponent("P01a", "block", transform, True)
-8290     Remember "0", feature
-8291     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8292     callInputs = ""
+8588     doc.ClearSelection2 True
+8589     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8590     Set feature = InsertComponent("P01a", "block", transform, True)
+8591     Remember "0", feature
+8592     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8593     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8294     doc.ClearSelection2 True
-8295     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8296     Set feature = InsertComponent("P02a", "ring", transform, False)
-8297     Remember "1", feature
-8298     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}}, ""b"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""offset"": 5, ""type"": ""mate""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8299     callInputs = ""
+8595     doc.ClearSelection2 True
+8596     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8597     Set feature = InsertComponent("P02a", "ring", transform, False)
+8598     Remember "1", feature
+8599     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}}, ""b"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""offset"": 5, ""type"": ""mate""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8600     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8301     doc.ClearSelection2 True
-8302     callInputs = "mate mate a={""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}} b={""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}"
+8602     doc.ClearSelection2 True
+8603     callInputs = "mate mate a={""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}} b={""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8304     doc.ClearSelection2 True
-8305     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.0#, 0, 0, -1), False, 1
-8306     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), True, 1
-8307     Set feature = CreateMate(5, 1, False, 0.005#, 0.005#, 0.005#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
-8308     Remember "2", feature
+8605     doc.ClearSelection2 True
+8606     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.0#, 0, 0, -1), False, 1
+8607     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), True, 1
+8608     Set feature = CreateMate(5, 1, False, 0.005#, 0.005#, 0.005#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
+8609     Remember "2", feature
 End Sub
 
 Private Sub Build81()
     Dim feature As Object
     Dim transform As Variant
-8314     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8315     callInputs = ""
+8615     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8616     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8317     doc.ClearSelection2 True
-8318     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8319     Set feature = InsertComponent("P01a", "block", transform, True)
-8320     Remember "0", feature
-8321     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8322     callInputs = ""
+8618     doc.ClearSelection2 True
+8619     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8620     Set feature = InsertComponent("P01a", "block", transform, True)
+8621     Remember "0", feature
+8622     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8623     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8324     doc.ClearSelection2 True
-8325     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8326     Set feature = InsertComponent("P02a", "ring", transform, False)
-8327     Remember "1", feature
-8328     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}}, ""b"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 0], ""normal"": ""-Z""}}, ""offset"": 0, ""type"": ""flush""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8329     callInputs = ""
+8625     doc.ClearSelection2 True
+8626     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8627     Set feature = InsertComponent("P02a", "ring", transform, False)
+8628     Remember "1", feature
+8629     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}}, ""b"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 0], ""normal"": ""-Z""}}, ""offset"": 0, ""type"": ""flush""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8630     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8331     doc.ClearSelection2 True
-8332     callInputs = "mate flush a={""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}} b={""component"": ""block"", ""face"": {""contains"": [0, 0, 0], ""normal"": ""-Z""}}"
+8632     doc.ClearSelection2 True
+8633     callInputs = "mate flush a={""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}} b={""component"": ""block"", ""face"": {""contains"": [0, 0, 0], ""normal"": ""-Z""}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8334     doc.ClearSelection2 True
-8335     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.0#, 0, 0, -1), False, 1
-8336     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.0#, 0, 0, -1), True, 1
-8337     Set feature = CreateMate(0, 0, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
-8338     Remember "2", feature
+8635     doc.ClearSelection2 True
+8636     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.0#, 0, 0, -1), False, 1
+8637     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.0#, 0, 0, -1), True, 1
+8638     Set feature = CreateMate(0, 0, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
+8639     Remember "2", feature
 End Sub
 
 Private Sub Build82()
     Dim feature As Object
     Dim transform As Variant
-8344     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8345     callInputs = ""
+8645     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8646     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8347     doc.ClearSelection2 True
-8348     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8349     Set feature = InsertComponent("P01a", "block", transform, True)
-8350     Remember "0", feature
-8351     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8352     callInputs = ""
+8648     doc.ClearSelection2 True
+8649     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8650     Set feature = InsertComponent("P01a", "block", transform, True)
+8651     Remember "0", feature
+8652     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8653     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8354     doc.ClearSelection2 True
-8355     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8356     Set feature = InsertComponent("P02a", "ring", transform, False)
-8357     Remember "1", feature
-8358     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}}, ""b"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 0], ""normal"": ""-Z""}}, ""offset"": 5, ""type"": ""flush""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8359     callInputs = ""
+8655     doc.ClearSelection2 True
+8656     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8657     Set feature = InsertComponent("P02a", "ring", transform, False)
+8658     Remember "1", feature
+8659     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}}, ""b"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 0], ""normal"": ""-Z""}}, ""offset"": 5, ""type"": ""flush""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8660     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8361     doc.ClearSelection2 True
-8362     callInputs = "mate flush a={""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}} b={""component"": ""block"", ""face"": {""contains"": [0, 0, 0], ""normal"": ""-Z""}}"
+8662     doc.ClearSelection2 True
+8663     callInputs = "mate flush a={""component"": ""ring"", ""face"": {""contains"": [25, 0, 0], ""normal"": ""-Z""}} b={""component"": ""block"", ""face"": {""contains"": [0, 0, 0], ""normal"": ""-Z""}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8364     doc.ClearSelection2 True
-8365     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.0#, 0, 0, -1), False, 1
-8366     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.0#, 0, 0, -1), True, 1
-8367     Set feature = CreateMate(5, 0, False, 0.005#, 0.005#, 0.005#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
-8368     Remember "2", feature
+8665     doc.ClearSelection2 True
+8666     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.0#, 0, 0, -1), False, 1
+8667     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.0#, 0, 0, -1), True, 1
+8668     Set feature = CreateMate(5, 0, False, 0.005#, 0.005#, 0.005#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
+8669     Remember "2", feature
 End Sub
 
 Private Sub Build83()
     Dim feature As Object
     Dim transform As Variant
-8374     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8375     callInputs = ""
+8675     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8676     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8377     doc.ClearSelection2 True
-8378     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8379     Set feature = InsertComponent("P01a", "block", transform, True)
-8380     Remember "0", feature
-8381     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8382     callInputs = ""
+8678     doc.ClearSelection2 True
+8679     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8680     Set feature = InsertComponent("P01a", "block", transform, True)
+8681     Remember "0", feature
+8682     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8683     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8384     doc.ClearSelection2 True
-8385     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8386     Set feature = InsertComponent("P02a", "ring", transform, False)
-8387     Remember "1", feature
-8388     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""angle"": 30, ""b"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 40], ""normal"": ""+Z""}}, ""type"": ""angle""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8389     callInputs = ""
+8685     doc.ClearSelection2 True
+8686     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8687     Set feature = InsertComponent("P02a", "ring", transform, False)
+8688     Remember "1", feature
+8689     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""angle"": 30, ""b"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 40], ""normal"": ""+Z""}}, ""type"": ""angle""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8690     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8391     doc.ClearSelection2 True
-8392     callInputs = "mate angle a={""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}} b={""component"": ""ring"", ""face"": {""contains"": [25, 0, 40], ""normal"": ""+Z""}}"
+8692     doc.ClearSelection2 True
+8693     callInputs = "mate angle a={""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}} b={""component"": ""ring"", ""face"": {""contains"": [25, 0, 40], ""normal"": ""+Z""}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8394     doc.ClearSelection2 True
-8395     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), False, 1
-8396     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.04#, 0, 0, 1), True, 1
-8397     Set feature = CreateMate(6, 2, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.5235987755982988#, 0.5235987755982988#, 0.5235987755982988#, False, False, 0)
-8398     Remember "2", feature
+8695     doc.ClearSelection2 True
+8696     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), False, 1
+8697     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.04#, 0, 0, 1), True, 1
+8698     Set feature = CreateMate(6, 2, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.5235987755982988#, 0.5235987755982988#, 0.5235987755982988#, False, False, 0)
+8699     Remember "2", feature
 End Sub
 
 Private Sub Build84()
     Dim feature As Object
     Dim transform As Variant
-8404     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8405     callInputs = ""
+8705     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8706     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8407     doc.ClearSelection2 True
-8408     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8409     Set feature = InsertComponent("P01a", "block", transform, True)
-8410     Remember "0", feature
-8411     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8412     callInputs = ""
+8708     doc.ClearSelection2 True
+8709     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8710     Set feature = InsertComponent("P01a", "block", transform, True)
+8711     Remember "0", feature
+8712     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8713     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8414     doc.ClearSelection2 True
-8415     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8416     Set feature = InsertComponent("P02a", "ring", transform, False)
-8417     Remember "1", feature
-8418     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""angle"": 45, ""b"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 40], ""normal"": ""+Z""}}, ""type"": ""angle""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8419     callInputs = ""
+8715     doc.ClearSelection2 True
+8716     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8717     Set feature = InsertComponent("P02a", "ring", transform, False)
+8718     Remember "1", feature
+8719     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""angle"": 45, ""b"": {""component"": ""ring"", ""face"": {""contains"": [25, 0, 40], ""normal"": ""+Z""}}, ""type"": ""angle""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8720     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8421     doc.ClearSelection2 True
-8422     callInputs = "mate angle a={""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}} b={""component"": ""ring"", ""face"": {""contains"": [25, 0, 40], ""normal"": ""+Z""}}"
+8722     doc.ClearSelection2 True
+8723     callInputs = "mate angle a={""component"": ""block"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}} b={""component"": ""ring"", ""face"": {""contains"": [25, 0, 40], ""normal"": ""+Z""}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8424     doc.ClearSelection2 True
-8425     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), False, 1
-8426     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.04#, 0, 0, 1), True, 1
-8427     Set feature = CreateMate(6, 2, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.7853981633974483#, 0.7853981633974483#, 0.7853981633974483#, False, False, 0)
-8428     Remember "2", feature
+8725     doc.ClearSelection2 True
+8726     Pick ComponentGeom("block", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), False, 1
+8727     Pick ComponentGeom("ring", "face", 0.025#, 0.0#, 0.04#, 0, 0, 1), True, 1
+8728     Set feature = CreateMate(6, 2, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.7853981633974483#, 0.7853981633974483#, 0.7853981633974483#, False, False, 0)
+8729     Remember "2", feature
 End Sub
 
 Private Sub Build85()
     Dim feature As Object
     Dim transform As Variant
-8434     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""recipe"": ""P03a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8435     callInputs = ""
+8735     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""recipe"": ""P03a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8736     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8437     doc.ClearSelection2 True
-8438     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8439     Set feature = InsertComponent("P03a", "P03a", transform, True)
-8440     Remember "0", feature
-8441     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""default"", ""recipe"": ""P16a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8442     callInputs = ""
+8738     doc.ClearSelection2 True
+8739     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8740     Set feature = InsertComponent("P03a", "P03a", transform, True)
+8741     Remember "0", feature
+8742     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""default"", ""recipe"": ""P16a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8743     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8444     doc.ClearSelection2 True
-8445     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8446     Set feature = InsertComponent("P16a", "P16a", transform, False)
-8447     Remember "1", feature
-8448     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}}, ""b"": {""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}, ""offset"": 0, ""type"": ""insert""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8449     callInputs = ""
+8745     doc.ClearSelection2 True
+8746     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8747     Set feature = InsertComponent("P16a", "P16a", transform, False)
+8748     Remember "1", feature
+8749     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}}, ""b"": {""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}, ""offset"": 0, ""type"": ""insert""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8750     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8451     doc.ClearSelection2 True
-8452     callInputs = "mate insert concentric a={""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}} b={""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}"
+8752     doc.ClearSelection2 True
+8753     callInputs = "mate insert concentric a={""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}} b={""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8454     doc.ClearSelection2 True
-8455     Pick ComponentGeom("P16a", "edge", 0.0025#, 0.0#, 0.0#, 0, 1, 0), False, 1
-8456     Pick ComponentGeom("P03a", "edge", 0.0025#, 0.0#, 0.01#, 0, 1, 0), True, 1
-8457     Set feature = CreateMate(1, 2, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
-8458     callInputs = "mate insert a={""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}} b={""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}"
+8755     doc.ClearSelection2 True
+8756     Pick ComponentGeom("P16a", "edge", 0.0025#, 0.0#, 0.0#, 0, 1, 0), False, 1
+8757     Pick ComponentGeom("P03a", "edge", 0.0025#, 0.0#, 0.01#, 0, 1, 0), True, 1
+8758     Set feature = CreateMate(1, 2, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
+8759     callInputs = "mate insert a={""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}} b={""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8460     doc.ClearSelection2 True
-8461     Pick ComponentGeom("P16a", "edge", 0.0025#, 0.0#, 0.0#, 0, 1, 0), False, 1
-8462     Pick ComponentGeom("P03a", "edge", 0.0025#, 0.0#, 0.01#, 0, 1, 0), True, 1
-8463     Set feature = CreateMate(0, 1, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
-8464     Remember "2", feature
+8761     doc.ClearSelection2 True
+8762     Pick ComponentGeom("P16a", "edge", 0.0025#, 0.0#, 0.0#, 0, 1, 0), False, 1
+8763     Pick ComponentGeom("P03a", "edge", 0.0025#, 0.0#, 0.01#, 0, 1, 0), True, 1
+8764     Set feature = CreateMate(0, 1, False, 0.0#, 0.0#, 0.0#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
+8765     Remember "2", feature
 End Sub
 
 Private Sub Build86()
     Dim feature As Object
     Dim transform As Variant
-8470     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""recipe"": ""P03a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8471     callInputs = ""
+8771     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""recipe"": ""P03a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8772     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8473     doc.ClearSelection2 True
-8474     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8475     Set feature = InsertComponent("P03a", "P03a", transform, True)
-8476     Remember "0", feature
-8477     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""default"", ""recipe"": ""P16a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8478     callInputs = ""
+8774     doc.ClearSelection2 True
+8775     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8776     Set feature = InsertComponent("P03a", "P03a", transform, True)
+8777     Remember "0", feature
+8778     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""default"", ""recipe"": ""P16a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8779     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8480     doc.ClearSelection2 True
-8481     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8482     Set feature = InsertComponent("P16a", "P16a", transform, False)
-8483     Remember "1", feature
-8484     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}}, ""b"": {""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}, ""offset"": 2, ""type"": ""insert""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8485     callInputs = ""
+8781     doc.ClearSelection2 True
+8782     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8783     Set feature = InsertComponent("P16a", "P16a", transform, False)
+8784     Remember "1", feature
+8785     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}}, ""b"": {""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}, ""offset"": 2, ""type"": ""insert""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8786     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8487     doc.ClearSelection2 True
-8488     callInputs = "mate insert concentric a={""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}} b={""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}"
+8788     doc.ClearSelection2 True
+8789     callInputs = "mate insert concentric a={""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}} b={""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8490     doc.ClearSelection2 True
-8491     Pick ComponentGeom("P16a", "edge", 0.0025#, 0.0#, 0.0#, 0, 1, 0), False, 1
-8492     Pick ComponentGeom("P03a", "edge", 0.0025#, 0.0#, 0.01#, 0, 1, 0), True, 1
-8493     Set feature = CreateMate(1, 2, False, 0.002#, 0.002#, 0.002#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
-8494     callInputs = "mate insert a={""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}} b={""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}"
+8791     doc.ClearSelection2 True
+8792     Pick ComponentGeom("P16a", "edge", 0.0025#, 0.0#, 0.0#, 0, 1, 0), False, 1
+8793     Pick ComponentGeom("P03a", "edge", 0.0025#, 0.0#, 0.01#, 0, 1, 0), True, 1
+8794     Set feature = CreateMate(1, 2, False, 0.002#, 0.002#, 0.002#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
+8795     callInputs = "mate insert a={""component"": ""P16a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 0]}} b={""component"": ""P03a"", ""edge"": {""tangent"": [0, 1, 0], ""through"": [2.5, 0, 10]}}"
     stepLabel = currentIdentity & ": ClearSelection2"
-8496     doc.ClearSelection2 True
-8497     Pick ComponentGeom("P16a", "edge", 0.0025#, 0.0#, 0.0#, 0, 1, 0), False, 1
-8498     Pick ComponentGeom("P03a", "edge", 0.0025#, 0.0#, 0.01#, 0, 1, 0), True, 1
-8499     Set feature = CreateMate(5, 1, False, 0.002#, 0.002#, 0.002#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
-8500     Remember "2", feature
+8797     doc.ClearSelection2 True
+8798     Pick ProbeMateEntity("P16a", "edge", 0.0025#, 0.0#, 0.0#, 0, 1, 0), False, 1
+8799     Pick ProbeMateEntity("P03a", "edge", 0.0025#, 0.0#, 0.01#, 0, 1, 0), True, 1
+8800     Set feature = CreateMate(5, ProbeMateAlign(), ProbeMateFlip(), 0.002#, 0.002#, 0.002#, 1, 1, 0.0#, 0.0#, 0.0#, False, False, 0)
+8801     Remember "2", feature
 End Sub
 
 Private Sub Build87()
@@ -8509,47 +8810,47 @@ Private Sub Build87()
     Dim tangentText As String
     Dim tangentOk As Boolean
     Dim tangentRadius As Double
-8512     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8513     callInputs = ""
+8813     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8814     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8515     doc.ClearSelection2 True
-8516     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8517     Set feature = InsertComponent("P01a", "P01a", transform, True)
-8518     Remember "0", feature
-8519     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""default"", ""recipe"": ""P16a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8520     callInputs = ""
+8816     doc.ClearSelection2 True
+8817     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8818     Set feature = InsertComponent("P01a", "P01a", transform, True)
+8819     Remember "0", feature
+8820     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""default"", ""recipe"": ""P16a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8821     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8522     doc.ClearSelection2 True
-8523     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8524     Set feature = InsertComponent("P16a", "P16a", transform, False)
-8525     Remember "1", feature
-8526     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""P16a"", ""face"": {""contains"": [2.5, 0, 10], ""normal"": ""+X""}}, ""b"": {""component"": ""P01a"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""solution"": ""outside"", ""type"": ""tangent""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8527     callInputs = ""
+8823     doc.ClearSelection2 True
+8824     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8825     Set feature = InsertComponent("P16a", "P16a", transform, False)
+8826     Remember "1", feature
+8827     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""P16a"", ""face"": {""contains"": [2.5, 0, 10], ""normal"": ""+X""}}, ""b"": {""component"": ""P01a"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""solution"": ""outside"", ""type"": ""tangent""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8828     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8529     doc.ClearSelection2 True
-8530     tangentRadius = CylinderRadius(ComponentCylinderGeom("P16a", 0.0025#, 0.0#, 0.01#, 1, 0, 0))
-8531     tangentTry = 0
-8532     tangentAlign = 1
-8533     tangentLog = ""
-8534     Do
+8830     doc.ClearSelection2 True
+8831     tangentRadius = CylinderRadius(ComponentCylinderGeom("P16a", 0.0025#, 0.0#, 0.01#, 1, 0, 0))
+8832     tangentTry = 0
+8833     tangentAlign = 1
+8834     tangentLog = ""
+8835     Do
     stepLabel = currentIdentity & ": ClearSelection2"
-8536         doc.ClearSelection2 True
-8537         Pick ComponentCylinderGeom("P16a", 0.0025#, 0.0#, 0.01#, 1, 0, 0), False, 1
-8538         Pick ComponentGeom("P01a", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), True, 1
-8539         Set feature = CreateMate(swMateTANGENT, tangentAlign, False, 0.0#, 0.0#, 0.0#, 1.0#, 1.0#, 0.0#, 0.0#, 0.0#, False, False, 0)
-8540         tangentText = TangentSide(components("P16a"), 0, 0, 1, 0.0#, 0.0#, 0.01#, True, tangentRadius, tangentOk)
-8541         tangentLog = tangentLog & "alignment " & CStr(tangentAlign) & ": " & tangentText & "; "
-8542         If tangentOk Then Exit Do
-8543         If tangentTry > 0 Then Err.Raise 5, , "Tangent mate of P16a to P01a is on the wrong side with both alignments, solution outside; " & tangentLog
-8544         RecordMitigation "tangent-other-alignment", True, True
+8837         doc.ClearSelection2 True
+8838         Pick ComponentCylinderGeom("P16a", 0.0025#, 0.0#, 0.01#, 1, 0, 0), False, 1
+8839         Pick ComponentGeom("P01a", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), True, 1
+8840         Set feature = CreateMate(swMateTANGENT, tangentAlign, False, 0.0#, 0.0#, 0.0#, 1.0#, 1.0#, 0.0#, 0.0#, 0.0#, False, False, 0)
+8841         tangentText = TangentSide(components("P16a"), 0, 0, 1, 0.0#, 0.0#, 0.01#, True, tangentRadius, tangentOk)
+8842         tangentLog = tangentLog & "alignment " & CStr(tangentAlign) & ": " & tangentText & "; "
+8843         If tangentOk Then Exit Do
+8844         If tangentTry > 0 Then Err.Raise 5, , "Tangent mate of P16a to P01a is on the wrong side with both alignments, solution outside; " & tangentLog
+8845         RecordMitigation "tangent-other-alignment", True, True
     stepLabel = currentIdentity & ": EditUndo2"
-8546         doc.EditUndo2 1
-8547         tangentAlign = 1 - tangentAlign
-8548         tangentTry = tangentTry + 1
+8847         doc.EditUndo2 1
+8848         tangentAlign = 1 - tangentAlign
+8849         tangentTry = tangentTry + 1
     Loop
-8550     If tangentTry > 0 Then fallbackSuccesses("tangent-other-alignment") = fallbackSuccesses("tangent-other-alignment") + 1
-8551     AppendLog currentFolder, currentIdentity, "option", 0, 0, "tangent mate side check: " & tangentLog
-8552     Remember "2", feature
+8851     If tangentTry > 0 Then fallbackSuccesses("tangent-other-alignment") = fallbackSuccesses("tangent-other-alignment") + 1
+8852     AppendLog currentFolder, currentIdentity, "option", 0, 0, "tangent mate side check: " & tangentLog
+8853     Remember "2", feature
 End Sub
 
 Private Sub Build88()
@@ -8561,47 +8862,47 @@ Private Sub Build88()
     Dim tangentText As String
     Dim tangentOk As Boolean
     Dim tangentRadius As Double
-8564     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8565     callInputs = ""
+8865     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8866     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8567     doc.ClearSelection2 True
-8568     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8569     Set feature = InsertComponent("P01a", "P01a", transform, True)
-8570     Remember "0", feature
-8571     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""default"", ""recipe"": ""P16a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8572     callInputs = ""
+8868     doc.ClearSelection2 True
+8869     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8870     Set feature = InsertComponent("P01a", "P01a", transform, True)
+8871     Remember "0", feature
+8872     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""default"", ""recipe"": ""P16a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8873     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8574     doc.ClearSelection2 True
-8575     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8576     Set feature = InsertComponent("P16a", "P16a", transform, False)
-8577     Remember "1", feature
-8578     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""P16a"", ""face"": {""contains"": [2.5, 0, 10], ""normal"": ""+X""}}, ""b"": {""component"": ""P01a"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""solution"": ""inside"", ""type"": ""tangent""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8579     callInputs = ""
+8875     doc.ClearSelection2 True
+8876     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8877     Set feature = InsertComponent("P16a", "P16a", transform, False)
+8878     Remember "1", feature
+8879     apiInputs = "op=2 inputs(mm)={""constraint"": {""a"": {""component"": ""P16a"", ""face"": {""contains"": [2.5, 0, 10], ""normal"": ""+X""}}, ""b"": {""component"": ""P01a"", ""face"": {""contains"": [0, 0, 10], ""normal"": ""+Z""}}, ""solution"": ""inside"", ""type"": ""tangent""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8880     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8581     doc.ClearSelection2 True
-8582     tangentRadius = CylinderRadius(ComponentCylinderGeom("P16a", 0.0025#, 0.0#, 0.01#, 1, 0, 0))
-8583     tangentTry = 0
-8584     tangentAlign = 0
-8585     tangentLog = ""
-8586     Do
+8882     doc.ClearSelection2 True
+8883     tangentRadius = CylinderRadius(ComponentCylinderGeom("P16a", 0.0025#, 0.0#, 0.01#, 1, 0, 0))
+8884     tangentTry = 0
+8885     tangentAlign = 0
+8886     tangentLog = ""
+8887     Do
     stepLabel = currentIdentity & ": ClearSelection2"
-8588         doc.ClearSelection2 True
-8589         Pick ComponentCylinderGeom("P16a", 0.0025#, 0.0#, 0.01#, 1, 0, 0), False, 1
-8590         Pick ComponentGeom("P01a", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), True, 1
-8591         Set feature = CreateMate(swMateTANGENT, tangentAlign, False, 0.0#, 0.0#, 0.0#, 1.0#, 1.0#, 0.0#, 0.0#, 0.0#, False, False, 0)
-8592         tangentText = TangentSide(components("P16a"), 0, 0, 1, 0.0#, 0.0#, 0.01#, False, tangentRadius, tangentOk)
-8593         tangentLog = tangentLog & "alignment " & CStr(tangentAlign) & ": " & tangentText & "; "
-8594         If tangentOk Then Exit Do
-8595         If tangentTry > 0 Then Err.Raise 5, , "Tangent mate of P16a to P01a is on the wrong side with both alignments, solution inside; " & tangentLog
-8596         RecordMitigation "tangent-other-alignment", True, True
+8889         doc.ClearSelection2 True
+8890         Pick ComponentCylinderGeom("P16a", 0.0025#, 0.0#, 0.01#, 1, 0, 0), False, 1
+8891         Pick ComponentGeom("P01a", "face", 0.0#, 0.0#, 0.01#, 0, 0, 1), True, 1
+8892         Set feature = CreateMate(swMateTANGENT, tangentAlign, False, 0.0#, 0.0#, 0.0#, 1.0#, 1.0#, 0.0#, 0.0#, 0.0#, False, False, 0)
+8893         tangentText = TangentSide(components("P16a"), 0, 0, 1, 0.0#, 0.0#, 0.01#, False, tangentRadius, tangentOk)
+8894         tangentLog = tangentLog & "alignment " & CStr(tangentAlign) & ": " & tangentText & "; "
+8895         If tangentOk Then Exit Do
+8896         If tangentTry > 0 Then Err.Raise 5, , "Tangent mate of P16a to P01a is on the wrong side with both alignments, solution inside; " & tangentLog
+8897         RecordMitigation "tangent-other-alignment", True, True
     stepLabel = currentIdentity & ": EditUndo2"
-8598         doc.EditUndo2 1
-8599         tangentAlign = 1 - tangentAlign
-8600         tangentTry = tangentTry + 1
+8899         doc.EditUndo2 1
+8900         tangentAlign = 1 - tangentAlign
+8901         tangentTry = tangentTry + 1
     Loop
-8602     If tangentTry > 0 Then fallbackSuccesses("tangent-other-alignment") = fallbackSuccesses("tangent-other-alignment") + 1
-8603     AppendLog currentFolder, currentIdentity, "option", 0, 0, "tangent mate side check: " & tangentLog
-8604     Remember "2", feature
+8903     If tangentTry > 0 Then fallbackSuccesses("tangent-other-alignment") = fallbackSuccesses("tangent-other-alignment") + 1
+8904     AppendLog currentFolder, currentIdentity, "option", 0, 0, "tangent mate side check: " & tangentLog
+8905     Remember "2", feature
 End Sub
 
 Private Sub Build89()
@@ -8610,42 +8911,42 @@ Private Sub Build89()
     Dim axis1 As Object
     Dim axis2 As Object
     Dim transform As Variant
-8613     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8614     callInputs = ""
+8914     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8915     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8616     doc.ClearSelection2 True
-8617     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8618     Set feature = InsertComponent("P01a", "block", transform, True)
-8619     Remember "0", feature
-8620     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8621     callInputs = ""
+8917     doc.ClearSelection2 True
+8918     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8919     Set feature = InsertComponent("P01a", "block", transform, True)
+8920     Remember "0", feature
+8921     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8922     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8623     doc.ClearSelection2 True
-8624     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8625     Set feature = InsertComponent("P02a", "ring", transform, False)
-8626     Remember "1", feature
-8627     apiInputs = "op=2 inputs(mm)={""kind"": ""assembly"", ""pattern"": {""component"": ""ring"", ""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 70}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 70}}, ""type"": ""assembly""}"
-8628     callInputs = ""
+8924     doc.ClearSelection2 True
+8925     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8926     Set feature = InsertComponent("P02a", "ring", transform, False)
+8927     Remember "1", feature
+8928     apiInputs = "op=2 inputs(mm)={""kind"": ""assembly"", ""pattern"": {""component"": ""ring"", ""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 70}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 70}}, ""type"": ""assembly""}"
+8929     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8630     doc.ClearSelection2 True
-8631     Set axis1 = WorldAxis(1, 0, 0)
-8632     Set axis2 = WorldAxis(0, 1, 0)
+8931     doc.ClearSelection2 True
+8932     Set axis1 = WorldAxis(1, 0, 0)
+8933     Set axis2 = WorldAxis(0, 1, 0)
     stepLabel = currentIdentity & ": ClearSelection2"
-8634     doc.ClearSelection2 True
-8635     Set feature = components("ring")
+8935     doc.ClearSelection2 True
+8936     Set feature = components("ring")
     stepLabel = currentIdentity & ": CreateSelectData" & " " & apiInputs & " " & callInputs
-8637     Set data = doc.SelectionManager.CreateSelectData()
+8938     Set data = doc.SelectionManager.CreateSelectData()
     stepLabel = currentIdentity & ": Mark"
-8639     data.Mark = 1
+8940     data.Mark = 1
     stepLabel = currentIdentity & ": Select4" & " " & apiInputs & " " & callInputs
-8641     If Not feature.Select4(False, data, False) Then Err.Raise 5, , "Component pattern selection failed"
+8942     If Not feature.Select4(False, data, False) Then Err.Raise 5, , "Component pattern selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8643     If Not axis1.Select2(True, 2) Then Err.Raise 5, , "Component pattern axis selection failed"
+8944     If Not axis1.Select2(True, 2) Then Err.Raise 5, , "Component pattern axis selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8645     If Not axis2.Select2(True, 4) Then Err.Raise 5, , "Component pattern axis selection failed"
+8946     If Not axis2.Select2(True, 4) Then Err.Raise 5, , "Component pattern axis selection failed"
     stepLabel = currentIdentity & ": FeatureLinearPattern3"
-8647     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.07#, 1, 0.07#, False, False, "", "", False, False)
-8648     Remember "2", feature
+8948     Set feature = doc.FeatureManager.FeatureLinearPattern3(3, 0.07#, 1, 0.07#, False, False, "", "", False, False)
+8949     Remember "2", feature
 End Sub
 
 Private Sub Build90()
@@ -8654,768 +8955,768 @@ Private Sub Build90()
     Dim axis1 As Object
     Dim axis2 As Object
     Dim transform As Variant
-8657     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8658     callInputs = ""
+8958     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8959     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8660     doc.ClearSelection2 True
-8661     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8662     Set feature = InsertComponent("P01a", "block", transform, True)
-8663     Remember "0", feature
-8664     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8665     callInputs = ""
+8961     doc.ClearSelection2 True
+8962     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+8963     Set feature = InsertComponent("P01a", "block", transform, True)
+8964     Remember "0", feature
+8965     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+8966     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8667     doc.ClearSelection2 True
-8668     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8669     Set feature = InsertComponent("P02a", "ring", transform, False)
-8670     Remember "1", feature
-8671     apiInputs = "op=2 inputs(mm)={""kind"": ""assembly"", ""pattern"": {""component"": ""ring"", ""dir1"": {""axis"": ""X"", ""count"": 4, ""spacing"": 70}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 70}}, ""type"": ""assembly""}"
-8672     callInputs = ""
+8968     doc.ClearSelection2 True
+8969     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+8970     Set feature = InsertComponent("P02a", "ring", transform, False)
+8971     Remember "1", feature
+8972     apiInputs = "op=2 inputs(mm)={""kind"": ""assembly"", ""pattern"": {""component"": ""ring"", ""dir1"": {""axis"": ""X"", ""count"": 4, ""spacing"": 70}, ""dir2"": {""axis"": ""Y"", ""count"": 1, ""spacing"": 70}}, ""type"": ""assembly""}"
+8973     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8674     doc.ClearSelection2 True
-8675     Set axis1 = WorldAxis(1, 0, 0)
-8676     Set axis2 = WorldAxis(0, 1, 0)
+8975     doc.ClearSelection2 True
+8976     Set axis1 = WorldAxis(1, 0, 0)
+8977     Set axis2 = WorldAxis(0, 1, 0)
     stepLabel = currentIdentity & ": ClearSelection2"
-8678     doc.ClearSelection2 True
-8679     Set feature = components("ring")
+8979     doc.ClearSelection2 True
+8980     Set feature = components("ring")
     stepLabel = currentIdentity & ": CreateSelectData" & " " & apiInputs & " " & callInputs
-8681     Set data = doc.SelectionManager.CreateSelectData()
+8982     Set data = doc.SelectionManager.CreateSelectData()
     stepLabel = currentIdentity & ": Mark"
-8683     data.Mark = 1
+8984     data.Mark = 1
     stepLabel = currentIdentity & ": Select4" & " " & apiInputs & " " & callInputs
-8685     If Not feature.Select4(False, data, False) Then Err.Raise 5, , "Component pattern selection failed"
+8986     If Not feature.Select4(False, data, False) Then Err.Raise 5, , "Component pattern selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8687     If Not axis1.Select2(True, 2) Then Err.Raise 5, , "Component pattern axis selection failed"
+8988     If Not axis1.Select2(True, 2) Then Err.Raise 5, , "Component pattern axis selection failed"
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8689     If Not axis2.Select2(True, 4) Then Err.Raise 5, , "Component pattern axis selection failed"
+8990     If Not axis2.Select2(True, 4) Then Err.Raise 5, , "Component pattern axis selection failed"
     stepLabel = currentIdentity & ": FeatureLinearPattern3"
-8691     Set feature = doc.FeatureManager.FeatureLinearPattern3(4, 0.07#, 1, 0.07#, False, False, "", "", False, False)
-8692     Remember "2", feature
+8992     Set feature = doc.FeatureManager.FeatureLinearPattern3(4, 0.07#, 1, 0.07#, False, False, "", "", False, False)
+8993     Remember "2", feature
 End Sub
 
 Private Sub Build91()
     Dim feature As Object
     Dim transform As Variant
-8698     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8699     callInputs = ""
+8999     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9000     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8701     doc.ClearSelection2 True
-8702     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8703     Set feature = InsertComponent("P01a", "block", transform, True)
-8704     Remember "0", feature
-8705     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8706     callInputs = ""
+9002     doc.ClearSelection2 True
+9003     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+9004     Set feature = InsertComponent("P01a", "block", transform, True)
+9005     Remember "0", feature
+9006     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9007     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8708     doc.ClearSelection2 True
-8709     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8710     Set feature = InsertComponent("P02a", "ring", transform, False)
-8711     Remember "1", feature
-8712     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""configuration"", ""params"": {""active"": ""master"", ""name"": ""second"", ""suppress"": [""ring""]}, ""type"": ""app_specific""}"
-8713     callInputs = ""
+9009     doc.ClearSelection2 True
+9010     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+9011     Set feature = InsertComponent("P02a", "ring", transform, False)
+9012     Remember "1", feature
+9013     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""configuration"", ""params"": {""active"": ""master"", ""name"": ""second"", ""suppress"": [""ring""]}, ""type"": ""app_specific""}"
+9014     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8715     doc.ClearSelection2 True
-8716     AddConfigurationState "second", Array("ring"), "master"
-8717     Set feature = lastFeature
-8718     Remember "2", feature
+9016     doc.ClearSelection2 True
+9017     AddConfigurationState "second", Array("ring"), "master"
+9018     Set feature = lastFeature
+9019     Remember "2", feature
 End Sub
 
 Private Sub Build92()
     Dim feature As Object
     Dim transform As Variant
-8724     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8725     callInputs = ""
+9025     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9026     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8727     doc.ClearSelection2 True
-8728     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8729     Set feature = InsertComponent("P01a", "block", transform, True)
-8730     Remember "0", feature
-8731     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8732     callInputs = ""
+9028     doc.ClearSelection2 True
+9029     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+9030     Set feature = InsertComponent("P01a", "block", transform, True)
+9031     Remember "0", feature
+9032     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9033     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8734     doc.ClearSelection2 True
-8735     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8736     Set feature = InsertComponent("P02a", "ring", transform, False)
-8737     Remember "1", feature
-8738     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""configuration"", ""params"": {""active"": ""second"", ""name"": ""second"", ""suppress"": [""ring""]}, ""type"": ""app_specific""}"
-8739     callInputs = ""
+9035     doc.ClearSelection2 True
+9036     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+9037     Set feature = InsertComponent("P02a", "ring", transform, False)
+9038     Remember "1", feature
+9039     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""configuration"", ""params"": {""active"": ""second"", ""name"": ""second"", ""suppress"": [""ring""]}, ""type"": ""app_specific""}"
+9040     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8741     doc.ClearSelection2 True
-8742     AddConfigurationState "second", Array("ring"), "second"
-8743     Set feature = lastFeature
-8744     Remember "2", feature
+9042     doc.ClearSelection2 True
+9043     AddConfigurationState "second", Array("ring"), "second"
+9044     Set feature = lastFeature
+9045     Remember "2", feature
 End Sub
 
 Private Sub Build93()
     Dim feature As Object
     Dim transform As Variant
-8750     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8751     callInputs = ""
+9051     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9052     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8753     doc.ClearSelection2 True
-8754     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8755     Set feature = InsertComponent("P01a", "block", transform, True)
-8756     Remember "0", feature
-8757     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8758     callInputs = ""
+9054     doc.ClearSelection2 True
+9055     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+9056     Set feature = InsertComponent("P01a", "block", transform, True)
+9057     Remember "0", feature
+9058     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9059     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8760     doc.ClearSelection2 True
-8761     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8762     Set feature = InsertComponent("P02a", "ring", transform, False)
-8763     Remember "1", feature
-8764     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""display_state"", ""params"": {""active"": ""Default"", ""hide"": [""ring""], ""name"": ""View1""}, ""type"": ""app_specific""}"
-8765     callInputs = ""
+9061     doc.ClearSelection2 True
+9062     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+9063     Set feature = InsertComponent("P02a", "ring", transform, False)
+9064     Remember "1", feature
+9065     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""display_state"", ""params"": {""active"": ""Default"", ""hide"": [""ring""], ""name"": ""View1""}, ""type"": ""app_specific""}"
+9066     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8767     doc.ClearSelection2 True
-8768     AddDisplayStateState "View1", Array("ring"), "Default"
-8769     Set feature = lastFeature
-8770     Remember "2", feature
+9068     doc.ClearSelection2 True
+9069     AddDisplayStateState "View1", Array("ring"), "Default"
+9070     Set feature = lastFeature
+9071     Remember "2", feature
 End Sub
 
 Private Sub Build94()
     Dim feature As Object
     Dim transform As Variant
-8776     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8777     callInputs = ""
+9077     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9078     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8779     doc.ClearSelection2 True
-8780     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8781     Set feature = InsertComponent("P01a", "block", transform, True)
-8782     Remember "0", feature
-8783     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8784     callInputs = ""
+9080     doc.ClearSelection2 True
+9081     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+9082     Set feature = InsertComponent("P01a", "block", transform, True)
+9083     Remember "0", feature
+9084     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9085     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8786     doc.ClearSelection2 True
-8787     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8788     Set feature = InsertComponent("P02a", "ring", transform, False)
-8789     Remember "1", feature
-8790     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""display_state"", ""params"": {""active"": ""View1"", ""hide"": [""ring""], ""name"": ""View1""}, ""type"": ""app_specific""}"
-8791     callInputs = ""
+9087     doc.ClearSelection2 True
+9088     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+9089     Set feature = InsertComponent("P02a", "ring", transform, False)
+9090     Remember "1", feature
+9091     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""display_state"", ""params"": {""active"": ""View1"", ""hide"": [""ring""], ""name"": ""View1""}, ""type"": ""app_specific""}"
+9092     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8793     doc.ClearSelection2 True
-8794     AddDisplayStateState "View1", Array("ring"), "View1"
-8795     Set feature = lastFeature
-8796     Remember "2", feature
+9094     doc.ClearSelection2 True
+9095     AddDisplayStateState "View1", Array("ring"), "View1"
+9096     Set feature = lastFeature
+9097     Remember "2", feature
 End Sub
 
 Private Sub Build95()
     Dim feature As Object
     Dim support As Object
     Dim transform As Variant
-8803     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8804     callInputs = ""
+9104     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9105     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8806     doc.ClearSelection2 True
-8807     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8808     Set feature = InsertComponent("P01a", "block", transform, True)
-8809     Remember "0", feature
-8810     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8811     callInputs = ""
+9107     doc.ClearSelection2 True
+9108     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+9109     Set feature = InsertComponent("P01a", "block", transform, True)
+9110     Remember "0", feature
+9111     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9112     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8813     doc.ClearSelection2 True
-8814     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8815     Set feature = InsertComponent("P02a", "ring", transform, False)
-8816     Remember "1", feature
-8817     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""blue"", ""target"": {""component"": ""block""}}, ""type"": ""app_specific""}"
-8818     callInputs = ""
+9114     doc.ClearSelection2 True
+9115     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+9116     Set feature = InsertComponent("P02a", "ring", transform, False)
+9117     Remember "1", feature
+9118     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""blue"", ""target"": {""component"": ""block""}}, ""type"": ""app_specific""}"
+9119     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8820     doc.ClearSelection2 True
-8821     Set support = components("block")
+9121     doc.ClearSelection2 True
+9122     Set support = components("block")
     stepLabel = currentIdentity & ": MaterialPropertyValues"
-8823     support.MaterialPropertyValues = DoubleValues(Array(0, 0, 1, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
+9124     support.MaterialPropertyValues = DoubleValues(Array(0, 0, 1, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
     stepLabel = currentIdentity & ": GraphicsRedraw2"
-8825     doc.GraphicsRedraw2
-8826     Set feature = lastFeature
-8827     Remember "2", feature
+9126     doc.GraphicsRedraw2
+9127     Set feature = lastFeature
+9128     Remember "2", feature
 End Sub
 
 Private Sub Build96()
     Dim feature As Object
     Dim support As Object
     Dim transform As Variant
-8834     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8835     callInputs = ""
+9135     apiInputs = "op=0 inputs(mm)={""insert"": {""at"": [0, 0, 0], ""grounded"": true, ""name"": ""block"", ""recipe"": ""P01a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9136     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8837     doc.ClearSelection2 True
-8838     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
-8839     Set feature = InsertComponent("P01a", "block", transform, True)
-8840     Remember "0", feature
-8841     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
-8842     callInputs = ""
+9138     doc.ClearSelection2 True
+9139     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0#, 0.0#, 0.0#, 1, 0, 0, 0)
+9140     Set feature = InsertComponent("P01a", "block", transform, True)
+9141     Remember "0", feature
+9142     apiInputs = "op=1 inputs(mm)={""insert"": {""at"": ""off_to_side_default"", ""grounded"": false, ""name"": ""ring"", ""recipe"": ""P02a""}, ""kind"": ""assembly"", ""type"": ""assembly""}"
+9143     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8844     doc.ClearSelection2 True
-8845     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
-8846     Set feature = InsertComponent("P02a", "ring", transform, False)
-8847     Remember "1", feature
-8848     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""green"", ""target"": {""component"": ""block""}}, ""type"": ""app_specific""}"
-8849     callInputs = ""
+9145     doc.ClearSelection2 True
+9146     transform = Array(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1#, 0.0#, 0.0#, 1, 0, 0, 0)
+9147     Set feature = InsertComponent("P02a", "ring", transform, False)
+9148     Remember "1", feature
+9149     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""appearance"", ""params"": {""color"": ""green"", ""target"": {""component"": ""block""}}, ""type"": ""app_specific""}"
+9150     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8851     doc.ClearSelection2 True
-8852     Set support = components("block")
+9152     doc.ClearSelection2 True
+9153     Set support = components("block")
     stepLabel = currentIdentity & ": MaterialPropertyValues"
-8854     support.MaterialPropertyValues = DoubleValues(Array(0, 1, 0, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
+9155     support.MaterialPropertyValues = DoubleValues(Array(0, 1, 0, 0.3#, 0.8#, 0.3#, 0.3#, 0, 0))
     stepLabel = currentIdentity & ": GraphicsRedraw2"
-8856     doc.GraphicsRedraw2
-8857     Set feature = lastFeature
-8858     Remember "2", feature
+9157     doc.GraphicsRedraw2
+9158     Set feature = lastFeature
+9159     Remember "2", feature
 End Sub
 
 Private Sub Build97()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-8865     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-8866     callInputs = ""
+9166     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+9167     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8868     doc.ClearSelection2 True
-8869     StartSketch "XZ", Nothing, 0.0#
-8870     p = LocalPoint(0.0#, 0.0#, 0.0#)
-8871     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
-8872     BeginEntity
+9169     doc.ClearSelection2 True
+9170     StartSketch "XZ", Nothing, 0.0#
+9171     p = LocalPoint(0.0#, 0.0#, 0.0#)
+9172     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
+9173     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-8874     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
-8875     EndEntity
-8876     Require segment, "Sketch entity creation failed"
-8877     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
+9175     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
+9176     EndEntity
+9177     Require segment, "Sketch entity creation failed"
+9178     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-8879     doc.ClearSelection2 True
+9180     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-8881     doc.SketchManager.InsertSketch True
-8882     Set feature = NewestFeature()
-8883     Remember "axis_circle", feature
-8884     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""clockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
-8885     callInputs = ""
+9182     doc.SketchManager.InsertSketch True
+9183     Set feature = NewestFeature()
+9184     Remember "axis_circle", feature
+9185     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""clockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
+9186     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8887     doc.ClearSelection2 True
-8888     Set feature = BuildHelix(Ref("axis_circle"), 0, False, True, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
-8889     Remember "curve", feature
-8890     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
-8891     callInputs = ""
+9188     doc.ClearSelection2 True
+9189     Set feature = BuildHelix(Ref("axis_circle"), 0, False, True, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
+9190     Remember "curve", feature
+9191     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
+9192     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8893     doc.ClearSelection2 True
-8894     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
-8895     Remember "profile_plane", feature
-8896     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
-8897     callInputs = ""
+9194     doc.ClearSelection2 True
+9195     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
+9196     Remember "profile_plane", feature
+9197     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
+9198     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8899     doc.ClearSelection2 True
-8900     StartSketchOnFeature Ref("profile_plane")
-8901     p = LocalPoint(0.01#, 0.0#, 0.0#)
-8902     ProfileCentre p
-8903     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
-8904     BeginEntity
+9200     doc.ClearSelection2 True
+9201     StartSketchOnFeature Ref("profile_plane")
+9202     p = LocalPoint(0.01#, 0.0#, 0.0#)
+9203     ProfileCentre p
+9204     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
+9205     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-8906     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
-8907     EndEntity
-8908     Require segment, "Sketch entity creation failed"
-8909     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
-8910     PierceCircle segment, Ref("curve")
+9207     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
+9208     EndEntity
+9209     Require segment, "Sketch entity creation failed"
+9210     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
+9211     PierceCircle segment, Ref("curve")
     stepLabel = currentIdentity & ": ClearSelection2"
-8912     doc.ClearSelection2 True
+9213     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-8914     doc.SketchManager.InsertSketch True
-8915     Set feature = NewestFeature()
-8916     Remember "profile", feature
-8917     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
-8918     callInputs = ""
+9215     doc.SketchManager.InsertSketch True
+9216     Set feature = NewestFeature()
+9217     Remember "profile", feature
+9218     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
+9219     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8920     doc.ClearSelection2 True
-8921     Set feature = Ref("profile")
+9221     doc.ClearSelection2 True
+9222     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8923     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-8924     Set feature = Ref("curve")
-8925     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
+9224     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+9225     Set feature = Ref("curve")
+9226     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-8927     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-8928     Remember "4", feature
+9228     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+9229     Remember "4", feature
 End Sub
 
 Private Sub Build98()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-8935     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-8936     callInputs = ""
+9236     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+9237     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8938     doc.ClearSelection2 True
-8939     StartSketch "XZ", Nothing, 0.0#
-8940     p = LocalPoint(0.0#, 0.0#, 0.0#)
-8941     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
-8942     BeginEntity
+9239     doc.ClearSelection2 True
+9240     StartSketch "XZ", Nothing, 0.0#
+9241     p = LocalPoint(0.0#, 0.0#, 0.0#)
+9242     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
+9243     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-8944     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
-8945     EndEntity
-8946     Require segment, "Sketch entity creation failed"
-8947     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
+9245     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
+9246     EndEntity
+9247     Require segment, "Sketch entity creation failed"
+9248     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-8949     doc.ClearSelection2 True
+9250     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-8951     doc.SketchManager.InsertSketch True
-8952     Set feature = NewestFeature()
-8953     Remember "axis_circle", feature
-8954     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""clockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": true, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
-8955     callInputs = ""
+9252     doc.SketchManager.InsertSketch True
+9253     Set feature = NewestFeature()
+9254     Remember "axis_circle", feature
+9255     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""clockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": true, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
+9256     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8957     doc.ClearSelection2 True
-8958     Set feature = BuildHelix(Ref("axis_circle"), 0, True, True, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
-8959     Remember "curve", feature
-8960     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
-8961     callInputs = ""
+9258     doc.ClearSelection2 True
+9259     Set feature = BuildHelix(Ref("axis_circle"), 0, True, True, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
+9260     Remember "curve", feature
+9261     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
+9262     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8963     doc.ClearSelection2 True
-8964     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
-8965     Remember "profile_plane", feature
-8966     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
-8967     callInputs = ""
+9264     doc.ClearSelection2 True
+9265     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
+9266     Remember "profile_plane", feature
+9267     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
+9268     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8969     doc.ClearSelection2 True
-8970     StartSketchOnFeature Ref("profile_plane")
-8971     p = LocalPoint(0.01#, 0.0#, 0.0#)
-8972     ProfileCentre p
-8973     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
-8974     BeginEntity
+9270     doc.ClearSelection2 True
+9271     StartSketchOnFeature Ref("profile_plane")
+9272     p = LocalPoint(0.01#, 0.0#, 0.0#)
+9273     ProfileCentre p
+9274     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
+9275     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-8976     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
-8977     EndEntity
-8978     Require segment, "Sketch entity creation failed"
-8979     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
-8980     PierceCircle segment, Ref("curve")
+9277     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
+9278     EndEntity
+9279     Require segment, "Sketch entity creation failed"
+9280     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
+9281     PierceCircle segment, Ref("curve")
     stepLabel = currentIdentity & ": ClearSelection2"
-8982     doc.ClearSelection2 True
+9283     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-8984     doc.SketchManager.InsertSketch True
-8985     Set feature = NewestFeature()
-8986     Remember "profile", feature
-8987     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
-8988     callInputs = ""
+9285     doc.SketchManager.InsertSketch True
+9286     Set feature = NewestFeature()
+9287     Remember "profile", feature
+9288     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
+9289     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-8990     doc.ClearSelection2 True
-8991     Set feature = Ref("profile")
+9291     doc.ClearSelection2 True
+9292     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-8993     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-8994     Set feature = Ref("curve")
-8995     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
+9294     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+9295     Set feature = Ref("curve")
+9296     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-8997     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-8998     Remember "4", feature
+9298     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+9299     Remember "4", feature
 End Sub
 
 Private Sub Build99()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-9005     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-9006     callInputs = ""
+9306     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+9307     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9008     doc.ClearSelection2 True
-9009     StartSketch "XZ", Nothing, 0.0#
-9010     p = LocalPoint(0.0#, 0.0#, 0.0#)
-9011     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
-9012     BeginEntity
+9309     doc.ClearSelection2 True
+9310     StartSketch "XZ", Nothing, 0.0#
+9311     p = LocalPoint(0.0#, 0.0#, 0.0#)
+9312     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
+9313     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9014     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
-9015     EndEntity
-9016     Require segment, "Sketch entity creation failed"
-9017     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
+9315     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
+9316     EndEntity
+9317     Require segment, "Sketch entity creation failed"
+9318     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-9019     doc.ClearSelection2 True
+9320     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9021     doc.SketchManager.InsertSketch True
-9022     Set feature = NewestFeature()
-9023     Remember "axis_circle", feature
-9024     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""counterclockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
-9025     callInputs = ""
+9322     doc.SketchManager.InsertSketch True
+9323     Set feature = NewestFeature()
+9324     Remember "axis_circle", feature
+9325     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""counterclockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
+9326     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9027     doc.ClearSelection2 True
-9028     Set feature = BuildHelix(Ref("axis_circle"), 0, False, False, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
-9029     Remember "curve", feature
-9030     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
-9031     callInputs = ""
+9328     doc.ClearSelection2 True
+9329     Set feature = BuildHelix(Ref("axis_circle"), 0, False, False, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
+9330     Remember "curve", feature
+9331     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
+9332     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9033     doc.ClearSelection2 True
-9034     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
-9035     Remember "profile_plane", feature
-9036     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
-9037     callInputs = ""
+9334     doc.ClearSelection2 True
+9335     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
+9336     Remember "profile_plane", feature
+9337     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
+9338     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9039     doc.ClearSelection2 True
-9040     StartSketchOnFeature Ref("profile_plane")
-9041     p = LocalPoint(0.01#, 0.0#, 0.0#)
-9042     ProfileCentre p
-9043     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
-9044     BeginEntity
+9340     doc.ClearSelection2 True
+9341     StartSketchOnFeature Ref("profile_plane")
+9342     p = LocalPoint(0.01#, 0.0#, 0.0#)
+9343     ProfileCentre p
+9344     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
+9345     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9046     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
-9047     EndEntity
-9048     Require segment, "Sketch entity creation failed"
-9049     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
-9050     PierceCircle segment, Ref("curve")
+9347     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
+9348     EndEntity
+9349     Require segment, "Sketch entity creation failed"
+9350     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
+9351     PierceCircle segment, Ref("curve")
     stepLabel = currentIdentity & ": ClearSelection2"
-9052     doc.ClearSelection2 True
+9353     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9054     doc.SketchManager.InsertSketch True
-9055     Set feature = NewestFeature()
-9056     Remember "profile", feature
-9057     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
-9058     callInputs = ""
+9355     doc.SketchManager.InsertSketch True
+9356     Set feature = NewestFeature()
+9357     Remember "profile", feature
+9358     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
+9359     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9060     doc.ClearSelection2 True
-9061     Set feature = Ref("profile")
+9361     doc.ClearSelection2 True
+9362     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-9063     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-9064     Set feature = Ref("curve")
-9065     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
+9364     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+9365     Set feature = Ref("curve")
+9366     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-9067     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-9068     Remember "4", feature
+9368     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+9369     Remember "4", feature
 End Sub
 
 Private Sub Build100()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-9075     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-9076     callInputs = ""
+9376     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+9377     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9078     doc.ClearSelection2 True
-9079     StartSketch "XZ", Nothing, 0.0#
-9080     p = LocalPoint(0.0#, 0.0#, 0.0#)
-9081     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
-9082     BeginEntity
+9379     doc.ClearSelection2 True
+9380     StartSketch "XZ", Nothing, 0.0#
+9381     p = LocalPoint(0.0#, 0.0#, 0.0#)
+9382     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
+9383     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9084     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
-9085     EndEntity
-9086     Require segment, "Sketch entity creation failed"
-9087     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
+9385     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
+9386     EndEntity
+9387     Require segment, "Sketch entity creation failed"
+9388     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-9089     doc.ClearSelection2 True
+9390     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9091     doc.SketchManager.InsertSketch True
-9092     Set feature = NewestFeature()
-9093     Remember "axis_circle", feature
-9094     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""height_revolution"", ""direction"": ""clockwise"", ""height"": 20, ""kind"": ""helix"", ""name"": ""curve"", ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
-9095     callInputs = ""
+9392     doc.SketchManager.InsertSketch True
+9393     Set feature = NewestFeature()
+9394     Remember "axis_circle", feature
+9395     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""height_revolution"", ""direction"": ""clockwise"", ""height"": 20, ""kind"": ""helix"", ""name"": ""curve"", ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
+9396     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9097     doc.ClearSelection2 True
-9098     Set feature = BuildHelix(Ref("axis_circle"), 1, False, True, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
-9099     Remember "curve", feature
-9100     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
-9101     callInputs = ""
+9398     doc.ClearSelection2 True
+9399     Set feature = BuildHelix(Ref("axis_circle"), 1, False, True, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
+9400     Remember "curve", feature
+9401     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
+9402     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9103     doc.ClearSelection2 True
-9104     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
-9105     Remember "profile_plane", feature
-9106     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
-9107     callInputs = ""
+9404     doc.ClearSelection2 True
+9405     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
+9406     Remember "profile_plane", feature
+9407     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
+9408     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9109     doc.ClearSelection2 True
-9110     StartSketchOnFeature Ref("profile_plane")
-9111     p = LocalPoint(0.01#, 0.0#, 0.0#)
-9112     ProfileCentre p
-9113     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
-9114     BeginEntity
+9410     doc.ClearSelection2 True
+9411     StartSketchOnFeature Ref("profile_plane")
+9412     p = LocalPoint(0.01#, 0.0#, 0.0#)
+9413     ProfileCentre p
+9414     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
+9415     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9116     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
-9117     EndEntity
-9118     Require segment, "Sketch entity creation failed"
-9119     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
-9120     PierceCircle segment, Ref("curve")
+9417     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
+9418     EndEntity
+9419     Require segment, "Sketch entity creation failed"
+9420     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
+9421     PierceCircle segment, Ref("curve")
     stepLabel = currentIdentity & ": ClearSelection2"
-9122     doc.ClearSelection2 True
+9423     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9124     doc.SketchManager.InsertSketch True
-9125     Set feature = NewestFeature()
-9126     Remember "profile", feature
-9127     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
-9128     callInputs = ""
+9425     doc.SketchManager.InsertSketch True
+9426     Set feature = NewestFeature()
+9427     Remember "profile", feature
+9428     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
+9429     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9130     doc.ClearSelection2 True
-9131     Set feature = Ref("profile")
+9431     doc.ClearSelection2 True
+9432     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-9133     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-9134     Set feature = Ref("curve")
-9135     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
+9434     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+9435     Set feature = Ref("curve")
+9436     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-9137     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-9138     Remember "4", feature
+9438     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+9439     Remember "4", feature
 End Sub
 
 Private Sub Build101()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-9145     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-9146     callInputs = ""
+9446     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+9447     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9148     doc.ClearSelection2 True
-9149     StartSketch "XZ", Nothing, 0.0#
-9150     p = LocalPoint(0.0#, 0.0#, 0.0#)
-9151     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
-9152     BeginEntity
+9449     doc.ClearSelection2 True
+9450     StartSketch "XZ", Nothing, 0.0#
+9451     p = LocalPoint(0.0#, 0.0#, 0.0#)
+9452     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
+9453     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9154     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
-9155     EndEntity
-9156     Require segment, "Sketch entity creation failed"
-9157     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
+9455     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
+9456     EndEntity
+9457     Require segment, "Sketch entity creation failed"
+9458     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-9159     doc.ClearSelection2 True
+9460     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9161     doc.SketchManager.InsertSketch True
-9162     Set feature = NewestFeature()
-9163     Remember "axis_circle", feature
-9164     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""height_pitch"", ""direction"": ""clockwise"", ""height"": 20, ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
-9165     callInputs = ""
+9462     doc.SketchManager.InsertSketch True
+9463     Set feature = NewestFeature()
+9464     Remember "axis_circle", feature
+9465     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""height_pitch"", ""direction"": ""clockwise"", ""height"": 20, ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
+9466     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9167     doc.ClearSelection2 True
-9168     Set feature = BuildHelix(Ref("axis_circle"), 2, False, True, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
-9169     Remember "curve", feature
-9170     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
-9171     callInputs = ""
+9468     doc.ClearSelection2 True
+9469     Set feature = BuildHelix(Ref("axis_circle"), 2, False, True, False, False, 0.02#, 0.005#, 4.0#, 0.0#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
+9470     Remember "curve", feature
+9471     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
+9472     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9173     doc.ClearSelection2 True
-9174     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
-9175     Remember "profile_plane", feature
-9176     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
-9177     callInputs = ""
+9474     doc.ClearSelection2 True
+9475     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
+9476     Remember "profile_plane", feature
+9477     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
+9478     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9179     doc.ClearSelection2 True
-9180     StartSketchOnFeature Ref("profile_plane")
-9181     p = LocalPoint(0.01#, 0.0#, 0.0#)
-9182     ProfileCentre p
-9183     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
-9184     BeginEntity
+9480     doc.ClearSelection2 True
+9481     StartSketchOnFeature Ref("profile_plane")
+9482     p = LocalPoint(0.01#, 0.0#, 0.0#)
+9483     ProfileCentre p
+9484     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
+9485     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9186     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
-9187     EndEntity
-9188     Require segment, "Sketch entity creation failed"
-9189     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
-9190     PierceCircle segment, Ref("curve")
+9487     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
+9488     EndEntity
+9489     Require segment, "Sketch entity creation failed"
+9490     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
+9491     PierceCircle segment, Ref("curve")
     stepLabel = currentIdentity & ": ClearSelection2"
-9192     doc.ClearSelection2 True
+9493     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9194     doc.SketchManager.InsertSketch True
-9195     Set feature = NewestFeature()
-9196     Remember "profile", feature
-9197     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
-9198     callInputs = ""
+9495     doc.SketchManager.InsertSketch True
+9496     Set feature = NewestFeature()
+9497     Remember "profile", feature
+9498     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
+9499     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9200     doc.ClearSelection2 True
-9201     Set feature = Ref("profile")
+9501     doc.ClearSelection2 True
+9502     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-9203     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-9204     Set feature = Ref("curve")
-9205     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
+9504     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+9505     Set feature = Ref("curve")
+9506     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-9207     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-9208     Remember "4", feature
+9508     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+9509     Remember "4", feature
 End Sub
 
 Private Sub Build102()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-9215     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-9216     callInputs = ""
+9516     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+9517     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9218     doc.ClearSelection2 True
-9219     StartSketch "XZ", Nothing, 0.0#
-9220     p = LocalPoint(0.0#, 0.0#, 0.0#)
-9221     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
-9222     BeginEntity
+9519     doc.ClearSelection2 True
+9520     StartSketch "XZ", Nothing, 0.0#
+9521     p = LocalPoint(0.0#, 0.0#, 0.0#)
+9522     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
+9523     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9224     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
-9225     EndEntity
-9226     Require segment, "Sketch entity creation failed"
-9227     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
+9525     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
+9526     EndEntity
+9527     Require segment, "Sketch entity creation failed"
+9528     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-9229     doc.ClearSelection2 True
+9530     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9231     doc.SketchManager.InsertSketch True
-9232     Set feature = NewestFeature()
-9233     Remember "axis_circle", feature
-9234     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""clockwise"", ""kind"": ""spiral"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
-9235     callInputs = ""
+9532     doc.SketchManager.InsertSketch True
+9533     Set feature = NewestFeature()
+9534     Remember "axis_circle", feature
+9535     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""clockwise"", ""kind"": ""spiral"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
+9536     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9237     doc.ClearSelection2 True
-9238     Set feature = BuildHelix(Ref("axis_circle"), 3, False, True, False, False, 0.0#, 0.005#, 4.0#, 0.0#, 0.0#, Array(-1.0#, 0.005#, 4.0#), "spiral curve")
-9239     Remember "curve", feature
-9240     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
-9241     callInputs = ""
+9538     doc.ClearSelection2 True
+9539     Set feature = BuildHelix(Ref("axis_circle"), 3, False, True, False, False, 0.0#, 0.005#, 4.0#, 0.0#, 0.0#, Array(-1.0#, 0.005#, 4.0#), "spiral curve")
+9540     Remember "curve", feature
+9541     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
+9542     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9243     doc.ClearSelection2 True
-9244     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
-9245     Remember "profile_plane", feature
-9246     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
-9247     callInputs = ""
+9544     doc.ClearSelection2 True
+9545     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
+9546     Remember "profile_plane", feature
+9547     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
+9548     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9249     doc.ClearSelection2 True
-9250     StartSketchOnFeature Ref("profile_plane")
-9251     p = LocalPoint(0.01#, 0.0#, 0.0#)
-9252     ProfileCentre p
-9253     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
-9254     BeginEntity
+9550     doc.ClearSelection2 True
+9551     StartSketchOnFeature Ref("profile_plane")
+9552     p = LocalPoint(0.01#, 0.0#, 0.0#)
+9553     ProfileCentre p
+9554     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
+9555     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9256     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
-9257     EndEntity
-9258     Require segment, "Sketch entity creation failed"
-9259     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
-9260     PierceCircle segment, Ref("curve")
+9557     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
+9558     EndEntity
+9559     Require segment, "Sketch entity creation failed"
+9560     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
+9561     PierceCircle segment, Ref("curve")
     stepLabel = currentIdentity & ": ClearSelection2"
-9262     doc.ClearSelection2 True
+9563     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9264     doc.SketchManager.InsertSketch True
-9265     Set feature = NewestFeature()
-9266     Remember "profile", feature
-9267     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
-9268     callInputs = ""
+9565     doc.SketchManager.InsertSketch True
+9566     Set feature = NewestFeature()
+9567     Remember "profile", feature
+9568     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
+9569     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9270     doc.ClearSelection2 True
-9271     Set feature = Ref("profile")
+9571     doc.ClearSelection2 True
+9572     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-9273     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-9274     Set feature = Ref("curve")
-9275     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
+9574     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+9575     Set feature = Ref("curve")
+9576     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-9277     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-9278     Remember "4", feature
+9578     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+9579     Remember "4", feature
 End Sub
 
 Private Sub Build103()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-9285     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-9286     callInputs = ""
+9586     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+9587     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9288     doc.ClearSelection2 True
-9289     StartSketch "XZ", Nothing, 0.0#
-9290     p = LocalPoint(0.0#, 0.0#, 0.0#)
-9291     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
-9292     BeginEntity
+9589     doc.ClearSelection2 True
+9590     StartSketch "XZ", Nothing, 0.0#
+9591     p = LocalPoint(0.0#, 0.0#, 0.0#)
+9592     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
+9593     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9294     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
-9295     EndEntity
-9296     Require segment, "Sketch entity creation failed"
-9297     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
+9595     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
+9596     EndEntity
+9597     Require segment, "Sketch entity creation failed"
+9598     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-9299     doc.ClearSelection2 True
+9600     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9301     doc.SketchManager.InsertSketch True
-9302     Set feature = NewestFeature()
-9303     Remember "axis_circle", feature
-9304     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""clockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0, ""taper"": ""outward"", ""taper_angle"": 10}, ""type"": ""app_specific""}"
-9305     callInputs = ""
+9602     doc.SketchManager.InsertSketch True
+9603     Set feature = NewestFeature()
+9604     Remember "axis_circle", feature
+9605     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""pitch_revolution"", ""direction"": ""clockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""pitch"": 5, ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0, ""taper"": ""outward"", ""taper_angle"": 10}, ""type"": ""app_specific""}"
+9606     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9307     doc.ClearSelection2 True
-9308     Set feature = BuildHelix(Ref("axis_circle"), 0, False, True, True, True, 0.02#, 0.005#, 4.0#, 0.17453292519943295#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
-9309     Remember "curve", feature
-9310     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
-9311     callInputs = ""
+9608     doc.ClearSelection2 True
+9609     Set feature = BuildHelix(Ref("axis_circle"), 0, False, True, True, True, 0.02#, 0.005#, 4.0#, 0.17453292519943295#, 0.0#, Array(0.02#, 0.005#, 4.0#), "helix curve")
+9610     Remember "curve", feature
+9611     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
+9612     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9313     doc.ClearSelection2 True
-9314     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
-9315     Remember "profile_plane", feature
-9316     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
-9317     callInputs = ""
+9614     doc.ClearSelection2 True
+9615     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
+9616     Remember "profile_plane", feature
+9617     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
+9618     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9319     doc.ClearSelection2 True
-9320     StartSketchOnFeature Ref("profile_plane")
-9321     p = LocalPoint(0.01#, 0.0#, 0.0#)
-9322     ProfileCentre p
-9323     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
-9324     BeginEntity
+9620     doc.ClearSelection2 True
+9621     StartSketchOnFeature Ref("profile_plane")
+9622     p = LocalPoint(0.01#, 0.0#, 0.0#)
+9623     ProfileCentre p
+9624     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
+9625     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9326     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
-9327     EndEntity
-9328     Require segment, "Sketch entity creation failed"
-9329     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
-9330     PierceCircle segment, Ref("curve")
+9627     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
+9628     EndEntity
+9629     Require segment, "Sketch entity creation failed"
+9630     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
+9631     PierceCircle segment, Ref("curve")
     stepLabel = currentIdentity & ": ClearSelection2"
-9332     doc.ClearSelection2 True
+9633     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9334     doc.SketchManager.InsertSketch True
-9335     Set feature = NewestFeature()
-9336     Remember "profile", feature
-9337     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
-9338     callInputs = ""
+9635     doc.SketchManager.InsertSketch True
+9636     Set feature = NewestFeature()
+9637     Remember "profile", feature
+9638     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
+9639     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9340     doc.ClearSelection2 True
-9341     Set feature = Ref("profile")
+9641     doc.ClearSelection2 True
+9642     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-9343     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-9344     Set feature = Ref("curve")
-9345     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
+9644     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+9645     Set feature = Ref("curve")
+9646     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-9347     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-9348     Remember "4", feature
+9648     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+9649     Remember "4", feature
 End Sub
 
 Private Sub Build104()
     Dim feature As Object
     Dim segment As Object
     Dim p As Variant
-9355     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-9356     callInputs = ""
+9656     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""c"": [0, 0, 0], ""r"": 10, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""axis_circle"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+9657     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9358     doc.ClearSelection2 True
-9359     StartSketch "XZ", Nothing, 0.0#
-9360     p = LocalPoint(0.0#, 0.0#, 0.0#)
-9361     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
-9362     BeginEntity
+9659     doc.ClearSelection2 True
+9660     StartSketch "XZ", Nothing, 0.0#
+9661     p = LocalPoint(0.0#, 0.0#, 0.0#)
+9662     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.01#)
+9663     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9364     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
-9365     EndEntity
-9366     Require segment, "Sketch entity creation failed"
-9367     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
+9665     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.01#)
+9666     EndEntity
+9667     Require segment, "Sketch entity creation failed"
+9668     Dimension segment, 0.02#, p(0) + 0.01, p(1) + 0.01, p(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-9369     doc.ClearSelection2 True
+9670     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9371     doc.SketchManager.InsertSketch True
-9372     Set feature = NewestFeature()
-9373     Remember "axis_circle", feature
-9374     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""variable_pitch"", ""direction"": ""clockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""regions"": [{""diameter"": 20, ""pitch"": 5, ""revolutions"": 0}, {""diameter"": 20, ""pitch"": 8, ""revolutions"": 4}], ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
-9375     callInputs = ""
+9672     doc.SketchManager.InsertSketch True
+9673     Set feature = NewestFeature()
+9674     Remember "axis_circle", feature
+9675     apiInputs = "op=1 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""helix_spiral"", ""params"": {""axis"": ""Y"", ""defined_by"": ""variable_pitch"", ""direction"": ""clockwise"", ""kind"": ""helix"", ""name"": ""curve"", ""regions"": [{""diameter"": 20, ""pitch"": 5, ""revolutions"": 0}, {""diameter"": 20, ""pitch"": 8, ""revolutions"": 4}], ""reverse"": false, ""revolutions"": 4, ""sketch"": ""axis_circle"", ""start_angle"": 0}, ""type"": ""app_specific""}"
+9676     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9377     doc.ClearSelection2 True
-9378     Set feature = BuildVariableHelix(Ref("axis_circle"), False, True, 0.0#, Array(0.0#, 0.005#, 0.02#, 4.0#, 0.008#, 0.02#), "helix curve")
-9379     Remember "curve", feature
-9380     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
-9381     callInputs = ""
+9678     doc.ClearSelection2 True
+9679     Set feature = BuildVariableHelix(Ref("axis_circle"), False, True, 0.0#, Array(0.0#, 0.005#, 0.02#, 4.0#, 0.008#, 0.02#), "helix curve")
+9680     Remember "curve", feature
+9681     apiInputs = "op=2 inputs(mm)={""app"": ""solidworks"", ""kind"": ""app_specific"", ""op"": ""plane_normal_to_curve"", ""params"": {""at"": ""start"", ""curve"": ""curve"", ""name"": ""profile_plane"", ""start_point"": [10, 0, 0]}, ""type"": ""app_specific""}"
+9682     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9383     doc.ClearSelection2 True
-9384     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
-9385     Remember "profile_plane", feature
-9386     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
-9387     callInputs = ""
+9684     doc.ClearSelection2 True
+9685     Set feature = PlaneNormalToCurve(Ref("curve"), 0.01#, 0.0#, 0.0#)
+9686     Remember "profile_plane", feature
+9687     apiInputs = "op=3 inputs(mm)={""dims"": true, ""entities"": [{""c"": [10, 0, 0], ""r"": 1, ""type"": ""circle""}], ""kind"": ""sketch"", ""name"": ""profile"", ""on_plane"": ""profile_plane"", ""pierce"": ""curve"", ""plane"": {""normal"": ""Z"", ""origin"": [10, 0, 0]}, ""type"": ""sketch""}"
+9688     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9389     doc.ClearSelection2 True
-9390     StartSketchOnFeature Ref("profile_plane")
-9391     p = LocalPoint(0.01#, 0.0#, 0.0#)
-9392     ProfileCentre p
-9393     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
-9394     BeginEntity
+9690     doc.ClearSelection2 True
+9691     StartSketchOnFeature Ref("profile_plane")
+9692     p = LocalPoint(0.01#, 0.0#, 0.0#)
+9693     ProfileCentre p
+9694     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(0.001#)
+9695     BeginEntity
     stepLabel = currentIdentity & ": CreateCircleByRadius" & " " & apiInputs & " " & callInputs
-9396     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
-9397     EndEntity
-9398     Require segment, "Sketch entity creation failed"
-9399     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
-9400     PierceCircle segment, Ref("curve")
+9697     Set segment = doc.SketchManager.CreateCircleByRadius(p(0), p(1), p(2), 0.001#)
+9698     EndEntity
+9699     Require segment, "Sketch entity creation failed"
+9700     Dimension segment, 0.002#, p(0) + 0.01, p(1) + 0.01, p(2)
+9701     PierceCircle segment, Ref("curve")
     stepLabel = currentIdentity & ": ClearSelection2"
-9402     doc.ClearSelection2 True
+9703     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9404     doc.SketchManager.InsertSketch True
-9405     Set feature = NewestFeature()
-9406     Remember "profile", feature
-9407     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
-9408     callInputs = ""
+9705     doc.SketchManager.InsertSketch True
+9706     Set feature = NewestFeature()
+9707     Remember "profile", feature
+9708     apiInputs = "op=4 inputs(mm)={""kind"": ""sweep"", ""path"": ""curve"", ""profile"": ""profile"", ""type"": ""sweep""}"
+9709     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9410     doc.ClearSelection2 True
-9411     Set feature = Ref("profile")
+9711     doc.ClearSelection2 True
+9712     Set feature = Ref("profile")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-9413     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
-9414     Set feature = Ref("curve")
-9415     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
+9714     If Not feature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+9715     Set feature = Ref("curve")
+9716     SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"
     stepLabel = currentIdentity & ": InsertProtrusionSwept3"
-9417     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
-9418     Remember "4", feature
+9718     Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+9719     Remember "4", feature
 End Sub
 
 Private Sub Build105()
@@ -9424,111 +9725,111 @@ Private Sub Build105()
     Dim p As Variant
     Dim q As Variant
     Dim support As Object
-9427     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [40, 0, 0], ""type"": ""line""}, {""a"": [40, 0, 0], ""b"": [40, 0, 5], ""type"": ""line""}, {""a"": [40, 0, 5], ""b"": [5, 0, 5], ""type"": ""line""}, {""a"": [5, 0, 5], ""b"": [5, 0, 30], ""type"": ""line""}, {""a"": [5, 0, 30], ""b"": [0, 0, 30], ""type"": ""line""}, {""a"": [0, 0, 30], ""b"": [0, 0, 0], ""type"": ""line""}], ""kind"": ""sketch"", ""plane"": ""XZ"", ""type"": ""sketch""}"
-9428     callInputs = ""
+9728     apiInputs = "op=0 inputs(mm)={""dims"": true, ""entities"": [{""a"": [0, 0, 0], ""b"": [40, 0, 0], ""type"": ""line""}, {""a"": [40, 0, 0], ""b"": [40, 0, 5], ""type"": ""line""}, {""a"": [40, 0, 5], ""b"": [5, 0, 5], ""type"": ""line""}, {""a"": [5, 0, 5], ""b"": [5, 0, 30], ""type"": ""line""}, {""a"": [5, 0, 30], ""b"": [0, 0, 30], ""type"": ""line""}, {""a"": [0, 0, 30], ""b"": [0, 0, 0], ""type"": ""line""}], ""kind"": ""sketch"", ""plane"": ""XZ"", ""type"": ""sketch""}"
+9729     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9430     doc.ClearSelection2 True
-9431     StartSketch "XZ", Nothing, 0.0#
-9432     p = LocalPoint(0.0#, 0.0#, 0.0#)
-9433     q = LocalPoint(0.04#, 0.0#, 0.0#)
-9434     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-9435     BeginEntity
+9731     doc.ClearSelection2 True
+9732     StartSketch "XZ", Nothing, 0.0#
+9733     p = LocalPoint(0.0#, 0.0#, 0.0#)
+9734     q = LocalPoint(0.04#, 0.0#, 0.0#)
+9735     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+9736     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-9437     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-9438     EndEntity
-9439     Require segment, "Sketch entity creation failed"
+9738     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+9739     EndEntity
+9740     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-9441     segment.ConstructionGeometry = False
-9442     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
-9443     p = LocalPoint(0.04#, 0.0#, 0.0#)
-9444     q = LocalPoint(0.04#, 0.0#, 0.005#)
-9445     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-9446     BeginEntity
+9742     segment.ConstructionGeometry = False
+9743     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+9744     p = LocalPoint(0.04#, 0.0#, 0.0#)
+9745     q = LocalPoint(0.04#, 0.0#, 0.005#)
+9746     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+9747     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-9448     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-9449     EndEntity
-9450     Require segment, "Sketch entity creation failed"
+9749     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+9750     EndEntity
+9751     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-9452     segment.ConstructionGeometry = False
-9453     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
-9454     p = LocalPoint(0.04#, 0.0#, 0.005#)
-9455     q = LocalPoint(0.005#, 0.0#, 0.005#)
-9456     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-9457     BeginEntity
+9753     segment.ConstructionGeometry = False
+9754     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+9755     p = LocalPoint(0.04#, 0.0#, 0.005#)
+9756     q = LocalPoint(0.005#, 0.0#, 0.005#)
+9757     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+9758     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-9459     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-9460     EndEntity
-9461     Require segment, "Sketch entity creation failed"
+9760     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+9761     EndEntity
+9762     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-9463     segment.ConstructionGeometry = False
-9464     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
-9465     p = LocalPoint(0.005#, 0.0#, 0.005#)
-9466     q = LocalPoint(0.005#, 0.0#, 0.03#)
-9467     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-9468     BeginEntity
+9764     segment.ConstructionGeometry = False
+9765     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+9766     p = LocalPoint(0.005#, 0.0#, 0.005#)
+9767     q = LocalPoint(0.005#, 0.0#, 0.03#)
+9768     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+9769     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-9470     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-9471     EndEntity
-9472     Require segment, "Sketch entity creation failed"
+9771     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+9772     EndEntity
+9773     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-9474     segment.ConstructionGeometry = False
-9475     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
-9476     p = LocalPoint(0.005#, 0.0#, 0.03#)
-9477     q = LocalPoint(0.0#, 0.0#, 0.03#)
-9478     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-9479     BeginEntity
+9775     segment.ConstructionGeometry = False
+9776     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+9777     p = LocalPoint(0.005#, 0.0#, 0.03#)
+9778     q = LocalPoint(0.0#, 0.0#, 0.03#)
+9779     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+9780     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-9481     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-9482     EndEntity
-9483     Require segment, "Sketch entity creation failed"
+9782     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+9783     EndEntity
+9784     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-9485     segment.ConstructionGeometry = False
-9486     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
-9487     p = LocalPoint(0.0#, 0.0#, 0.03#)
-9488     q = LocalPoint(0.0#, 0.0#, 0.0#)
-9489     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
-9490     BeginEntity
+9786     segment.ConstructionGeometry = False
+9787     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+9788     p = LocalPoint(0.0#, 0.0#, 0.03#)
+9789     q = LocalPoint(0.0#, 0.0#, 0.0#)
+9790     callInputs = "coordinates(m)=" & CStr(p(0)) & "," & CStr(p(1)) & "," & CStr(p(2)) & "," & CStr(q(0)) & "," & CStr(q(1)) & "," & CStr(q(2))
+9791     BeginEntity
     stepLabel = currentIdentity & ": CreateLine" & " " & apiInputs & " " & callInputs
-9492     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
-9493     EndEntity
-9494     Require segment, "Sketch entity creation failed"
+9793     Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))
+9794     EndEntity
+9795     Require segment, "Sketch entity creation failed"
     stepLabel = currentIdentity & ": ConstructionGeometry"
-9496     segment.ConstructionGeometry = False
-9497     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
+9797     segment.ConstructionGeometry = False
+9798     Dimension segment, Sqr((p(0)-q(0))^2 + (p(1)-q(1))^2 + (p(2)-q(2))^2), q(0), q(1), q(2)
     stepLabel = currentIdentity & ": ClearSelection2"
-9499     doc.ClearSelection2 True
+9800     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": InsertSketch" & " " & apiInputs & " " & callInputs
-9501     doc.SketchManager.InsertSketch True
-9502     Set feature = NewestFeature()
-9503     Remember "0", feature
-9504     apiInputs = "op=1 inputs(mm)={""axis"": ""Y"", ""direction"": ""+"", ""distance"": 30, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
-9505     callInputs = ""
+9802     doc.SketchManager.InsertSketch True
+9803     Set feature = NewestFeature()
+9804     Remember "0", feature
+9805     apiInputs = "op=1 inputs(mm)={""axis"": ""Y"", ""direction"": ""+"", ""distance"": 30, ""extent"": ""distance"", ""kind"": ""extrude"", ""op"": ""new"", ""profile"": ""last"", ""type"": ""extrude""}"
+9806     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9507     doc.ClearSelection2 True
-9508     Set feature = Ref("last")
+9808     doc.ClearSelection2 True
+9809     Set feature = Ref("last")
     stepLabel = currentIdentity & ": Select2" & " " & apiInputs & " " & callInputs
-9510     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
+9811     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": FeatureExtrusion3"
-9512     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.03#, 0.03#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
-9513     Remember "1", feature
-9514     apiInputs = "op=2 inputs(mm)={""at"": [25, 15, 5], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""on_face"": {""face"": {""contains"": [25, 15, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
-9515     callInputs = ""
+9813     Set feature = doc.FeatureManager.FeatureExtrusion3(True, False, False, 0, 0, 0.03#, 0.03#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, 0, 0#, False)
+9814     Remember "1", feature
+9815     apiInputs = "op=2 inputs(mm)={""at"": [25, 15, 5], ""dia"": 6, ""hole_type"": ""simple"", ""kind"": ""hole"", ""on_face"": {""face"": {""contains"": [25, 15, 5], ""normal"": ""+Z""}}, ""through_all"": true, ""type"": ""hole""}"
+9816     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9517     doc.ClearSelection2 True
-9518     Set support = Geom("face", 0.025#, 0.015#, 0.005#, 0, 0, 1)
-9519     HolePosition support, Array(0.025#, 0.015#, 0.005#), Array(0, 0, 1), False
+9818     doc.ClearSelection2 True
+9819     Set support = Geom("face", 0.025#, 0.015#, 0.005#, 0, 0, 1)
+9820     HolePosition support, Array(0.025#, 0.015#, 0.005#), Array(0, 0, 1), False
     stepLabel = currentIdentity & ": HoleWizard5"
-9521     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
-9522     Remember "2", feature
+9822     Set feature = doc.FeatureManager.HoleWizard5(2, 8, 144, "M5", 1, 0.006#, 0.0#, -1, 0, 3.141592653589793#, 0, 0, 0, 0, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, -1.0#, "", False, False, True, False, False, False)
+9823     Remember "2", feature
 End Sub
 
 Private Sub Build106()
     Dim feature As Object
-9527     apiInputs = "op=0 inputs(mm)={""dimensions"": [{""between"": [[0, 0, 0], [40, 0, 0]], ""type"": ""linear"", ""value"": 40}, {""between"": [[0, 0, 0], [0, 0, 30]], ""type"": ""linear"", ""value"": 30}, {""between"": [[40, 0, 0], [40, 0, 5]], ""type"": ""linear"", ""value"": 5}, {""between"": [[0, 15, 5], [25, 15, 5]], ""type"": ""linear"", ""value"": 25}], ""dims"": true, ""export"": {""format"": ""DXF"", ""scale"": ""1:1"", ""text"": ""not_exploded"", ""version"": [2018, 2000]}, ""kind"": ""drawing"", ""model"": ""D04a"", ""template"": ""default_metric"", ""title_block"": ""default"", ""type"": ""drawing"", ""views"": [{""orientation"": ""show_L"", ""scale"": ""1:1"", ""type"": ""base""}, {""direction"": ""vertical"", ""type"": ""projected""}, {""direction"": ""beside"", ""type"": ""projected""}]}"
-9528     callInputs = ""
+9828     apiInputs = "op=0 inputs(mm)={""dimensions"": [{""between"": [[0, 0, 0], [40, 0, 0]], ""type"": ""linear"", ""value"": 40}, {""between"": [[0, 0, 0], [0, 0, 30]], ""type"": ""linear"", ""value"": 30}, {""between"": [[40, 0, 0], [40, 0, 5]], ""type"": ""linear"", ""value"": 5}, {""between"": [[0, 15, 5], [25, 15, 5]], ""type"": ""linear"", ""value"": 25}], ""dims"": true, ""export"": {""format"": ""DXF"", ""scale"": ""1:1"", ""text"": ""not_exploded"", ""version"": [2018, 2000]}, ""kind"": ""drawing"", ""model"": ""D04a"", ""template"": ""default_metric"", ""title_block"": ""default"", ""type"": ""drawing"", ""views"": [{""orientation"": ""show_L"", ""scale"": ""1:1"", ""type"": ""base""}, {""direction"": ""vertical"", ""type"": ""projected""}, {""direction"": ""beside"", ""type"": ""projected""}]}"
+9829     callInputs = ""
     stepLabel = currentIdentity & ": ClearSelection2"
-9530     doc.ClearSelection2 True
-9531     BuildDrawing "D04a", Array(0.0#, 0.0#, 0.0#), Array(0.04#, 0.03#, 0.03#), Array(Array(40.0#, Array(0.0#, 0.0#, 0.0#), Array(0.04#, 0.0#, 0.0#)), Array(30.0#, Array(0.0#, 0.0#, 0.0#), Array(0.0#, 0.0#, 0.03#)), Array(5.0#, Array(0.04#, 0.0#, 0.0#), Array(0.04#, 0.0#, 0.005#)), Array(25.0#, Array(0.0#, 0.015#, 0.005#), Array(0.025#, 0.015#, 0.005#))), Array(0.08#, 0.15#, 0.08#, 0.09#, 0.16#, 0.15#, 0.012#)
-9532     Set feature = doc
-9533     Remember "0", feature
+9831     doc.ClearSelection2 True
+9832     BuildDrawing "D04a", Array(0.0#, 0.0#, 0.0#), Array(0.04#, 0.03#, 0.03#), Array(Array(40.0#, Array(0.0#, 0.0#, 0.0#), Array(0.04#, 0.0#, 0.0#)), Array(30.0#, Array(0.0#, 0.0#, 0.0#), Array(0.0#, 0.0#, 0.03#)), Array(5.0#, Array(0.04#, 0.0#, 0.0#), Array(0.04#, 0.0#, 0.005#)), Array(25.0#, Array(0.0#, 0.015#, 0.005#), Array(0.025#, 0.015#, 0.005#))), Array(0.08#, 0.15#, 0.08#, 0.09#, 0.16#, 0.15#, 0.012#)
+9833     Set feature = doc
+9834     Remember "0", feature
 End Sub

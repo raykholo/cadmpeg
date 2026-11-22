@@ -198,6 +198,38 @@ mitigations = {}
 # Round 8: set when the variable fillet's last route died at AccessSelections (kept for the rest of the run, not per recipe).
 variable_fillet_dead = ''
 
+# Probe mode (round 9): for the recipes whose SolidWorks 2026 behaviour is not known yet, every candidate approach is built in its
+# own fresh document and judged by the expect check; the first that passes is saved, the others are tried only to record their outcome.
+# probe_candidate is the approach the feature functions use right now; '' outside a candidate recipe (the first approach).
+probe_candidate = ''
+PROBE_MAX_CANDIDATES = 6
+PROBE_SECONDS = 120
+HEM_CANDIDATES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-false', 'edge-other-face-reverse-true']
+CORNER_CANDIDATES = ['getcorner-as-object', 'collected-corners-readback', 'no-readback']
+MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
+
+
+def probe_entry(name, ok, error='', note=''):
+    """One results.json probes entry, inside the portal's limits: name 60, error 300 characters (note 300 too)."""
+    entry = dict(name=str(name)[:60], ok=bool(ok), error=str(error)[:300])
+    if note:
+        entry['note'] = str(note)[:300]
+    return entry
+
+
+def probe_candidates(design):
+    """Names of the candidate approaches of this recipe, in the order they are tried; [] for an ordinary recipe."""
+    for op in design['ops']:
+        if op['kind'] == 'sheetmetal' and op.get('action') == 'hem':
+            return HEM_CANDIDATES[:PROBE_MAX_CANDIDATES]
+        if op['kind'] == 'sheetmetal' and op.get('action') == 'flange' and len(op.get('app', {}).get('edges', ())) > 1:
+            return CORNER_CANDIDATES[:PROBE_MAX_CANDIDATES]
+        constraint = op.get('constraint') or {}
+        if (op['kind'] == 'assembly' and constraint.get('type') == 'insert' and constraint.get('offset', 0)
+                and 'edge' in constraint['a'] and 'edge' in constraint['b']):
+            return MATE_CANDIDATES[:PROBE_MAX_CANDIDATES]
+    return []
+
 
 def record_mitigation(name, primary_failed=False, always=False):
     # SolidWorks 2026 compatibility mitigations log on revision 34+; sheet-metal
@@ -1472,6 +1504,7 @@ class Builder:
         self.profile_plane = None
         self.sheet = None
         self.flange_axis = None
+        self.probe_note = ''
         self.parameters = {}
         self.driven = []
         self.width_dimension = None
@@ -2309,12 +2342,21 @@ class Builder:
                 corner.RatioToThickness = False
                 corner.SlotLength = size
                 corner.SlotWidth = size
-        for index in range(len(found)):
-            holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
-            error = data.GetCornerAtIndex(index, holder)
-            if error != 0:
-                raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
-            corner = holder.value
+        # Round 9 probe candidates for the read-back (field, 34.4.0: GetCornerAtIndex with a Variant holder died with Err 13, type mismatch):
+        # the holder as an Object, the size read from the corner objects CollectAllCorners returned, or no read-back at all.
+        candidate = probe_candidate or CORNER_CANDIDATES[0]
+        call_inputs += ' readback=' + candidate
+        readers = []
+        if candidate == 'getcorner-as-object':
+            for index in range(len(found)):
+                holder = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
+                error = data.GetCornerAtIndex(index, holder)
+                if error != 0:
+                    raise RuntimeError('GetCornerAtIndex(%d) returned swCornerReliefError_e %s: %s' % (index, error, call_inputs))
+                readers.append(holder.value)
+        elif candidate == 'collected-corners-readback':
+            readers = list(found)
+        for index, corner in enumerate(readers):
             if relief_type != swCornerTearRelief and (abs(float(corner.SlotLength) - size) > 1e-9 or abs(float(corner.SlotWidth) - size) > 1e-9):
                 raise RuntimeError('corner %d kept SlotLength=%g SlotWidth=%g, not the requested %g m: %s'
                                    % (index, float(corner.SlotLength), float(corner.SlotWidth), size, call_inputs))
@@ -2345,35 +2387,35 @@ class Builder:
         hem_axis, hem_sign = signed_axis(p['direction'])
         before = measured_extreme(doc, hem_axis, 1)
         hem_type = swHemTypeOpen if p['gap'] > 0 else swHemTypeClosed
-        reverse = False
-        measured_after = []
-        for attempt in range(2):
-            edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
-            doc.ClearSelection2(True)
-            select(doc, edge, False, 0)
-            call_inputs = 'Type=%d Position=Inside(%d) Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s' % (hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM, point)
-            feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM,
-                0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
-            check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
-            after = measured_extreme(doc, hem_axis, 1)
-            measured_after.append('Reverse=%s: %.4f mm' % (reverse, after))
-            grew = after > before + 1e-3
-            if grew == (hem_sign > 0):
-                break
-            if attempt:
-                raise RuntimeError('hem folded away from %s with both Reverse values (%s); the %s extreme of the body was %.4f mm before the hem '
-                                   'and, after it, %s (a hem toward %s must %s it by more than 0.001 mm)' % (
-                    p['direction'], call_inputs, 'XYZ'[hem_axis] + '+', before, ', '.join(measured_after), p['direction'],
-                    'raise' if hem_sign > 0 else 'leave'))
-            record_mitigation('hem-reverse-retry', primary_failed=True, always=True)
-            doc.ClearSelection2(True)
-            check(feature.Select2(False, 0), 'wrong-side hem selection failed')
-            check(doc.Extension.DeleteSelection2(0), 'DeleteSelection2 could not remove the hem folded the wrong way')
-            reverse = True
-        if reverse:
-            mitigations['hem-reverse-retry']['fallback_ok'] += 1
+        # Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the edge at the other face of the
+        # flange top (one sheet thickness away along the hem axis). The first approach is also the one used outside probe mode.
+        candidate = probe_candidate or HEM_CANDIDATES[0]
+        reverse = candidate.endswith('reverse-true')
+        if candidate.startswith('edge-other-face'):
+            thickness = float(self.sheet['thickness'])
+            top = measured_extreme(doc, hem_axis, 1)
+            point[hem_axis] = point[hem_axis] - thickness if abs(point[hem_axis] - top) < 1e-6 else point[hem_axis] + thickness
+        edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
+        doc.ClearSelection2(True)
+        select(doc, edge, False, 0)
+        call_inputs = 'Type=%d Position=Inside(%d) Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s candidate=%s' % (
+            hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM, point, candidate)
+        feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length']*MM, p['gap']*MM,
+            0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
+        check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
         if feature.GetTypeName2() != 'Hem':
             raise RuntimeError('InsertSheetMetalHem2 returned a %s feature' % feature.GetTypeName2())
+        # The side of the hem is information, not a verdict: a hem rolls over the edge, so the hem-axis + extreme rises by thickness
+        # plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse values), and that cannot tell the two folds apart.
+        # The one thing it does prove: a hem requested toward +axis that left that extreme alone did not fold toward it.
+        after = measured_extreme(doc, hem_axis, 1)
+        grew = after > before + 1e-3
+        note = '%s+ extreme %.4f -> %.4f mm, recipe direction %s' % ('XYZ'[hem_axis], before, after, p['direction'])
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'hem side (information): ' + note + '; ' + call_inputs)
+        if hem_sign > 0 and not grew:
+            raise RuntimeError('hem requested toward %s did not raise the %s+ extreme (%s): %s' % (p['direction'], 'XYZ'[hem_axis], note, call_inputs))
+        self.probe_note = note
         return feature
 
     def drawing_view(self, drawing, path, orientation, label, source=None):
@@ -2568,6 +2610,20 @@ class Builder:
         entity = resolve(model, {k:v for k,v in query.items() if k != 'component'}, cylindrical)
         return check(component.GetCorrespondingEntity(entity), 'component entity mapping failed')
 
+    def component_face(self, query):
+        """The planar face, bounded by the circular edge `query`, whose normal is parallel to the circle's axis, mapped into the assembly."""
+        component = self.components[query['component']]
+        model = check(component.GetModelDoc2(), 'component model is not loaded')
+        edge = resolve(model, {k: v for k, v in query.items() if k != 'component'})
+        direction = tuple(float(v) for v in edge.GetCurve().CircleParams[3:6])
+        length = math.sqrt(sum(v*v for v in direction))
+        for face in edge.GetTwoAdjacentFaces2() or ():
+            normal = face.Normal
+            size = math.sqrt(sum(v*v for v in normal))
+            if face.GetSurface().IsPlane() and length and size and abs(sum(a*b for a, b in zip(direction, normal))) / (length*size) >= 1 - 1e-6:
+                return check(component.GetCorrespondingEntity(face), 'component face mapping failed')
+        raise RuntimeError('no planar face with a normal along the circle axis %s is bounded by the edge %s' % (direction, json.dumps(query, sort_keys=True)))
+
     def add_tangent_mate(self, constraint):
         """A tangent mate between a cylinder (a) and a plane (b) on the recipe's side.
 
@@ -2740,10 +2796,16 @@ class Builder:
         feature = None
         for concentric in ([True, False] if constraint['type'] == 'insert' else [False]):
             self.doc.ClearSelection2(True)
-            for i, key in enumerate(('a', 'b')):
-                select(self.doc, self.component_entity(constraint[key]), i > 0, 1)
-            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             arguments = mate_arguments(constraint, concentric)
+            # Round 9 probe candidates (A05b, field 34.4.0: the edge-to-edge distance mate returned error 0): the distance part of an
+            # insert mate with an offset, between the edges or between the planar faces the edges bound, Align 1 or 2, Flip.
+            candidate = probe_candidate if (probe_candidate in MATE_CANDIDATES and not concentric and arguments[0] == swMateDISTANCE) else ''
+            if candidate:
+                arguments = (arguments[0], 2 if 'align2' in candidate else 1, candidate.endswith('flip')) + arguments[3:]
+            for i, key in enumerate(('a', 'b')):
+                entity = self.component_face(constraint[key]) if candidate.startswith('face') else self.component_entity(constraint[key])
+                select(self.doc, entity, i > 0, 1)
+            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             feature = assembly.AddMate5(*arguments, errors)
             retried = ''
             if errors.value == swAddMateError_ErrorUknown and arguments[0] == swMateDISTANCE:
@@ -3105,6 +3167,28 @@ def log_error(folder, exc):
         stream.write(json.dumps(entry) + '\n')
 
 
+def release_documents(app, folder, row, results, doc, old_feature_errors, early, builder):
+    """Close, unsaved, every document a recipe attempt left open; a close that fails turns the row into a failure."""
+    def failed(exc):
+        log_error(folder, exc)
+        row.update(status='failed', error=diagnostic_error(exc), files=[])
+        write_results(folder, results)
+    if doc is not None:
+        try:
+            try:
+                if old_feature_errors is not None:
+                    doc.ShowFeatureErrorDialog = old_feature_errors
+            finally:
+                app.CloseDoc(doc.GetTitle())
+        except Exception as exc:
+            failed(exc)
+    for title in list(early) + list(builder.loaded if builder is not None else ()):
+        try:
+            app.CloseDoc(title)
+        except Exception as exc:
+            failed(exc)
+
+
 def run(app, output):
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
@@ -3153,7 +3237,7 @@ def log_setup(folder, revision):
 
 
 def run_quiet(app, output):
-    global current_identity, sw_major, api_inputs, call_inputs, mitigations
+    global current_identity, sw_major, api_inputs, call_inputs, mitigations, probe_candidate
     api_inputs = call_inputs = ''
     revision = str(app.RevisionNumber())
     parts = revision.split('.')
@@ -3209,40 +3293,89 @@ def run_quiet(app, output):
                     if errors.value:
                         raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
                     early.append(check(model, 'the drawing model could not be opened').GetTitle())
-                doc = app.NewDocument(template, 0, 0.0, 0.0)
-                if doc is None:
-                    raise TemplateError('Template could not be opened. Paths tried: ' + template)
-                if is_drawing:
-                    log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
-                # https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~ShowFeatureErrorDialog.html
-                old_feature_errors = doc.ShowFeatureErrorDialog
-                doc.ShowFeatureErrorDialog = False
-                builder = Builder(app, doc, folder)
-                for op in design['ops']:
-                    builder.apply(op)
-                if not is_drawing:
-                    check(doc.EditRebuild3(), 'rebuild failed')
-                builder.verify_equations()
-                if not is_assembly and not is_drawing and design.get('expect'):
-                    set_step('expect check')
-                    log_line(folder, 'expect check', verify_expect(doc, design['expect']))
-                native = design['id'] + ('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt')
-                step_file = design['id'] + ('.dxf' if is_drawing else '.step')
-                privacy(doc)
-                save(doc, folder / native)
-                if is_drawing:
-                    set_step('dxf export')
-                    builder.export_drawing(folder / step_file)
-                else:
-                    privacy(doc)
-                    save(doc, folder / step_file)
-                if builder.state_checks:
-                    # Close the assembly, reopen the saved file and read its states back.
-                    set_step('saved-file check')
-                    closing, doc = doc, None
-                    app.CloseDoc(closing.GetTitle())
-                    log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
-                row.update(status='ok', files=[native, step_file])
+                # Round 9 probe mode: a recipe with candidate approaches is built once per candidate, each in a fresh document that is
+                # closed unsaved; the first candidate that passes the checks is saved, the rest only record their outcome.
+                names = probe_candidates(design)
+                probing = bool(names)
+                if probing:
+                    row['probes'], row['probe_kept'] = [], None
+                outcomes = row.get('probes')
+                full_errors = []
+                for number, candidate in enumerate(names or [''], 1):
+                    if probing and row['probe_kept'] is not None and time.perf_counter() - start > PROBE_SECONDS:
+                        reason = 'skipped: the recipe had already used %d s (limit %d s for probes after the first success)' % (time.perf_counter() - start, PROBE_SECONDS)
+                        outcomes.append(probe_entry(candidate, False, reason))
+                        log_line(folder, 'probe', 'probe %s candidate %d %s: %s' % (design['id'], number, candidate, reason))
+                        continue
+                    probe_candidate = candidate
+                    if probing and number > 1:
+                        # The mitigation counters of a recipe are the kept candidate's (or the last one's when none passes).
+                        mitigations.clear()
+                    try:
+                        doc = app.NewDocument(template, 0, 0.0, 0.0)
+                        if doc is None:
+                            raise TemplateError('Template could not be opened. Paths tried: ' + template)
+                        if is_drawing:
+                            log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
+                        # https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IModelDoc2~ShowFeatureErrorDialog.html
+                        old_feature_errors = doc.ShowFeatureErrorDialog
+                        doc.ShowFeatureErrorDialog = False
+                        builder = Builder(app, doc, folder)
+                        for op in design['ops']:
+                            builder.apply(op)
+                        if not is_drawing:
+                            check(doc.EditRebuild3(), 'rebuild failed')
+                        builder.verify_equations()
+                        if not is_assembly and not is_drawing and design.get('expect'):
+                            set_step('expect check')
+                            log_line(folder, 'expect check', verify_expect(doc, design['expect']))
+                        if not probing or row['probe_kept'] is None:
+                            native = design['id'] + ('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt')
+                            step_file = design['id'] + ('.dxf' if is_drawing else '.step')
+                            privacy(doc)
+                            save(doc, folder / native)
+                            if is_drawing:
+                                set_step('dxf export')
+                                builder.export_drawing(folder / step_file)
+                            else:
+                                privacy(doc)
+                                save(doc, folder / step_file)
+                            if builder.state_checks:
+                                # Close the assembly, reopen the saved file and read its states back.
+                                set_step('saved-file check')
+                                closing, doc = doc, None
+                                app.CloseDoc(closing.GetTitle())
+                                log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
+                            row.update(status='ok', files=[native, step_file])
+                            if probing:
+                                row['probe_kept'] = candidate[:60]
+                                kept_mitigations = json.loads(json.dumps(mitigations))
+                        if probing:
+                            outcomes.append(probe_entry(candidate, True, '', builder.probe_note))
+                            log_line(folder, 'probe', 'probe %s candidate %d %s: ok' % (design['id'], number, candidate))
+                    except NotScripted:
+                        raise
+                    except Exception as exc:
+                        if not probing:
+                            raise
+                        log_error(folder, exc)
+                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc)))
+                        full_errors.append('%s: %s' % (candidate, diagnostic_error(exc)))
+                        log_line(folder, 'probe', 'probe %s candidate %d %s: failed %s' % (design['id'], number, candidate, diagnostic_error(exc)))
+                        for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
+                            if row['probe_kept'] is None:
+                                (folder / (design['id'] + extension)).unlink(missing_ok=True)
+                    finally:
+                        probe_candidate = ''
+                        if probing:
+                            # The next candidate starts in a fresh document; nothing of this one is saved from here on.
+                            release_documents(app, folder, row, results, doc, old_feature_errors, [], builder)
+                            doc = builder = old_feature_errors = None
+                if probing and row['probe_kept'] is not None:
+                    mitigations.clear()
+                    mitigations.update(kept_mitigations)
+                if probing and row['probe_kept'] is None:
+                    raise RuntimeError('every candidate failed: ' + ' | '.join(full_errors))
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
@@ -3252,32 +3385,7 @@ def run_quiet(app, output):
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 results.append(row)
                 write_results(folder, results)
-                if doc is not None:
-                    try:
-                        try:
-                            if old_feature_errors is not None:
-                                doc.ShowFeatureErrorDialog = old_feature_errors
-                        finally:
-                            app.CloseDoc(doc.GetTitle())
-                    except Exception as exc:
-                        log_error(folder, exc)
-                        row.update(status='failed', error=diagnostic_error(exc), files=[])
-                        write_results(folder, results)
-                for title in early:
-                    try:
-                        app.CloseDoc(title)
-                    except Exception as exc:
-                        log_error(folder, exc)
-                        row.update(status='failed', error=diagnostic_error(exc), files=[])
-                        write_results(folder, results)
-                if builder is not None:
-                    for title in builder.loaded:
-                        try:
-                            app.CloseDoc(title)
-                        except Exception as exc:
-                            log_error(folder, exc)
-                            row.update(status='failed', error=diagnostic_error(exc), files=[])
-                            write_results(folder, results)
+                release_documents(app, folder, row, results, doc, old_feature_errors, early, builder)
                 if row['status'] != 'ok':
                     for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
                         try:
@@ -3327,6 +3435,8 @@ Private Const TEMPLATE_DRAWING As String = ""
 Private Const OUTPUT_FOLDER As String = ""
 ' Metres: how far from the plane a tangent component's box may start (outside) or end (inside).
 Private Const SIDE_TOL As Double = 0.00005
+' Seconds a recipe may have used for a probe (a candidate after the first success) to still start.
+Private Const PROBE_SECONDS As Long = 120
 SW_CONSTANT_DECLARATIONS
 Private app As Object
 Private doc As Object
@@ -3365,6 +3475,16 @@ Private flangeSketches(7) As Object
 Private pickView As Object
 Private drawingInterface As Object
 Private dimensionValue As Object
+' Round 9 probe mode: the candidate approach the feature functions use now ("" outside a candidate recipe, which means the first one),
+' the results.json "probes" array and "probe_kept" value of the recipe in progress, the note a candidate left, the files and the
+' ShowFeatureErrorDialog state of the attempt in progress.
+Private probeCandidate As String
+Private probesJson As String
+Private probeKept As String
+Private probeNote As String
+Private attemptFiles As String
+Private attemptOldErrors As Boolean
+Private attemptErrorsSaved As Boolean
 
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
@@ -3461,14 +3581,15 @@ End Sub
 
 Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long)
     Dim identity As String, status As String, message As String, files As String
-    Dim started As Double, elapsed As Double, native As String, stepFile As String
-    Dim fs As Object, title As Variant, template As String, model As Object, modelErrors As Long, modelWarnings As Long
-    Dim oldFeatureErrors As Boolean, featureErrorsSaved As Boolean
+    Dim started As Double, elapsed As Double
+    Dim fs As Object, title As Variant
     Dim resultRow As String, priorRows As String
     Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
     On Error GoTo Failed
     Set doc = Nothing
     Set loadedDocs = Nothing
+    probesJson = "": probeKept = "": probeCandidate = "": probeNote = "": attemptFiles = "[]"
+    attemptErrorsSaved = False
     started = Timer
     identity = DesignId(index)
     currentIdentity = identity
@@ -3491,55 +3612,13 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
         status = "not_scripted"
         GoTo Finished
     End If
-    Set refs = CreateObject("Scripting.Dictionary")
-    Set components = CreateObject("Scripting.Dictionary")
-    Set stateChecks = New Collection
-    Set loadedDocs = New Collection
-    Set lastFeature = Nothing
-    If IsDrawing(index) Then
-        template = ResolveTemplate("drawing")
-        ' The model is opened first, so the new drawing is the active document afterwards.
-        step = identity & ": model open"
-        Set model = app.OpenDoc6(folder & "\" & DrawingModel(index) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", modelErrors, modelWarnings)
-        If modelErrors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(modelErrors) & " opening the drawing model"
-        Require model, "The drawing model could not be opened"
-        loadedDocs.Add model.GetTitle()
+    If CandidateCount(index) = 0 Then
+        AttemptDesign index, folder, True
+        status = "ok"
+        files = attemptFiles
     Else
-        template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+        RunProbes index, folder, started, status, message, files
     End If
-    Set doc = app.NewDocument(template, 0, 0#, 0#)
-    If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
-    If IsDrawing(index) Then AppendLog folder, currentIdentity, "option", 0, 0, "drawing template: " & CreateObject("Scripting.FileSystemObject").GetFileName(template)
-    oldFeatureErrors = doc.ShowFeatureErrorDialog
-    featureErrorsSaved = True
-    doc.ShowFeatureErrorDialog = False
-    BuildDesign index
-    If Not IsDrawing(index) Then
-        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
-    End If
-    VerifyEquations
-    If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
-    Set fs = CreateObject("Scripting.FileSystemObject")
-    native = identity & IIf(IsDrawing(index), ".slddrw", IIf(IsAssembly(index), ".sldasm", ".sldprt"))
-    stepFile = identity & IIf(IsDrawing(index), ".dxf", ".step")
-    BlankProperties
-    SaveFile fs.BuildPath(folder, native)
-    If IsDrawing(index) Then
-        step = identity & ": dxf export"
-        ExportDrawing fs.BuildPath(folder, stepFile)
-    Else
-        BlankProperties
-        SaveFile fs.BuildPath(folder, stepFile)
-    End If
-    If stateChecks.Count > 0 Then
-        ' Close the assembly, reopen the saved file and read its states back.
-        step = identity & ": saved-file check"
-        app.CloseDoc doc.GetTitle()
-        Set doc = Nothing
-        AppendLog folder, currentIdentity, "saved-file check", 0, 0, CheckSavedStates(fs.BuildPath(folder, native))
-    End If
-    status = "ok"
-    files = "[" & Quote(native) & "," & Quote(stepFile) & "]"
     GoTo Finished
 Failed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
@@ -3564,7 +3643,7 @@ Finished:
         If fs.FileExists(fs.BuildPath(folder, identity & ".step")) Then fs.DeleteFile fs.BuildPath(folder, identity & ".step")
     End If
     If Not doc Is Nothing Then
-        If featureErrorsSaved Then doc.ShowFeatureErrorDialog = oldFeatureErrors
+        If attemptErrorsSaved Then doc.ShowFeatureErrorDialog = attemptOldErrors
         app.CloseDoc doc.GetTitle()
     End If
     Set doc = Nothing
@@ -3595,10 +3674,192 @@ PersistRow:
     resultRow = "{""id"":" & Quote(identity) & ",""status"":" & Quote(status) & _
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
-        ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & "}"
+        ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".")
+    If CandidateCount(index) > 0 And status <> "not_scripted" Then
+        resultRow = resultRow & ",""probes"":[" & probesJson & "],""probe_kept"":" & IIf(Len(probeKept) > 0, Quote(probeKept), "null")
+    End If
+    resultRow = resultRow & "}"
     resultRows = priorRows & resultRow
     WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
     Return
+End Sub
+
+Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal saveResult As Boolean)
+    ' One build of one recipe in its own new document: the recipe's operations, rebuild, equation and expect checks, and, when
+    ' saveResult, the native and STEP/DXF files. Errors propagate to the caller. A probe that is not kept passes saveResult False.
+    Dim identity As String, fs As Object, template As String, model As Object, modelErrors As Long, modelWarnings As Long
+    Dim native As String, stepFile As String
+    identity = currentIdentity
+    matrixLogged = False
+    drivenCount = 0
+    Set widthDimension = Nothing
+    probeNote = ""
+    Set refs = CreateObject("Scripting.Dictionary")
+    Set components = CreateObject("Scripting.Dictionary")
+    Set stateChecks = New Collection
+    Set loadedDocs = New Collection
+    Set lastFeature = Nothing
+    If IsDrawing(index) Then
+        template = ResolveTemplate("drawing")
+        ' The model is opened first, so the new drawing is the active document afterwards.
+        step = identity & ": model open"
+        Set model = app.OpenDoc6(folder & "\" & DrawingModel(index) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", modelErrors, modelWarnings)
+        If modelErrors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(modelErrors) & " opening the drawing model"
+        Require model, "The drawing model could not be opened"
+        loadedDocs.Add model.GetTitle()
+    Else
+        template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
+    End If
+    Set doc = app.NewDocument(template, 0, 0#, 0#)
+    If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
+    If IsDrawing(index) Then AppendLog folder, currentIdentity, "option", 0, 0, "drawing template: " & CreateObject("Scripting.FileSystemObject").GetFileName(template)
+    attemptOldErrors = doc.ShowFeatureErrorDialog
+    attemptErrorsSaved = True
+    doc.ShowFeatureErrorDialog = False
+    BuildDesign index
+    If Not IsDrawing(index) Then
+        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
+    End If
+    VerifyEquations
+    If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    native = identity & IIf(IsDrawing(index), ".slddrw", IIf(IsAssembly(index), ".sldasm", ".sldprt"))
+    stepFile = identity & IIf(IsDrawing(index), ".dxf", ".step")
+    attemptFiles = "[]"
+    If Not saveResult Then Exit Sub
+    BlankProperties
+    SaveFile fs.BuildPath(folder, native)
+    If IsDrawing(index) Then
+        step = identity & ": dxf export"
+        ExportDrawing fs.BuildPath(folder, stepFile)
+    Else
+        BlankProperties
+        SaveFile fs.BuildPath(folder, stepFile)
+    End If
+    If stateChecks.Count > 0 Then
+        ' Close the assembly, reopen the saved file and read its states back.
+        step = identity & ": saved-file check"
+        app.CloseDoc doc.GetTitle()
+        Set doc = Nothing
+        AppendLog folder, currentIdentity, "saved-file check", 0, 0, CheckSavedStates(fs.BuildPath(folder, native))
+    End If
+    attemptFiles = "[" & Quote(native) & "," & Quote(stepFile) & "]"
+End Sub
+
+Private Function TryAttempt(ByVal index As Long, ByVal folder As String, ByVal saveResult As Boolean) As String
+    ' AttemptDesign with the error trapped: "" on success, else the step, line and description of the failure.
+    Dim failureLine As Long, failureNumber As Long, failureDescription As String, failureStep As String
+    On Error GoTo Failed
+    AttemptDesign index, folder, saveResult
+    Exit Function
+Failed:
+    failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
+    AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
+    TryAttempt = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+End Function
+
+Private Sub ReleaseAttempt(ByVal folder As String)
+    ' Close, unsaved, what one probe left open, so that the next candidate starts in a fresh document.
+    Dim title As Variant
+    On Error GoTo Failed
+    If doc Is Nothing Then entityModeSaved = False
+    EndEntity
+    If Not doc Is Nothing Then
+        If attemptErrorsSaved Then doc.ShowFeatureErrorDialog = attemptOldErrors
+        app.CloseDoc doc.GetTitle()
+    End If
+    Set doc = Nothing
+    attemptErrorsSaved = False
+    If Not loadedDocs Is Nothing Then
+        For Each title In loadedDocs
+            app.CloseDoc CStr(title)
+        Next title
+    End If
+    Set loadedDocs = Nothing
+    Exit Sub
+Failed:
+    AppendLog folder, currentIdentity, "release documents", Erl, Err.Number, Err.Description
+    Set doc = Nothing
+    Set loadedDocs = Nothing
+    attemptErrorsSaved = False
+End Sub
+
+Private Sub DeleteResultFiles(ByVal folder As String, ByVal identity As String)
+    Dim fs As Object, extension As Variant
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    For Each extension In Array(".sldprt", ".sldasm", ".slddrw", ".dxf", ".step")
+        If fs.FileExists(fs.BuildPath(folder, identity & CStr(extension))) Then fs.DeleteFile fs.BuildPath(folder, identity & CStr(extension))
+    Next extension
+End Sub
+
+Private Function ProbeEntry(ByVal itemLabel As String, ByVal passed As Boolean, ByVal errorText As String, ByVal noteText As String) As String
+    ' One results.json probes entry inside the portal's limits: name 60, error 300 characters (note 300 too).
+    ProbeEntry = "{""name"":" & Quote(Left$(itemLabel, 60)) & ",""ok"":" & IIf(passed, "true", "false") & ",""error"":" & Quote(Left$(errorText, 300))
+    If Len(noteText) > 0 Then ProbeEntry = ProbeEntry & ",""note"":" & Quote(Left$(noteText, 300))
+    ProbeEntry = ProbeEntry & "}"
+End Function
+
+Private Sub RunProbes(ByVal index As Long, ByVal folder As String, ByVal started As Double, ByRef status As String, ByRef message As String, ByRef files As String)
+    ' Probe mode: each candidate approach of the recipe is built in its own fresh document. The first that passes is saved (its files are
+    ' the recipe's); the others are built only to record whether they pass. After the first success no probe starts once the recipe has
+    ' used PROBE_SECONDS. probesJson / probeKept go into the recipe's results.json row.
+    Dim count As Long, k As Long, name As String, failure As String, kept As Boolean, elapsed As Double, entry As String, summary As String
+    Dim keptMitigations As Object, keptPrimary As Object, keptFallback As Object
+    count = CandidateCount(index)
+    probesJson = ""
+    probeKept = ""
+    status = "failed"
+    For k = 1 To count
+        name = CandidateName(index, k)
+        elapsed = Timer - started
+        If elapsed < 0 Then elapsed = elapsed + 86400#
+        If kept And elapsed > PROBE_SECONDS Then
+            failure = "skipped: the recipe had already used " & CStr(CLng(elapsed)) & " s (limit " & CStr(PROBE_SECONDS) & " s for probes after the first success)"
+            entry = ProbeEntry(name, False, failure, "")
+            AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": " & failure
+        Else
+            probeCandidate = name
+            If k > 1 Then
+                ' The mitigation counters of a recipe are the kept candidate's (or the last one's when none passes).
+                Set mitigations = CreateObject("Scripting.Dictionary")
+                Set primaryFailures = CreateObject("Scripting.Dictionary")
+                Set fallbackSuccesses = CreateObject("Scripting.Dictionary")
+            End If
+            failure = TryAttempt(index, folder, Not kept)
+            ReleaseAttempt folder
+            probeCandidate = ""
+            If Len(failure) = 0 Then
+                entry = ProbeEntry(name, True, "", probeNote)
+                AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": ok"
+                If Not kept Then
+                    kept = True
+                    probeKept = Left$(name, 60)
+                    files = attemptFiles
+                    Set keptMitigations = mitigations
+                    Set keptPrimary = primaryFailures
+                    Set keptFallback = fallbackSuccesses
+                End If
+            Else
+                entry = ProbeEntry(name, False, failure, "")
+                AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": failed " & failure
+                If Len(summary) > 0 Then summary = summary & " | "
+                summary = summary & name & ": " & failure
+                If Not kept Then DeleteResultFiles folder, currentIdentity
+            End If
+        End If
+        If k <= 20 Then
+            If Len(probesJson) > 0 Then probesJson = probesJson & ","
+            probesJson = probesJson & entry
+        End If
+    Next k
+    If kept Then
+        status = "ok"
+        Set mitigations = keptMitigations
+        Set primaryFailures = keptPrimary
+        Set fallbackSuccesses = keptFallback
+    Else
+        message = "Every candidate failed: " & summary
+    End If
 End Sub
 
 Private Sub ReportCleanupError(ByVal folder As String, ByRef finalMessage As String)
@@ -4009,6 +4270,54 @@ Failed:
     message = "(line " & CStr(Erl) & "): " & Err.Description
     Set doc = assemblyDoc
     Err.Raise 5, , message
+End Function
+
+Private Function ProbeMateEntity(ByVal componentName As String, ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
+    ' Round 9 probe candidates for the distance part of an insert mate: the edge itself (candidates edge-*), or the planar face bounded by
+    ' the circular edge whose normal is along the circleData's axis (candidates face-*), mapped into the assembly.
+    Dim assemblyDoc As Object, component As Object, edge As Object, faces As Variant, face As Object, circleData As Variant, normal As Variant
+    Dim i As Long, dotValue As Double, circleLength As Double, normalLength As Double, message As String
+    If Left$(probeCandidate, 4) <> "face" Then
+        Set ProbeMateEntity = ComponentGeom(componentName, kind, x, y, z, nx, ny, nz)
+        Exit Function
+    End If
+    Set assemblyDoc = doc
+    On Error GoTo Failed
+    Set component = components(componentName)
+    Set doc = component.GetModelDoc2()
+    Require doc, "Component model is not loaded"
+    Set edge = Geom(kind, x, y, z, nx, ny, nz)
+    Set doc = assemblyDoc
+    circleData = edge.GetCurve().CircleParams
+    faces = edge.GetTwoAdjacentFaces2()
+    circleLength = Sqr(circleData(3) * circleData(3) + circleData(4) * circleData(4) + circleData(5) * circleData(5))
+    For i = LBound(faces) To UBound(faces)
+        Set face = faces(i)
+        normal = face.Normal
+        normalLength = Sqr(normal(0) * normal(0) + normal(1) * normal(1) + normal(2) * normal(2))
+        If face.GetSurface().IsPlane() And circleLength > 0 And normalLength > 0 Then
+            dotValue = Abs(circleData(3) * normal(0) + circleData(4) * normal(1) + circleData(5) * normal(2)) / (circleLength * normalLength)
+            If dotValue >= 0.999999 Then
+                Set ProbeMateEntity = component.GetCorrespondingEntity(face)
+                Exit For
+            End If
+        End If
+    Next i
+    If ProbeMateEntity Is Nothing Then Err.Raise 5, , "No planar face with a normal along the circleData axis is bounded by the edge at " & NumberList(Array(x, y, z)) & " m of " & componentName
+    Exit Function
+Failed:
+    message = "(line " & CStr(Erl) & "): " & Err.Description
+    Set doc = assemblyDoc
+    Err.Raise 5, , message
+End Function
+
+Private Function ProbeMateAlign() As Long
+    ' swMateAlign_e Aligned 0, AntiAligned 1, Closest 2: the candidate names Align 1 or Align 2; outside probe mode Align 1.
+    ProbeMateAlign = IIf(InStr(probeCandidate, "align2") > 0, 2, 1)
+End Function
+
+Private Function ProbeMateFlip() As Boolean
+    ProbeMateFlip = (Right$(probeCandidate, 4) = "flip")
 End Function
 
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal width As Long) As Object
@@ -5081,13 +5390,18 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
     Set FlangeFeature = feature
 End Function
 
+Private Sub CheckCornerSize(ByVal cornerItem As Object, ByVal index As Long, ByVal reliefType As Long, ByVal sizeValue As Double)
+    If reliefType = swCornerTearRelief Then Exit Sub
+    If Abs(cornerItem.SlotLength - sizeValue) > 0.000000001 Or Abs(cornerItem.SlotWidth - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept SlotLength=" & NumberList(Array(cornerItem.SlotLength)) & " SlotWidth=" & NumberList(Array(cornerItem.SlotWidth)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
+End Sub
+
 Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue As Double, ByVal reliefName As String, ByVal gapValue As Double) As Object
     ' Two-bend Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) on
     ' the corners the multi-edge flange created. The type is mapped exactly; the size
     ' goes to ISMCornerReliefData.SlotLength/SlotWidth (their meaning per relief type
     ' is undocumented) and is read back so a size that did not stick fails.
-    Dim cornerData As Object, corners As Variant, holder As Variant, cornerItem As Object, reliefError As Long, index As Long
-    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long
+    Dim cornerData As Object, corners As Variant, holder As Object, cornerItem As Object, reliefError As Long, index As Long
+    Dim bodyList As Variant, scopeBefore As Object, scopeError As Long, readback As String
     callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
     doc.ClearSelection2 True
     Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
@@ -5126,14 +5440,25 @@ Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue A
             cornerItem.SlotWidth = sizeValue
         End If
     Next index
-    For index = 0 To UBound(corners) - LBound(corners)
-        reliefError = cornerData.GetCornerAtIndex(index, holder)
-        If reliefError <> 0 Then Err.Raise 5, , "GetCornerAtIndex(" & CStr(index) & ") returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
-        Set cornerItem = holder
-        If reliefType <> swCornerTearRelief Then
-            If Abs(cornerItem.SlotLength - sizeValue) > 0.000000001 Or Abs(cornerItem.SlotWidth - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept SlotLength=" & NumberList(Array(cornerItem.SlotLength)) & " SlotWidth=" & NumberList(Array(cornerItem.SlotWidth)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
-        End If
-    Next index
+    ' Round 9 probe candidates for the read-back (field, 34.4.0: GetCornerAtIndex with a Variant holder died with Err 13, type mismatch):
+    ' the holder declared As Object, the size read from the corner objects CollectAllCorners returned, or no read-back at all.
+    readback = probeCandidate
+    If Len(readback) = 0 Then readback = "getcorner-as-object"
+    callInputs = callInputs & " readback=" & readback
+    If readback = "getcorner-as-object" Then
+        For index = 0 To UBound(corners) - LBound(corners)
+            Set holder = Nothing
+            reliefError = cornerData.GetCornerAtIndex(index, holder)
+            If reliefError <> 0 Then Err.Raise 5, , "GetCornerAtIndex(" & CStr(index) & ") returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
+            Set cornerItem = holder
+            CheckCornerSize cornerItem, index, reliefType, sizeValue
+        Next index
+    ElseIf readback = "collected-corners-readback" Then
+        For index = LBound(corners) To UBound(corners)
+            Set cornerItem = corners(index)
+            CheckCornerSize cornerItem, index - LBound(corners), reliefType, sizeValue
+        Next index
+    End If
     Set CornerReliefFeature = doc.FeatureManager.CreateFeature(cornerData)
     If CornerReliefFeature Is Nothing Then Err.Raise 5, , "CreateFeature(corner relief) returned no feature: " & callInputs
     AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as SlotLength and SlotWidth of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "unverified meaning per relief type") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
@@ -5191,31 +5516,32 @@ Private Function ProfileOffset(ByVal matrix As Variant, ByVal pa As Variant, ByV
     ProfileOffset = Array(nu * height, nv * height)
 End Function
 
-Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long) As Object
-    ' Point and lengths in metres. A hem folded away from the requested side is
-    ' deleted once and rebuilt with Reverse; the side is measured, not assumed.
-    Dim feature As Object, attempt As Long, reverseSide As Boolean, before As Double, grew As Boolean, after As Double, measuredText As String
+Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long, ByVal thickness As Double) As Object
+    ' Point, lengths and thickness in metres. Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the
+    ' edge at the other face of the flange top (one sheet thickness away along the hem axis). The first one is also the one used outside
+    ' probe mode. The side of the hem is information, not a verdict: a hem rolls over the edge, so the + extreme along the hem axis rises
+    ' by thickness plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse values). The one thing that does prove a wrong
+    ' fold: a hem requested toward + the axis that left that extreme alone.
+    Dim feature As Object, reverseSide As Boolean, before As Double, after As Double, candidate As String, target(2) As Double, noteText As String
+    candidate = probeCandidate
+    If Len(candidate) = 0 Then candidate = "reverse-false"
+    reverseSide = (Right$(candidate, 12) = "reverse-true")
     before = MeasuredExtreme(hemAxis, 1)
-    For attempt = 0 To 1
-        doc.ClearSelection2 True
-        Pick Geom("edge", x, y, z, dx, dy, dz), False, 0
-        callInputs = "Type=" & CStr(hemType) & " Position=Inside(" & CStr(swHemPositionTypeInside) & ") Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap))
-        Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
-        If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
-        after = MeasuredExtreme(hemAxis, 1)
-        If Len(measuredText) > 0 Then measuredText = measuredText & ", "
-        measuredText = measuredText & "Reverse=" & CStr(reverseSide) & ": " & Replace(Format$(after, "0.0000"), ",", ".") & " mm"
-        grew = after > before + 0.001
-        If grew = (hemSide > 0) Then Exit For
-        If attempt = 1 Then Err.Raise 5, , "Hem folded away from the requested side with both Reverse values (" & callInputs & "); the " & Mid$("XYZ", hemAxis + 1, 1) & "+ extreme of the body was " & Replace(Format$(before, "0.0000"), ",", ".") & " mm before the hem and, after it, " & measuredText & " (a hem toward the requested side must " & IIf(hemSide > 0, "raise", "leave") & " it by more than 0.001 mm)"
-        RecordMitigation "hem-reverse-retry", True, True
-        doc.ClearSelection2 True
-        If Not feature.Select2(False, 0) Then Err.Raise 5, , "Wrong-side hem selection failed"
-        If Not doc.Extension.DeleteSelection2(0) Then Err.Raise 5, , "DeleteSelection2 could not remove the hem folded the wrong way"
-        reverseSide = True
-    Next attempt
-    If reverseSide Then fallbackSuccesses("hem-reverse-retry") = fallbackSuccesses("hem-reverse-retry") + 1
+    target(0) = x: target(1) = y: target(2) = z
+    If Left$(candidate, 15) = "edge-other-face" Then
+        If Abs(target(hemAxis) - before / 1000#) < 0.000000001 Then target(hemAxis) = target(hemAxis) - thickness Else target(hemAxis) = target(hemAxis) + thickness
+    End If
+    doc.ClearSelection2 True
+    Pick Geom("edge", target(0), target(1), target(2), dx, dy, dz), False, 0
+    callInputs = "Type=" & CStr(hemType) & " Position=Inside(" & CStr(swHemPositionTypeInside) & ") Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap)) & " edge(m)=" & NumberList(Array(target(0), target(1), target(2))) & " candidate=" & candidate
+    Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
+    If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
     If feature.GetTypeName2() <> "Hem" Then Err.Raise 5, , "InsertSheetMetalHem2 returned a " & feature.GetTypeName2() & " feature"
+    after = MeasuredExtreme(hemAxis, 1)
+    noteText = Mid$("XYZ", hemAxis + 1, 1) & "+ extreme " & Replace(Format$(before, "0.0000"), ",", ".") & " -> " & Replace(Format$(after, "0.0000"), ",", ".") & " mm, recipe side " & IIf(hemSide > 0, "+", "-")
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side (information): " & noteText & "; " & callInputs
+    If hemSide > 0 And Not (after > before + 0.001) Then Err.Raise 5, , "Hem requested toward + the axis did not raise the " & Mid$("XYZ", hemAxis + 1, 1) & "+ extreme (" & noteText & "): " & callInputs
+    probeNote = noteText
     Set HemFeature = feature
 End Function
 
@@ -6045,7 +6371,7 @@ def _vb_sheetmetal(op, previous, helpers):
         lines = ['    p = Array(' + ', '.join(_vb(v*mm) for v in query['through']) + ')']
         if p['edge'].get('feature') == 'flange_free_edge':
             lines.append('    p(%d) = FlangeTop(p(%d), %d, %d)' % (flange_axis, flange_axis, flange_axis, flange_sign))
-        args = list(direction) + [0 if p['gap'] > 0 else 1, p['length']*mm, p['gap']*mm, hem_axis, hem_sign]
+        args = list(direction) + [0 if p['gap'] > 0 else 1, p['length']*mm, p['gap']*mm, hem_axis, hem_sign, base['app']['thickness']*mm]
         lines.append('    Set feature = HemFeature(p(0), p(1), p(2), ' + ', '.join(map(_vb, args)) + ')')
         return lines
     if action == 'corner_round':
@@ -6195,9 +6521,19 @@ def _vb_ops(ops, helpers):
                 for concentric in ([True, False] if constraint['type'] == 'insert' else [False]):
                     lines.append('    callInputs = ' + _vb('mate ' + constraint['type'] + ('' if not concentric else ' concentric') + ' a=' + json.dumps(constraint['a'], sort_keys=True) + ' b=' + json.dumps(constraint['b'], sort_keys=True)))
                     lines.append('    doc.ClearSelection2 True')
+                    # Round 9 probe candidates: the distance part of an insert mate with an offset between two edges is built from the
+                    # edges or from the planar faces they bound, Align 1 or 2, Flip, as the candidate says.
+                    probed = (not concentric and constraint['type'] == 'insert' and constraint.get('offset', 0)
+                              and 'edge' in constraint['a'] and 'edge' in constraint['b'])
                     for i, key in enumerate(('a','b')):
-                        lines.append('    Pick ' + _vb_geom(constraint[key]) + ', ' + _vb(i > 0) + ', 1')
-                    lines.append('    Set feature = CreateMate(' + ', '.join(map(_vb,helpers['mate_arguments'](constraint, concentric))) + ')')
+                        if probed:
+                            lines.append('    Pick ProbeMateEntity(' + _vb_geom(constraint[key]).replace('ComponentGeom(', '', 1) + ', ' + _vb(i > 0) + ', 1')
+                        else:
+                            lines.append('    Pick ' + _vb_geom(constraint[key]) + ', ' + _vb(i > 0) + ', 1')
+                    mate_args = [_vb(a) for a in helpers['mate_arguments'](constraint, concentric)]
+                    if probed:
+                        mate_args[1], mate_args[2] = 'ProbeMateAlign()', 'ProbeMateFlip()'
+                    lines.append('    Set feature = CreateMate(' + ', '.join(mate_args) + ')')
             elif 'pattern' in op:
                 pattern = op['pattern']
                 directions = [pattern[k] for k in ('dir1','dir2') if k in pattern]
@@ -6521,6 +6857,17 @@ def emit(spec):
         if checks and design['scripted'] and not any(o['kind'] == 'assembly' for o in design['ops']):
             vb += '        Case %d\n' % i + ''.join('            ' + c + '\n' for c in checks)
     vb += '    End Select\n    FinishChecks\nEnd Sub\n'
+    names_by_design = [scope['probe_candidates'](d) if d['scripted'] else [] for d in designs]
+    vb += '\nPrivate Function CandidateCount(ByVal index As Long) As Long\n    Select Case index\n'
+    for i, names in enumerate(names_by_design):
+        if names:
+            vb += '        Case %d: CandidateCount = %d\n' % (i, len(names))
+    vb += '    End Select\nEnd Function\n'
+    vb += '\nPrivate Function CandidateName(ByVal index As Long, ByVal number As Long) As String\n    Select Case index\n'
+    for i, names in enumerate(names_by_design):
+        for k, name in enumerate(names, 1):
+            vb += '        Case %d\n            If number = %d Then CandidateName = %s\n' % (i, k, _vb(name)) if k == 1 else '            If number = %d Then CandidateName = %s\n' % (k, _vb(name))
+    vb += '    End Select\nEnd Function\n'
     vb += '\nPrivate Function IsAssembly(ByVal index As Long) As Boolean\n    Select Case index\n'
     for i, design in enumerate(designs):
         vb += '        Case %d: IsAssembly = %s\n' % (i, _vb(any(o['kind'] == 'assembly' for o in design['ops'])))

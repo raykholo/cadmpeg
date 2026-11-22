@@ -159,27 +159,27 @@ class CornerReliefTests(Round4Base):
             rows, app, entries = self.build(CORNER, revision)
             for design_id in CORNER:
                 self.assertEqual(rows[design_id]['status'], 'ok', (revision, rows[design_id]))
-            self.assertEqual(len(self.calls(app, 'CollectAllCorners')), 7)
+            self.assertEqual(len(self.calls(app, 'CollectAllCorners')), 21)  # three candidates each (round 9)
 
     def test_flange_corner_gap_relief_type_and_size(self):
         rows, app, entries = self.build(('S03a', 'S03b', 'S03c', 'S03d', 'S03e'), '34.4.0')
         calls = [c for c in app.calls if c[0] in ('AddEdges', 'CollectAllCorners', 'InitializeCornerRelief')]
         self.assertEqual([c for c in calls if c[0] == 'CollectAllCorners'],
-                         [('CollectAllCorners', t) for t in (0, 1, 3, 0, 0)])  # round, square, tear, round, round
-        self.assertEqual([c for c in calls if c[0] == 'InitializeCornerRelief'], [('InitializeCornerRelief', 0)] * 5)
+                         [('CollectAllCorners', t) for t in (0, 1, 3, 0, 0) for _ in range(3)])  # round, square, tear, round, round
+        self.assertEqual([c for c in calls if c[0] == 'InitializeCornerRelief'], [('InitializeCornerRelief', 0)] * 15)
         self.assertEqual({c[1:] for c in calls if c[0] == 'AddEdges'}, {(2, 2)})
         puts = [(m, a[0]) for o, m, a, access in app.dispatch_calls if access == 'put' and o in ('IEdgeFlangeFeatureData', 'ISMCornerReliefData')]
         gaps = [v for m, v in puts if m == 'GapDistance']
-        self.assertEqual(gaps, [.0005, .0005, .0005, .0005, .0008])
+        self.assertEqual(gaps, [g for g in (.0005, .0005, .0005, .0005, .0008) for _ in range(3)])  # three candidates each
         lengths = [v for m, v in puts if m == 'SlotLength']
-        self.assertEqual(lengths, [.004, .004, .005, .004])  # S03c (tear) has no size
-        self.assertEqual([v for m, v in puts if m == 'RatioToThickness'], [False] * 4)
+        self.assertEqual(lengths, [v for v in (.004, .004, .005, .004) for _ in range(3)])  # S03c (tear) has no size
+        self.assertEqual([v for m, v in puts if m == 'RatioToThickness'], [False] * 12)
         relief_call = [c for c in app.calls if c[0] == 'CreateFeature' and c[1] == 'CornerReliefFeatureData']
-        self.assertEqual(len(relief_call), 5)
+        self.assertEqual(len(relief_call), 15)
         notes = [e['Err.Description'] for e in entries if e['step'] == 'option' and 'corner relief' in e['Err.Description']]
-        self.assertEqual(len(notes), 5)
+        self.assertEqual(len(notes), 15)
         self.assertIn('unverified meaning', notes[0])
-        self.assertIn('tear relief has no size', notes[2])
+        self.assertIn('tear relief has no size', notes[6])
 
     def test_bend_relief_and_flat_pattern_variants(self):
         rows, app, entries = self.build(('S03f', 'S05a'), '34.4.0')
@@ -219,8 +219,12 @@ class CornerReliefTests(Round4Base):
             return 0
         with patch.object(sw.CornerReliefFeatureData, 'GetCornerAtIndex', fresh):
             rows, app, entries = self.build(('S03a',), '34.4.0')
-        self.assertEqual(rows['S03a']['status'], 'failed')
-        self.assertIn('kept SlotLength=0 SlotWidth=0, not the requested 0.004', rows['S03a']['error'])
+        # Round 9: only the candidate that reads through GetCornerAtIndex fails; the others still pass the recipe.
+        self.assertEqual(rows['S03a']['status'], 'ok')
+        self.assertEqual(rows['S03a']['probe_kept'], 'collected-corners-readback')
+        self.assertFalse(rows['S03a']['probes'][0]['ok'])
+        log = ' '.join(e['Err.Description'] for e in entries if e['step'] == 'probe')
+        self.assertIn('kept SlotLength=0 SlotWidth=0, not the requested 0.004', log)
 
     def test_preflight_refuses_what_is_not_mapped(self):
         by_id = {d['id']: d for d in self.designs}
@@ -236,8 +240,9 @@ class CornerReliefTests(Round4Base):
         body = macro.split('Private Function CornerReliefFeature(', 1)[1].split('End Function', 1)[0]
         for text in ('CreateDefinition(swFmCornerRelief)', 'Initialize(swCornerReliefBendType_TwoBend)',
                      'CollectAllCorners(reliefType, corners)', 'cornerData.GetCornerAtIndex(index, holder)',
-                     'cornerItem.SlotLength = sizeValue', 'kept SlotLength='):
+                     'cornerItem.SlotLength = sizeValue'):
             self.assertIn(text, body)
+        self.assertIn('kept SlotLength=', macro)
         self.assertIn('flangeData.GapDistance = cornerGap', macro)
         build = macro.split('Private Sub Build%d()' % [d['id'] for d in self.designs].index('S03a'), 1)[1].split('End Sub', 1)[0]
         self.assertIn('FlangeFeature(2, ', build)

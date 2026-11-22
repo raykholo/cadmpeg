@@ -121,9 +121,15 @@ class SolidWorksTests(unittest.TestCase):
                 self.assertEqual(row['status'], 'ok', row)
                 while app.calls[cursor][0] != 'NewDocument':
                     cursor += 1
-                end = next(i for i in range(cursor, len(app.calls)) if app.calls[i][0] == 'CloseDoc')
-                calls = app.calls[cursor:end]
-                cursor = end + 1
+                # Round 9 probe mode: a recipe with candidates has one NewDocument .. CloseDoc window per candidate; the one that saves is checked.
+                windows = []
+                for _ in range(max(1, len(scope['probe_candidates'](design)))):
+                    while app.calls[cursor][0] != 'NewDocument':
+                        cursor += 1
+                    end = next(i for i in range(cursor, len(app.calls)) if app.calls[i][0] == 'CloseDoc')
+                    windows.append(app.calls[cursor:end])
+                    cursor = end + 1
+                calls = next((w for w in windows if any(c[0] == 'SaveAs' for c in w)), windows[0])
                 is_assembly = any(o['kind'] == 'assembly' for o in design['ops'])
                 is_drawing = any(o['kind'] == 'drawing' for o in design['ops'])
                 feature_names = {'extrude':'FeatureExtrusion3', 'revolve':'FeatureRevolve2',
@@ -146,10 +152,6 @@ class SolidWorksTests(unittest.TestCase):
                         if op['action'] == 'flat_pattern':
                             continue
                         name = sheet_names[op['action']]
-                        if op['action'] == 'hem' and op['app']['direction'].startswith('+'):
-                            # The mock folds Reverse=False toward -Y: one deleted wrong-side hem first.
-                            expected.append(name)
-                            feature_ops.append(op)
                         expected.append(name)
                         feature_ops.append(op)
                         continue
@@ -288,7 +290,7 @@ class SolidWorksTests(unittest.TestCase):
         self.assertLess(cleanup.index('swInputDimValOnCreate, oldInput'), cleanup.index('MsgBox'))
         self.assertIn('app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)', macro)
         self.assertIn('doc.ShowFeatureErrorDialog = False', macro)
-        self.assertIn('If featureErrorsSaved Then doc.ShowFeatureErrorDialog = oldFeatureErrors', macro)
+        self.assertIn('If attemptErrorsSaved Then doc.ShowFeatureErrorDialog = attemptOldErrors', macro)
         lint_vba(macro)
 
     def test_samples_are_still_executable(self):
