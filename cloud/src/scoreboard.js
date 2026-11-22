@@ -35,9 +35,12 @@ export function designPictures(designs, reg, model) {
   const project = reg.kind === "project" ? own(own(designs, "projects"), reg.key) : undefined;
   const credit = typeof project?.credit === "string" && project.credit.length <= 300 ? project.credit : null;
   const creditUrl = typeof project?.credit_url === "string" && /^https:\/\/github\.com\/[A-Za-z0-9._\/-]+$/.test(project.credit_url) ? project.credit_url : null;
-  // A known, filed difference between the two pictures (e.g. a Dutchman bug), linked under the card.
-  const kd = entry?.known_difference;
-  const known = kd && typeof kd.title === "string" && kd.title.length <= 120 && typeof kd.url === "string" && /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/(issues|pull)\/\d+$/.test(kd.url) ? { title: kd.title, url: kd.url } : null;
+  // Known, filed differences between the two pictures (Dutchman bugs), linked under the card.
+  // `known_differences` is a list; the older single `known_difference` is still read.
+  const okKnown = (kd) => kd && typeof kd.title === "string" && kd.title.length <= 120 && typeof kd.url === "string" &&
+    /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/(issues|pull)\/\d+$/.test(kd.url);
+  const list = Array.isArray(entry?.known_differences) ? entry.known_differences.slice(0, 5) : entry?.known_difference ? [entry.known_difference] : [];
+  const known = list.filter(okKnown).map((kd) => ({ title: kd.title, url: kd.url }));
   return { sc: designPath(entry?.sc), original: designPath(entry?.original), credit, creditUrl, known };
 }
 const renderPath = (path) => typeof path === "string" && /^(?:img|designs)\/[A-Za-z0-9._ /-]+\.png$/.test(path) && !path.split("/").includes("..") ? `/scoreboard/${path}` : null;

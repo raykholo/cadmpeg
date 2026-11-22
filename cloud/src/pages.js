@@ -91,7 +91,7 @@ function creditLine(c) {
   return `<p class="credit">${esc(c.text)}${c.link ? ` · <a rel="noreferrer" href="${esc(c.link)}">${esc(c.linkText || c.link)}</a>` : ""}</p>`;
 }
 function extras(item) {
-  return `${item.pictureNote ? `<p class="checked">${esc(item.pictureNote)}</p>` : ""}${item.known ? `<p class="known">Known difference: <a rel="noreferrer" href="${esc(item.known.url)}">${esc(item.known.title)}</a></p>` : ""}`;
+  return `${item.pictureNote ? `<p class="checked">${esc(item.pictureNote)}</p>` : ""}${item.known?.length ? `<p class="known">Known ${item.known.length === 1 ? "difference" : "differences"}: ${item.known.map((k) => `<a rel="noreferrer" href="${esc(k.url)}">${esc(k.title)}</a>`).join(" · ")}</p>` : ""}`;
 }
 function links(item) {
   const out = [];
