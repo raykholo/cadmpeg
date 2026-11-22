@@ -214,7 +214,7 @@ class SpecTests(unittest.TestCase):
             for url in urls:
                 with self.subTest(source=source, url=url):
                     relative = url.removeprefix('https://fixtures.dutchmancad.xyz/builders/')
-                    self.assertRegex(relative, r'\A(?:inventor|solidworks|fusion|solidedge|onshape)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip)\Z')
+                    self.assertRegex(relative, r'\A(?:inventor|solidworks|fusion|solidedge|onshape|freecad)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip)\Z')
                     self.assertTrue((core.BUILDERS/'dist'/relative).is_file(), url)
 
     def test_unsafe_output_paths_rejected(self):

@@ -63,6 +63,16 @@ def generate(output_dir=None, coverage_only=False):
             archive = destination/app/'FixtureBuilder.zip'
             archive.write_bytes(fusion_archive(outputs))
             written.append(archive)
+    # FreeCAD has no spec of its own: it is built from the Inventor and Fusion specs by a capability table.
+    freecad = core.load_emitter('freecad')
+    for relative, content in freecad.emit(specs).items():
+        target = (destination/Path(relative).relative_to('builders/dist')).resolve()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content.encode('utf-8'))
+        written.append(target)
+    guide = destination/'freecad'/'README.md'
+    guide.write_bytes((core.BUILDERS/'docs'/'freecad.md').read_bytes())
+    written.append(guide)
     core.write_coverage(specs=specs, json_path=coverage)
     written.append(coverage)
     return written
