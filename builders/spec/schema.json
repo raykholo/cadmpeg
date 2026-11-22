@@ -18,7 +18,8 @@
         "inventor",
         "solidworks",
         "fusion",
-        "solidedge"
+        "solidedge",
+        "onshape"
       ]
     },
     "units": {
@@ -1368,7 +1369,8 @@
             "inventor",
             "solidworks",
             "fusion",
-            "solidedge"
+            "solidedge",
+            "onshape"
           ]
         },
         "title": {

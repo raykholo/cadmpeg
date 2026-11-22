@@ -10,328 +10,338 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | SolidWorks | 99 | 88 | 11 |
 | Fusion | 155 | 94 | 61 |
 | Solid Edge | 97 | 95 | 2 |
+| Onshape | 106 | 14 | 92 |
 
-| Recipe | Inventor | SolidWorks | Fusion | Solid Edge |
-|---|---|---|---|---|
-| P01a | scripted | scripted | — | scripted |
-| P01b | scripted | scripted | — | scripted |
-| P02a | scripted | scripted | — | scripted |
-| P02b | scripted | scripted | — | scripted |
-| P03a | scripted | scripted | — | scripted |
-| P03b | scripted | scripted | — | scripted |
-| P04a | scripted | scripted | — | scripted |
-| P04b | scripted | scripted | — | scripted |
-| P04c | scripted | scripted | — | scripted |
-| P04d | scripted | scripted | — | scripted |
-| P04e | scripted | scripted | — | scripted |
-| P05a | scripted | scripted | — | scripted |
-| P05b | scripted | scripted | — | scripted |
-| P05c | scripted | scripted | — | scripted |
-| P05d | scripted | scripted | — | scripted |
-| P05e | scripted | scripted | — | scripted |
-| P05f | scripted | scripted | — | scripted |
-| P06a | scripted | scripted | — | scripted |
-| P06b | scripted | scripted | — | scripted |
-| P07a | scripted | scripted | — | scripted |
-| P07b | scripted | scripted | — | scripted |
-| P08a | scripted | scripted | — | scripted |
-| P08b | scripted | scripted | — | scripted |
-| P09a | scripted | scripted | — | scripted |
-| P09b | scripted | scripted | — | scripted |
-| P10a | scripted | scripted | — | scripted |
-| P10b | scripted | scripted | — | scripted |
-| P11a | scripted | scripted | — | scripted |
-| P11b | scripted | scripted | — | scripted |
-| P12a | scripted | scripted | — | scripted |
-| P12b | scripted | scripted | — | scripted |
-| P13a | scripted | scripted | — | scripted |
-| P13b | scripted | scripted | — | scripted |
-| P14a | scripted | scripted | — | scripted |
-| P14b | scripted | scripted | — | scripted |
-| P15a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
-| P15b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
-| P16a | scripted | scripted | — | scripted |
-| X01a | scripted | — | — | — |
-| X01b | scripted | — | — | — |
-| X01c | scripted | — | — | — |
-| X02a | scripted | — | — | — |
-| X02b | scripted | — | — | — |
-| X02c | scripted | — | — | — |
-| X03a | scripted | — | — | — |
-| X03b | scripted | — | — | — |
-| X03c | scripted | — | — | — |
-| X04a | scripted | — | — | — |
-| X04b | scripted | — | — | — |
-| X05a | scripted | — | — | — |
-| X05b | scripted | — | — | — |
-| X06a | scripted | — | — | — |
-| X06b | scripted | — | — | — |
-| X06c | scripted | — | — | — |
-| X07a | scripted | — | — | — |
-| X07b | scripted | — | — | — |
-| X08a | scripted | — | — | — |
-| X08b | scripted | — | — | — |
-| X09a | scripted | — | — | — |
-| X10a | scripted | — | — | — |
-| X10b | scripted | — | — | — |
-| X10c | scripted | — | — | — |
-| X10d | scripted | — | — | — |
-| X10e | scripted | — | — | — |
-| X10f | scripted | — | — | — |
-| X10g | scripted | — | — | — |
-| X11a | scripted | — | — | — |
-| X11b | scripted | — | — | — |
-| X12a | scripted | — | — | — |
-| X12b | scripted | — | — | — |
-| X12c | scripted | — | — | — |
-| X13a | scripted | — | — | — |
-| X13b | scripted | — | — | — |
-| X14a | scripted | — | — | — |
-| X14b | scripted | — | — | — |
-| X15a | scripted | — | — | — |
-| X15b | scripted | — | — | — |
-| E01a | scripted | — | — | — |
-| E01b | scripted | — | — | — |
-| E01c | scripted | — | — | — |
-| E01d | scripted | — | — | — |
-| E01e | scripted | — | — | — |
-| E01f | scripted | — | — | — |
-| E02a | scripted | — | — | — |
-| E02b | scripted | — | — | — |
-| E02c | scripted | — | — | — |
-| E02d | scripted | — | — | — |
-| E02e | scripted | — | — | — |
-| E03a | scripted | — | — | — |
-| E03b | scripted | — | — | — |
-| E03c | scripted | — | — | — |
-| E03d | scripted | — | — | — |
-| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | — | — |
-| S01a | scripted | scripted | — | scripted |
-| S01b | scripted | scripted | — | scripted |
-| S02a | scripted | scripted | — | scripted |
-| S02b | scripted | scripted | — | scripted |
-| S02c | scripted | scripted | — | scripted |
-| S02d | not yet: sheetmetal flange overrides height_datum: relational width/offset, alternative height datum/bend position and relief… | scripted | — | scripted |
-| S02e | not yet: sheetmetal flange overrides bend_position: relational width/offset, alternative height datum/bend position and relief… | scripted | — | scripted |
-| S02f | not yet: sheetmetal flange overrides from_corner, offset, width, width_type: relational width/offset, alternative height datum… | scripted | — | scripted |
-| S02g | not yet: sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend posi… | scripted | — | scripted |
-| S02h | not yet: sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and re… | scripted | — | scripted |
-| S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | — | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
-| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
-| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
-| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
-| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
-| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
-| S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
-| S04a | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
-| S04b | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
-| S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted |
-| S04d | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | — | scripted |
-| S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted |
-| S04f | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
-| S04g | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted |
-| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted |
-| S06a | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted |
-| S06b | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted |
-| S06c | not yet: sheetmetal flange overrides bend_relief_width: relational width/offset, alternative height datum/bend position and re… | scripted | — | scripted |
-| S06d | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted |
-| S07a | scripted | scripted | — | scripted |
-| S07b | scripted | scripted | — | scripted |
-| S07c | scripted | scripted | — | scripted |
-| S08a | scripted | — | — | — |
-| S08b | scripted | — | — | — |
-| S09a | not yet: sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preserv… | — | — | — |
-| S09b | not yet: sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preserv… | — | — | — |
-| S10a | scripted | — | — | — |
-| S11a | scripted | — | — | — |
-| S11b | scripted | — | — | — |
-| S12a | scripted | — | — | — |
-| S13a | scripted | scripted | — | scripted |
-| S13b | scripted | scripted | — | scripted |
-| S13c | scripted | scripted | — | scripted |
-| S13d | scripted | scripted | — | scripted |
-| S14a | scripted | — | — | — |
-| S15a | scripted | — | — | — |
-| S15b | scripted | — | — | — |
-| A01a | scripted | scripted | — | scripted |
-| A01b | scripted | scripted | — | scripted |
-| A01c | scripted | scripted | — | scripted |
-| A01d | scripted | scripted | — | scripted |
-| A01e | scripted | scripted | — | scripted |
-| A02a | scripted | scripted | — | scripted |
-| A02b | scripted | scripted | — | scripted |
-| A03a | scripted | scripted | — | scripted |
-| A03b | scripted | scripted | — | scripted |
-| A04a | scripted | scripted | — | scripted |
-| A04b | scripted | scripted | — | scripted |
-| A05a | scripted | scripted | — | scripted |
-| A05b | scripted | scripted | — | scripted |
-| A06a | scripted | scripted | — | scripted |
-| A06b | scripted | scripted | — | scripted |
-| A07a | scripted | scripted | — | scripted |
-| A07b | scripted | scripted | — | scripted |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | — | scripted |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | — | scripted |
-| A09a | scripted | scripted | — | scripted |
-| A09b | scripted | scripted | — | scripted |
-| A10a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
-| A10b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
-| D04a | scripted | scripted | — | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | — | — |
-| D06a | scripted | — | — | — |
-| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | — | — |
-| F01a | — | — | scripted | — |
-| F01b | — | — | scripted | — |
-| F02a | — | — | scripted | — |
-| F02b | — | — | scripted | — |
-| F03a | — | — | scripted | — |
-| F03b | — | — | scripted | — |
-| F03c | — | — | scripted | — |
-| F03d | — | — | scripted | — |
-| F04a | — | — | scripted | — |
-| F04b | — | — | scripted | — |
-| F04c | — | — | scripted | — |
-| F04d | — | — | scripted | — |
-| F04e | — | — | scripted | — |
-| F05a | — | — | scripted | — |
-| F05b | — | — | scripted | — |
-| F06a | — | — | scripted | — |
-| F06b | — | — | scripted | — |
-| F07a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F07b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F07c | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F08a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F08b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F08c | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F08d | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F08e | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F08f | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F08g | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F08h | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F09a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F10a | — | — | scripted | — |
-| F10b | — | — | scripted | — |
-| F10c | — | — | scripted | — |
-| F10d | — | — | scripted | — |
-| F10e | — | — | scripted | — |
-| F10f | — | — | scripted | — |
-| F10g | — | — | scripted | — |
-| F10h | — | — | scripted | — |
-| F11a | — | — | not yet: Native Fusion appearance feature/history semantics are not implemented | — |
-| F11b | — | — | not yet: Native Fusion appearance feature/history semantics are not implemented | — |
-| F12a | — | — | scripted | — |
-| F12b | — | — | scripted | — |
-| F12c | — | — | scripted | — |
-| F12d | — | — | scripted | — |
-| F12e | — | — | scripted | — |
-| F12f | — | — | scripted | — |
-| F12g | — | — | scripted | — |
-| F12h | — | — | scripted | — |
-| F12i | — | — | scripted | — |
-| F12j | — | — | scripted | — |
-| F12k | — | — | scripted | — |
-| F12l | — | — | scripted | — |
-| F13a | — | — | not yet: Native Fusion coil feature/history semantics are not implemented | — |
-| F13b | — | — | not yet: Native Fusion coil feature/history semantics are not implemented | — |
-| F14a | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — |
-| F14b | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — |
-| F14c | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — |
-| F14d | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — |
-| F15a | — | — | scripted | — |
-| F15b | — | — | scripted | — |
-| F15c | — | — | scripted | — |
-| F15d | — | — | scripted | — |
-| F15e | — | — | scripted | — |
-| F15f | — | — | scripted | — |
-| F16a | — | — | scripted | — |
-| F16b | — | — | scripted | — |
-| F16c | — | — | scripted | — |
-| F16d | — | — | scripted | — |
-| F16e | — | — | scripted | — |
-| F16f | — | — | scripted | — |
-| F16g | — | — | not yet: Construction plane method/settings not implemented: three_points | — |
-| F16h | — | — | scripted | — |
-| F17a | — | — | scripted | — |
-| F17b | — | — | scripted | — |
-| F17c | — | — | scripted | — |
-| F17d | — | — | scripted | — |
-| F17e | — | — | scripted | — |
-| F17f | — | — | scripted | — |
-| F17g | — | — | scripted | — |
-| F18a | — | — | scripted | — |
-| F18b | — | — | scripted | — |
-| F18c | — | — | scripted | — |
-| F18d | — | — | scripted | — |
-| F18e | — | — | scripted | — |
-| F18f | — | — | not yet: Joint-origin between-face or custom orientation semantics are not implemented | — |
-| F19a | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — |
-| F19b | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — |
-| F20a | — | — | scripted | — |
-| F20b | — | — | scripted | — |
-| F20c | — | — | scripted | — |
-| F20d | — | — | not yet: Unsupported extrude settings: thickness, thin, wall_location | — |
-| F21a | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — |
-| F21b | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — |
-| F21c | — | — | not yet: Unsupported sketch settings: text | — |
-| F22a | — | — | scripted | — |
-| F22b | — | — | not yet: Native Fusion align feature/history semantics are not implemented | — |
-| F22c | — | — | not yet: Native Fusion move_body feature/history semantics are not implemented | — |
-| F23a | — | — | scripted | — |
-| F24a | — | — | scripted | — |
-| F25a | — | — | scripted | — |
-| F25b | — | — | scripted | — |
-| F25c | — | — | scripted | — |
-| F25d | — | — | scripted | — |
-| F26a | — | — | scripted | — |
-| F27a | — | — | scripted | — |
-| F27b | — | — | scripted | — |
-| F27c | — | — | scripted | — |
-| F28a | — | — | scripted | — |
-| F28b | — | — | scripted | — |
-| F28c | — | — | not yet: Component body visibility requires a persistent body reference; not implemented | — |
-| F29a | — | — | scripted | — |
-| F29b | — | — | scripted | — |
-| F29c | — | — | scripted | — |
-| F29d | — | — | scripted | — |
-| F30a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — |
-| F30b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — |
-| F32a | — | — | scripted | — |
-| F32b | — | — | scripted | — |
-| F32c | — | — | not yet: Unsupported chamfer settings: edges | — |
-| F33a | — | — | scripted | — |
-| F33b | — | — | scripted | — |
-| F34a | — | — | not yet: Unsupported sketch settings: fillets | — |
-| F35a | — | — | scripted | — |
-| F35b | — | — | scripted | — |
-| F35c | — | — | scripted | — |
-| F36a | — | — | scripted | — |
-| F36b | — | — | scripted | — |
-| F37a | — | — | scripted | — |
-| F37b | — | — | scripted | — |
-| F37c | — | — | scripted | — |
-| F37d | — | — | not yet: Assembly constraints, occurrence patterns, suppression, and non-root activation are not implemented | — |
-| F37e | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — |
-| F37f | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — |
-| F37g | — | — | not yet: Native Fusion combine feature/history semantics are not implemented | — |
-| F38a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F38b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F39a | — | — | not yet: Native sheet-metal contour_flange requires native creation/rule APIs still in October 2026 preview; distributed runne… | — |
-| F39b | — | — | not yet: Native sheet-metal contour_flange requires native creation/rule APIs still in October 2026 preview; distributed runne… | — |
-| F40a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| F41a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — |
-| D01a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D01b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D01c | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D01d | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D01e | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D01f | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D01g | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D01h | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D02a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D03a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D03b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D03c | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D08a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D08b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — |
-| D09a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — |
-| D09b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — |
+| Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape |
+|---|---|---|---|---|---|
+| P01a | scripted | scripted | — | scripted | scripted |
+| P01b | scripted | scripted | — | scripted | scripted |
+| P02a | scripted | scripted | — | scripted | not yet: revolve is not scripted for Onshape yet |
+| P02b | scripted | scripted | — | scripted | not yet: revolve is not scripted for Onshape yet |
+| P03a | scripted | scripted | — | scripted | scripted |
+| P03b | scripted | scripted | — | scripted | scripted |
+| P04a | scripted | scripted | — | scripted | scripted |
+| P04b | scripted | scripted | — | scripted | scripted |
+| P04c | scripted | scripted | — | scripted | scripted |
+| P04d | scripted | scripted | — | scripted | not yet: fillet_variable is not scripted for Onshape yet |
+| P04e | scripted | scripted | — | scripted | not yet: fillet_variable is not scripted for Onshape yet |
+| P05a | scripted | scripted | — | scripted | scripted |
+| P05b | scripted | scripted | — | scripted | scripted |
+| P05c | scripted | scripted | — | scripted | scripted |
+| P05d | scripted | scripted | — | scripted | scripted |
+| P05e | scripted | scripted | — | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet |
+| P05f | scripted | scripted | — | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet |
+| P06a | scripted | scripted | — | scripted | not yet: shell is not scripted for Onshape yet |
+| P06b | scripted | scripted | — | scripted | not yet: shell is not scripted for Onshape yet |
+| P07a | scripted | scripted | — | scripted | not yet: pattern_rect is not scripted for Onshape yet |
+| P07b | scripted | scripted | — | scripted | not yet: pattern_rect is not scripted for Onshape yet |
+| P08a | scripted | scripted | — | scripted | not yet: pattern_circ is not scripted for Onshape yet |
+| P08b | scripted | scripted | — | scripted | not yet: pattern_circ is not scripted for Onshape yet |
+| P09a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P09b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P10a | scripted | scripted | — | scripted | not yet: sketch entity arc is not scripted for Onshape yet |
+| P10b | scripted | scripted | — | scripted | not yet: sketch entity arc is not scripted for Onshape yet |
+| P11a | scripted | scripted | — | scripted | not yet: sketch plane {"base": "XY", "offset": 30} needs a construction plane feature |
+| P11b | scripted | scripted | — | scripted | not yet: sketch plane {"base": "XY", "offset": 40} needs a construction plane feature |
+| P12a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P12b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P13a | scripted | scripted | — | scripted | not yet: sketch plane {"base": "XY", "offset": 15} needs a construction plane feature |
+| P13b | scripted | scripted | — | scripted | not yet: sketch plane {"base": "XY", "offset": 20} needs a construction plane feature |
+| P14a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P14b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P15a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P15b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P16a | scripted | scripted | — | scripted | scripted |
+| X01a | scripted | — | — | — | — |
+| X01b | scripted | — | — | — | — |
+| X01c | scripted | — | — | — | — |
+| X02a | scripted | — | — | — | — |
+| X02b | scripted | — | — | — | — |
+| X02c | scripted | — | — | — | — |
+| X03a | scripted | — | — | — | — |
+| X03b | scripted | — | — | — | — |
+| X03c | scripted | — | — | — | — |
+| X04a | scripted | — | — | — | — |
+| X04b | scripted | — | — | — | — |
+| X05a | scripted | — | — | — | — |
+| X05b | scripted | — | — | — | — |
+| X06a | scripted | — | — | — | — |
+| X06b | scripted | — | — | — | — |
+| X06c | scripted | — | — | — | — |
+| X07a | scripted | — | — | — | — |
+| X07b | scripted | — | — | — | — |
+| X08a | scripted | — | — | — | — |
+| X08b | scripted | — | — | — | — |
+| X09a | scripted | — | — | — | — |
+| X10a | scripted | — | — | — | — |
+| X10b | scripted | — | — | — | — |
+| X10c | scripted | — | — | — | — |
+| X10d | scripted | — | — | — | — |
+| X10e | scripted | — | — | — | — |
+| X10f | scripted | — | — | — | — |
+| X10g | scripted | — | — | — | — |
+| X11a | scripted | — | — | — | — |
+| X11b | scripted | — | — | — | — |
+| X12a | scripted | — | — | — | — |
+| X12b | scripted | — | — | — | — |
+| X12c | scripted | — | — | — | — |
+| X13a | scripted | — | — | — | — |
+| X13b | scripted | — | — | — | — |
+| X14a | scripted | — | — | — | — |
+| X14b | scripted | — | — | — | — |
+| X15a | scripted | — | — | — | — |
+| X15b | scripted | — | — | — | — |
+| E01a | scripted | — | — | — | — |
+| E01b | scripted | — | — | — | — |
+| E01c | scripted | — | — | — | — |
+| E01d | scripted | — | — | — | — |
+| E01e | scripted | — | — | — | — |
+| E01f | scripted | — | — | — | — |
+| E02a | scripted | — | — | — | — |
+| E02b | scripted | — | — | — | — |
+| E02c | scripted | — | — | — | — |
+| E02d | scripted | — | — | — | — |
+| E02e | scripted | — | — | — | — |
+| E03a | scripted | — | — | — | — |
+| E03b | scripted | — | — | — | — |
+| E03c | scripted | — | — | — | — |
+| E03d | scripted | — | — | — | — |
+| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | — | — | — |
+| S01a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S01b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02d | not yet: sheetmetal flange overrides height_datum: relational width/offset, alternative height datum/bend position and relief… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02e | not yet: sheetmetal flange overrides bend_position: relational width/offset, alternative height datum/bend position and relief… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02f | not yet: sheetmetal flange overrides from_corner, offset, width, width_type: relational width/offset, alternative height datum… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02g | not yet: sheetmetal flange overrides offset1, offset2, width_type: relational width/offset, alternative height datum/bend posi… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02h | not yet: sheetmetal flange overrides bend_relief_depth: relational width/offset, alternative height datum/bend position and re… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02i | not yet: sheetmetal flange overrides bend_transition: relational width/offset, alternative height datum/bend position and reli… | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | — | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
+| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03f | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
+| S04a | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04b | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04c | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04d | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04e | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04f | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04g | not yet: sheetmetal hem: flange_free_edge and material-side resolution for hem direction are not implemented | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06a | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06b | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06c | not yet: sheetmetal flange overrides bend_relief_width: relational width/offset, alternative height datum/bend position and re… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06d | not yet: sheetmetal flange overrides bend_relief, bend_relief_width: relational width/offset, alternative height datum/bend po… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S07a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S07b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S07c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S08a | scripted | — | — | — | — |
+| S08b | scripted | — | — | — | — |
+| S09a | not yet: sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preserv… | — | — | — | — |
+| S09b | not yet: sheetmetal contour_flange by edge extent: edge-attached contour flange material-side retry and failed-feature preserv… | — | — | — | — |
+| S10a | scripted | — | — | — | — |
+| S11a | scripted | — | — | — | — |
+| S11b | scripted | — | — | — | — |
+| S12a | scripted | — | — | — | — |
+| S13a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S13b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S13c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S13d | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S14a | scripted | — | — | — | — |
+| S15a | scripted | — | — | — | — |
+| S15b | scripted | — | — | — | — |
+| A01a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A01b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A01c | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A01d | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A01e | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A02a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A02b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A03a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A03b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A04a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A04b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A05a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A05b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A06a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A06b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A07a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A07b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A09a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A09b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A10a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| A10b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
+| D04a | scripted | scripted | — | — | — |
+| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | — | — | — |
+| D06a | scripted | — | — | — | — |
+| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | — | — | — |
+| F01a | — | — | scripted | — | — |
+| F01b | — | — | scripted | — | — |
+| F02a | — | — | scripted | — | — |
+| F02b | — | — | scripted | — | — |
+| F03a | — | — | scripted | — | — |
+| F03b | — | — | scripted | — | — |
+| F03c | — | — | scripted | — | — |
+| F03d | — | — | scripted | — | — |
+| F04a | — | — | scripted | — | — |
+| F04b | — | — | scripted | — | — |
+| F04c | — | — | scripted | — | — |
+| F04d | — | — | scripted | — | — |
+| F04e | — | — | scripted | — | — |
+| F05a | — | — | scripted | — | — |
+| F05b | — | — | scripted | — | — |
+| F06a | — | — | scripted | — | — |
+| F06b | — | — | scripted | — | — |
+| F07a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F07b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F07c | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F08a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F08b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F08c | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F08d | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F08e | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F08f | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F08g | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F08h | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F09a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F10a | — | — | scripted | — | — |
+| F10b | — | — | scripted | — | — |
+| F10c | — | — | scripted | — | — |
+| F10d | — | — | scripted | — | — |
+| F10e | — | — | scripted | — | — |
+| F10f | — | — | scripted | — | — |
+| F10g | — | — | scripted | — | — |
+| F10h | — | — | scripted | — | — |
+| F11a | — | — | not yet: Native Fusion appearance feature/history semantics are not implemented | — | — |
+| F11b | — | — | not yet: Native Fusion appearance feature/history semantics are not implemented | — | — |
+| F12a | — | — | scripted | — | — |
+| F12b | — | — | scripted | — | — |
+| F12c | — | — | scripted | — | — |
+| F12d | — | — | scripted | — | — |
+| F12e | — | — | scripted | — | — |
+| F12f | — | — | scripted | — | — |
+| F12g | — | — | scripted | — | — |
+| F12h | — | — | scripted | — | — |
+| F12i | — | — | scripted | — | — |
+| F12j | — | — | scripted | — | — |
+| F12k | — | — | scripted | — | — |
+| F12l | — | — | scripted | — | — |
+| F13a | — | — | not yet: Native Fusion coil feature/history semantics are not implemented | — | — |
+| F13b | — | — | not yet: Native Fusion coil feature/history semantics are not implemented | — | — |
+| F14a | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
+| F14b | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
+| F14c | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
+| F14d | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
+| F15a | — | — | scripted | — | — |
+| F15b | — | — | scripted | — | — |
+| F15c | — | — | scripted | — | — |
+| F15d | — | — | scripted | — | — |
+| F15e | — | — | scripted | — | — |
+| F15f | — | — | scripted | — | — |
+| F16a | — | — | scripted | — | — |
+| F16b | — | — | scripted | — | — |
+| F16c | — | — | scripted | — | — |
+| F16d | — | — | scripted | — | — |
+| F16e | — | — | scripted | — | — |
+| F16f | — | — | scripted | — | — |
+| F16g | — | — | not yet: Construction plane method/settings not implemented: three_points | — | — |
+| F16h | — | — | scripted | — | — |
+| F17a | — | — | scripted | — | — |
+| F17b | — | — | scripted | — | — |
+| F17c | — | — | scripted | — | — |
+| F17d | — | — | scripted | — | — |
+| F17e | — | — | scripted | — | — |
+| F17f | — | — | scripted | — | — |
+| F17g | — | — | scripted | — | — |
+| F18a | — | — | scripted | — | — |
+| F18b | — | — | scripted | — | — |
+| F18c | — | — | scripted | — | — |
+| F18d | — | — | scripted | — | — |
+| F18e | — | — | scripted | — | — |
+| F18f | — | — | not yet: Joint-origin between-face or custom orientation semantics are not implemented | — | — |
+| F19a | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — |
+| F19b | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — |
+| F20a | — | — | scripted | — | — |
+| F20b | — | — | scripted | — | — |
+| F20c | — | — | scripted | — | — |
+| F20d | — | — | not yet: Unsupported extrude settings: thickness, thin, wall_location | — | — |
+| F21a | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — |
+| F21b | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — |
+| F21c | — | — | not yet: Unsupported sketch settings: text | — | — |
+| F22a | — | — | scripted | — | — |
+| F22b | — | — | not yet: Native Fusion align feature/history semantics are not implemented | — | — |
+| F22c | — | — | not yet: Native Fusion move_body feature/history semantics are not implemented | — | — |
+| F23a | — | — | scripted | — | — |
+| F24a | — | — | scripted | — | — |
+| F25a | — | — | scripted | — | — |
+| F25b | — | — | scripted | — | — |
+| F25c | — | — | scripted | — | — |
+| F25d | — | — | scripted | — | — |
+| F26a | — | — | scripted | — | — |
+| F27a | — | — | scripted | — | — |
+| F27b | — | — | scripted | — | — |
+| F27c | — | — | scripted | — | — |
+| F28a | — | — | scripted | — | — |
+| F28b | — | — | scripted | — | — |
+| F28c | — | — | not yet: Component body visibility requires a persistent body reference; not implemented | — | — |
+| F29a | — | — | scripted | — | — |
+| F29b | — | — | scripted | — | — |
+| F29c | — | — | scripted | — | — |
+| F29d | — | — | scripted | — | — |
+| F30a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — |
+| F30b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — |
+| F32a | — | — | scripted | — | — |
+| F32b | — | — | scripted | — | — |
+| F32c | — | — | not yet: Unsupported chamfer settings: edges | — | — |
+| F33a | — | — | scripted | — | — |
+| F33b | — | — | scripted | — | — |
+| F34a | — | — | not yet: Unsupported sketch settings: fillets | — | — |
+| F35a | — | — | scripted | — | — |
+| F35b | — | — | scripted | — | — |
+| F35c | — | — | scripted | — | — |
+| F36a | — | — | scripted | — | — |
+| F36b | — | — | scripted | — | — |
+| F37a | — | — | scripted | — | — |
+| F37b | — | — | scripted | — | — |
+| F37c | — | — | scripted | — | — |
+| F37d | — | — | not yet: Assembly constraints, occurrence patterns, suppression, and non-root activation are not implemented | — | — |
+| F37e | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — |
+| F37f | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — |
+| F37g | — | — | not yet: Native Fusion combine feature/history semantics are not implemented | — | — |
+| F38a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F38b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F39a | — | — | not yet: Native sheet-metal contour_flange requires native creation/rule APIs still in October 2026 preview; distributed runne… | — | — |
+| F39b | — | — | not yet: Native sheet-metal contour_flange requires native creation/rule APIs still in October 2026 preview; distributed runne… | — | — |
+| F40a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F41a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| D01a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D01b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D01c | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D01d | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D01e | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D01f | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D01g | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D01h | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D02a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D03a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D03b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D03c | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D08a | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D08b | — | — | not yet: Fusion public API does not create drawing documents/views or local drawing archives | — | — |
+| D09a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — |
+| D09b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — |
+| O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. |
+| O02a | — | — | — | — | scripted |
+| O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. |
+| O04a | — | — | — | — | not yet: construction sketch entities are not scripted for Onshape yet |
+| O05a | — | — | — | — | not yet: The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not st… |
+| O06a | — | — | — | — | not yet: The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state. |
+| O07a | — | — | — | — | not yet: Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary. |
+| O08a | — | — | — | — | not yet: shell is not scripted for Onshape yet |
+| O09a | — | — | — | — | scripted |

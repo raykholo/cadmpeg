@@ -86,11 +86,11 @@ def coverage_table(specs, results=None):
              'Scripted means a generated front end or (Solid Edge) its shared emitted COM call plan completed against its recording mock; real CAD execution is not verified.',
              'Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks and Fusion run complete batches.', '',
              '| App | Designs | Scripted | Not yet |', '|---|---:|---:|---:|']
-    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge')
+    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge', onshape='Onshape')
     for app, rows in results.items():
         count = sum(row['status'] == 'ok' for row in rows.values())
         lines.append(f'| {labels[app]} | {len(rows)} | {count} | {len(rows)-count} |')
-    lines += ['', '| Recipe | Inventor | SolidWorks | Fusion | Solid Edge |', '|---|---|---|---|---|']
+    lines += ['', '| Recipe | '+' | '.join(labels[app] for app in core.APPS)+' |', '|---'*(len(core.APPS)+1)+'|']
     for did in dict.fromkeys(did for rows in results.values() for did in rows):
         cells = []
         for app in core.APPS:
