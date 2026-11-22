@@ -37,3 +37,5 @@ SolidEdgePart.CloseCorners.Add(InputEdge:Object, ClosureType:Object?, TreatmentT
 ```
 
 Compile gates validate the complete generated VB module under VB10 syntax; unavailable Framework type-library import facilities have throwing compile-only stubs on the Linux gate host. The mocks do not execute a CAD kernel or establish real marshaling or geometric validity. Real recipe verdicts, numbers, probes and remaining work belong in the operator's private running report.
+
+Measured on the installed 2026 CE (11-21): `Body.Volume` is a reduced-accuracy value; `Body.ComputePhysicalProperties(1.0, 1.0, ...)` returns the exact volume (a corner sweep reads 300.254 versus 299.430, a mitered pair of extrusions 299.901 versus 299.430). A connected 3D polyline sweeps as `Models.AddSweptProtrusion` with an edge-based trace curve (the edges of the composite curve derived from the 3D sketch) and one profile-based section. Reading `Status` on a good partial-flange feature can raise an intermittent E_FAIL. `Documents.Open` reopens saved native files; a STEP re-enters with `Documents.OpenWithTemplate(step, metricTemplate, False)` (plain `Open` raises E_FAIL).

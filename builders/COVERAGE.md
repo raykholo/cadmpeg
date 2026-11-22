@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 138 | 29 |
 | SolidWorks | 99 | 88 | 11 |
 | Fusion | 155 | 94 | 61 |
-| Solid Edge | 97 | 93 | 4 |
+| Solid Edge | 97 | 95 | 2 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge |
 |---|---|---|---|---|
@@ -46,8 +46,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P12b | scripted | scripted | — | scripted |
 | P13a | scripted | scripted | — | scripted |
 | P13b | scripted | scripted | — | scripted |
-| P14a | scripted | scripted | — | not yet: Solid Edge mapping not implemented for sketch3d; preserve requested application semantics |
-| P14b | scripted | scripted | — | not yet: Solid Edge mapping not implemented for sketch3d; preserve requested application semantics |
+| P14a | scripted | scripted | — | scripted |
+| P14b | scripted | scripted | — | scripted |
 | P15a | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
 | P15b | not yet: app_specific appearance: appearance assets need a named library asset or a copied Asset; no confirmed 2018 call for a… | scripted | — | scripted |
 | P16a | scripted | scripted | — | scripted |

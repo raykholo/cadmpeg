@@ -1795,8 +1795,8 @@
             }
           ],
           "source_text": "3D sketch: polyline (0,0,0) \u2192 (20,0,0) \u2192 (20,20,10). Sweep a \u00d83 circle along it.How: Start 3D Sketch, Line through the three points (type coordinates). Sweep with a 2D circle on a plane normal to the start.",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for sketch3d; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         },
         "b": {
           "from": "a",
@@ -1840,8 +1840,8 @@
             }
           ],
           "source_text": "last point z = 15",
-          "scripted": false,
-          "why_not": "Solid Edge mapping not implemented for sketch3d; preserve requested application semantics"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "P14",
@@ -1857,9 +1857,9 @@
           "volume": 318.09
         }
       },
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
-      "why_not": "Solid Edge mapping not implemented for sketch3d; preserve requested application semantics"
+      "why_not": ""
     },
     {
       "base": "P01a",

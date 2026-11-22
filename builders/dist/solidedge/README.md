@@ -7,14 +7,18 @@ The generated Windows PowerShell script builds native ordered parts, sheet metal
 Use Windows PowerShell 5.1, .NET Framework 4.x, and a running Solid Edge 2026 instance in the same interactive user session:
 
 ```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\build_solidedge.ps1 -OutputFolder C:\Users\Public\FixtureOutSE-fresh
+powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\build_solidedge.ps1 -OutputFolder C:\Users\Public\FixtureOut
 ```
 
-Choose a fresh output folder. The builder refuses an existing versioned run folder. Only documents it creates are closed; Solid Edge stays running, and DisplayAlerts is restored. Run one builder/probe at a time.
+Every run writes to a new folder `build_solidedge-SolidEdge-<builder version>` inside the parent folder you pass as `-OutputFolder` (do not create the run folder yourself; the builder picks it); if that name (or its `.zip`) exists it takes the first free `-2`, `-3`, and so on. Nothing existing is deleted, emptied or overwritten. The full chosen path is the first line of `FixtureBuilder.log`, the `output` field of every `results.json` row, and the line `Output folder:` printed at the end next to the zip path. Only documents it creates are closed; Solid Edge stays running, and DisplayAlerts is restored. Run one builder/probe at a time.
 
 The verification workflow keeps native files, STEP files and ZIPs local and private. Do not upload or distribute those CAD artifacts. Only redacted results and diagnostic logs leave the CAD machine.
 
 `ok` requires the numeric answer-key checks to pass before the final save. `fail` records a measured-versus-expected mismatch; `failed` records an application or lifecycle error. Both clear the result's file list and remove the builder's incomplete pair. `not_scripted` includes an explicit reason. Results include measured volume in mm³, exact bounds in mm, body/face/edge counts, sheet settings and flat sizes where applicable. Null answer-key values are unchecked; hints are explanatory rather than acceptance targets.
+
+Volumes are read at the kernel's full requested accuracy (`Body.ComputePhysicalProperties` with accuracy 1.0). The plain `Body.Volume` property runs at a reduced default accuracy and is off by up to 0.2 percent on oblique curved geometry; the P14 corner sweep read 300.25 there against 299.43 at full accuracy.
+
+After both files are saved and the build document is closed, each saved native file and the STEP are reopened (the STEP through an installed metric template) and compared with the pre-save measurement: volume, bounds and, for the native file, face count; assemblies compare relationship counts and require at least the recorded occurrence count (a suppressed occurrence is stored in the file but not counted by the live session). A mismatch is `failed` and removes the pair. Results keep the reopened measurements under `readback`.
 
 Acceptance uses the existing fixture tolerances: 0.01 mm for lengths and 1e-4 relative volume. It does not adjust them to observed CAD output. Sheet-rule values and flat dimensions are checked. Twins marked `differs_from`, and chamfer flips whose equal volumes are intentional, are checked against earlier successful native measurements using bounds, volume, face count and a vertex-coordinate fingerprint. Run those bases before their twins.
 

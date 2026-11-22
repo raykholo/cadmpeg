@@ -16,7 +16,7 @@ from builders.gen import core
 from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,array
 from builders.mock.solidedge_com import Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
-SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
+SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
 
 class SolidEdgeTests(unittest.TestCase):
     @classmethod
@@ -61,7 +61,7 @@ class SolidEdgeTests(unittest.TestCase):
         archive=next(Path(self.tmp.name).glob('*.zip'))
         with zipfile.ZipFile(archive) as z:
             self.assertEqual(json.loads(z.read(archive.stem+'/results.json')),rows)
-            self.assertEqual(len(z.namelist()),2*len(SCRIPTED)+1)
+            self.assertEqual(len(z.namelist()),2*len(SCRIPTED)+2)
 
     def test_expect_mismatch_fails_before_save_with_measured_numbers(self):
         d=copy.deepcopy(self.by_id['P01a']);d['expect']['volume']=7200
@@ -294,6 +294,61 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertEqual(row['status'],'failed')
                 self.assertIn('Profile.End',row['error'])
         self.assertIn('body.GetExactRange(a, b)',module_source(self.spec))
+
+    def test_corner_3d_sweep_follows_the_polyline_and_matches_the_answer_key(self):
+        for rid,volume in (('P14a',299.43),('P14b',318.09)):
+            with self.subTest(rid=rid),tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+                d=self.by_id[rid];self.assertEqual(d['expect']['volume'],volume)
+                app=Application();row=run([d],app,output)[0]
+                self.assertEqual(row['status'],'ok',row)
+                # Independent oracle: circle area x centreline length of the 3D polyline.
+                self.assertAlmostEqual(row['measured']['volume'],volume,delta=volume*1e-4)
+                path=next(c for c in app.calls if c[0]=='helpers.Path3D')
+                self.assertEqual(path[2].element,'Double');self.assertEqual(len(path[2]),9)
+                self.assertEqual(path[2][:3],(0,0,0));self.assertEqual(path[2][3:6],(.02,0,0))
+                self.assertTrue(any(c[0]=='helpers.Sweep3D' for c in app.calls))
+                wrong=copy.deepcopy(d);wrong['expect']['volume']=volume*1.003
+                with tempfile.TemporaryDirectory(dir=self.tmp.name) as again:
+                    self.assertEqual(run([wrong],Application(),again)[0]['status'],'fail')
+        d=copy.deepcopy(self.by_id['P14a']);next(c for c in d['plan'] if c[2]=='Path3D')[3][1]=[0,0,0,1,0,0]
+        with self.assertRaises(TypeError):execute(d['plan'],Node(Application(),'Document'),['',0])
+        source=module_source(self.spec)
+        for text in ('igEdgeBasedCrossSection','igDCComposite','ComputePhysicalProperties(1.0, 1.0','volume += ExactVolume(body)'):
+            self.assertIn(text,source)
+
+    def test_saved_native_and_step_are_reopened_and_compared(self):
+        source=module_source(self.spec)
+        for text in ('Documents.OpenWithTemplate(target, template, False)','app.Documents.Open(target)','Readback(app, id, nativeSuffix, row)'):
+            self.assertIn(text,source)
+        self.assertLess(source.index('doc.Close(False, System.Reflection.Missing.Value, False)'),source.index('Readback(app, id, nativeSuffix, row)'))
+        for rid,kinds in (('P01a',('native','STEP')),('S02a',('native','STEP')),('A02a',('native','STEP'))):
+            with self.subTest(rid=rid),tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+                app=Application();row=run([dict(self.by_id[i],expect={}) for i in (['P01a','P02a'] if rid[0]=='A' else [])+[rid]],app,output)[-1]
+                self.assertEqual(row['status'],'ok',row);self.assertEqual(sorted(row['readback']),sorted(kinds))
+                self.assertEqual(app.opened,app.closed)
+                path=lambda suffix:str(Path(output)/next(f for f in sorted(Path(output).iterdir()) if f.is_dir()).name/(rid+suffix))
+                self.assertIn(('Documents.Open',path(self.by_id[rid]['suffix'])),app.calls)
+                self.assertTrue(any(c[0]=='Documents.OpenWithTemplate' and c[1]==path('.step') and 'metric '+('assembly.asm' if rid[0]=='A' else 'part.par') in c[2] for c in app.calls))
+        for kind,change,text in (('native',lambda m:dict(m,volume=m['volume']*1.01),'native volume'),('STEP',lambda m:dict(m,bbox=[[m['bbox'][0][0]+.5]+m['bbox'][0][1:],m['bbox'][1]]),'STEP bbox'),('native',lambda m:dict(m,faces=m['faces']+1),'native faces')):
+            with self.subTest(kind=kind,text=text),tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+                app=Application();app.readback_override={kind:change}
+                row=run([self.by_id['P01a']],app,output)[0]
+                self.assertEqual(row['status'],'failed');self.assertEqual(row['files'],[])
+                self.assertIn('readback differs',row['error']);self.assertIn(text,row['error'])
+                self.assertFalse(list(Path(output).rglob('P01a.*')) and any(p.suffix in ('.par','.step') for p in Path(output).rglob('P01a.*')))
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+            app=Application();app.readback_override={'native':lambda m:dict(m,components=m.get('components',0)-1)}
+            self.assertEqual(run([dict(self.by_id[i],expect={}) for i in ('P01a','P02a','A02a')],app,output)[-1]['status'],'failed')
+        self.assertIn('no installed metric template for STEP import',source)
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+            app=Application();app.readback_override={'native':lambda m:dict(m,components=m.get('components',0)+1)}
+            self.assertEqual(run([dict(self.by_id[i],expect={}) for i in ('P01a','P02a','A02a')],app,output)[-1]['status'],'ok')
+
+    def test_partial_flange_status_read_tolerates_the_intermittent_e_fail(self):
+        source=module_source(self.spec)
+        self.assertIn('If ex.HResult <> -2147467259 Then Throw',source)
+        self.assertIn('Partial flange Status unreadable',source)
+        self.assertIn('Throw New Exception("Partial flange edit left an unhealthy feature")',source)
 
     def test_appearance_corner_round_and_mixed_mirror_dispatch(self):
         for rid in ('P15a','P15b','A10a','A10b'):
@@ -617,7 +672,56 @@ class SolidEdgeTests(unittest.TestCase):
         d=copy.deepcopy(self.by_id['P04d']);d['ops'][-1]['intermediate_points']=[{'at':[10,15,5],'r':2}]
         self.assertIn('splitting',reason(d))
         for rid,text in [('S02i','bend-transition')]:self.assertIn(text,self.by_id[rid]['why_not'])
-        run(self.designs[:1],Application(),self.tmp.name)
-        with self.assertRaisesRegex(RuntimeError,'fresh'):run(self.designs[:1],Application(),self.tmp.name)
+
+    def test_every_run_writes_a_new_folder_and_never_touches_an_existing_one(self):
+        from builders.gen.emit_solidedge import BUILDER_VERSION
+        parent=Path(self.tmp.name)/'chosen';parent.mkdir()
+        stem='build_solidedge-SolidEdge-'+BUILDER_VERSION
+        (parent/'keep.txt').write_text('volunteer file')
+        folders=[]
+        for expected in (stem,stem+'-2',stem+'-3'):
+            rows=run(self.designs[:1],Application(),str(parent))
+            # results.json carries only the folder's own name (no path, so no user name leaves the machine);
+            # the full path is the log's first line.
+            self.assertEqual(rows[0]['output'],expected)
+            folder=(parent/expected).resolve();folders.append(folder);self.assertTrue(folder.is_dir())
+            self.assertEqual((parent/expected/'FixtureBuilder.log').read_text().splitlines()[0],'Output folder: '+str(folder))
+            saved=json.loads((parent/expected/'results.json').read_text())[0]['output']
+            self.assertEqual(saved,expected);self.assertNotIn('/',saved);self.assertNotIn('\\',saved)
+            self.assertTrue((parent/(expected+'.zip')).exists())
+        snapshot={p.name:p.read_bytes() for p in folders[0].iterdir()}
+        # A stray zip or file with the next name is skipped too, and earlier runs are byte-identical afterwards.
+        (parent/(stem+'-4.zip')).write_text('x');(parent/(stem+'-5')).write_text('y')
+        self.assertEqual(run(self.designs[:1],Application(),str(parent))[0]['output'],stem+'-6')
+        self.assertEqual({p.name:p.read_bytes() for p in folders[0].iterdir()},snapshot)
+        self.assertEqual((parent/'keep.txt').read_text(),'volunteer file')
+        self.assertEqual((parent/(stem+'-4.zip')).read_text(),'x');self.assertEqual((parent/(stem+'-5')).read_text(),'y')
+
+    def test_builder_version_never_future_dated_or_backwards(self):
+        import datetime
+        from builders.gen import emit_solidedge as e
+        d=datetime.date
+        self.assertRegex(e.BUILDER_VERSION,r'^\d{4}\.\d{2}\.\d{2}\.\d+$')
+        self.assertEqual(e.check_version_date(today=d(2026,11,21),last_published=None),d(2026,11,21))
+        with self.assertRaisesRegex(ValueError,'future'):e.check_version_date('2026.11.22.1',today=d(2026,11,21))
+        with self.assertRaisesRegex(ValueError,'future'):e.check_version_date('2026.12.01.1',today=d(2026,11,30),last_published='2026.11.30.1')
+        e.check_version_date('2026.11.30.2',today=d(2026,11,21),last_published='2026.11.30.1')
+        with self.assertRaisesRegex(ValueError,'backwards'):e.check_version_date('2026.11.21.1',today=d(2026,11,21),last_published='2026.11.21.2')
+        # next_version(None) continues from LAST_PUBLISHED (the shared guard's rule).
+        self.assertEqual(e.next_version(None,d(2026,11,21)),'2026.11.21.2')
+        self.assertEqual(e.next_version('2026.11.21.1',d(2026,11,21)),'2026.11.21.2')
+        self.assertEqual(e.next_version('2026.11.21.2',d(2026,11,22)),'2026.11.22.1')
+        self.assertEqual(e.next_version('2026.11.22.2',d(2026,11,21)),'2026.11.22.3')
+        with self.assertRaises(ValueError):e.check_version_date('2026-11-21')
+
+    def test_generated_script_names_logs_reports_and_never_deletes_folders(self):
+        source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
+        from builders.gen.emit_solidedge import BUILDER_VERSION
+        self.assertIn('Public Const BuilderVersion As String = "'+BUILDER_VERSION+'"',source)
+        for text in ('"build_solidedge-SolidEdge-" & BuilderVersion','stem & "-" & CStr(attempt)','LogMessage("Output folder: " & RunFolder)','{"output", System.IO.Path.GetFileName(RunFolder)}'):self.assertIn(text,source)
+        self.assertLess(source.index('LogMessage("Output folder: "'),source.index('For Each design As Object In CType(serializer.DeserializeObject(payload)'))
+        self.assertIn("Write-Output ('Output folder: ' + $run)",ps)
+        self.assertNotIn('Choose a fresh',source)
+        self.assertNotRegex(ps,r'Directory\.Delete|Remove-Item|RemoveDirectory|Clear-Content|Directory\.Move|Rename-Item')
 
 if __name__=='__main__':unittest.main()
