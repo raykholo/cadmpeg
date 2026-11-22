@@ -3367,6 +3367,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
         current_identity = 'setup'
         log_line(folder, 'summary', 'summary: ' + ' '.join('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built')))
         archive = folder.parent / (folder.name + '.zip')
+        # The VBA builder records this path in the registry (SaveSetting LastZip) for the launcher; nothing to do in Python.
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             # Only this run's successful files; stale or failed partial files never enter the zip.
             names = ['results.json'] + [n for r in results for n in r['files']]
@@ -3532,6 +3533,7 @@ Public Sub main()
         "Compress-Archive -LiteralPath '" & Replace(folder, "'", "''") & _
         "' -DestinationPath '" & Replace(folder & ".zip", "'", "''") & "' -Force" & Chr$(34)
     If shell.Run(command, 0, True) <> 0 Then Err.Raise 5, , "Zip creation failed"
+    SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
     finalMessage = "Created " & root & ".zip. See results.json and FixtureBuilder.log in " & folder
     GoTo Cleanup
 Fatal:
