@@ -9,6 +9,11 @@ import re
 try:
     from . import core, version_guard
 except ImportError:
+    # Loaded by path (tests, the generator): the sibling modules are in this file's own folder.
+    import sys
+    from pathlib import Path
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
     import core, version_guard
 
 # The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py. The date is
