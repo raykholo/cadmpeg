@@ -28,10 +28,18 @@ export function showcaseItems(cards, designs = {}, demo = []) {
     for (const model of s?.models ?? []) {
       const pics = designPictures(designs, reg, model);
       const isRail300 = reg.key === "railcore" && model.name === "300ZL";
-      const sc = pics.sc ?? renderPath(model.render) ?? (isRail300 ? demoRail?.thumb : null) ?? null;
+      let sc = pics.sc ?? renderPath(model.render) ?? (isRail300 ? demoRail?.thumb : null) ?? null;
+      // FSK kit models stay without their own public picture until their contributor agrees; they show the
+      // RailCore 300ZL picture, labelled as such.
+      let pictureNote = null;
+      if (!sc && reg.key === "railcore" && /FSK/.test(model.name)) {
+        const base = s.models.find((m) => m.name === "300ZL");
+        sc = base ? designPictures(designs, reg, base).sc ?? demoRail?.thumb ?? null : null;
+        if (sc) pictureNote = "Picture: RailCore 300ZL";
+      }
       items.push({
         kind: "project", key: reg.key, title: `${reg.title} ${model.name}`, program: s.schema === "dutchman.railcore-progress/1" ? "Fusion" : "Program not recorded",
-        sc, original: pics.original, measures: modelMeasures(model).map(([k, v]) => `${k}: ${v}`), status: modelStatus(model),
+        sc, original: pictureNote ? null : pics.original, pictureNote, known: pics.known, measures: modelMeasures(model).map(([k, v]) => `${k}: ${v}`), status: modelStatus(model),
         credit: projectCredit(reg.key, model.name), notice: null,
         browser: isRail300 ? demoRail?.browser ?? null : null,
         url: `/d/project/${encodeURIComponent(reg.key)}/${encodeURIComponent(model.name)}`,
@@ -82,6 +90,9 @@ function creditLine(c) {
   if (!c?.text) return "";
   return `<p class="credit">${esc(c.text)}${c.link ? ` · <a rel="noreferrer" href="${esc(c.link)}">${esc(c.linkText || c.link)}</a>` : ""}</p>`;
 }
+function extras(item) {
+  return `${item.pictureNote ? `<p class="checked">${esc(item.pictureNote)}</p>` : ""}${item.known ? `<p class="known">Known difference: <a rel="noreferrer" href="${esc(item.known.url)}">${esc(item.known.title)}</a></p>` : ""}`;
+}
 function links(item) {
   const out = [];
   if (item.url) out.push(`<a href="${esc(item.url)}">View progress →</a>`);
@@ -98,7 +109,7 @@ function picture(item, alt) {
   return src ? `<div class="pic"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></div>` : `<div class="pic none"><span>Picture coming</span></div>`;
 }
 function showcaseCard(item) {
-  return `<article class="card">${picture(item, item.title)}<div class="body"><p class="program">${esc(item.program)}</p>${title(item)}${pill(item.status)}${item.what ? `<p class="what">${esc(item.what)}</p>` : ""}<ul class="measures">${item.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>${item.checked ? `<p class="checked">${esc(item.checked)}</p>` : ""}${creditLine(item.credit)}${item.notice ? `<p class="credit">${esc(item.notice)}</p>` : ""}${links(item)}</div></article>`;
+  return `<article class="card">${picture(item, item.title)}<div class="body"><p class="program">${esc(item.program)}</p>${title(item)}${pill(item.status)}${item.what ? `<p class="what">${esc(item.what)}</p>` : ""}<ul class="measures">${item.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>${item.checked ? `<p class="checked">${esc(item.checked)}</p>` : ""}${extras(item)}${creditLine(item.credit)}${item.notice ? `<p class="credit">${esc(item.notice)}</p>` : ""}${links(item)}</div></article>`;
 }
 function recipeCard(r) {
   const checked = [when(r.checkedAt) && `Checked ${when(r.checkedAt)}`, version(r.dutchman)].filter(Boolean).join(" · ");
@@ -156,9 +167,9 @@ export function renderShowcase(cards, program = "", designs = {}, demo = []) {
     return `<figure><a href="#${id}"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></a>${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}</figure>`;
   };
   const items = visible.map((i) => {
-    const pics = i.sc && i.original ? `<div class="shots two">${shot(i.original, `${i.title}: the original`, "Original")}${shot(i.sc, `${i.title}: in SolidCraft after Dutchman`, "In SolidCraft, after Dutchman")}</div>`
-      : `<div class="shots">${shot(i.sc || i.original, `${i.title}${i.sc ? ": in SolidCraft after Dutchman" : ": the original"}`, i.sc ? null : "Original · SolidCraft picture coming")}</div>`;
-    return `<article class="card wide">${pics}<div class="body"><p class="program">${esc(i.program)}</p>${title(i)}${pill(i.status)}${i.what ? `<p class="what">${esc(i.what)}</p>` : ""}<ul class="measures">${i.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>${i.checked ? `<p class="checked">${esc(i.checked)}</p>` : ""}${creditLine(i.credit)}${i.notice ? `<p class="credit">${esc(i.notice)}</p>` : ""}${links(i)}</div></article>`;
+    const pics = i.sc && i.original ? `<div class="shots two">${shot(i.original, `${i.title}: the original`, `Original (${i.program}'s saved geometry)`)}${shot(i.sc, `${i.title}: Dutchman, rebuilt from history`, "Dutchman (rebuilt from history)")}</div>`
+      : `<div class="shots">${shot(i.sc || i.original, `${i.title}${i.sc ? ": in SolidCraft after Dutchman" : ": the original"}`, i.pictureNote ?? (i.sc ? null : "Original · SolidCraft picture coming"))}</div>`;
+    return `<article class="card wide">${pics}<div class="body"><p class="program">${esc(i.program)}</p>${title(i)}${pill(i.status)}${i.what ? `<p class="what">${esc(i.what)}</p>` : ""}<ul class="measures">${i.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>${i.checked ? `<p class="checked">${esc(i.checked)}</p>` : ""}${extras(i)}${creditLine(i.credit)}${i.notice ? `<p class="credit">${esc(i.notice)}</p>` : ""}${links(i)}</div></article>`;
   }).join("");
   const body = `<h1 id="top">Gallery</h1><p class="lead">What Dutchman can do, in pictures: real public designs converted to SolidCraft. Click a picture to enlarge it. The numbers for every design are on <a href="/">Designs</a>.</p>${key(counts)}${filters("/gallery", all, program)}${visible.length ? `<div class="grid wide">${items}</div>` : `<p class="empty">No pictures${program ? ` from ${esc(program)}` : ""} yet.</p>`}${boxes.join("")}`;
   return page(body, "gallery");
@@ -178,7 +189,7 @@ h1{font-size:clamp(28px,4vw,40px);line-height:1.15;margin:8px 0 8px}h2{font-size
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}.grid.wide{grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}.card{min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
 .pic{aspect-ratio:16/10;background:var(--soft);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center}.pic img{width:100%;height:100%;object-fit:contain;display:block}.pic.none span{color:var(--muted)}
 .body{padding:16px 18px 18px;display:flex;flex-direction:column;gap:6px;flex:1}.program{text-transform:uppercase;letter-spacing:.08em;font-size:12px;font-weight:700;color:var(--muted);margin:0}.card h3{font-size:20px;line-height:1.3;margin:0 0 4px}.card h3 a{color:inherit}.card h3 a:hover{color:var(--accent)}.what{margin:4px 0;color:var(--muted)}
-.measures,.results{list-style:none;padding:0;margin:6px 0}.measures li,.results li{padding:3px 0}.results .pill{font-size:12px;padding:1px 8px}.checked,.credit{color:var(--muted);font-size:14px;margin:2px 0}.links{display:flex;flex-wrap:wrap;gap:16px;margin:auto 0 0;padding-top:8px;font-weight:600}
+.measures,.results{list-style:none;padding:0;margin:6px 0}.measures li,.results li{padding:3px 0}.results .pill{font-size:12px;padding:1px 8px}.known{margin:2px 0;font-size:14px}.checked,.credit{color:var(--muted);font-size:14px;margin:2px 0}.links{display:flex;flex-wrap:wrap;gap:16px;margin:auto 0 0;padding-top:8px;font-weight:600}
 .shots{display:grid;grid-template-columns:1fr;gap:1px;background:var(--line)}.shots.two{grid-template-columns:1fr 1fr}.shots figure{margin:0;background:var(--soft)}.shots a{display:block}.shots img{width:100%;aspect-ratio:16/10;object-fit:contain;display:block}.shots figcaption{font-size:14px;color:var(--muted);text-align:center;padding:6px}
 .lightbox{display:none}.lightbox:target{display:flex;position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.88);flex-direction:column;align-items:center;justify-content:center;padding:48px 12px 12px}.lightbox img{max-width:100%;max-height:calc(100vh - 110px);object-fit:contain;background:#fff;border-radius:6px}.lightbox p{color:#eee;margin:10px 0 0;text-align:center}.lightbox .close{position:absolute;top:8px;right:18px;color:#fff;font-size:38px;text-decoration:none;line-height:1}
 footer{border-top:1px solid var(--line);margin-top:40px;padding-top:16px;color:var(--muted);font-size:14px}

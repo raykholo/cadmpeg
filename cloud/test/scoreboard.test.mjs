@@ -82,8 +82,8 @@ test('cards, detail and gallery show the picture pair and the licence credit; pr
   const gallery = renderShowcase(cards, '', designIndex);
   assert.match(gallery, /<figure><a href="#g1"><img src="\/scoreboard\/designs\/railcore\/Synthetic\.original\.png"/);
   assert.match(gallery, /<div class="lightbox" id="g2"/);
-  assert.match(gallery, /Original<\/figcaption>/);
-  assert.match(gallery, /In SolidCraft, after Dutchman<\/figcaption>/);
+  assert.match(gallery, /Original \(Fusion&#39;s saved geometry\)<\/figcaption>/);
+  assert.match(gallery, /Dutchman \(rebuilt from history\)<\/figcaption>/);
   assert.match(gallery, /loading="lazy"/);
   assert.doesNotMatch(gallery, /Hidden one|p2\.png/);
   assert.match(renderShowcase(cards, 'Inventor', designIndex), /No pictures from Inventor yet/);
@@ -175,4 +175,18 @@ test('recipeCards never leak extra keys of private results, and a listed recipe 
   assert.match(html, /Plain bracket/);
   assert.doesNotMatch(renderFixtures(score, {}, 'Inventor'), /Recipe C03a/);
   assert.match(renderFixtures(score, {}, 'Fusion'), /Recipe B02a/);
+});
+test('300ZL pair is labelled by source, a known difference links under the card, FSK models show the labelled 300ZL picture', async () => {
+  const { renderShowcase, renderHome } = await import('../src/pages.js');
+  const s = projectSnapshot(); s.models = [{ ...s.models[0], name: '300ZL' }, { ...structuredClone(s.models[0]), name: '300ZL FSK v55 (2023)' }];
+  const idx = { projects: { railcore: { models: { '300ZL': { sc: 'railcore/300ZL.png', original: 'railcore/300ZL.original.png', known_difference: { title: 'dutchman#999 side panels move on rebuild', url: 'https://github.com/dutchman-cad/dutchman/issues/999' } } } } } };
+  const cards = [{ reg: { kind: 'project', key: 'railcore', title: 'RailCore' }, history: [s] }];
+  const g = renderShowcase(cards, '', idx, []);
+  assert.match(g, /Original \(Fusion&#39;s saved geometry\)/);
+  assert.match(g, /Dutchman \(rebuilt from history\)/);
+  assert.match(g, /Known difference: <a rel="noreferrer" href="https:\/\/github\.com\/dutchman-cad\/dutchman\/issues\/999">/);
+  assert.match(g, /Picture: RailCore 300ZL/);
+  assert.equal((renderHome(cards, '', {}, idx, []).match(/railcore\/300ZL\.png/g) ?? []).length, 2);
+  idx.projects.railcore.models['300ZL'].known_difference.url = 'https://evil.example/x';
+  assert.doesNotMatch(renderShowcase(cards, '', idx, []), /Known difference/);
 });
