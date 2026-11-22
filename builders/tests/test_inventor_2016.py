@@ -107,7 +107,7 @@ class Inventor2016Tests(unittest.TestCase):
             with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
                 rows = module.run(app, directory, designs)
             self.assertTrue(all(r['status'] == 'not_scripted' and '2022+' in r['error'] for r in rows))
-            self.assertEqual(app.calls, [])
+            self.assertEqual([c for c in app.calls if c[0] != 'Application.SilentOperation'], [])
 
     def real(self, did, major):
         import json
@@ -263,3 +263,116 @@ class Inventor2016Tests(unittest.TestCase):
             self.assertEqual(edge.kind, 'edge')
             if major == 20:
                 self.assertFalse(app.geometry_dirty)
+
+
+class InventorSilentRunTests(unittest.TestCase):
+    """A run must never wait on an Inventor modal dialog (11-22 incident: Level of Detail save prompt)."""
+
+    def run_design(self, major, assembly, designs=None):
+        module = generated(SAMPLE)
+        design = dict(id='Run1', scripted=True, ops=[
+            {'type': 'assembly', 'insert': {'recipe': 'Part', 'at': [0, 0, 0]}}] if assembly else module.DESIGNS[0]['ops'])
+        app = mock.Application(design, major=major)
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            mock.prepare_design(app, design, directory, module)
+            row = module.run(app, directory, [design])[0]
+            log = next(Path(directory).glob('*/run.log')).read_text().splitlines()
+        self.assertEqual(row['status'], 'ok', row['error'])
+        return app, log
+
+    def test_silent_operation_wraps_the_whole_run(self):
+        for major in (20, 25, 26, 30):
+            with self.subTest(major=major):
+                app, _ = self.run_design(major, False)
+                names = [c[0] for c in app.calls]
+                self.assertEqual(app.calls[0], ('Application.SilentOperation', True))
+                self.assertEqual(app.calls[-1], ('Application.SilentOperation', False))
+                self.assertLess(names.index('Application.SilentOperation'), names.index('Documents.Add'))
+                self.assertGreater(len(names) - 1 - names[::-1].index('Application.SilentOperation'), names.index('Document.Close'))
+                self.assertFalse(app.SilentOperation)
+
+    def test_silent_operation_is_restored_when_the_run_fails(self):
+        module = generated(SAMPLE)
+        app = mock.Application(major=20)
+        app.SilentOperation = True  # the user already had it on
+        app.calls.clear()
+        def explode(*args):
+            raise KeyboardInterrupt()
+        app.Documents.Add = explode
+        design = dict(id='Boom', scripted=True, ops=[])
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            with self.assertRaises(KeyboardInterrupt):
+                module.run(app, directory, [design])
+        self.assertEqual(app.calls[-1], ('Application.SilentOperation', True))
+        self.assertTrue(app.SilentOperation)
+
+    def test_master_level_of_detail_is_active_before_assembly_save(self):
+        for major in (20, 21, 25):
+            with self.subTest(major=major):
+                app, _ = self.run_design(major, True)
+                names = [c[0] for c in app.calls]
+                self.assertIn('LevelOfDetailRepresentation.Activate', names)
+                self.assertEqual(app.calls[names.index('LevelOfDetailRepresentation.Activate')][1], 1)
+                last_activate = len(names) - 1 - names[::-1].index('LevelOfDetailRepresentation.Activate')
+                self.assertLess(last_activate, names.index('Document.SaveAs'))
+                self.assertLess(names.index('Documents.Add'), names.index('LevelOfDetailRepresentation.Activate'))
+
+    def test_no_level_of_detail_for_parts_or_model_state_versions(self):
+        app, _ = self.run_design(26, True)
+        self.assertNotIn('LevelOfDetailRepresentation.Activate', [c[0] for c in app.calls])
+        app, _ = self.run_design(20, False)
+        self.assertNotIn('LevelOfDetailRepresentation.Activate', [c[0] for c in app.calls])
+
+    def test_missing_level_of_detail_support_does_not_fail_the_run(self):
+        module = generated(SAMPLE)
+        design = dict(id='Run1', scripted=True, ops=[{'type': 'assembly', 'insert': {'recipe': 'Part', 'at': [0, 0, 0]}}])
+        app = mock.Application(design, major=20)
+        original = app.add_document
+        def without_lod(*args):
+            doc = original(*args)
+            del doc.ComponentDefinition.RepresentationsManager.LevelOfDetailRepresentations
+            return doc
+        app.Documents.Add = without_lod
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            mock.prepare_design(app, design, directory, module)
+            row = module.run(app, directory, [design])[0]
+        self.assertEqual(row['status'], 'ok', row['error'])
+
+    def test_every_close_skips_the_save_prompt_and_the_fixture_is_still_saved(self):
+        for assembly in (False, True):
+            app, _ = self.run_design(20, assembly)
+            closes = [c for c in app.calls if c[0] == 'Document.Close']
+            self.assertTrue(closes)
+            self.assertTrue(all(c[1] is True for c in closes))
+            saves = [c for c in app.calls if c[0] == 'Document.SaveAs']
+            self.assertEqual(len(saves), 1)
+            self.assertEqual(saves[0][1], 'Run1.iam' if assembly else 'Run1.ipt')
+            self.assertEqual([c[0] for c in app.calls].count('STEP.SaveCopyAs'), 1)
+
+    def test_failed_recipe_is_closed_without_saving(self):
+        module = generated(SAMPLE)
+        app = mock.Application(major=20)
+        design = dict(id='Bad', scripted=True, ops=[{'type': 'assembly', 'insert': {'recipe': 'Missing', 'at': [0, 0, 0]}}])
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            row = module.run(app, directory, [design])[0]
+        self.assertNotEqual(row['status'], 'ok')
+        closes = [c for c in app.calls if c[0] == 'Document.Close']
+        self.assertEqual(closes, [('Document.Close', True)])
+        self.assertFalse(any(c[0] == 'Document.SaveAs' for c in app.calls))
+
+    def test_run_log_has_a_heartbeat_per_recipe(self):
+        _, log = self.run_design(20, False)
+        starts = [line for line in log if ' START ' in line]
+        self.assertEqual(len(starts), 1)
+        self.assertRegex(starts[0], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ START Run1$')
+        self.assertLess(log.index(starts[0]), next(i for i, line in enumerate(log) if line.endswith(' Run1 ok')))
+
+    def test_emitted_vb_sets_and_restores_silent_operation(self):
+        vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
+        for fragment in ('app.SilentOperation = True', 'app.SilentOperation = previousSilent',
+                         'RunRecipes(major, output)', 'ActivateMasterLod(doc, major)',
+                         'If major >= 26 Then', 'Stamp() & " START "', 'doc.Close(True)'):
+            self.assertIn(fragment, vb)
+        self.assertLess(vb.index('app.SilentOperation = True'), vb.index('RunRecipes(major, output)'))
+        self.assertLess(vb.index('Finally\n        If silentChanged'), vb.index('app.SilentOperation = previousSilent'))
+        self.assertNotRegex(vb, r'\.Close\((?!True)')

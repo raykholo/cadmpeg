@@ -528,7 +528,10 @@ class Document:
         def add_view(name):
             app.calls.append(("DesignViewRepresentations.Add", name))
             return representation(name)
-        self.ComponentDefinition.RepresentationsManager = NS(ActiveDesignViewRepresentation=representation("Default"), DesignViewRepresentations=NS(Add=add_view))
+        def lod(index):
+            return NS(Activate=lambda: app.calls.append(("LevelOfDetailRepresentation.Activate", index)))
+        self.ComponentDefinition.RepresentationsManager = NS(ActiveDesignViewRepresentation=representation("Default"), DesignViewRepresentations=NS(Add=add_view),
+            LevelOfDetailRepresentations=NS(Count=1, Item=lod))
         self.ComponentDefinition.Parameters = NS(UserParameters=Methods(app,"UserParameters"))
         self.ComponentDefinition.ActiveSheetMetalStyle = Settings(app,"SheetMetalStyle")
         self.ComponentDefinition.Thickness = Settings(app,"Thickness")
@@ -565,8 +568,16 @@ class Translator:
         Path(medium.FileName).write_text("recording fake STEP file", encoding="utf-8")
 
 class Application:
+    @property
+    def SilentOperation(self):
+        return self._silent
+    @SilentOperation.setter
+    def SilentOperation(self, value):
+        self.calls.append(("Application.SilentOperation", value))
+        self._silent = value
     def __init__(self, design=None, major=22, reject_vb_late_binding=False, metric_templates=True, inventor_2016=None):
         self.calls = []
+        self._silent = False
         self.geometry_dirty = False
         self.inventor_2016 = major == 20 if inventor_2016 is None else inventor_2016
         # Opt-in VB binder simulation; pywin32 uses its own dispatch and needs no proxy.

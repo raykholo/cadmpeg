@@ -21,13 +21,57 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.11.21.1"
+Private Const BuilderVersion As String = "2026.11.22.1"
 Private planes As Dictionary(Of String, Object)
 
 Sub Main()
     Dim major As Integer = CInt(ThisApplication.SoftwareVersion.Major)
     app = If(major < 22, ComProxy.Wrap(ThisApplication), ThisApplication)
     tg = app.TransientGeometry
+    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "inventor-fixtures"))
+    If output = "" Then
+        Return
+    End If
+    ' Run with Inventor's own dialogs switched off (SilentOperation) and put the old value back at the end, also on error.
+    Dim previousSilent As Object = Nothing
+    Dim silentChanged As Boolean = False
+    Try
+        If major >= 20 Then
+            previousSilent = app.SilentOperation
+            app.SilentOperation = True
+            silentChanged = True
+        End If
+    Catch ex As Exception
+    End Try
+    Try
+        RunRecipes(major, output)
+    Finally
+        If silentChanged Then
+            Try
+                app.SilentOperation = previousSilent
+            Catch ex As Exception
+            End Try
+        End If
+    End Try
+End Sub
+
+Function Stamp() As String
+    Return DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture)
+End Function
+
+Sub ActivateMasterLod(doc As Object, major As Integer)
+    ' 2016-2021 assemblies: the Master Level of Detail must be active or a save asks for a user-named one.
+    ' 2022 and newer use Model States instead, so skip them.
+    If major >= 26 Then
+        Return
+    End If
+    Try
+        doc.ComponentDefinition.RepresentationsManager.LevelOfDetailRepresentations.Item(1).Activate()
+    Catch ex As Exception
+    End Try
+End Sub
+
+Sub RunRecipes(major As Integer, output As String)
     Dim serializer As New JavaScriptSerializer()
     serializer.MaxJsonLength = Integer.MaxValue
     Dim designs As Object = serializer.DeserializeObject(String.Concat(New String() {"[{""id"":""P01a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""P01b"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""rect_center"",""c"":[0,0,0],""w"":20,""h"":30}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":12,""direction"":""+"",""op"":""new"",""extent"":""distance""}],""scripted"":true,""why_not"":""""},{""id"":""P02a"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""rect_2pt"",""p1"":[20,0,0],""p2"":[30,0,40]}],""dims"":true},{""type"":""revolve"",""profile"":""last"",""axis"":""Z"",""angle"":360,""op"":""new""}],""scripted"":true,""why_not"":""""},{""id"":""P02b"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""rect_2pt"",""p1"":[20,0,0],""p2"":[30,0,40]}],""dims"":true},{""type"":""revolve"",""profile"":""last"",""axis"":",
@@ -124,10 +168,6 @@ Sub Main()
 ",5],""b"":[5,0,5]},{""type"":""line"",""a"":[5,0,5],""b"":[5,0,30]},{""type"":""line"",""a"":[5,0,30],""b"":[0,0,30]},{""type"":""line"",""a"":[0,0,30],""b"":[0,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":30,""direction"":""+"",""op"":""new"",""extent"":""distance"",""axis"":""Y""},{""type"":""hole"",""at"":[25,15,5],""on_face"":{""face"":{""contains"":[25,15,5],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":6,""through_all"":true}],""scripted"":true,""why_not"":""""},{""id"":""D05a"",""ops"":[{""type"":""drawing"",""model"":""D04a"",""template"":""default_metric"",""title_block"":""default"",""views"":[{""type"":""base"",""orientation"":""show_L"",""scale"":""1:1""},{""type"":""projected"",""direction"":""vertical""},{""type"":""projected"",""direction"":""beside""}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":40,""between"":[[0,0,0],[40,0,0]]},{""type"":""linear"",""value"":30,""between"":[[0,0,0],[0,0,30]]},{""type"":""linear"",""value"":5,""between"":[[40,0,0],[40,0,5]]},{""type"":""linear"",",
 """value"":25,""between"":[[0,15,5],[25,15,5]]}],""export"":{""format"":""DXF"",""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing views, associative dimensions and IDW export are not implemented""},{""id"":""D06a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[60,0,0]},{""type"":""line"",""a"":[60,0,0],""b"":[60,20,0]},{""type"":""line"",""a"":[60,20,0],""b"":[40,40,0]},{""type"":""line"",""a"":[40,40,0],""b"":[0,40,0]},{""type"":""line"",""a"":[0,40,0],""b"":[0,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[20,20,10],""on_face"":{""face"":{""contains"":[20,20,10],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":10,""through_all"":true}],""scripted"":true,""why_not"":""""},{""id"":""D07a"",""ops"":[{""type"":""drawing"",""model"":""D06a"",""title_block"":""default"",""sheets"":[{""size"":""A4"",""orientation""",
 ":""portrait"",""views"":[{""type"":""base"",""scale"":""1:1"",""labels"":true},{""type"":""projected"",""direction"":""vertical"",""scale"":""1:2"",""labels"":true},{""type"":""projected"",""direction"":""beside"",""scale"":""2:1"",""labels"":true}],""dimensions"":[{""type"":""linear"",""value"":60},{""type"":""aligned"",""value"":28.28},{""type"":""radius"",""value"":5},{""type"":""angle"",""edges"":[[[60,20],[40,40]],[[40,40],[0,40]]]}]},{""size"":""Letter"",""orientation"":""landscape"",""views"":[{""type"":""base"",""scale"":""1:1"",""labels"":true},{""type"":""projected"",""direction"":""vertical"",""scale"":""1:2"",""labels"":true},{""type"":""projected"",""direction"":""beside"",""scale"":""2:1"",""labels"":true}]}],""dims"":true,""export"":{""format"":""DXF"",""all_sheets"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing views, associative dimensions and IDW export are not implemented""}]"}))
-    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "inventor-fixtures"))
-    If output = "" Then
-        Return
-    End If
     Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
     Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
     Dim folderName As String = "Inventor-" & Token(version) & "-" & Token(build)
@@ -139,6 +179,7 @@ Sub Main()
     Dim archiveFiles As New List(Of String)()
     For Each design As Object In designs
         Dim watch As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
+        File.AppendAllText(logPath, Stamp() & " START " & CStr(design("id")) & vbCrLf)
         Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"output_folder", Path.GetFileName(root)}}
         Dim doc As Object = Nothing
         Try
@@ -161,6 +202,9 @@ Sub Main()
                 End If
             Next
             doc = app.Documents.Add(docType, MetricTemplate(docType), True)
+            If docType = 12291 Then
+                ActivateMasterLod(doc, major)
+            End If
             For Each operation As Object In design("ops")
                 If CStr(operation("type")) = "sheetmetal" Then
                     doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
@@ -182,6 +226,9 @@ Sub Main()
                 Throw New Exception("Inventor document update failed")
             End If
             BlankProperties(doc)
+            If docType = 12291 Then
+                ActivateMasterLod(doc, major)
+            End If
             Dim native As String = CStr(design("id")) & If(docType = 12291, ".iam", ".ipt")
             Dim stepName As String = CStr(design("id")) & ".step"
             doc.SaveAs(Path.Combine(root, native), False)
@@ -209,7 +256,7 @@ Sub Main()
         End Try
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
-        File.AppendAllText(logPath, CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
+        File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
     Next
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(results), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
