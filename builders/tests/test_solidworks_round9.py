@@ -413,7 +413,7 @@ class SignatureAndVbaTests(Round9Base):
         self.assertEqual(METHODS['IFeatureManager']['AddVariablePitchHelixFirstPitchAndDiameter'], 'DD')
         self.assertEqual(METHODS['IFeatureManager']['AddVariablePitchHelixSegment'], 'DDD')
         self.assertEqual(METHODS['IFeatureManager']['EndVariablePitchHelix'], '')
-        self.assertEqual(METHODS['IHelixFeatureData']['GetRegionParameterAtIndex'], 'IO')
+        self.assertEqual(METHODS['IHelixFeatureData']['GetRegionParameterAtIndex'], 'II')
         self.assertEqual(METHODS['ISketchArc']['GetCenterPoint2'], '')
         for member in ('DefinedBy', 'Height', 'Pitch', 'Revolution', 'StartingAngle', 'ReverseDirection', 'Clockwise', 'Taper',
                        'TaperAngle', 'TaperOutward', 'VariablePitch', 'PitchCount'):
@@ -445,7 +445,7 @@ class SignatureAndVbaTests(Round9Base):
         self.assertIn('StartSketchOnFeature Ref("profile_plane")', body)
         self.assertIn('ProfileCentre p', body)
         self.assertIn('PierceCircle segment, Ref("curve")', body)
-        self.assertIn('SelectFeature feature, True, 4, "Sweep path", "REFERENCECURVES"', body)
+        self.assertIn('SelectSweepPath feature', body)
         self.assertIn('Remember "curve", feature', body)
         self.assertIn('Remember "profile_plane", feature', body)
 

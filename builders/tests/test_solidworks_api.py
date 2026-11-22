@@ -28,7 +28,7 @@ RECEIVERS = {
     'value': ('IDimension',), 'data': ('ISelectData',),
     'manager': ('ICustomPropertyManager',), 'body': ('IBody2',),
     'entity': ('IFace2', 'IEdge', 'IEntity'), 'curve': ('ICurve',),
-    'vertex': ('IVertex',), 'edge': ('IEdge',), 'face': ('IFace2', 'IEntity'),
+    'vertex': ('IVertex', 'IEntity'), 'edge': ('IEdge', 'IEntity'), 'face': ('IFace2', 'IEntity'),
     'component': ('IComponent2',), 'model': ('IModelDoc2',),
     'support': ('IPartDoc', 'IFace2', 'IComponent2'), 'point': ('IMathPoint',),
     'axis1': ('IFeature',), 'axis2': ('IFeature',),

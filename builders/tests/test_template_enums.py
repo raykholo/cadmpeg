@@ -87,6 +87,11 @@ class TemplateTests(unittest.TestCase):
                   'swHelixDefinedBy_Spiral': ('swHelixDefinedBy_e', 'swHelixDefinedBy_Spiral'),
                   'swRefPlaneReferenceConstraint_Perpendicular': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_Perpendicular'),
                   'swRefPlaneReferenceConstraint_Coincident': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_Coincident'),
+                  # Round 11
+                  'swVariablePitchHelixRegionParameter_Revolution': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Revolution'),
+                  'swVariablePitchHelixRegionParameter_Pitch': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Pitch'),
+                  'swVariablePitchHelixRegionParameter_Height': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Height'),
+                  'swVariablePitchHelixRegionParameter_Diameter': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Diameter'),
                   # Round 10
                   'swRefPlaneReferenceConstraint_OptionOriginOnCurve': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_OptionOriginOnCurve')}
         for name, source in round4.items():
