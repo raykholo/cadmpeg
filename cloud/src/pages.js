@@ -3,6 +3,7 @@
 //   Gallery (/gallery) what Dutchman can do, in pictures: showcase models only, big pictures.
 // Cards are plain: only the title, "View progress" and "Open in browser" are links, so the rest is selectable.
 import { designPictures, renderPath } from "./scoreboard.js";
+import { ICON_TAGS } from "./icons.js";
 import { galleryStatus, placements } from "./progress.js";
 import { STATUS_WORDS, KEY_STATUS, KEY_MEASURES, modelMeasures, modelStatus, demoStatus, recipeCards, projectCredit } from "./showcase.js";
 
@@ -177,7 +178,7 @@ export function renderShowcase(cards, program = "", designs = {}, demo = []) {
 
 export function page(body, current) {
   const tab = (href, name, id) => `<a href="${href}"${current === id ? ' aria-current="page"' : ""}>${name}</a>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${{ gallery: "Gallery", fixtures: "Fixtures" }[current] ?? "Designs"} · Dutchman progress</title><style>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${{ gallery: "Gallery", fixtures: "Fixtures" }[current] ?? "Designs"} · Dutchman progress</title>${ICON_TAGS}<style>
 :root{color-scheme:light dark;--bg:#f6f7f5;--panel:#fff;--fg:#1d2321;--muted:#56615d;--line:#d9dfdb;--accent:#1f6f5c;--soft:#eef2ef;--full:#1e7a3c;--partial:#1f5f9e;--geometry:#8a6100;--placed:#5b4b9a;--failing:#b3261e;--pending:#56615d}
 @media(prefers-color-scheme:dark){:root{--bg:#141816;--panel:#1d2321;--fg:#e8ecea;--muted:#a3ada9;--line:#323a37;--accent:#5fbf9f;--soft:#252e29;--full:#6fd08f;--partial:#7db4ec;--geometry:#e0b44a;--placed:#b4a6f0;--failing:#ff8a80;--pending:#a3ada9}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}main{max-width:1280px;margin:auto;padding:24px 24px 56px;overflow-wrap:anywhere}a{color:var(--accent);text-underline-offset:3px}

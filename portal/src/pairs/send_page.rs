@@ -220,11 +220,12 @@ pub(super) fn design_page(
     let class = if wide { "owner-page" } else { "send-page" };
     let title = esc(subtitle);
     format!(
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Dutchman CAD · {title}</title><style>{}</style></head><body><main class="{class}"><header><div class="brand">{}<h1><span class="brand-name">Dutchman CAD</span><span class="brand-separator"> · </span><span class="brand-subtitle">{title}</span></h1></div>{nav}</header>{body}</main><script>{}{}{script}</script></body></html>"#,
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Dutchman CAD · {title}</title>{icons}<style>{}</style></head><body><main class="{class}"><header><div class="brand">{}<h1><span class="brand-name">Dutchman CAD</span><span class="brand-separator"> · </span><span class="brand-subtitle">{title}</span></h1></div>{nav}</header>{body}</main><script>{}{}{script}</script></body></html>"#,
         include_str!("send_page.css"),
         include_str!("dutchman-mark.svg"),
         include_str!("../upload.js"),
         include_str!("page.js"),
+        icons = crate::html::ICON_TAGS,
     )
 }
 
