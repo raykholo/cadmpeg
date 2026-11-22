@@ -26,7 +26,7 @@ SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'fi
                            'pattern_rect', 'pattern_circ', 'shell', 'loft', 'sweep', 'assembly', 'app_specific'))
 UNSUPPORTED_OPS = {
     'sheetmetal': SHEETMETAL_WHY,
-    'drawing': 'drawing recipes are not scripted: a TechDraw page cannot be rendered or exported to STEP headless',
+    'drawing': 'TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)',
 }
 # app_specific operations: name -> None (built) or the reason it is not.
 APP_OPS = {

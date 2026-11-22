@@ -25,7 +25,7 @@ The builder chooses recipes from its own capability table (`builders/gen/emit_fr
 - **P, X, E (parts):** sketches (rectangle, circle, line, arc, spline, dimensioned), Pad, Pocket, Revolution, Hole (simple, counterbore, countersink), Fillet, variable-radius fillet (Part workbench), Chamfer, Thickness (shell), linear and polar patterns, Mirrored, Loft, Pipe (sweep), Helix (coil), datum planes, a spreadsheet parameter, an extra body combined with Boolean.
 - **A (assemblies):** components are linked from the part bodies into an Assembly object and placed to satisfy the mate, flush, angle, insert and tangent recipes. Model states and view representations do not exist in FreeCAD.
 - **S (sheet metal):** not scripted. FreeCAD has no sheet-metal workbench of its own, and the SheetMetal add-on is not installed on the machines this was built on.
-- **D (drawings):** the model recipes are scripted; the drawing sheets are not (see the table the script writes in `results.json`).
+- **D (drawings):** the two model recipes (D04a, D06a) are scripted; the drawing sheets are not: the builder makes no TechDraw page layout yet, and each drawing row says so in `results.json`.
 - Not scripted either: split solid (no PartDesign equivalent), surface bodies, flat spirals, a face-only appearance.
 
 ## Privacy
