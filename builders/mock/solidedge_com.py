@@ -70,7 +70,8 @@ SIGNATURES['Relations3d']={'AddGround':(1,'Ground',()),'AddPlanar':(5,'PlanarRel
 SIGNATURES['Relations3d'].update({'AddAxial':(3,'AxialRelation',()),'AddTangent':(6,'TangentRelation',(2,3))})
 SIGNATURES['Ground']={'Delete':(0,None,())}
 SIGNATURES['Flanges']={'Add':(16,'Flange',())}
-SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'BodyVolume':(1,'Double',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
+SIGNATURES['MultiEdgeFlanges']={'Add':(26,'Flange',())}
+SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'BodyVolume':(1,'Double',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'OffsetWidth':(3,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset','NormalsAligned'},'AxialRelation':{'NormalsAligned'}})
@@ -78,7 +79,7 @@ SIGNATURES['RefPlanes']['AddAngularByAngle']=(5,'Plane',())
 SIGNATURES['Profile']['SetAxisOfRevolution']=(1,'Axis',())
 CHILDREN['Document']['HoleDataCollection']='HoleDataCollection'
 CHILDREN['Profile'].update({x:x for x in ('Arcs2d','Points2d','Holes2d')})
-CHILDREN['Model']={x:x for x in ('ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls','Patterns','MirrorCopies','SweptProtrusions','LoftedProtrusions','Flanges')}
+CHILDREN['Model']={x:x for x in ('ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls','Patterns','MirrorCopies','SweptProtrusions','LoftedProtrusions','Flanges','MultiEdgeFlanges')}
 
 class TypedArray(tuple):
     def __new__(cls, element, items):
@@ -124,7 +125,8 @@ def try_section_shapes(member,args,invoke,log):
 
 # Non-measured enum values remain symbolic; the runtime resolves the installed enum.
 ENUM_NAMES={
- 'FeaturePropertyConstants': {'igFlangeStartFromEndEdge','igFlangeFromBothEndsOfEdge','igOutsideDimension','igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection'},
+ 'FlangeFeatureConstants': {'seFlangeBendReliefRound','seFlangeBendReliefSquare'},
+ 'FeaturePropertyConstants': {'igFlangeCenterOfEdge','igFlangeStartFromEndEdge','igFlangeFromBothEndsOfEdge','igOutsideDimension','igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection'},
  'SheetMetalGlobalConstants': {'seSheetMetalGlobalMaterialThickness','seSheetMetalGlobalBendRadius','seSheetMetalGlobalNeutralFactor'},
  'ReferenceElementConstants': {'igReverseNormalSide','igNormalSide','igPivotStart'},
  'PatternOffsetTypeConstants': {'sePatternFixedOffset'},
@@ -420,15 +422,20 @@ class Node:
             tolerance=max(1e-15,abs(before)*1e-9)
             if abs(after-before)<=tolerance or effect=='add' and after<=before+tolerance:
                 raise RuntimeError(label+': feature changed nothing or did not add material; volume before='+str(before)+' after='+str(after)+' m^3')
-            if label=='model.Flanges.Add':
+            if label in ('model.Flanges.Add','model.MultiEdgeFlanges.Add'):
                 model=doc.values['models'][0];low,high,direction=self.app.flange_before
                 if direction=='+Z' and model.values['high'][2]<=high[2]+1e-7 or direction=='-Z' and model.values['low'][2]>=low[2]-1e-7:
                     raise RuntimeError(label+': flange did not grow in requested direction '+direction)
             return None
+        if self.kind == 'helpers' and name == 'OffsetWidth':
+            edge,first,second=args
+            span=max(hi-lo for lo,hi in zip(edge.values['low'],edge.values['high']))
+            if span-first-second<=0:raise RuntimeError('Flange offsets leave no width')
+            return span-first-second
         if self.kind == 'helpers' and name == 'FlangeDiagnostic':
             model,direction,edge,side,height,radius,neutral,angle=args
             self.app.flange_before=(model.values['low'][:],model.values['high'][:],direction)
-            self.app.flange_diagnostic='Flanges.Add endpoints(m)='+str(edge.values['low'])+' -> '+str(edge.values['high'])+'; args='+str((side,height,None,radius,None,None,None,None,None,neutral,None,angle,'FeaturePropertyConstants.igFlangeFullEdge','FeaturePropertyConstants.igNone',0.0))
+            self.app.flange_diagnostic='MultiEdgeFlanges.Add endpoints(m)='+str(edge.values['low'])+' -> '+str(edge.values['high'])+'; side='+str(side)+', length(m)='+str(height)+', radius and neutral factor taken from the document rules ('+str(radius)+', '+str(neutral)+'), angle(rad)='+str(angle)+', one edge'
             if height<=0:raise RuntimeError('FlangeLength must be positive metres')
             return None
         if self.kind=='Occurrences' and name=='AddByFilename':
@@ -513,17 +520,34 @@ class Node:
             if args[14]!='FeaturePropertyConstants.igNone' or args[15]!=0.0:raise TypeError('flange requires igNone offset and zero value')
             if args[13] not in ('FeaturePropertyConstants.igFlangeFullEdge','FeaturePropertyConstants.igFlangeStartFromEndEdge','FeaturePropertyConstants.igFlangeFromBothEndsOfEdge'):raise TypeError('unsupported flange extent')
             if args[1] not in (1,2) or args[2]<=0:raise TypeError('invalid flange side/length')
+            # Real Solid Edge 2026 (z87): a single-edge Flanges.Add in ordered mode makes a failed feature and no geometry.
+            feature=self.created_feature(name,model,'Flange',0)
+            feature.values.update(edge=edge,height=args[2],side=args[1],angle=args[12],Status=1216476311)
+            return feature
+        if self.kind=='MultiEdgeFlanges' and name=='Add':
+            model=self.parent;count,edges,side,height=args[0],args[1],args[2],args[3]
+            if len(args)!=26:raise TypeError('MultiEdgeFlanges.Add takes 26 arguments')
+            if count!=len(edges) or count<1:raise TypeError('edge count differs from the edge array')
+            if edges.element!='Object':raise TypeError('edges must be an Object array')
+            for edge in edges:
+                if edge not in model.values.get('edges',[]):raise RuntimeError('Flange edge is not on the base body')
+            if side not in (1,2) or height<=0:raise TypeError('invalid flange side/length')
+            extent,width=args[16],args[17]
+            if extent not in ('FeaturePropertyConstants.igFlangeFullEdge','FeaturePropertyConstants.igFlangeCenterOfEdge'):raise TypeError('unsupported flange extent')
+            if extent.endswith('CenterOfEdge') and (width is None or width<=0):raise TypeError('partial width needs a positive width')
+            if extent.endswith('FullEdge') and width is not None:raise TypeError('full edge takes no width')
+            edge=edges[0]
             length=max(hi-lo for lo,hi in zip(edge.values['low'],edge.values['high']))
-            # Analytic full-width flange using an outside height and 90 degree
-            # annular bend: subtract both base and upright outside setbacks.
-            # Non-right angles have an approximate positive effect.
-            thickness=model.values['thickness'];radius=args[4];height=args[2];angle=args[12]
-            delta=length*(thickness*(height-2*(radius+thickness))+(math.pi/2)*(radius*thickness+thickness**2/2))
-            feature=self.created_feature(name,model,'Flange',delta)
-            feature.values.update(edge=edge,height=height,side=args[1],angle=angle)
+            fraction=min(1.0,width/length) if width is not None else 1.0
+            # Analytic flange using an outside height and 90 degree annular bend: subtract both base and upright
+            # outside setbacks. Non-right angles have an approximate positive effect.
+            thickness=model.values['thickness'];radius=.001;angle=args[15] if args[15] is not None else math.pi/2
+            delta=fraction*length*(thickness*(height-2*(radius+thickness))+(math.pi/2)*(radius*thickness+thickness**2/2))
+            feature=self.created_feature(name,model,'Flange',delta*count)
+            feature.values.update(edge=edge,edges=list(edges),height=height,side=side,angle=angle,width=width,extent=extent,relief=args[7])
             if feature.values['volume_effect']>0:
-                side=self.app.flange_side_override or args[1]
-                if side==1:model.values['high'][2]=max(model.values['high'][2],height)
+                side=self.app.flange_side_override or side
+                if side==2:model.values['high'][2]=max(model.values['high'][2],height)
                 else:model.values['low'][2]=min(model.values['low'][2],-height)
             return feature
         if self.parent is not None and self.parent.kind=='Model':
@@ -639,9 +663,9 @@ def execute(commands, doc, trace):
             resolved=[value(a) for a in args]
             if member in ('AddSweptProtrusion','AddLoftedProtrusion'):
                 result=try_section_shapes(member,resolved,lambda *candidate:target.call(member,*candidate),lambda status,shape:doc.app.record('shape '+status,member,shape))
-            elif receiver=='model.Flanges' and member=='Add':
+            elif receiver in ('model.Flanges','model.MultiEdgeFlanges') and member=='Add':
                 # Recording oracle for the imported MethodInfo binding used by emitted VB.
-                doc.app.record('reflection Flanges.Add', 'FeaturePropertyConstants', 'Double', *resolved)
+                doc.app.record('reflection '+receiver[6:]+'.Add', 'FeaturePropertyConstants', 'Double', *resolved)
                 result=target.call(member,*resolved)
             else:result = target.call(member, *resolved)
             if dest:
