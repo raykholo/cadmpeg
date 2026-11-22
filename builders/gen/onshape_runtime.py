@@ -1,5 +1,5 @@
 # Onshape Fixture Builder runtime. The generator prepends BUILDER_VERSION, SCRIPT_NAME and DESIGNS.
-# It builds each design as native Onshape features (sketch, extrude, hole, fillet, chamfer) in ONE new
+# It builds each design as native Onshape features (sketch, extrude, revolve, hole, fillet, chamfer) in ONE new
 # private document, through the Onshape REST API with the user's own API keys. Selections are resolved
 # by one FeatureScript evaluation before the feature that needs them and are posted as deterministic IDs,
 # as the Onshape UI stores them. Every API call is counted; --max-calls stops the run before the budget.
@@ -214,6 +214,25 @@ class Frame:
 AXES = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
 
 
+AXIS_LINE = "axis"  # entity id of the construction line a revolve turns about
+
+
+def axis_line(frame, axis, entities):
+    """The construction line on a world axis that a UI user draws in the profile sketch before a revolve."""
+    if not isinstance(axis, str) or axis.lstrip("+-") not in AXES:
+        raise NotScripted("revolve axis %s is not scripted yet" % json.dumps(axis))
+    d = axis_vector(axis)
+    if abs(dot(d, frame.normal)) > EPS_PARALLEL:
+        raise NotScripted("revolve axis %s does not lie in the sketch plane" % axis)
+    reach = [abs(dot(p, d)) for e in entities for k in ("c", "p1", "p2", "a", "b", "p") if k in e for p in [e[k]]]
+    length = max(reach + [10.0])
+    a = frame.local([0.0, 0.0, 0.0])
+    b = frame.local([c * length for c in d])
+    seg = line(AXIS_LINE, a, b)
+    seg["isConstruction"] = True
+    return seg
+
+
 def axis_vector(text):
     sign = -1.0 if text.startswith("-") else 1.0
     v = AXES[text.lstrip("+-")]
@@ -255,6 +274,10 @@ def selector_script(selectors):
                          % json.dumps(sel))
         elif kind == "bodies":
             lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, qAllModifiableSolidBodies()))});")
+        elif kind == "sketch_edge":
+            fid, name = sel
+            lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, sketchEntityQuery(makeId(%s), EntityType.EDGE, %s)))});"
+                         % (json.dumps(fid), json.dumps(name)))
         elif kind == "sketch_points":
             fid, names = sel
             for n in names:
@@ -286,6 +309,7 @@ class Builder:
     def __init__(self, client, did, wid, eid, log):
         self.client, self.did, self.wid, self.eid, self.log = client, did, wid, eid, log
         self.sketches = []  # feature ids of sketches, in order
+        self.next_op = None  # the op after the one running; a sketch draws a revolve's axis line
         self.features = 0
 
     @property
@@ -306,7 +330,7 @@ class Builder:
             raise RuntimeError("selector evaluation returned %r" % (rows,))
         for (kind, sel), row in zip(selectors, rows):
             ids = row.get("ids") or []
-            if kind in ("edge", "face", "plane", "sketch_points") and len(ids) != 1:
+            if kind in ("edge", "face", "plane", "sketch_points", "sketch_edge") and len(ids) != 1:
                 raise RuntimeError("%s selector %s matched %d entities" % (kind, json.dumps(sel), len(ids)))
         return rows
 
@@ -366,6 +390,9 @@ class Builder:
                 points.append(pre)
             else:
                 raise NotScripted("sketch entity %s is not scripted yet" % t)
+        nxt = self.next_op or {}
+        if nxt.get("type") == "revolve":
+            ents.append(axis_line(frame, nxt.get("axis"), op["entities"]))
         feat = {"btType": "BTMSketch-151", "featureType": "newSketch", "name": self.name(op, "Sketch"),
                 "parameters": [qlist("sketchPlane", [plane_query])], "entities": ents, "constraints": cons.rows}
         fid = self.add(feat)
@@ -391,6 +418,25 @@ class Builder:
         if kind != "NEW":
             params.append(boolean("defaultScope", True))
         return self.add(feature("extrude", self.name(op, "Extrude"), params))
+
+    def revolve(self, op):
+        if op.get("profile") != "last" or not self.sketches:
+            raise NotScripted("revolve profile %s is not scripted yet" % json.dumps(op.get("profile")))
+        angle = float(op["angle"])
+        if not 0 < angle <= 360:
+            raise NotScripted("revolve angle %r is not scripted yet" % angle)
+        fid = self.sketches[-1][0]
+        axis = self.resolve([("sketch_edge", (fid, AXIS_LINE))])[0]
+        kind = {"new": "NEW", "join": "ADD", "cut": "REMOVE", "intersect": "INTERSECT"}[op["op"]]
+        params = [enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", kind),
+                  qlist("entities", [region(fid)]), qlist("axis", [ids_query(axis["ids"])])]
+        if angle == 360:
+            params.append(enum("revolveType", "RevolveType", "FULL"))
+        else:
+            params += [enum("revolveType", "RevolveType", "ONE_DIRECTION"), qty("angle", "%r deg" % angle)]
+        if kind != "NEW":
+            params.append(boolean("defaultScope", True))
+        return self.add(feature("revolve", self.name(op, "Revolve"), params))
 
     def hole(self, op):
         at = op["at"] if isinstance(op["at"][0], list) else [op["at"]]
@@ -471,7 +517,8 @@ def check_expect(expect, measured):
     if "bbox" in expect:
         lo, hi = expect["bbox"]
         got = list(measured.get("min") or []) + list(measured.get("max") or [])
-        if len(got) != 6 or any(abs(a - b) > BBOX_ABS for a, b in zip(got, list(lo) + list(hi))):
+        # A null bound in the answer key leaves that side free (P02b: a partial revolve).
+        if len(got) != 6 or any(b is not None and abs(a - b) > BBOX_ABS for a, b in zip(got, list(lo) + list(hi))):
             raise RuntimeError("bounding box %s differs from the answer key %s" % (got, expect["bbox"]))
 
 
@@ -555,7 +602,9 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
                     raise RuntimeError("creating the Part Studio failed (%s): %s" % (st, str(ps)[:300]))
                 eid = ps["id"]
             builder = Builder(client, did, wid, eid, trace)
-            for op in design["ops"]:
+            ops = design["ops"]
+            for i, op in enumerate(ops):
+                builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
                 builder.run(op)
             measured, library = builder.measure()
             row.update(version="FeatureScript " + library, build=library, measured=measured, element=eid)
