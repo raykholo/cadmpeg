@@ -143,6 +143,32 @@ class CommonTests(unittest.TestCase):
         self.assertIn(('arc', (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)), log)
         self.assertIn(('dimension', '10.0 mm'), log)
 
+    def test_x06b_clockwise_three_point_arc_pairs_its_ends_by_position(self):
+        # Fusion stores arcs counter-clockwise, so a clockwise a-through-b arc starts at b. Forcing that start
+        # onto a is what real Fusion refused ("failed to create offset: VCS_SKETCH_SOLVING_FAILED").
+        log = self.feature_calls('X06b')
+        self.assertIn(('arc', (-1.0, 0.0), (0.0, 1.0), (1.0, 0.0)), log)
+        self.assertIn(('dimension', '10.0 mm'), log)
+        self.assertEqual([c[1] for c in log if c[0] == 'feature'], ['extrude'])
+
+    def test_extrude_of_a_face_sketch_skips_the_faces_own_outline_profile(self):
+        # Measured on Fusion 2706.1.17 (X14a): a sketch on a face also has the face minus the drawn shape as a
+        # profile; extruding every profile pushed out the whole face, so the boss edges were never there.
+        for did in ('P09a', 'X14a', 'X14b'):
+            log = self.feature_calls(did)
+            picked = [c[1] for c in log if c[0] == 'extrude_profiles']
+            self.assertEqual(len(picked), 2, did)
+            self.assertNotIn('face_ring', [name for group in picked for name in group], did)
+
+    def test_x14_fillets_the_boss_edges_then_mirrors_both_features(self):
+        for did in ('X14a', 'X14b'):
+            log = self.feature_calls(did)
+            self.assertEqual([c[1] for c in log if c[0] == 'feature'],
+                             ['extrude', 'extrude', 'fillet', 'mirror'], did)
+
+    def test_edge_selection_says_how_many_edges_matched(self):
+        self.assertIn('straight edges parallel to', self.source)
+
     def test_x08_sketch_fillet_on_the_dimensioned_corner(self):
         log = self.feature_calls('X08a')
         self.assertIn(('sketch_fillet', 0.3), log)
