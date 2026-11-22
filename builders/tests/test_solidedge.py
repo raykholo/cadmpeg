@@ -405,8 +405,8 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertTrue(any(c[0]=='Parameter.binding' and c[-1]=='plate_w/2' for c in app.calls))
         for rid in ('S02h','S06a','S06b','S06c','S06d'):
             self.assertTrue(any(c[2]=='FlangeRelief' for c in self.by_id[rid]['plan']))
-        for rid,index,constant in [('S02d',5,'igLeft'),('S02e',3,'igOutside')]:
-            flange=next(c for c in self.by_id[rid]['plan'] if c[1]=='model.Flanges' and c[2]=='Add')
+        for rid,index,constant in [('S02d',6,'igLeft'),('S02e',4,'igOutside')]:
+            flange=next(c for c in self.by_id[rid]['plan'] if c[1]=='model.MultiEdgeFlanges' and c[2]=='Add')
             self.assertEqual(flange[3][index]['enum'][1],constant)
 
     def test_sheet_settings_flat_and_twin_geometry_acceptance(self):
@@ -498,39 +498,68 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertTrue(any(c[0]=='Models.AddBaseTab' for c in calls))
             settings=[c for c in calls if c[0]=='Document.SetGlobalParameter'];self.assertEqual([c[2] for c in settings],[.002,.001,.44])
             if rid.startswith('S02'):
-                c=next(c for c in calls if c[0]=='Flanges.Add');self.assertAlmostEqual(c[13],math.radians(60 if rid=='S02c' else 90));self.assertEqual(c[3],.025 if rid=='S02b' else .02)
+                c=next(c for c in calls if c[0]=='MultiEdgeFlanges.Add');self.assertAlmostEqual(c[16],math.radians(60 if rid=='S02c' else 90));self.assertEqual(c[4],.025 if rid=='S02b' else .02)
+                self.assertFalse(any(c[0]=='Flanges.Add' for c in calls))
             if rid=='S13b':self.assertTrue(any(c[0]=='Patterns.AddByRectangular' for c in calls))
 
     def test_flange_reflection_binding_full_arguments_and_recipe_values(self):
         source=module_source(self.spec)
         self.assertNotRegex(source,r'= model\.Flanges\.Add\(')
-        self.assertEqual(len(re.findall(r'= InvokeFlange\(model\.Flanges, New Object\(\)',source)),sum(c[1]=='model.Flanges' and c[2]=='Add' for d in self.designs for c in d['plan']))
+        # Recipes use MultiEdgeFlanges.Add (a single-edge Flanges.Add leaves a failed feature with no geometry on
+        # real Solid Edge 2026); the old call is no longer planned for any recipe.
+        self.assertEqual(sum(c[1]=='model.Flanges' and c[2]=='Add' for d in self.designs for c in d['plan']),0)
+        self.assertEqual(len(re.findall(r'= InvokeMultiEdgeFlange\(model\.MultiEdgeFlanges, New Object\(\)',source)),sum(c[1]=='model.MultiEdgeFlanges' and c[2]=='Add' for d in self.designs for c in d['plan']))
         self.assertIn('Return method.Invoke(flanges, BindFlangeArguments(method, values))',source)
-        self.assertIn('Return BindFlangeArguments(method, args)',source)
         self.assertEqual(source.count('Private Function BindFlangeArguments('),1)
-        for text in ('Dim target As Type = p.ParameterType',
-                     'If target.IsByRef Then target = target.GetElementType()',
-                     'v IsNot Nothing AndAlso v IsNot System.Reflection.Missing.Value AndAlso target.IsEnum',
-                     'v = [Enum].ToObject(target, Convert.ToInt32(v))',
-                     '"FlangeType", "OffsetType", "OffsetValue"',
-                     'OffsetType=igNone, OffsetValue=0',
+        for text in ('v = [Enum].ToObject(target, Convert.ToInt32(v))','Installed MultiEdgeFlanges.Add has ','expected 26',
                      'profile.Relations2d.AddKeypoint(profile.Lines2d.Item(i), 1, profile.Lines2d.Item((i Mod 4) + 1), 0)'):
             self.assertIn(text,source)
+        # The corner helper no longer calls the single-edge Flanges.Add either.
+        self.assertNotIn('InvokeFlange(model.Flanges,New Object()',source)
+        self.assertIn('InvokeMultiEdgeFlange(model.MultiEdgeFlanges,New Object(){1,New Object(){edge}',source)
         for rid in ('S02a','S02b','S02c'):
             with self.subTest(rid=rid):
                 app=self.execute_design(self.by_id[rid])
-                args=next(c[1:] for c in app.calls if c[0]=='Flanges.Add')
-                self.assertEqual(len(args),16)
-                self.assertEqual(args[1:],(1,.025 if rid=='S02b' else .02,None,.001,
-                    None,None,None,None,None,.44,None,math.radians(60 if rid=='S02c' else 90),
-                    'FeaturePropertyConstants.igFlangeFullEdge','FeaturePropertyConstants.igNone',0.0))
-                bound=next(c for c in app.calls if c[0]=='reflection Flanges.Add')
-                self.assertEqual(bound[1:3],('FeaturePropertyConstants','Double'))
+                self.assertFalse(any(c[0]=='Flanges.Add' for c in app.calls))
+                args=next(c[1:] for c in app.calls if c[0]=='MultiEdgeFlanges.Add')
+                self.assertEqual(len(args),26)
+                self.assertEqual(args[0],1);self.assertEqual(len(args[1]),1);self.assertEqual(args[1].element,'Object')
+                self.assertEqual(args[2],2,'side value 2 rises +Z')
+                self.assertEqual(args[3],.025 if rid=='S02b' else .02)
+                self.assertEqual(args[15],math.radians(60 if rid=='S02c' else 90))
+                self.assertEqual(args[16],'FeaturePropertyConstants.igFlangeFullEdge')
+                self.assertIsNone(args[17],'full edge takes no width')
+                self.assertTrue(all(a is None for a in args[4:15]+args[17:]),'radius and neutral factor come from the document rules')
+                bound=next(c for c in app.calls if c[0]=='reflection MultiEdgeFlanges.Add')
                 self.assertEqual(bound[3:],args)
                 model=next(c[1] for c in app.calls if c[0]=='helpers.FlangeDiagnostic')
-                for tail in ((),('FeaturePropertyConstants.igNone',1.0),('FeaturePropertyConstants.igLeft',0.0)):
-                    with self.assertRaises(TypeError):
-                        model.child('Flanges').call('Add',*args[:14],*tail)
+                with self.assertRaises(TypeError):  # a partial extent without a width
+                    model.child('MultiEdgeFlanges').call('Add',*args[:16],'FeaturePropertyConstants.igFlangeCenterOfEdge',None,*args[18:])
+                with self.assertRaises(TypeError):  # a width on a full-edge flange
+                    model.child('MultiEdgeFlanges').call('Add',*args[:17],.01,*args[18:])
+
+    def test_partial_width_flanges_use_centered_extent_and_width(self):
+        for rid,width in (('S02f',.05),('S02g',.06)):
+            with self.subTest(rid=rid):
+                app=self.execute_design(self.by_id[rid])
+                args=next(c[1:] for c in app.calls if c[0]=='MultiEdgeFlanges.Add')
+                self.assertEqual(args[16],'FeaturePropertyConstants.igFlangeCenterOfEdge')
+                self.assertAlmostEqual(args[17],width)
+                self.assertEqual(args[2],2)
+                self.assertTrue(any(c[0]=='helpers.PartialFlange' for c in app.calls))
+        # S02h: bend relief depth is applied on the new feature; a relief type goes into the call itself.
+        relief=copy.deepcopy(self.by_id['S02a']);relief['ops'][-1]['app']['bend_relief']='round'
+        args=next(c[1:] for c in self.execute_design(relief).calls if c[0]=='MultiEdgeFlanges.Add')
+        self.assertEqual(args[7],'FlangeFeatureConstants.seFlangeBendReliefRound')
+
+    def test_single_edge_flanges_add_makes_no_geometry_in_the_mock(self):
+        # Real Solid Edge 2026: single-edge Flanges.Add in ordered mode = igFeatureFailed and no geometry.
+        app=Application();doc=Node(app,'Document');execute(self.by_id['S02a']['plan'][:-0 or None],doc,['',0])
+        model=doc.values['models'][0];before=model.values['volume']
+        edge=model.values['edges'][0]
+        feature=model.child('Flanges').call('Add',edge,2,.02,None,.001,None,None,None,None,None,.44,None,math.pi/2,'FeaturePropertyConstants.igFlangeFullEdge','FeaturePropertyConstants.igNone',0.0)
+        self.assertEqual(feature.values['Status'],1216476311)
+        self.assertEqual(model.values['volume'],before)
 
     def test_every_solid_creation_has_immediate_health_and_volume_guard(self):
         count=0
@@ -544,7 +573,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertGreater(count,60)
 
     def test_failed_features_and_unchanged_bodies_never_save(self):
-        for member,rid in [('Models.AddBaseTab','S02a'),('Flanges.Add','S02a'),
+        for member,rid in [('Models.AddBaseTab','S02a'),('MultiEdgeFlanges.Add','S02a'),
                            ('Models.AddFiniteExtrudedProtrusion','P01a'),('Rounds.Add','P04a'),
                            ('Holes.AddThroughAll','S13a')]:
             for failure in ('status','volume'):
@@ -558,16 +587,16 @@ class SolidEdgeTests(unittest.TestCase):
                     self.assertIn('Status=' if failure=='status' else ('Invalid body volume' if member.startswith('Models.') else 'changed nothing'),row['error'])
                     self.assertFalse(any(c[0]=='Document.SaveAs' for c in app.calls))
                     log=next(Path(folder).glob('*/FixtureBuilder.log')).read_text()
-                    if member=='Flanges.Add':
-                        self.assertIn('endpoints(m)=[0.0, 0.06, 0.002] -> [0.1, 0.06, 0.002]',log)
-                        self.assertIn('args=(1, 0.02,',log)
+                    if member=='MultiEdgeFlanges.Add':
+                        self.assertIn('MultiEdgeFlanges.Add endpoints(m)=[0.0, 0.06, 0.002] -> [0.1, 0.06, 0.002]',log)
+                        self.assertIn('side=2, length(m)=0.02',log)
 
     def test_unhealthy_status_codes_and_additive_volume_decrease_fail(self):
         for status in (0,1216476311,1216476312,1216476313,1216476314,None):
-            app=Application();app.feature_status['Flanges.Add']=status
+            app=Application();app.feature_status['MultiEdgeFlanges.Add']=status
             with self.subTest(status=status),self.assertRaisesRegex(RuntimeError,'Status='):
                 execute(self.by_id['S02a']['plan'],Node(app,'Document'),['',0])
-        app=Application();app.volume_effect['Flanges.Add']=-1e-7
+        app=Application();app.volume_effect['MultiEdgeFlanges.Add']=-1e-7
         with self.assertRaisesRegex(RuntimeError,'did not add material'):
             execute(self.by_id['S02a']['plan'],Node(app,'Document'),['',0])
 
@@ -579,18 +608,18 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertEqual(feature.kind,'Flange');self.assertEqual(feature.values['Status'],1216476310)
             self.assertEqual(feature.values['edge'].values['low'],[0,.06,.002])
             self.assertEqual(feature.values['edge'].values['high'],[.1,.06,.002])
-            self.assertEqual(feature.values['side'],1)
+            self.assertEqual(feature.values['side'],2)
             volumes.append(model.values['volume'])
             foreign=Node(app,'Edge');foreign.values.update(feature.values['edge'].values)
-            args=next(c[1:] for c in app.calls if c[0]=='Flanges.Add')
+            args=next(c[1:] for c in app.calls if c[0]=='MultiEdgeFlanges.Add')
             with self.assertRaisesRegex(RuntimeError,'not on the base body'):
-                model.child('Flanges').call('Add',foreign,*args[1:])
+                model.child('MultiEdgeFlanges').call('Add',1,TypedArray('Object',[foreign]),*args[2:])
         # Analytic mock geometry is independent of the recipe expectation.
         self.assertAlmostEqual(volumes[0]*1e9,15428.3185307,places=5)
         self.assertAlmostEqual((volumes[1]-volumes[0])*1e9,1000,places=5)
         reverse=copy.deepcopy(self.by_id['S02a']);reverse['ops'][-1]['app']['direction']='-Z'
-        self.assertEqual(next(c for c in self.execute_design(reverse).calls if c[0]=='Flanges.Add')[2],2)
-        app=Application();app.flange_side_override=2
+        self.assertEqual(next(c for c in self.execute_design(reverse).calls if c[0]=='MultiEdgeFlanges.Add')[3],1)
+        app=Application();app.flange_side_override=1
         with self.assertRaisesRegex(RuntimeError,'requested direction'):
             execute(self.by_id['S02a']['plan'],Node(app,'Document'),['',0])
 
@@ -599,11 +628,11 @@ class SolidEdgeTests(unittest.TestCase):
         bad['ops'][-1]['app']['edges'][0]['edge']['through'][2]=1
         with self.assertRaisesRegex(RuntimeError,'found 0'):
             self.execute_design(bad)
-        app=Application();app.fail_member='Flanges.Add'
+        app=Application();app.fail_member='MultiEdgeFlanges.Add'
         row=run([self.by_id['S02a']],app,self.tmp.name)[0]
         self.assertEqual(row['status'],'failed')
         log=next(Path(self.tmp.name).glob('*/FixtureBuilder.log')).read_text()
-        self.assertIn('endpoints(m)',log);self.assertIn('args=',log)
+        self.assertIn('endpoints(m)',log);self.assertIn('side=2',log)
 
     def test_every_array_call_rejects_untyped_and_wrong_interface(self):
         app=self.execute_design(self.by_id['P04c'])
@@ -702,7 +731,7 @@ class SolidEdgeTests(unittest.TestCase):
         from builders.gen import emit_solidedge as e
         d=datetime.date
         self.assertRegex(e.BUILDER_VERSION,r'^\d{4}\.\d{2}\.\d{2}\.\d+$')
-        self.assertEqual(e.check_version_date(today=d(2026,11,21),last_published=None),d(2026,11,21))
+        self.assertEqual(e.check_version_date('2026.11.21.1',today=d(2026,11,21),last_published=None),d(2026,11,21))
         with self.assertRaisesRegex(ValueError,'future'):e.check_version_date('2026.11.22.1',today=d(2026,11,21))
         with self.assertRaisesRegex(ValueError,'future'):e.check_version_date('2026.12.01.1',today=d(2026,11,30),last_published='2026.11.30.1')
         e.check_version_date('2026.11.30.2',today=d(2026,11,21),last_published='2026.11.30.1')
