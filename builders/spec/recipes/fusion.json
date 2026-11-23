@@ -7080,7 +7080,7 @@
               "dims": false
             }
           ],
-          "source_text": "Fusion and FreeCAD onlyHigh priorityA drawing of F01a on one A4 landscape sheet, with the default title block as it comes: one base view, Front, scale 1:1, and nothing else.How: Open F01a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4 (landscape), the default title block. Place one Base View, Orientation Front, Scale 1:1, and click to finish without projecting any views. For each twin, open D01a, change only what it says, and save it as the twin; Fusion saves it as a new drawing in the cloud."
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F01a on one A4 landscape sheet, with the default title block as it comes: one base view, Front, scale 1:1, and nothing else.How: Open F01a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4 (landscape), the default title block. Place one Base View, Orientation Front, Scale 1:1, and click to finish without projecting any views. For each twin, open D01a, change only what it says, and save it as the twin; Fusion saves it as a new drawing in the cloud."
         },
         "b": {
           "from": "a",
@@ -7226,8 +7226,8 @@
       "id": "D01",
       "rev": 1,
       "app": "fusion",
-      "title": "Fusion and FreeCAD onlyHigh priorityA drawing of F01a on one A4 landscape sheet, with the default title block as it comes: one base view, Front, scale 1:1, and nothing else.",
-      "source_text": "Fusion and FreeCAD onlyHigh priorityA drawing of F01a on one A4 landscape sheet, with the default title block as it comes: one base view, Front, scale 1:1, and nothing else.How: Open F01a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4 (landscape), the default title block. Place one Base View, Orientation Front, Scale 1:1, and click to finish without projecting any views. For each twin, open D01a, change only what it says, and save it as the twin; Fusion saves it as a new drawing in the cloud.",
+      "title": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F01a on one A4 landscape sheet, with the default title block as it comes: one base view, Front, scale 1:1, and nothing else.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F01a on one A4 landscape sheet, with the default title block as it comes: one base view, Front, scale 1:1, and nothing else.How: Open F01a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4 (landscape), the default title block. Place one Base View, Orientation Front, Scale 1:1, and click to finish without projecting any views. For each twin, open D01a, change only what it says, and save it as the twin; Fusion saves it as a new drawing in the cloud.",
       "expect": {},
       "scripted": false,
       "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
@@ -7251,14 +7251,14 @@
               "dims": false
             }
           ],
-          "source_text": "Fusion and FreeCAD onlyHigh priorityD01a + a second sheet holding only a Top base view, scale 1:1.How: Open D01a and save it as D02a. Add a sheet (the + beside the sheet tab), then a Base View on it, Orientation Top, Scale 1:1, no projected views."
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityD01a + a second sheet holding only a Top base view, scale 1:1.How: Open D01a and save it as D02a. Add a sheet (the + beside the sheet tab), then a Base View on it, Orientation Top, Scale 1:1, no projected views."
         }
       },
       "id": "D02",
       "rev": 1,
       "app": "fusion",
-      "title": "Fusion and FreeCAD onlyHigh priorityD01a + a second sheet holding only a Top base view, scale 1:1.",
-      "source_text": "Fusion and FreeCAD onlyHigh priorityD01a + a second sheet holding only a Top base view, scale 1:1.How: Open D01a and save it as D02a. Add a sheet (the + beside the sheet tab), then a Base View on it, Orientation Top, Scale 1:1, no projected views.",
+      "title": "Fusion, FreeCAD and Solid Edge onlyHigh priorityD01a + a second sheet holding only a Top base view, scale 1:1.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityD01a + a second sheet holding only a Top base view, scale 1:1.How: Open D01a and save it as D02a. Add a sheet (the + beside the sheet tab), then a Base View on it, Orientation Top, Scale 1:1, no projected views.",
       "expect": {},
       "scripted": false,
       "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
@@ -7295,7 +7295,7 @@
               "dims": false
             }
           ],
-          "source_text": "Fusion and FreeCAD onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's centre.How: Open F04a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block. Base View, Orientation Front, Scale 1:1. Section View: pick the base view, draw the section line straight down through the hole's centre (x = 0), finish the line, and place the view beside it; keep its label A-A."
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's centre.How: Open F04a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block. Base View, Orientation Front, Scale 1:1. Section View: pick the base view, draw the section line straight down through the hole's centre (x = 0), finish the line, and place the view beside it; keep its label A-A."
         },
         "b": {
           "from": "a",
@@ -7338,8 +7338,8 @@
       "id": "D03",
       "rev": 1,
       "app": "fusion",
-      "title": "Fusion and FreeCAD onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's centre.",
-      "source_text": "Fusion and FreeCAD onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's centre.How: Open F04a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block. Base View, Orientation Front, Scale 1:1. Section View: pick the base view, draw the section line straight down through the hole's centre (x = 0), finish the line, and place the view beside it; keep its label A-A.",
+      "title": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's centre.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's centre.How: Open F04a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block. Base View, Orientation Front, Scale 1:1. Section View: pick the base view, draw the section line straight down through the hole's centre (x = 0), finish the line, and place the view beside it; keep its label A-A.",
       "expect": {},
       "scripted": false,
       "why_not": "Fusion's API has no section-view call"
@@ -7370,7 +7370,7 @@
               }
             }
           ],
-          "source_text": "High priorityFusion and FreeCAD onlyA drawing of the F10a assembly (block and pin) on one A4 landscape sheet, default title block: a Front base view of the whole assembly, scale 1:1, and a parts list.How: Open F10a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block, the whole assembly. Base View, Orientation Front, Scale 1:1. Then Tables → Table (the parts list), click the base view, and place it at the top right."
+          "source_text": "High priorityFusion, FreeCAD and Solid Edge onlyA drawing of the F10a assembly (block and pin) on one A4 landscape sheet, default title block: a Front base view of the whole assembly, scale 1:1, and a parts list.How: Open F10a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block, the whole assembly. Base View, Orientation Front, Scale 1:1. Then Tables → Table (the parts list), click the base view, and place it at the top right."
         },
         "b": {
           "from": "a",
@@ -7391,8 +7391,8 @@
       "id": "D08",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityFusion and FreeCAD onlyA drawing of the F10a assembly (block and pin) on one A4 landscape sheet, default title block: a Front base view of the whole assembly, scale 1:1, and a parts list.",
-      "source_text": "High priorityFusion and FreeCAD onlyA drawing of the F10a assembly (block and pin) on one A4 landscape sheet, default title block: a Front base view of the whole assembly, scale 1:1, and a parts list.How: Open F10a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block, the whole assembly. Base View, Orientation Front, Scale 1:1. Then Tables → Table (the parts list), click the base view, and place it at the top right.",
+      "title": "High priorityFusion, FreeCAD and Solid Edge onlyA drawing of the F10a assembly (block and pin) on one A4 landscape sheet, default title block: a Front base view of the whole assembly, scale 1:1, and a parts list.",
+      "source_text": "High priorityFusion, FreeCAD and Solid Edge onlyA drawing of the F10a assembly (block and pin) on one A4 landscape sheet, default title block: a Front base view of the whole assembly, scale 1:1, and a parts list.How: Open F10a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block, the whole assembly. Base View, Orientation Front, Scale 1:1. Then Tables → Table (the parts list), click the base view, and place it at the top right.",
       "expect": {},
       "scripted": false,
       "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
@@ -7455,7 +7455,7 @@
               "dims": false
             }
           ],
-          "source_text": "High priorityFusion and FreeCAD onlyA drawing made before its part changed, and the same drawing updated after the change.How: Open F01a and Save As D09-part. Make a drawing of D09-part exactly as D01a (one Front base view, scale 1:1, A4 landscape, default title block) and save it as D09a. Close it."
+          "source_text": "High priorityFusion, FreeCAD and Solid Edge onlyA drawing made before its part changed, and the same drawing updated after the change.How: Open F01a and Save As D09-part. Make a drawing of D09-part exactly as D01a (one Front base view, scale 1:1, A4 landscape, default title block) and save it as D09a. Close it."
         },
         "b": {
           "from": "a",
@@ -7485,8 +7485,8 @@
       "id": "D09",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityFusion and FreeCAD onlyA drawing made before its part changed, and the same drawing updated after the change.",
-      "source_text": "High priorityFusion and FreeCAD onlyA drawing made before its part changed, and the same drawing updated after the change.How: Open F01a and Save As D09-part. Make a drawing of D09-part exactly as D01a (one Front base view, scale 1:1, A4 landscape, default title block) and save it as D09a. Close it.",
+      "title": "High priorityFusion, FreeCAD and Solid Edge onlyA drawing made before its part changed, and the same drawing updated after the change.",
+      "source_text": "High priorityFusion, FreeCAD and Solid Edge onlyA drawing made before its part changed, and the same drawing updated after the change.How: Open F01a and Save As D09-part. Make a drawing of D09-part exactly as D01a (one Front base view, scale 1:1, A4 landscape, default title block) and save it as D09a. Close it.",
       "expect": {},
       "scripted": false,
       "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"

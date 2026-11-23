@@ -95,5 +95,15 @@ class RevolveTest(unittest.TestCase):
         self.assertEqual(reason(d), 'revolve axis Z does not lie in the sketch plane')
 
 
+class PortalFileListTest(unittest.TestCase):
+    def test_portal_file_list_matches_the_builder(self):
+        import subprocess
+        script = ROOT / 'gen' / 'onshape_recipes.py'
+        done = subprocess.run([sys.executable, str(script), '--check'], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        listed = (ROOT.parent / 'portal' / 'src' / 'onshape-files.txt').read_text().split()
+        self.assertEqual(listed, 'P01a P01b P02a P02b P03a P03b P04a P04b P04c P05a P05b P05c P05d P16a'.split())
+
+
 if __name__ == '__main__':
     unittest.main()

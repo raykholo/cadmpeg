@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.77 — 2026-11-23
+- Solid Edge is added to the "only" marks of the drawing recipes its Fixture Builder now makes through Draft documents: D01, D02, D03, D05, D08 and D09 (D04 and D06 already had it). D07 keeps its mark.
+- Onshape's Fixture Builder makes P01a, P01b, P02a, P02b, P03a, P03b, P04a to P04c, P05a to P05d and P16a. The P recipes carry no "only" marks (an unmarked recipe is for every program, with the tool table), so they stay unmarked and the portal's Onshape flow now lists exactly those files (`portal/src/onshape-files.txt`, generated from the builder's spec).
+- No recipe's steps or expected values changed; only the marks and the version. Spec files carry the new marks, the portal tests expect 1.77, and Solid Edge drawings are `.dft` files in the portal.
+
 ## v1.76 — 2026-11-23
 - "Only" marks now name the programs whose Fixture Builder makes the recipe and reads it back (results ok, never not scripted). Solid Edge is added to D04, D06, S08, S11, S12, S14 and S15, and to the Fusion recipes whose parts its drawing builds use (F01, F04, F10). FreeCAD is added to D05, D07, S11, S12, S14 and S15, and Fusion to S15. Other F recipes that had no mark now say "Fusion only", which is what they already meant, so adding the F recipes to Solid Edge's column does not list them as missing.
 - No recipe's steps or expected values changed; only the marks and the version. Spec files carry the new marks, the portal test expects 1.76.

@@ -135,10 +135,11 @@ impl Kind {
             Kind::Creo | Kind::Catia | Kind::Nx | Kind::Alibre => &['P', 'S', 'A'],
             // The booklet gives Fusion and Onshape tool tables for the common P, S, A, X, E recipes
             // (`Booklet::mapping`). Fusion's flow holds them too, so a volunteer's builder results
-            // for them have a step to attach to; Onshape's stays its own O recipes for now.
+            // for them have a step to attach to. Onshape's flow is its own O recipes and the P files its
+            // builder makes (`ONSHAPE_BUILDER`; some P recipes only have some twins built).
             // The order a Fusion flow is shown in is `Kind::flow_rank`, not this list.
             Kind::Fusion => &['F', 'P', 'X', 'E', 'S', 'A', 'D', 'M'],
-            Kind::Onshape => &['O'],
+            Kind::Onshape => &['P', 'O'],
         }
     }
 }
@@ -195,14 +196,19 @@ impl App {
 
     /// True if this app makes the recipe: its group, and not marked for another app only. Solid
     /// Edge also makes every recipe its builder makes (`SOLIDEDGE_BUILDER`), whatever the
-    /// booklet marks it for, except drawings, which it has no file type for here.
+    /// booklet marks it for, except drawings, which it has by the booklet's marks like every app.
+    /// Onshape makes its O recipes and the P recipes its builder makes (`has_file` says which twins).
     pub fn makes(self, r: &Recipe) -> bool {
         let built = self.kind == Kind::SolidEdge
             && !recipe_is_drawing(&r.id)
             && SOLIDEDGE_BUILDER.split_whitespace().any(|id| id == r.id);
         built
             || self.groups().contains(&r.group)
-                && (self.kind != Kind::SolidEdge || r.group != 'D')
+                && (self.kind != Kind::Onshape
+                    || r.group != 'P'
+                    || ONSHAPE_BUILDER
+                        .split_whitespace()
+                        .any(|f| f.get(..3) == Some(r.id.as_str())))
                 && r.only.as_deref().is_none_or(|o| {
                     o.split(',')
                         .flat_map(|part| part.split(" and "))
@@ -210,6 +216,16 @@ impl App {
                 })
                 && !(matches!(self.kind, Kind::Nx | Kind::Alibre) && r.id == "A09")
                 && !(self.kind == Kind::Catia && matches!(r.id.as_str(), "P14" | "A08" | "A09"))
+    }
+}
+
+impl App {
+    /// True if this app has the file: every twin of a recipe it makes, except that Onshape's P
+    /// recipes have only the twins its builder makes (P04 a to c, P05 a to d).
+    pub fn has_file(self, r: &Recipe, file_id: &str) -> bool {
+        self.kind != Kind::Onshape
+            || r.group != 'P'
+            || ONSHAPE_BUILDER.split_whitespace().any(|f| f == file_id)
     }
 }
 
@@ -225,6 +241,10 @@ pub struct Step {
 /// The recipe ids the Solid Edge builder makes, one per line. Generated from the builder's spec by
 /// `python3 builders/gen/solidedge_recipes.py`; a test keeps it in step with the spec.
 const SOLIDEDGE_BUILDER: &str = include_str!("solidedge-recipes.txt");
+
+/// The P files the Onshape builder makes, one per line. Generated from the builder's spec by
+/// `python3 builders/gen/onshape_recipes.py`; a test keeps it in step with the spec.
+const ONSHAPE_BUILDER: &str = include_str!("onshape-files.txt");
 
 /// D recipes are drawings, except D04 and D06 (a part and its drawing's model).
 fn recipe_is_drawing(id: &str) -> bool {
@@ -299,6 +319,8 @@ impl Step {
     pub fn extensions(&self) -> &'static [&'static str] {
         match self.app.kind {
             Kind::Inventor if self.is_drawing() => &["idw"],
+            // Solid Edge's drawings are Draft documents.
+            Kind::SolidEdge if self.is_drawing() => &["dft"],
             // Fusion keeps drawings online; its Fusion Archive export of one is an .f3z.
             Kind::Fusion if self.is_drawing() => &["f3z"],
             Kind::SolidWorks if self.is_drawing() => &["slddrw"],
@@ -427,6 +449,7 @@ fn steps_for_recipe(app: App, r: &Recipe) -> impl Iterator<Item = Step> + '_ {
             recipe: r.id.clone(),
             variant: v,
         })
+        .filter(move |s| app.has_file(r, &s.file_id()))
 }
 
 pub fn steps_for(b: &Booklet, apps: &[App]) -> Vec<Step> {
@@ -449,7 +472,8 @@ pub fn is_valid(b: &Booklet, s: &Step) -> bool {
     if !s.app.makes(r) {
         return false;
     }
-    s.variant == 'a' || r.twins.iter().any(|t| t.letter == s.variant)
+    (s.variant == 'a' || r.twins.iter().any(|t| t.letter == s.variant))
+        && s.app.has_file(r, &s.file_id())
 }
 
 /// A short name for each recipe set, in our own words, for the table of contents.
@@ -1080,8 +1104,9 @@ mod tests {
                 }
                 for id in ["S08a", "X01a", "F01a", "D01a"] {
                     // Solid Edge makes the X and E recipes too, and S08 (marked for other apps in the
-                    // booklet) because its builder does; its flow has no drawings.
-                    let valid = key.starts_with("solidedge") && matches!(id, "X01a" | "S08a");
+                    // booklet) because its builder does, and the drawings the booklet marks for it.
+                    let valid =
+                        key.starts_with("solidedge") && matches!(id, "X01a" | "S08a" | "D01a");
                     assert_eq!(
                         is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()),
                         valid,
@@ -1120,15 +1145,30 @@ mod tests {
         );
         assert!(App::from_key("onshape-2026").is_none());
         let ids: Vec<String> = steps_for(&b, &[app]).iter().map(Step::file_id).collect();
-        let want: Vec<String> = (1..=9).map(|n| format!("O0{n}a")).collect();
+        // The P files its builder makes (not every twin of P04 and P05), then its own O recipes.
+        let mut want: Vec<String> = "P01a P01b P02a P02b P03a P03b P04a P04b P04c P05a P05b P05c P05d P16a"
+            .split(' ')
+            .map(String::from)
+            .collect();
+        want.extend((1..=9).map(|n| format!("O0{n}a")));
         assert_eq!(ids, want);
         let step = Step::parse("onshape:O09a").unwrap();
         assert!(is_valid(&b, &step) && deps(&b, &step).is_empty());
         assert_eq!(step.extensions(), ["onshape-bundle"]);
         assert_eq!(step.file_name(2), "O09a-v2.onshape-bundle");
         assert_eq!(section("O05"), "Onshape");
-        for key in ["onshape:P01a", "onshape:F01a", "onshape:O01b"] {
-            assert!(!is_valid(&b, &Step::parse(key).unwrap()));
+        for key in [
+            "onshape:P04d",
+            "onshape:P04e",
+            "onshape:P05e",
+            "onshape:P06a",
+            "onshape:F01a",
+            "onshape:O01b",
+        ] {
+            assert!(!is_valid(&b, &Step::parse(key).unwrap()), "{key}");
+        }
+        for key in ["onshape:P01a", "onshape:P04c", "onshape:P05d", "onshape:P16a"] {
+            assert!(is_valid(&b, &Step::parse(key).unwrap()), "{key}");
         }
         for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Onshape) {
             let other = App {
