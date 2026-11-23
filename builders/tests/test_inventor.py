@@ -527,15 +527,36 @@ class InventorContractTests(unittest.TestCase):
         app, row = self.execute(module, design, configure=lambda a: setattr(a, 'narrow_relief', True), status='failed')
         self.assertIn('E_INVALIDARG', row['error'])
 
-    def test_hem_finds_the_free_edge_one_thickness_below_the_booklet_point(self):
+    def test_hem_takes_the_edge_at_the_exact_booklet_point(self):
         module, design = self.real_design('S04a')
-        def lowered(app):
-            app.edges = [e for e in app.edges if e.location != [50, 60, 22]]
-            edge = mock.Entity('edge', {'through': [50, 60, 20], 'dir': 'X'})
-            edge.component = None
-            app.edges.append(edge)
-        app, _ = self.execute(module, design, configure=lowered)
+        self.assertEqual(design['ops'][-1]['app']['edge']['edge']['through'], [50, 60, 20])
+        app, _ = self.execute(module, design)
         self.assertEqual(len([c for c in app.calls if c[0] == 'HemFeatures.Add']), 1)
+
+    def _offset_hem(self, extra_edges=()):
+        module, design = self.real_design('S04a')
+        design = copy.deepcopy(design)
+        for op in design['ops']:
+            if op['type'] == 'sheetmetal' and op['action'] == 'hem':
+                op['app']['edge']['edge']['through'] = [50, 60, 22]
+        def configure(app):
+            app.edges = [e for e in app.edges if e.location != [50, 60, 22]]
+            for through in [[50, 60, 20], *extra_edges]:
+                edge = mock.Entity('edge', {'through': through, 'dir': 'X'})
+                edge.component = None
+                app.edges.append(edge)
+        return module, design, configure
+
+    def test_hem_falls_back_one_thickness_when_nothing_sits_on_the_point(self):
+        module, design, configure = self._offset_hem()
+        app, _ = self.execute(module, design, configure=configure)
+        self.assertEqual(len([c for c in app.calls if c[0] == 'HemFeatures.Add']), 1)
+
+    def test_hem_fallback_refuses_two_candidates(self):
+        module, design, configure = self._offset_hem([[50, 60, 24]])
+        app, row = self.execute(module, design, configure=configure, status='failed')
+        self.assertIn('matched 0', row['error'])
+        self.assertFalse(any(c[0] == 'HemFeatures.Add' for c in app.calls))
 
     def test_selection_survives_inventor_2016_update2_answering_false(self):
         module, design = self.real_design('S09a')
