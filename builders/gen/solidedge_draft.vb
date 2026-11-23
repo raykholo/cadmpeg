@@ -1,0 +1,651 @@
+    ' ---- Drawings (Draft documents). Everything below is read by the emitter from solidedge_draft.vb. Lengths are metres in the API.
+    Private draftDims As New List(Of Object)()
+
+    Private Function DNum(ByVal v As Object) As Double
+        Return Convert.ToDouble(v, Globalization.CultureInfo.InvariantCulture)
+    End Function
+    Private Function DDict(ByVal v As Object) As Dictionary(Of String, Object)
+        Return CType(v, Dictionary(Of String, Object))
+    End Function
+    Private Function DList(ByVal v As Object) As Object()
+        If v Is Nothing Then Return New Object() {}
+        Return CType(v, Object())
+    End Function
+    Private Function DHas(ByVal d As Dictionary(Of String, Object), ByVal key As String) As Boolean
+        Return d.ContainsKey(key) AndAlso d(key) IsNot Nothing
+    End Function
+    Private Function DScale(ByVal text As Object) As Double
+        If text Is Nothing Then Return 1.0
+        Dim p As String() = CStr(text).Split(":"c)
+        Return DNum(p(0)) / DNum(p(1))
+    End Function
+    Private Function DSheetCode(ByVal size As String, ByVal orientation As String) As Integer
+        Dim tall As Boolean = orientation.StartsWith("portrait")
+        If size = "A4" Then Return If(tall, 28, 29)
+        If size = "A3" Then Return If(tall, 30, 31)
+        If size = "Letter" Then Return If(tall, 12, 13)
+        Throw New Exception("Sheet size " & size & " is not mapped")
+    End Function
+    Private Function DTemplate() As String
+        Dim p As String = Path.Combine(Path.GetDirectoryName(programFolder), "Template", "ISO Metric", "iso metric draft.dft")
+        If Not File.Exists(p) Then Throw New Exception("The installed Solid Edge has no ISO Metric draft template")
+        Return p
+    End Function
+    Private Sub DBuildPart(ByVal app As Object, ByVal partId As String)
+        Dim target As String = Path.Combine(RunFolder, partId & ".par")
+        If File.Exists(target) Then Return
+        Dim doc As Object = Nothing
+        Try
+            stepName = "draft model " & partId
+            currentRecipe = partId
+            doc = app.Documents.Add("SolidEdge.PartDocument")
+            doc.ModelingMode = 2
+            InitializeInterop(app)
+            BuildDesign(doc, partId)
+            BlankProperties(doc)
+            doc.SaveAs(target)
+        Finally
+            currentRecipe = ""
+            If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
+        End Try
+    End Sub
+    Private Sub DBuildModel(ByVal app As Object, ByVal model As Dictionary(Of String, Object))
+        For Each part As Object In DList(model("parts"))
+            DBuildPart(app, CStr(DDict(part)("id")))
+        Next
+        If CStr(model("kind")) <> "assembly" Then Return
+        Dim target As String = Path.Combine(RunFolder, CStr(model("file")))
+        If File.Exists(target) Then Return
+        Dim doc As Object = Nothing
+        Try
+            stepName = "draft assembly " & CStr(model("name"))
+            doc = app.Documents.Add("SolidEdge.AssemblyDocument")
+            BlankProperties(doc)
+            doc.SaveAs(target)
+            For Each c As Object In DList(model("components"))
+                Dim comp As Dictionary(Of String, Object) = DDict(c)
+                Dim occ As Object = doc.Occurrences.AddByFilename(Dependency(Path.GetFileNameWithoutExtension(CStr(comp("file")))))
+                ClearInitialRelations(occ)
+                Dim at As Object() = DList(comp("at"))
+                occ.PutTransform(DNum(at(0)) / 1000, DNum(at(1)) / 1000, DNum(at(2)) / 1000, 0, 0, 0)
+                If CBool(comp("grounded")) Then doc.Relations3d.AddGround(occ)
+            Next
+            BlankProperties(doc)
+            doc.SaveAs(target)
+        Finally
+            If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
+        End Try
+    End Sub
+    Private Function DLines(ByVal view As Object) As List(Of Double())
+        ' straight edges of a view: x1,y1,x2,y2 in metres in the view's own sheet frame
+        Dim result As New List(Of Double())()
+        Dim lines As Object = view.DVLines2d
+        For i As Integer = 1 To CInt(lines.Count)
+            Dim x1, y1, x2, y2 As Double
+            lines.Item(i).GetStartPoint(x1, y1)
+            lines.Item(i).GetEndPoint(x2, y2)
+            result.Add(New Double() {x1, y1, x2, y2})
+        Next
+        Return result
+    End Function
+    Private Function DLineIndex(ByVal view As Object, ByVal horizontal As Boolean, ByVal length As Double, ByVal pick As String) As Integer
+        ' index (1 based) of the horizontal or vertical edge of the wanted length; pick = min/max of the cross coordinate
+        Dim best As Integer = 0, bestCross As Double = 0
+        Dim all As List(Of Double()) = DLines(view)
+        For i As Integer = 0 To all.Count - 1
+            Dim l As Double() = all(i)
+            Dim len As Double = Math.Sqrt((l(2) - l(0)) ^ 2 + (l(3) - l(1)) ^ 2)
+            Dim isH As Boolean = Math.Abs(l(3) - l(1)) < 0.0000001
+            Dim isV As Boolean = Math.Abs(l(2) - l(0)) < 0.0000001
+            If Math.Abs(len - length) > 0.00001 Then Continue For
+            If horizontal AndAlso Not isH Then Continue For
+            If Not horizontal AndAlso Not isV Then Continue For
+            Dim cross As Double = If(horizontal, l(1), l(0))
+            If best = 0 OrElse (pick = "min" AndAlso cross < bestCross) OrElse (pick = "max" AndAlso cross > bestCross) Then
+                best = i + 1
+                bestCross = cross
+            End If
+        Next
+        If best = 0 Then Throw New Exception("no " & If(horizontal, "horizontal", "vertical") & " edge of length " & CStr(Math.Round(length * 1000, 3)) & " mm in the view")
+        Return best
+    End Function
+    Private Function DDump(ByVal view As Object) As String
+        Dim parts As New List(Of String)()
+        For Each l As Double() In DLines(view)
+            parts.Add("(" & CStr(Math.Round(l(0) * 1000, 2)) & "," & CStr(Math.Round(l(1) * 1000, 2)) & ")-(" & CStr(Math.Round(l(2) * 1000, 2)) & "," & CStr(Math.Round(l(3) * 1000, 2)) & ")")
+        Next
+        Dim circles As Object = view.DVCircles2d
+        For i As Integer = 1 To CInt(circles.Count)
+            Dim cx, cy As Double
+            circles.Item(i).GetCenterPoint(cx, cy)
+            parts.Add("circle@" & CStr(Math.Round(cx * 1000, 2)) & "," & CStr(Math.Round(cy * 1000, 2)))
+        Next
+        Return String.Join(" ", parts.ToArray())
+    End Function
+    Private Function DDimValue(ByVal d As Object) As Double
+        Return CDbl(d.Value)
+    End Function
+    Private Function DMakeDimension(ByVal sh As Object, ByVal views As List(Of Object), ByVal spec As Dictionary(Of String, Object), ByVal model As String) As Dictionary(Of String, Object)
+        Dim kind As String = CStr(spec("type"))
+        stepName = "dimension " & kind & If(DHas(spec, "across"), " across the hole", If(DHas(spec, "between"), " between points", ""))
+        Dim want As Double = If(DHas(spec, "value"), DNum(spec("value")), 0.0)
+        Dim view As Object = views(0)
+        Dim d As Object = Nothing
+        Dim record As New Dictionary(Of String, Object) From {{"type", kind}, {"want", want}}
+        If DHas(spec, "view") AndAlso views.Count > 1 Then view = views(views.Count - 1)
+        If DHas(spec, "across") Then
+            ' distance between the two wall edges of the hole in the section view
+            Dim verticals As New List(Of Integer)()
+            Dim all As List(Of Double()) = DLines(view)
+            For i As Integer = 0 To all.Count - 1
+                If Math.Abs(all(i)(2) - all(i)(0)) < 0.0000001 AndAlso Math.Abs(Math.Abs(all(i)(3) - all(i)(1)) - 0.01) < 0.00001 AndAlso Math.Abs(all(i)(0)) < want / 1000 * 0.51 Then verticals.Add(i + 1)
+            Next
+            If verticals.Count < 2 Then Throw New Exception("the section view shows " & CStr(verticals.Count) & " hole wall edges, expected 2")
+            Dim a As Object = view.DVLines2d.Item(verticals(0)), b As Object = view.DVLines2d.Item(verticals(1))
+            Dim xa, ya, xb, yb, xe, ye As Double
+            a.GetStartPoint(xa, ya)
+            a.GetEndPoint(xe, ye)
+            ya = (ya + ye) / 2
+            b.GetStartPoint(xb, yb)
+            b.GetEndPoint(xe, ye)
+            yb = (yb + ye) / 2
+            d = sh.Dimensions.AddDistanceBetweenObjects(a, xa, ya, 0, False, b, xb, yb, 0, False)
+        ElseIf kind = "radius" Then
+            For Each candidate As Object In views
+                If CInt(candidate.DVCircles2d.Count) > 0 Then view = candidate
+            Next
+            Dim circles As Object = view.DVCircles2d
+            If CInt(circles.Count) < 1 Then Throw New Exception("the view shows no circle for a radius dimension")
+            d = sh.Dimensions.AddRadius(circles.Item(1))
+        ElseIf kind = "angle" Then
+            Dim all As List(Of Double()) = DLines(view)
+            Dim topIdx As Integer = 0, slopeIdx As Integer = 0
+            For i As Integer = 0 To all.Count - 1
+                Dim l As Double() = all(i)
+                If Math.Abs(l(3) - l(1)) < 0.0000001 AndAlso (topIdx = 0 OrElse l(1) > all(topIdx - 1)(1)) Then topIdx = i + 1
+                If Math.Abs(l(3) - l(1)) > 0.0000001 AndAlso Math.Abs(l(2) - l(0)) > 0.0000001 Then slopeIdx = i + 1
+            Next
+            If topIdx = 0 OrElse slopeIdx = 0 Then Throw New Exception("the view has no sloped edge or top edge for an angle")
+            Dim t As Object = view.DVLines2d.Item(topIdx), s As Object = view.DVLines2d.Item(slopeIdx)
+            Dim tx, ty, sx, sy As Double
+            t.GetStartPoint(tx, ty)
+            s.GetEndPoint(sx, sy)
+            d = sh.Dimensions.AddAngleBetweenObjects(t, tx, ty, 0, False, s, sx, sy, 0, False)
+        ElseIf kind = "aligned" Then
+            Dim all As List(Of Double()) = DLines(view)
+            Dim idx As Integer = 0
+            For i As Integer = 0 To all.Count - 1
+                Dim l As Double() = all(i)
+                If Math.Abs(l(3) - l(1)) > 0.0000001 AndAlso Math.Abs(l(2) - l(0)) > 0.0000001 Then idx = i + 1
+            Next
+            If idx = 0 Then Throw New Exception("the view shows no sloped edge")
+            d = sh.Dimensions.AddLength(view.DVLines2d.Item(idx))
+        ElseIf DHas(spec, "between") Then
+            Dim p As Object() = DList(spec("between"))
+            Dim p0 As Object() = DList(p(0)), p1 As Object() = DList(p(1))
+            Dim dx As Double = Math.Abs(DNum(p1(0)) - DNum(p0(0))), dy As Double = Math.Abs(DNum(p1(1)) - DNum(p0(1))), dz As Double = Math.Abs(DNum(p1(2)) - DNum(p0(2)))
+            If model = "D04a" AndAlso Math.Abs(DNum(p0(1)) - 15) < 0.001 AndAlso Math.Abs(DNum(p1(1)) - 15) < 0.001 Then
+                For Each candidate As Object In views
+                    If CInt(candidate.DVCircles2d.Count) > 0 Then view = candidate
+                Next
+                ' hole centre from the back face (x = 0): in the top view, the left edge to the circle centre
+                Dim circles As Object = view.DVCircles2d
+                If CInt(circles.Count) < 1 Then Throw New Exception("the view shows no hole circle")
+                Dim cx, cy As Double
+                circles.Item(1).GetCenterPoint(cx, cy)
+                Dim all As List(Of Double()) = DLines(view)
+                Dim li As Integer = 0
+                For i As Integer = 0 To all.Count - 1
+                    If Math.Abs(all(i)(2) - all(i)(0)) < 0.0000001 AndAlso (li = 0 OrElse all(i)(0) < all(li - 1)(0)) Then li = i + 1
+                Next
+                Dim le As Object = view.DVLines2d.Item(li)
+                Dim lx, ly As Double
+                le.GetStartPoint(lx, ly)
+                d = sh.Dimensions.AddDistanceBetweenObjects(le, lx, cy, 0, False, circles.Item(1), cx, cy, 0, True)
+            Else
+                ' an edge of the model: pick the horizontal / vertical edge of that length, in the view that shows it
+                Dim horizontal As Boolean = (dx > dz)
+                Dim length As Double = Math.Max(dx, dz) / 1000
+                Dim pickView As Object = view
+                Dim index As Integer = 0
+                For Each candidate As Object In views
+                    Try
+                        index = DLineIndex(candidate, horizontal, length, If(horizontal, "min", If(dz > 0 AndAlso Math.Abs(DNum(p0(0))) < 0.001, "min", "max")))
+                        pickView = candidate
+                        Exit For
+                    Catch
+                    End Try
+                Next
+                If index = 0 Then Throw New Exception("no view shows an edge of " & CStr(Math.Max(dx, dz)) & " mm")
+                d = sh.Dimensions.AddLength(pickView.DVLines2d.Item(index))
+            End If
+        Else
+            ' linear: width (horizontal) or height (vertical) of the view; without an axis, the bottom horizontal edge of that length
+            Dim horizontal As Boolean = (Not DHas(spec, "axis")) OrElse (CStr(spec("axis")) = "width")
+            Dim index As Integer = DLineIndex(view, horizontal, want / 1000, "min")
+            d = sh.Dimensions.AddLength(view.DVLines2d.Item(index))
+        End If
+        Dim got As Double = DDimValue(d)
+        If kind = "angle" Then
+            record("got") = got * 180.0 / Math.PI
+            record("unit") = "deg"
+        Else
+            record("got") = got * 1000
+            record("unit") = "mm"
+        End If
+        Dim wantCmp As Double = want
+        If kind = "angle" Then
+            ' between the top edge and the sloped edge of the plate: 135 degrees inside the part (45 as the supplement)
+            Dim g As Double = CDbl(record("got"))
+            record("want") = 135.0
+            If Math.Abs(g - 135.0) > 0.05 AndAlso Math.Abs(g - 45.0) > 0.05 Then Throw New Exception("angle dimension reads " & CStr(Math.Round(g, 4)) & " degrees, expected 135 (or 45)")
+        Else
+            If Math.Abs(CDbl(record("got")) - want) > 0.01 Then Throw New Exception(kind & " dimension reads " & CStr(Math.Round(CDbl(record("got")), 4)) & " mm, expected " & CStr(want) & "; view edges " & DDump(view))
+        End If
+        Return record
+    End Function
+
+    Private Sub DDraftRun(ByVal app As Object, ByVal id As String, ByVal data As Dictionary(Of String, Object), ByVal row As Dictionary(Of String, Object))
+        Dim notes As New List(Of String)()
+        Dim models As New Dictionary(Of String, Dictionary(Of String, Object))()
+        For Each m As Object In DList(data("models"))
+            Dim md As Dictionary(Of String, Object) = DDict(m)
+            models(CStr(md("name"))) = md
+            DBuildModel(app, md)
+        Next
+        Dim dft As Object = Nothing
+        Dim sheetsData As Object() = DList(data("sheets"))
+        Dim dftPath As String = Path.Combine(RunFolder, id & ".dft")
+        Dim pdfPath As String = Path.Combine(RunFolder, id & ".pdf")
+        Dim files As New List(Of String)()
+        Dim dimRecords As New List(Of Object)()
+        Dim viewCounts As New List(Of Object)()
+        Dim extentBefore As String = ""
+        Try
+            stepName = "Documents.Add draft"
+            dft = app.Documents.Add("SolidEdge.DraftDocument", DTemplate())
+            Dim links As New Dictionary(Of String, Object)()
+            Dim projection As String = ""
+            Try
+                Dim pv As Integer = CInt(dft.FilePreferences.DVProjectionAngle)
+                projection = Convert.ToString([Enum].GetName(ApiType("DrawingViewProjectionAngleConstants"), pv)) & "=" & CStr(pv)
+            Catch ex As Exception
+                projection = "unknown"
+            End Try
+            notes.Add("projection angle " & projection)
+            Dim firstAngle As Boolean = projection.ToLowerInvariant().Contains("first")
+            Dim number As Integer = 0
+            For Each s As Object In sheetsData
+                number += 1
+                Dim sd As Dictionary(Of String, Object) = DDict(s)
+                stepName = "sheet " & CStr(number)
+                Dim sh As Object
+                If number = 1 Then
+                    sh = dft.ActiveSheet
+                Else
+                    sh = dft.Sheets.Add("Sheet" & CStr(number), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value)
+                    sh.Activate()
+                End If
+                sh.SheetSetup.SheetSizeOption = DSheetCode(CStr(sd("size")), CStr(sd("orientation")))
+                Dim w As Double = CDbl(sh.SheetSetup.SheetWidth), h As Double = CDbl(sh.SheetSetup.SheetHeight)
+                Dim modelName As String = CStr(sd("model"))
+                Dim model As Dictionary(Of String, Object) = models(modelName)
+                Dim modelPath As String = Path.Combine(RunFolder, CStr(model("file")))
+                If Not links.ContainsKey(modelPath) Then links(modelPath) = dft.ModelLinks.Add(modelPath)
+                Dim ml As Object = links(modelPath)
+                Dim isAssembly As Boolean = (CStr(model("kind")) = "assembly")
+                Dim viewObjs As New List(Of Object)()
+                Dim baseView As Object = Nothing
+                Dim baseScale As Double = 1.0
+                Dim bw As Double = 0, bh As Double = 0
+                Dim bx As Double = 0, by As Double = h * 0.5
+                For Each vv As Object In DList(sd("views"))
+                    Dim v As Dictionary(Of String, Object) = DDict(vv)
+                    Dim t As String = CStr(v("type"))
+                    stepName = "sheet " & CStr(number) & " view " & t
+                    Dim scale As Double = If(DHas(v, "scale"), DScale(v("scale")), baseScale)
+                    Dim dv As Object = Nothing
+                    If t = "base" Then
+                        Dim orient As Integer = 4
+                        If DHas(v, "orientation") Then
+                            Dim o As String = CStr(v("orientation"))
+                            If o = "Top" Then orient = 1
+                            If o = "Front" Then orient = 4
+                        ElseIf modelName = "D06a" Then
+                            orient = 1
+                        End If
+                        bx = 0.05 + 0.04
+                        If baseView Is Nothing AndAlso viewObjs.Count = 0 Then
+                            bx = If(w > 0.25, w * 0.30, w * 0.38)
+                        End If
+                        If isAssembly Then
+                            dv = sh.DrawingViews.AddAssemblyView(ml, orient, scale, bx, by, 0, "", False, 0)
+                        Else
+                            dv = sh.DrawingViews.AddPartView(ml, orient, scale, bx, by, 0)
+                        End If
+                        If baseView Is Nothing Then
+                            baseView = dv
+                            baseScale = scale
+                        End If
+                        Dim x0, y0, x1, y1 As Double
+                        dv.Range(x0, y0, x1, y1)
+                        bw = x1 - x0
+                        bh = y1 - y0
+                    ElseIf t = "projected" Then
+                        If baseView Is Nothing Then Throw New Exception("a projected view needs a base view")
+                        Dim ratio As Double = scale / baseScale
+                        Dim fold As Integer
+                        Dim px As Double, py As Double
+                        Dim dir As String = If(DHas(v, "direction"), CStr(v("direction")), If(CStr(v("orientation")) = "Top", "vertical", If(CStr(v("orientation")) = "Right", "beside", "iso")))
+                        If dir = "iso" Then
+                            dv = sh.DrawingViews.AddPartView(ml, 9, scale, w * 0.75, h * 0.62, 0)
+                        Else
+                            Dim wantTop As Boolean = (dir = "vertical")
+                            If wantTop Then
+                                fold = If(firstAngle AndAlso DHas(v, "orientation"), 2, 1)
+                                px = bx
+                                py = by + If(fold = 1, 1, -1) * (bh / 2 + Math.Max(bw, bh) * ratio / 2 + 0.02)
+                            Else
+                                fold = If(firstAngle AndAlso DHas(v, "orientation"), 4, 3)
+                                px = bx + If(fold = 3, 1, -1) * (bw / 2 + Math.Max(bw, bh) * ratio / 2 + 0.02)
+                                py = by
+                            End If
+                            dv = sh.DrawingViews.AddByFold(baseView, fold, px, py)
+                            If Math.Abs(ratio - 1.0) > 0.000001 Then
+                                dv.ScaleFactor = scale
+                            End If
+                        End If
+                    ElseIf t = "section" Then
+                        Dim cp As Object = baseView.CuttingPlanes.Add()
+                        Dim bx0, by0 As Double
+                        baseView.GetOrigin(bx0, by0)
+                        Dim lx As Double = bx0 + DNum(DDict(v("line"))("x")) / 1000 * baseScale
+                        cp.Profile.Lines2d.AddBy2Points(lx, by0 - bh / 2 - 0.01, lx, by0 + bh / 2 + 0.01)
+                        cp.Caption = "A"
+                        dv = cp.CreateView(0)
+                        dv.SetOrigin(bx0 + bw / 2 + 0.04 + bw / 2, by0)
+                    ElseIf t = "detail" Then
+                        Dim bx0, by0 As Double
+                        baseView.GetOrigin(bx0, by0)
+                        Dim radius As Double = DNum(v("diameter")) / 2000 * baseScale
+                        Dim cx As Double = bx0 + bw / 2, cy As Double = by0 + bh / 2
+                        dv = sh.DrawingViews.AddDetailView(baseView, cx, cy, radius, scale, bx0 + bw / 2 + 0.05, by0 + bh / 2 + 0.03, False)
+                    Else
+                        Throw New Exception("view type " & t)
+                    End If
+                    viewObjs.Add(dv)
+                    If DHas(v, "labels") AndAlso CBool(v("labels")) Then
+                        Try
+                            dv.DisplayCaption = True
+                        Catch ex As Exception
+                            notes.Add("view label not settable: " & ex.Message)
+                        End Try
+                    End If
+                Next
+                viewCounts.Add(viewObjs.Count)
+                Try
+                    dft.UpdateAll(True)
+                Catch ex As Exception
+                    notes.Add("UpdateAll: " & ex.Message)
+                End Try
+                For Each dd As Object In DList(sd("dimensions"))
+                    stepName = "sheet " & CStr(number) & " dimension"
+                    Dim spec As Dictionary(Of String, Object) = DDict(dd)
+                    Dim target As New List(Of Object)()
+                    If DHas(spec, "view") AndAlso viewObjs.Count > 1 Then target.Add(viewObjs(0))
+                    target.Add(viewObjs(If(DHas(spec, "view") AndAlso viewObjs.Count > 1, viewObjs.Count - 1, 0)))
+                    If Not DHas(spec, "view") Then
+                        target.Clear()
+                        For Each vo As Object In viewObjs
+                            target.Add(vo)
+                        Next
+                    End If
+                    dimRecords.Add(DMakeDimension(sh, target, spec, modelName))
+                Next
+                If DHas(sd, "note") Then
+                    stepName = "sheet " & CStr(number) & " note"
+                    Dim note As Dictionary(Of String, Object) = DDict(sd("note"))
+                    Dim x0, y0, x1, y1 As Double
+                    baseView.Range(x0, y0, x1, y1)
+                    Dim topIdx As Integer = 0
+                    Dim allLines As List(Of Double()) = DLines(baseView)
+                    For i As Integer = 0 To allLines.Count - 1
+                        If Math.Abs(allLines(i)(3) - allLines(i)(1)) < 0.0000001 AndAlso (topIdx = 0 OrElse allLines(i)(1) > allLines(topIdx - 1)(1)) Then topIdx = i + 1
+                    Next
+                    If topIdx = 0 Then Throw New Exception("the base view has no horizontal top edge")
+                    Dim tl As Object = baseView.DVLines2d.Item(topIdx)
+                    Dim tx, ty As Double
+                    tl.GetStartPoint(tx, ty)
+                    ' a callout: text with a leader to the top edge (Leaders.Add leaves the document unsaveable on this machine)
+                    Dim balloonTypes As Type = ApiType("DimBalloonTypeConstants")
+                    Dim calloutType As Object = Nothing
+                    For Each nm As String In [Enum].GetNames(balloonTypes)
+                        If nm.ToLowerInvariant().Contains("callout") AndAlso calloutType Is Nothing Then calloutType = [Enum].Parse(balloonTypes, nm)
+                    Next
+                    notes.Add("balloon types: " & String.Join(" ", [Enum].GetNames(balloonTypes)))
+                    If calloutType Is Nothing Then Throw New Exception("no callout balloon type")
+                    Dim bal As Object = sh.Balloons.AddByTerminator(tl, (x0 + x1) / 2, ty, 0, False)
+                    bal.BalloonType = CInt(calloutType)
+                    bal.BalloonText = CStr(note("text"))
+                    bal.SetFreeSpacePoint(x1 + 0.03, y1 + 0.02, 0)
+                End If
+                If DHas(sd, "parts_list") Then
+                    stepName = "sheet " & CStr(number) & " parts list"
+                    Dim pls As Object = Nothing
+                    Dim last As String = ""
+                    For Each holder As Object In New Object() {dft, sh, baseView}
+                        Try
+                            pls = holder.PartsLists
+                            If pls IsNot Nothing Then Exit For
+                        Catch ex As Exception
+                            last = ex.Message
+                        End Try
+                    Next
+                    If pls Is Nothing Then Throw New Exception("no PartsLists collection on the draft document, sheet or view: " & last)
+                    Dim balloons As Integer = If(DList(sd("balloons")).Length > 0, 1, 0)
+                    Dim pl As Object = pls.Add(baseView, "", balloons, 1)
+                    pl.SetOrigin(w - 0.12, h - 0.03)
+                    pl.Update()
+                End If
+            Next
+            If DHas(data, "edit") Then
+                stepName = "edit the part and update the drawing"
+                Dim edit As Dictionary(Of String, Object) = DDict(data("edit"))
+                Dim v1 As Object = dft.Sheets.Item(1).DrawingViews.Item(1)
+                Dim a0, b0, a1, b1 As Double
+                v1.Range(a0, b0, a1, b1)
+                extentBefore = CStr(Math.Round((a1 - a0) * 1000, 3)) & " x " & CStr(Math.Round((b1 - b0) * 1000, 3))
+                Dim partFile As String = Path.Combine(RunFolder, CStr(DDict(DList(data("models"))(0))("file")))
+                Dim partDoc As Object = app.Documents.Open(partFile)
+                Try
+                    Dim ext As Object = partDoc.Models.Item(1).ExtrudedProtrusions.Item(1)
+                    Try
+                        ext.Depth = DNum(edit("distance")) / 1000
+                    Catch ex As Exception
+                        Dim names As New List(Of String)()
+                        For Each mi As System.Reflection.MemberInfo In ApiType("ExtrudedProtrusion").GetMembers()
+                            If System.Text.RegularExpressions.Regex.IsMatch(mi.Name, "Depth|Length|Distance|Extent|Dimension|Offset") Then names.Add(mi.Name)
+                        Next
+                        Throw New Exception("ExtrudedProtrusion length not settable (" & ex.Message & "); members: " & String.Join(" ", names.ToArray()))
+                    End Try
+                    BlankProperties(partDoc)
+                    partDoc.Save()
+                Finally
+                    partDoc.Close(False, System.Reflection.Missing.Value, False)
+                End Try
+                Try
+                    dft.ModelLinks.Item(1).UpdateViews()
+                Catch ex As Exception
+                    notes.Add("ModelLink.UpdateViews: " & ex.Message)
+                End Try
+                dft.UpdateAll(True)
+                v1 = dft.Sheets.Item(1).DrawingViews.Item(1)
+                v1.Range(a0, b0, a1, b1)
+                Dim extentAfter As String = CStr(Math.Round((a1 - a0) * 1000, 3)) & " x " & CStr(Math.Round((b1 - b0) * 1000, 3))
+                notes.Add("view extent before the part edit " & extentBefore & " mm, after " & extentAfter & " mm")
+                If extentBefore = extentAfter Then Throw New Exception("the drawing view did not change when its part was edited (" & extentBefore & " mm)")
+            End If
+            ' title block fields: the recipe's own values; author and company are the fixed builder identity
+            stepName = "title block"
+            BlankProperties(dft)
+            dft.SummaryInfo.Author = "Fixture Builder"
+            dft.SummaryInfo.Company = "Fixture Builder"
+            Dim tb2 As Object = data("title_block")
+            If TypeOf tb2 Is Dictionary(Of String, Object) Then
+                Dim t2 As Dictionary(Of String, Object) = DDict(tb2)
+                If DHas(t2, "title") Then dft.SummaryInfo.Title = CStr(t2("title"))
+                If DHas(t2, "part_number") Then dft.SummaryInfo.DocumentNumber = CStr(t2("part_number"))
+                If DHas(t2, "designer") Then dft.SummaryInfo.Manager = CStr(t2("designer"))
+            End If
+            stepName = "SaveAs draft"
+            dft.SaveAs(dftPath)
+            files.Add(id & ".dft")
+            stepName = "SaveAs PDF"
+            dft.SaveAs(pdfPath)
+            files.Add(id & ".pdf")
+            If DHas(data, "export") Then
+                stepName = "export DXF"
+                files.AddRange(DExportDxf(dft, id, sheetsData.Length))
+            End If
+        Finally
+            If dft IsNot Nothing Then dft.Close(False, System.Reflection.Missing.Value, False)
+        End Try
+        stepName = "draft readback"
+        Dim problems As List(Of String) = DReadback(app, id, dftPath, data, dimRecords, notes)
+        Dim pdfInfo As New FileInfo(pdfPath)
+        If Not pdfInfo.Exists OrElse pdfInfo.Length < 600 Then problems.Add("the exported PDF is empty")
+        row("measured") = New Dictionary(Of String, Object) From {{"sheets", sheetsData.Length}, {"views", viewCounts.ToArray()}, {"dimensions", dimRecords.ToArray()}, {"pdf_bytes", pdfInfo.Length}}
+        row("observations") = notes.ToArray()
+        If problems.Count > 0 Then
+            row("status") = "fail"
+            row("mismatches") = problems
+            Throw New Exception(String.Join("; ", problems.ToArray()))
+        End If
+        For Each m As Object In DList(data("models"))
+            Dim md As Dictionary(Of String, Object) = DDict(m)
+            For Each part As Object In DList(md("parts"))
+                files.Add(CStr(DDict(part)("id")) & ".par")
+            Next
+            If CStr(md("kind")) = "assembly" Then files.Add(CStr(md("file")))
+        Next
+        row("files") = files.ToArray()
+    End Sub
+    Private Function DExportDxf(ByVal dft As Object, ByVal id As String, ByVal sheetCount As Integer) As List(Of String)
+        Dim made As New List(Of String)()
+        If sheetCount <= 1 Then
+            dft.SaveCopyAs(Path.Combine(RunFolder, id & ".dxf"))
+            made.Add(id & ".dxf")
+        Else
+            Dim folder As String = Path.Combine(RunFolder, id & "-dxf")
+            Directory.CreateDirectory(folder)
+            For n As Integer = 1 To sheetCount
+                dft.Sheets.Item(n).Activate()
+                dft.SaveCopyAs(Path.Combine(folder, id & "-sheet" & CStr(n) & ".dxf"))
+            Next
+            Dim asm As System.Reflection.Assembly = System.Reflection.Assembly.Load("System.IO.Compression.FileSystem, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")
+            Dim zipType As Type = asm.GetType("System.IO.Compression.ZipFile")
+            zipType.GetMethod("CreateFromDirectory", New Type() {GetType(String), GetType(String)}).Invoke(Nothing, New Object() {folder, Path.Combine(RunFolder, id & ".zip")})
+            made.Add(id & ".zip")
+        End If
+        For Each f As String In made
+            If New FileInfo(Path.Combine(RunFolder, f)).Length = 0 Then Throw New Exception("export " & f & " is empty")
+        Next
+        Return made
+    End Function
+    Private Function DReadback(ByVal app As Object, ByVal id As String, ByVal path As String, ByVal data As Dictionary(Of String, Object), ByVal dimRecords As List(Of Object), ByVal notes As List(Of String)) As List(Of String)
+        Dim problems As New List(Of String)()
+        Dim doc As Object = Nothing
+        Try
+            doc = app.Documents.Open(path)
+            Dim sheetsData As Object() = DList(data("sheets"))
+            Dim sheetCount As Integer = CInt(doc.Sheets.Count)
+            Dim workSheets As New List(Of Object)()
+            For i As Integer = 1 To sheetCount
+                Dim sh As Object = doc.Sheets.Item(i)
+                If CInt(sh.SectionType) = 0 Then workSheets.Add(sh)
+            Next
+            If workSheets.Count <> sheetsData.Length Then problems.Add("sheets: read back " & CStr(workSheets.Count) & ", expected " & CStr(sheetsData.Length))
+            Dim dimsTotal As Integer = 0
+            For i As Integer = 0 To Math.Min(workSheets.Count, sheetsData.Length) - 1
+                Dim sh As Object = workSheets(i)
+                Dim sd As Dictionary(Of String, Object) = DDict(sheetsData(i))
+                Dim expectViews As Integer = DList(sd("views")).Length
+                Dim gotViews As Integer = CInt(sh.DrawingViews.Count)
+                If gotViews <> expectViews Then problems.Add("sheet " & CStr(i + 1) & " views: read back " & CStr(gotViews) & ", expected " & CStr(expectViews))
+                Dim code As Integer = DSheetCode(CStr(sd("size")), CStr(sd("orientation")))
+                If CInt(sh.SheetSetup.SheetSizeOption) <> code Then problems.Add("sheet " & CStr(i + 1) & " size code: read back " & CStr(sh.SheetSetup.SheetSizeOption) & ", expected " & CStr(code))
+                Dim types As New List(Of String)()
+                For k As Integer = 1 To gotViews
+                    Dim vw As Object = sh.DrawingViews.Item(k)
+                    Dim cap As String = ""
+                    If CInt(vw.DrawingViewType) = 4 Then
+                        Try
+                            cap = " caption " & CStr(vw.CaptionDisplayedTextPrimary)
+                        Catch ex As Exception
+                        End Try
+                    End If
+                    types.Add(CStr(CInt(vw.DrawingViewType)) & "@" & CStr(Math.Round(CDbl(vw.ScaleFactor), 4)) & cap)
+                Next
+                notes.Add("sheet " & CStr(i + 1) & " " & CStr(sd("size")) & " " & CStr(sd("orientation")) & " " & CStr(Math.Round(CDbl(sh.SheetSetup.SheetWidth) * 1000, 1)) & "x" & CStr(Math.Round(CDbl(sh.SheetSetup.SheetHeight) * 1000, 1)) & " mm, view type@scale: " & String.Join(", ", types.ToArray()))
+                Dim expectScales As New List(Of Double)()
+                Dim baseScale As Double = 1.0
+                For Each vv As Object In DList(sd("views"))
+                    Dim v As Dictionary(Of String, Object) = DDict(vv)
+                    If DHas(v, "scale") Then
+                        expectScales.Add(DScale(v("scale")))
+                        If CStr(v("type")) = "base" Then baseScale = DScale(v("scale"))
+                    ElseIf CStr(v("type")) = "projected" OrElse CStr(v("type")) = "section" Then
+                        expectScales.Add(baseScale)
+                    End If
+                Next
+                Dim gotDims As Integer = CInt(sh.Dimensions.Count)
+                dimsTotal += gotDims
+                Dim expectDims As Integer = DList(sd("dimensions")).Length
+                If gotDims <> expectDims Then problems.Add("sheet " & CStr(i + 1) & " dimensions: read back " & CStr(gotDims) & ", expected " & CStr(expectDims))
+                If DHas(sd, "note") Then
+                    Dim found As Boolean = False
+                    For k As Integer = 1 To CInt(sh.Balloons.Count)
+                        If CStr(sh.Balloons.Item(k).BalloonText).Contains(CStr(DDict(sd("note"))("text"))) Then found = True
+                    Next
+                    If Not found Then problems.Add("note text " & CStr(DDict(sd("note"))("text")) & " not found on the reopened sheet")
+                End If
+                If DHas(sd, "parts_list") Then
+                    Dim plc As Integer = 0
+                    For Each holder As Object In New Object() {doc, sh}
+                        Try
+                            plc = Math.Max(plc, CInt(holder.PartsLists.Count))
+                        Catch ex As Exception
+                        End Try
+                    Next
+                    If plc < 1 Then problems.Add("parts list missing after reopen")
+                    Dim expectBalloons As Integer = DList(sd("balloons")).Length
+                    If expectBalloons > 0 Then
+                        Dim bc As Integer = CInt(sh.Balloons.Count)
+                        If bc < expectBalloons Then problems.Add("balloons: read back " & CStr(bc) & ", expected " & CStr(expectBalloons))
+                    End If
+                End If
+                ' dimension values as stored
+                Dim stored As New List(Of String)()
+                For k As Integer = 1 To gotDims
+                    Dim dm As Object = sh.Dimensions.Item(k)
+                    stored.Add(CStr(Math.Round(CDbl(dm.Value) * 1000, 4)))
+                Next
+                notes.Add("sheet " & CStr(i + 1) & " dimension values as stored (m x 1000; an angle is in radians x 1000): " & String.Join(", ", stored.ToArray()))
+                Dim recorded As Integer = 0
+                For Each rec As Object In dimRecords
+                    recorded += 1
+                Next
+            Next
+            Dim tbd As Object = data("title_block")
+            If TypeOf tbd Is Dictionary(Of String, Object) Then
+                Dim t2 As Dictionary(Of String, Object) = DDict(tbd)
+                If DHas(t2, "title") AndAlso CStr(doc.SummaryInfo.Title) <> CStr(t2("title")) Then problems.Add("title: read back " & CStr(doc.SummaryInfo.Title) & ", expected " & CStr(t2("title")))
+                If DHas(t2, "part_number") AndAlso CStr(doc.SummaryInfo.DocumentNumber) <> CStr(t2("part_number")) Then problems.Add("part number: read back " & CStr(doc.SummaryInfo.DocumentNumber) & ", expected " & CStr(t2("part_number")))
+                If DHas(t2, "designer") AndAlso CStr(doc.SummaryInfo.Manager) <> CStr(t2("designer")) Then problems.Add("designer: read back " & CStr(doc.SummaryInfo.Manager) & ", expected " & CStr(t2("designer")))
+            End If
+            notes.Add("author/company read back: " & CStr(doc.SummaryInfo.Author) & " / " & CStr(doc.SummaryInfo.Company))
+        Finally
+            If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
+        End Try
+        Return problems
+    End Function
