@@ -50,7 +50,7 @@ class Base(Round4Base):
         return rows, app, folder, entries
 
     def folder(self, number):
-        base = 'FixtureBuilder-SolidWorks-2026.11.22.9'
+        base = 'FixtureBuilder-SolidWorks-' + self.scope['BUILDER_VERSION']
         return Path(self.parent.name) / (base if number == 1 else '%s-%d' % (base, number))
 
 
