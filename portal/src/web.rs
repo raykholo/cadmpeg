@@ -17371,7 +17371,7 @@ esac
         }
         for token in [None, Some("wrong")] {
             let r = bot_call(&st, "/api/bot/builder-receipts", token, None).await;
-            assert_eq!(r.status(), StatusCode::UNAUTHORIZED);
+            assert_eq!(r.status(), StatusCode::NOT_FOUND);
         }
     }
 
