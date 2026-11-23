@@ -852,7 +852,7 @@ fn builder_cards() -> String {
         let (_, name, versions, _, _) = BUILDER_APPS.iter().find(|entry| entry.0 == app).unwrap();
         let (needs, file, steps) = match app {
             "fusion" => ("Windows or macOS. No separate Python install.", "FixtureBuilder.zip",
-                "<li>Download and unzip. Keep the FixtureBuilder folder together.</li><li>In Design, open <b>Utilities → Scripts and Add-Ins → Scripts</b>. Click <b>+</b> and select that folder.</li><li>Select <b>FixtureBuilder → Run</b>. Find the zip in <code>FixtureBuilder/out</code> in your home folder.</li>"),
+                "<li>Download and unzip. Keep the FixtureBuilder folder together. To build only some recipes, add a text file <code>recipes.txt</code> in it with their ids, such as <code>P01a M01a</code>.</li><li>In Design, open <b>Utilities → Scripts and Add-Ins → Scripts</b>. Click <b>+</b> and select that folder.</li><li>Select <b>FixtureBuilder → Run</b>. The zip is in the newest <code>FixtureBuilder-Fusion-…</code> folder inside <code>FixtureBuilder/out</code> in your home folder.</li><li>Send that zip to <b>Dutchy</b> in a Discord direct message.</li>"),
             "inventor" => ("Windows, with metric part and assembly templates.", "build_inventor.vb",
                 "<li>Download the rule and open it in a text editor.</li><li>Open an empty metric part. Go to <b>Manage → iLogic → iLogic Browser → Rules → Add rule</b>.</li><li>Name it <b>Fixture Builder</b>, paste the rule text, then click <b>Save &amp; Run</b>. Choose a fresh output folder when prompted.</li>"),
             "solidworks" => ("Windows, default metric templates and Windows PowerShell to pack the zip.", "FixtureBuilder.bas",
@@ -1609,7 +1609,7 @@ async fn root(State(st): St) -> Html<String> {
             r##"<main class="builder-home">
 <section class="builder-hero" aria-labelledby="intro"><p class="eyebrow">CAD Fixture Recipes</p><h1 id="intro">Your CAD.<br>Our test parts.<br>One script.</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you.</p><p>Download, run, then upload the zip. No coding needed.</p><a class="btn" href="#programs">Choose your program ↓</a></section>
 <section id="programs" aria-labelledby="program-heading"><h2 id="program-heading">Choose your program</h2><p>Please use a licensed copy.</p><p>Save and close your own work first. Leave your CAD alone while the script runs. The builders save native files, STEP copies and a zip. Partial batches help too.</p>{cards}</section>
-<section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Open its <b>bulk upload</b> page and send the zip. Include your program version and say you used the Fixture Builder.</p></li><li><h3>Privacy comes first</h3><p>A privacy strip and scan removes names and paths before anything is kept. Files that cannot pass the privacy check are rejected.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
+<section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Send the builder's zip to <b>Dutchy</b> in a direct message and say you used the Fixture Builder; Dutchy reads your program version from the zip. (Your private page's <b>bulk upload</b> address is only for CAM design files.)</p></li><li><h3>Privacy comes first</h3><p>A privacy strip and scan removes names and paths before anything is kept. Files that cannot pass the privacy check are rejected.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
 <section aria-labelledby="why"><h2 id="why">Why it matters</h2><p>Open CAD readers need small files with known shapes to test against. These standard parts help cadmpeg and SolidCraft read native CAD files correctly, one feature at a time. Each program and version adds a useful test.</p>{progress}<p><a href="/scoreboard">See the progress scoreboard →</a></p></section>
 <aside class="manual"><h2>No script for your program or version?</h2><p>You can still make files by hand. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p></aside>
 <footer class="builder-footer"><a href="https://fixtures.dutchmancad.xyz">fixtures.dutchmancad.xyz</a><p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></footer></main>"##,
@@ -17039,6 +17039,117 @@ esac
         assert_eq!(again["counts"], j["counts"]);
         assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 1);
         assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 1);
+    }
+
+    /// A Fusion Fixture Builder zip as the builder makes it: one folder named for the app version and
+    /// build, `results.json` and `FixtureBuilder.log` inside it, designs named by recipe id.
+    fn fusion_zip(builder_in_rows: bool, log: Option<&str>) -> Vec<u8> {
+        let ids = ["M01a", "P01a", "P03a", "X01a", "E01a"];
+        let rows: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| {
+                let mut row = serde_json::json!({
+                    "id": id, "status": "ok", "error": "", "app": "Fusion",
+                    "version": "2706.1.17", "build": "17", "seconds": 1.5,
+                    "files": [format!("{id}.f3d"), format!("{id}.step")],
+                    "output_folder": "FixtureBuilder-Fusion-2026.11.22.7",
+                });
+                if builder_in_rows {
+                    row["builder"] = serde_json::json!("2026.11.22.7");
+                }
+                row
+            })
+            .collect();
+        let results = serde_json::Value::Array(rows).to_string();
+        let dir = "Fusion-2706.1.17-17";
+        let mut entries: Vec<(String, Vec<u8>)> =
+            vec![(format!("{dir}/results.json"), results.into_bytes())];
+        if let Some(l) = log {
+            entries.push((format!("{dir}/FixtureBuilder.log"), l.as_bytes().to_vec()));
+        }
+        for id in ids {
+            entries.push((
+                format!("{dir}/{id}.f3d"),
+                format!("fusion {id}").into_bytes(),
+            ));
+            entries.push((
+                format!("{dir}/{id}.step"),
+                format!("ISO-10303-21; {id}").into_bytes(),
+            ));
+        }
+        let refs: Vec<(&str, &[u8])> = entries
+            .iter()
+            .map(|(n, b)| (n.as_str(), b.as_slice()))
+            .collect();
+        zip_of(&refs)
+    }
+
+    const FUSION_LOG: &str = "2026-11-22 21:40:02 builder=2026.11.22.7 recipe=setup step=Fixture Builder 2026.11.22.7 Fusion 2706.1.17 build 17 all recipes\n2026-11-22 21:40:09 builder=2026.11.22.7 recipe=M01a step=ok\n";
+
+    #[tokio::test]
+    async fn portal_fusion_builder_zip_reads_the_builder_version_and_explains_recipes_without_a_row(
+    ) {
+        let st = pair_state();
+        // The builder's version comes from the rows, from the zipped log, or from both; "unknown"
+        // is only for a zip that carries it nowhere.
+        for (handle, rows, log, want) in [
+            ("fusion-zip-rows", true, None, "2026.11.22.7"),
+            ("fusion-zip-log", false, Some(FUSION_LOG), "2026.11.22.7"),
+            ("fusion-zip-both", true, Some(FUSION_LOG), "2026.11.22.7"),
+            ("fusion-zip-none", false, None, "unknown"),
+        ] {
+            let v = bot_volunteer(&st, handle, None, "fusion");
+            let zip = fusion_zip(rows, log);
+            let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
+            assert_eq!(r.status(), StatusCode::CREATED, "{handle}");
+            let j = pair_json(r).await;
+            assert_eq!(j["builder"], want, "{handle}");
+            assert_eq!(j["flow"], "fusion");
+            assert_eq!(j["app_version"], "2706.1.17 build 17");
+            assert_eq!(j["counts"]["built"], 5);
+            // Fusion's flow holds the F, D and M recipes: M01a is the one upload row, and the
+            // receipt says in plain words why the other four have none.
+            let uploads: Vec<&str> = j["uploads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|u| u["recipe"].as_str().unwrap())
+                .collect();
+            assert_eq!(uploads, ["M01a"], "{handle}");
+            let not_stored = j["not_stored"].as_array().unwrap();
+            let names: Vec<&str> = not_stored
+                .iter()
+                .map(|n| n["recipe"].as_str().unwrap())
+                .collect();
+            assert_eq!(names, ["E01a", "P01a", "P03a", "X01a"], "{handle}");
+            let why = not_stored[0]["why"].as_str().unwrap();
+            assert!(why.contains("kept with this batch's files"), "{why}");
+            assert!(
+                why.contains(
+                    "the Fusion list on the portal holds only the F, D and M recipes for now"
+                ),
+                "{why}"
+            );
+            assert_eq!(
+                j["not_stored_note"],
+                "5 recipes built: 1 stored as uploads, 4 kept with the batch's files without an upload row (see not_stored)."
+            );
+            let c = st.conn().unwrap();
+            let stored_builder: String = c
+                .query_row(
+                    "SELECT builder FROM builder_batches WHERE volunteer_id=?1",
+                    [v.id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(stored_builder, want, "{handle}");
+            // The note on the stored upload names the builder version too.
+            let note: Option<String> = db::uploads_for(&c, v.id)
+                .unwrap()
+                .first()
+                .and_then(|u| u.note.clone());
+            assert!(note.unwrap_or_default().contains(want), "{handle}");
+        }
     }
 
     #[tokio::test]

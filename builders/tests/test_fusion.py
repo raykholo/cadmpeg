@@ -51,7 +51,7 @@ class FusionTests(unittest.TestCase):
 
     def test_sample_every_variant(self):
         spec = json.loads(SAMPLE.read_text())
-        _, rows, log, folder, _ = self.execute(spec)
+        namespace, rows, log, folder, _ = self.execute(spec)
         self.assertEqual([r['id'] for r in rows], [r['id'] for r in emitter._recipes(spec)])
         self.assertTrue(all(r['status'] == 'ok' for r in rows), rows)
         self.assertEqual(sum(c[0] == 'close' for c in log), len(rows))
@@ -70,7 +70,21 @@ class FusionTests(unittest.TestCase):
             self.assertEqual(row['files'], [row['id']+'.f3d', row['id']+'.step'])
             self.assertNotIn('PRIVATE', (folder / row['files'][1]).read_text())
         with zipfile.ZipFile(folder / 'Fusion-2.0.12345-12345.zip') as archive:
-            self.assertEqual(len(archive.namelist()), 2*len(rows)+1)
+            self.assertEqual(len(archive.namelist()), 2*len(rows)+2)
+            names = archive.namelist()
+            self.assertIn('Fusion-2.0.12345-12345/FixtureBuilder.log', names)
+            self.assertNotIn('Fusion-2.0.12345-12345/run.log', names)
+            zipped_log = archive.read('Fusion-2.0.12345-12345/FixtureBuilder.log').decode()
+        # The portal reads the builder version from the zipped log and from every results row.
+        version = namespace['BUILDER_VERSION']
+        self.assertIn(' builder=' + version + ' recipe=setup step=Fixture Builder ' + version, zipped_log)
+        self.assertTrue(all(r['builder'] == version for r in rows))
+        self.assertEqual(zipped_log.count(' builder=' + version + ' recipe='), len(rows) + 1)
+        # No path or account name in anything that is zipped.
+        for text in (zipped_log, (folder / 'results.json').read_text()):
+            self.assertNotIn(self.tmp.name, text)
+            self.assertNotIn(str(Path.home()), text)
+        self.assertIn(self.tmp.name, (folder / 'run.log').read_text())
         # Exports must occur in document lifetime and in native then STEP order.
         groups = []
         for call in log:
@@ -198,6 +212,58 @@ class FusionTests(unittest.TestCase):
         self.assertEqual([row['id'] for row in rows], [wanted])
         with self.assertRaisesRegex(RuntimeError, 'RECIPE_FILTER matches no recipe'):
             self.execute(spec, queue=True, extra={'RECIPE_FILTER': ['nope']})
+
+    def test_recipes_txt_beside_the_script_picks_recipes(self):
+        spec = json.loads(SAMPLE.read_text())
+        source = emitter.emit(spec)['builders/dist/fusion/FixtureBuilder/FixtureBuilder.py']
+        ids = {}
+        exec(compile(source, 'script', 'exec'), ids)
+        first, second, third = (r['id'] for r in ids['RECIPES'][:3])
+        other = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(other.cleanup)
+        script_dir = Path(other.name) / 'FixtureBuilder'
+        script_dir.mkdir()
+        def fresh():
+            # Every run needs its own output parent: execute() reads the first folder name.
+            self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+            self.addCleanup(self.tmp.cleanup)
+        (script_dir / 'recipes.txt').write_text(
+            '\ufeff# my picks\n%s, %s\n%s  # not this one: %s\n' % (third.lower(), first, second, 'x'), encoding='utf-8')
+        extra = {'__file__': str(script_dir / 'FixtureBuilder.py')}
+        fresh()
+        _, rows, _, folder, _ = self.execute(spec, extra=extra)
+        self.assertEqual([r['id'] for r in rows], [r['id'] for r in ids['RECIPES'] if r['id'] in (first, second, third)])
+        self.assertIn('recipes ' + ','.join(r['id'] for r in rows), (folder / 'FixtureBuilder.log').read_text())
+        # A name the builder does not have stops the run before anything is built, and says which.
+        (script_dir / 'recipes.txt').write_text('P01a Z99z\n', encoding='utf-8')
+        fresh()
+        with self.assertRaisesRegex(RuntimeError, 'recipes.txt names recipes this builder does not have: .*Z99z'):
+            self.execute(spec, extra=extra)
+        # An empty file, or none, builds everything; RECIPE_FILTER wins over the file.
+        (script_dir / 'recipes.txt').write_text('# nothing yet\n', encoding='utf-8')
+        fresh()
+        _, rows, _, _, _ = self.execute(spec, extra=extra)
+        self.assertEqual(len(rows), len(ids['RECIPES']))
+        (script_dir / 'recipes.txt').write_text('%s\n' % first, encoding='utf-8')
+        fresh()
+        _, rows, _, _, _ = self.execute(spec, extra={**extra, 'RECIPE_FILTER': [second]})
+        self.assertEqual([r['id'] for r in rows], [second])
+
+    def test_scripts_and_add_ins_folder_layout(self):
+        # What Fusion's Scripts and Add-Ins dialog needs (checked statically, nothing is installed):
+        # a folder X holding X.py and X.manifest, type script, run(context) in the .py, a GUID id.
+        with zipfile.ZipFile(ROOT / 'builders/dist/fusion/FixtureBuilder.zip') as archive:
+            self.assertEqual(sorted(archive.namelist()),
+                             ['FixtureBuilder/FixtureBuilder.manifest', 'FixtureBuilder/FixtureBuilder.py'])
+            manifest = json.loads(archive.read('FixtureBuilder/FixtureBuilder.manifest'))
+            source = archive.read('FixtureBuilder/FixtureBuilder.py').decode()
+        self.assertEqual(manifest['autodeskProduct'], 'Fusion')
+        self.assertEqual(manifest['type'], 'script')
+        self.assertEqual(sorted(manifest['supportedOS'].split('|')), ['mac', 'windows'])
+        self.assertRegex(manifest['id'], r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$')
+        self.assertIs(manifest['runOnStartup'], False)
+        self.assertIn('\ndef run(context):', source)
+        self.assertTrue(source.startswith("SCRIPT_NAME = 'FixtureBuilder'\n"))
 
     def test_refused_root_rename_still_builds(self):
         spec = json.loads(SAMPLE.read_text())

@@ -36,13 +36,13 @@ and keep personal names, computer names and paths out of results. The portal's
 own privacy scan still runs. Files stay private unless the volunteer chooses
 CC0 when uploading; an agent must not make that choice for them.
 
-Send the generated zip through the portal's bulk upload page, with the real app
-version/build and a note naming the builder. Read the receipt; receipt of a file
-is not proof every check passed. If the page does not support the batch or asks
-for a statement that would be untrue, use the alternative: a Google Drive or
-Dropbox sharing link sent to Dutchy in a DM. Preparing a link does not authorize
-an agent to send a DM; let the volunteer send it unless they explicitly ask.
-Keep the contributor's private portal link and receipt private.
+Send the generated zip to Dutchy in a Discord DM (or the volunteer's thread). Dutchy
+reads the real app version/build and the builder version from the zip. The portal's
+/bulk address takes CAM design files, not builder zips. Read the receipt; receipt of
+a file is not proof every check passed. If the volunteer cannot send a file on
+Discord, use the alternative: a Google Drive or Dropbox sharing link sent to Dutchy
+in a DM. An agent must not send the DM or the link for the volunteer unless they
+explicitly ask. Keep the contributor's private portal link and receipt private.
 
 The CAM-specific routes, metadata and limits below still apply where relevant;
 this section does not imply that every app's builder zip is accepted by the CAM
