@@ -91,6 +91,11 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertEqual([r['id'] for r in rows], list(DESIGNS))
         self.assertEqual([r['id'] for r in rows if r['status'] == 'ok'], SCRIPTED)
 
+    def test_text_files_have_no_byte_order_mark(self):
+        # Windows PowerShell 5.1 writes a BOM with -Encoding UTF8 and the portal's JSON reader refuses it
+        self.assertNotIn('-Encoding UTF8', SCRIPT)
+        self.assertIn("[IO.File]::WriteAllText((Join-Path $OutputFolder 'results.json')", SCRIPT)
+
     def test_version_rules(self):
         emit_alibre.check_version_date()
         with self.assertRaises(ValueError):
