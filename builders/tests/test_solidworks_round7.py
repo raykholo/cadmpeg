@@ -54,7 +54,8 @@ class ScopeTests(Round4Base):
 
     def test_hem_reason_names_the_enum_that_has_no_hem_member(self):
         by_id = {d['id']: d for d in self.designs}
-        for design_id, kind in (('S04c', 'double'), ('S04d', 'teardrop'), ('S04e', 'rolled')):
+        # S04c is skipped in SolidWorks (round 17): its reason says no file is needed.
+        for design_id, kind in (('S04d', 'teardrop'), ('S04e', 'rolled')):
             reason = by_id[design_id]['why_not']
             with self.subTest(design=design_id):
                 self.assertIn('sheetmetal hem ' + kind, reason)

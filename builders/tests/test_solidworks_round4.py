@@ -22,7 +22,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 NEW = ('S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S04a S04b S04f S04g '
        'S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d').split()
 STILL_NOT = {
-    'S02i': 'bend-transition member', 'S04c': 'hem double',
+    'S02i': 'bend-transition member', 'S04c': 'SolidWorks has no Double hem type',
     'S04d': 'hem teardrop', 'S04e': 'hem rolled',
 }
 
@@ -425,3 +425,15 @@ class Round4VbaTests(Round4Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SkippedInSolidWorks(Round4Base):
+    """S02i (no Bend Transition on an Edge Flange) and S04c (no Double hem, booklet 1.64) are skipped in SolidWorks: the
+    reason says no file is needed, so a volunteer does not try to make them by hand."""
+    def test_the_two_skipped_recipes_say_no_file_is_needed(self):
+        for design_id in ('S02i', 'S04c'):
+            reason = next(d['why_not'] for d in self.designs if d['id'] == design_id)
+            self.assertTrue(reason.startswith('skipped in SolidWorks, no file needed'), reason)
+        for design_id in ('S04d', 'S04e'):
+            reason = next(d['why_not'] for d in self.designs if d['id'] == design_id)
+            self.assertNotIn('no file needed', reason)

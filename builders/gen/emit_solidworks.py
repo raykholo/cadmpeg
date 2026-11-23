@@ -1329,7 +1329,8 @@ def sheetmetal_preflight(op, previous):
         raise NotScripted('sheetmetal ' + str(action) + ': needs a preceding base flange')
     if action == 'flange':
         if 'bend_transition' in p:
-            raise NotScripted('sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member '
+            raise NotScripted('skipped in SolidWorks, no file needed (its Edge Flange has no Bend Transition; Tangent To Bend is a flange position, S02e): '
+                              'sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member '
                               '(read from the interop: 26 members in sldworks 25.5.0 / SolidWorks 2017, 30 in 32.1.0 / 2024; '
                               'the four added in 2024 are AngleReference, LockAngle, PerpendicularToFace and NormalToFlangePlane, and '
                               'none is a bend transition; the others cover relief type, ratio, width and depth only); not mapped')
@@ -1364,6 +1365,9 @@ def sheetmetal_preflight(op, previous):
         signed_axis(p.get('direction', '+Z'))
         return
     if action == 'hem':
+        if p.get('hem_type') == 'double':
+            # Booklet 1.64: SolidWorks has no Double hem type, so the recipe is skipped there.
+            raise NotScripted('skipped in SolidWorks, no file needed (booklet 1.64: SolidWorks has no Double hem type)')
         if p.get('hem_type') != 'single':
             # Round 7: the route through the feature data that carries SolidWorks' own defaults was
             # read out of the interop and does not exist (see the audit, "Round 7", section 1).
