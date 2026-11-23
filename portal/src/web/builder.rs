@@ -181,6 +181,8 @@ fn row_app(app: &str, version: Option<&str>) -> Option<App> {
     // 200 + the last two digits of the year, then the update.
     let year: u16 = match version.split_once('.') {
         Some((major, _)) if kind == Kind::SolidEdge => 1800 + major.parse::<u16>().ok()?,
+        // Alibre rows carry the full build ("28.1.1.28227" is Alibre Design 28).
+        Some((major, _)) if kind == Kind::Alibre => major.parse().ok()?,
         _ => version.parse().ok()?,
     };
     kind.years().contains(&year).then_some(App {
@@ -245,6 +247,8 @@ pub(crate) fn read_run(
     builder: Option<&str>,
     app_version: Option<&str>,
 ) -> Result<BuilderRun, String> {
+    // Windows PowerShell 5.1 writes UTF-8 with a byte-order mark (Set-Content -Encoding UTF8); serde_json refuses it.
+    let results = results.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(results);
     let rows: Vec<ResultRow> = serde_json::from_slice(results)
         .map_err(|_| "results.json isn't a Fixture Builder results list".to_string())?;
     if rows.is_empty() || rows.len() > MAX_RESULT_ROWS {

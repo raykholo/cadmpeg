@@ -17904,6 +17904,21 @@ esac
     }
 
     #[test]
+    fn builder_results_with_a_utf8_byte_order_mark_are_read() {
+        // Windows PowerShell 5.1 (Alibre, Solid Edge builders) writes UTF-8 with a BOM.
+        use super::builder::read_run;
+        let rows = serde_json::json!([{"id": "P01a", "status": "ok", "app": "Alibre Design", "version": "28.1.1.28227", "builder": "2026.11.23.4"}]).to_string();
+        let mut bom = b"\xEF\xBB\xBF".to_vec();
+        bom.extend_from_slice(rows.as_bytes());
+        let run = read_run(&bom, None, None, None, None).unwrap();
+        assert_eq!(run.rows.len(), 1);
+        // Alibre's full build number names release 28.
+        assert_eq!(run.app.kind, crate::steps::Kind::Alibre);
+        assert_eq!(run.app.year, Some(28));
+        assert!(read_run(b"\xEF\xBB\xBF", None, None, None, None).is_err());
+    }
+
+    #[test]
     fn builder_app_version_ignores_fragments_in_later_log_lines() {
         use super::builder::read_run;
         let sw = builder_results(&[("P01a", "ok")]);
