@@ -354,6 +354,8 @@ pub(crate) struct BatchReceipt {
     pub batch: i64,
     pub new: bool,
     pub imported: Vec<Imported>,
+    /// Recipes whose CC0 choice was not applied because the file did not pass the privacy check.
+    pub held_private: Vec<String>,
 }
 
 /// Puts the flow in the volunteer's list when it isn't there yet, so the files show on their page
@@ -409,6 +411,44 @@ pub(crate) async fn record_run(
     let new = imported
         .iter()
         .any(|i| matches!(i, Imported::Recorded { .. }));
+    // CC0 is released only for a file that passes the privacy check (fail closed: no scanner, no CC0 for a Fusion
+    // design). The check runs before the transaction opens because it waits on an external command.
+    let mut held_private = Vec::new();
+    let mut held_ids = HashSet::new();
+    for i in &imported {
+        let Imported::Recorded { key, upload, .. } = i else {
+            continue;
+        };
+        let fid = key
+            .rsplit_once(':')
+            .map_or(key.as_str(), |x| x.1)
+            .to_ascii_lowercase();
+        let wants_cc0 = terms
+            .per_file
+            .get(&fid)
+            .map_or(terms.consent, |(c, _)| c.as_str())
+            == "cc0";
+        if !wants_cc0 {
+            continue;
+        }
+        let stored = {
+            let c = st.conn().map_err(|e| e.1)?;
+            let found = db::upload(&c, *upload)?;
+            found.map(|u| u.stored_path)
+        };
+        let Some(stored) = stored else { continue };
+        if !crate::privacy::needs_check(&ext_of(&stored)) {
+            continue;
+        }
+        let tool = crate::privacy::configured();
+        if crate::privacy::scan_with(tool.as_deref(), &st.data_dir.join(&stored))
+            .await
+            .is_err()
+        {
+            held_ids.insert(*upload);
+            held_private.push(fid);
+        }
+    }
     let mut c = st.conn().map_err(|e| e.1)?;
     // The same run sent again records nothing new: point at the batch it already is.
     if !new {
@@ -426,6 +466,7 @@ pub(crate) async fn record_run(
                 batch,
                 new: false,
                 imported,
+                held_private: Vec::new(),
             });
         }
     }
@@ -504,7 +545,7 @@ pub(crate) async fn record_run(
             .get(&fid)
             .map(|(c, n)| (c.as_str(), n.as_deref()))
             .unwrap_or((terms.consent, terms.consent_note));
-        if consent == "cc0" {
+        if consent == "cc0" && !held_ids.contains(upload) {
             tx.execute(
                 "UPDATE uploads SET consent='cc0', consent_note=?2, consent_at=?3 WHERE id=?1",
                 rusqlite::params![upload, note, db::now()],
@@ -543,6 +584,7 @@ pub(crate) async fn record_run(
         batch,
         new: true,
         imported,
+        held_private,
     })
 }
 
@@ -759,6 +801,7 @@ fn receipt_json(
         "recorded": recorded,
         "already": already,
         "skipped": skipped,
+        "kept_private": r.held_private.iter().map(|id| serde_json::json!({"recipe": id, "why": crate::privacy::HELD_PRIVATE})).collect::<Vec<_>>(),
     })
 }
 
@@ -1691,7 +1734,12 @@ async fn portal_builder_inner(
         .map_err(internal)?;
     // record_run kept or removed the folder itself.
     staging.0 = std::path::PathBuf::new();
-    let body = portal_receipt(&st, receipt.batch, !receipt.new, &unzipped.left_out)?;
+    let mut body = portal_receipt(&st, receipt.batch, !receipt.new, &unzipped.left_out)?;
+    body["kept_private"] = receipt
+        .held_private
+        .iter()
+        .map(|id| serde_json::json!({"recipe": id, "why": crate::privacy::HELD_PRIVATE}))
+        .collect();
     Ok(receipt_response(
         if receipt.new {
             StatusCode::CREATED
