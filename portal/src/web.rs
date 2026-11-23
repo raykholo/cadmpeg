@@ -3829,8 +3829,10 @@ fn row_ids(cell: &str) -> Vec<String> {
 }
 
 /// Fusion and Onshape make the common recipes (P, S, A, X, E) through a tool table, not Inventor's How.
+/// Fusion also makes the D04 and D06 parts that way.
 fn uses_common_table(kind: Kind, r: &crate::booklet::Recipe) -> bool {
-    matches!(kind, Kind::Fusion | Kind::Onshape) && matches!(r.group, 'P' | 'S' | 'A' | 'X' | 'E')
+    (matches!(kind, Kind::Fusion | Kind::Onshape) && matches!(r.group, 'P' | 'S' | 'A' | 'X' | 'E'))
+        || (kind == Kind::Fusion && matches!(r.id.as_str(), "D04" | "D06"))
 }
 
 /// For SolidWorks, Creo, CATIA, NX, Solid Edge, or Alibre Design: the booklet's tool-mapping rows that this recipe needs.
@@ -15458,7 +15460,7 @@ mod tests {
         assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
         for upload in &uploads {
             assert!(st.data_dir.join(&upload.stored_path).is_file());
-            assert_eq!(upload.booklet.as_deref(), Some("1.73"));
+            assert_eq!(upload.booklet.as_deref(), Some("1.74"));
             assert!(upload.rev.unwrap() >= 1);
             let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
             assert_eq!(outcome.verdict, Verdict::Unchecked);

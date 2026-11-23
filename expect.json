@@ -5464,6 +5464,7 @@
   }
  },
  "revisions": {
+  "W01": [{"rev": 2, "booklet": "1.74", "kind": "wording", "what": "a: the helix start is where the circle is at angle 0 in your program's own Top plane coordinates, not always (10, 0, 0); SolidWorks 2026 starts it at (0, 0, 10), because its Top plane is XZ. The intended file is unchanged."}],
   "F30": [{"rev": 2, "booklet": "1.71", "kind": "wording", "what": "a: the second Move/Copy of Owner B says the pivot is still turned 180 degrees, so enter X -110, Y -130, Z 170; Inspect -> Measure then reads Owner B's corner at (100, 130, 170) and Owner A's at (10, 0, 0). The intended file is unchanged."}],
   "F17": [{"rev": 2, "booklet": "1.69", "kind": "wording", "what": "e: the thread on the hole uses Class 6H (an internal class); 6g is external and Fusion does not offer it on a hole.", "files": {"F17e": {"redo": "Only if your F17e used another class than 6H: set the hole thread to Class 6H."}}}],
   "F39": [

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.74 — 2026-11-22
+- "Only" marks now follow what the Fixture Builders make. S08 and S09 (contour flanges) say "Inventor and FreeCAD only", D04 (the L bracket) "Inventor, SolidWorks, FreeCAD and Fusion only", and D06 (the plate with a sloped corner) "Inventor, FreeCAD and Fusion only". The D05 and D07 drawings keep their marks. The portal's Fusion flow now asks for D04a and D06a too (after D03, tracked by file ID so nobody's done files move), and the Fusion table has a row for them.
+- SolidWorks wording: W01 checks the helix start as the circle's angle 0 point in the program's own Top plane coordinates, not always (10, 0, 0); SolidWorks 2026 starts it at (0, 0, 10) because its Top plane is XZ. W01 is r2.
+
 ## v1.73 — 2026-11-22
 - The common recipes now have tool tables for more programs. Fusion and Onshape each get "The common recipes" table for the P, S, A, X, and E recipes (not the ones marked Inventor only), besides their own F and O recipes. Solid Edge's table now covers the X and E recipes too, so it makes P, S, A, X, and E. No recipe changes.
 

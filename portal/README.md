@@ -59,7 +59,8 @@ A guided website for the CAD fixture recipe volunteers. It replaces the Discord 
   flows, made fresh in each. Their page shows "Your plan" in place of Start here, with where to
   go next; the other flows count and walk only those files. `plan HANDLE --clear` ends it.
 - **Inventor only, Fusion only:** a recipe can name more than one app ("Inventor and SolidWorks
-  only", the D04 bracket and its drawing). A recipe marked Inventor only (and the Feature history sets, X and
+  only", the D05 drawing; "Inventor, SolidWorks, FreeCAD and Fusion only", the D04 bracket, whose
+  FreeCAD and Fusion parts, which the Fusion flow asks for too). A recipe marked Inventor only (and the Feature history sets, X and
   E) is left out of the SolidWorks flow; one marked Fusion only (F15 onward, Fusion's Feature
   history) is Fusion's alone. Each step page lists the values the check compares (volume, extents,
   and, for sheet metal, the flat-pattern size) so a volunteer can check them before saving.

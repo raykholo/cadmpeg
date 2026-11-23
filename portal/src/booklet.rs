@@ -28,7 +28,7 @@ pub struct Recipe {
     pub priority: bool,
     /// The recipe's own revision ("r3" under its ID; 1 when it has none).
     pub rev: u32,
-    /// Marked "Inventor only" or "Fusion only": the app's label; other apps don't get it.
+    /// Marked "Inventor only", "Fusion only" or "Inventor, FreeCAD and Fusion only": the apps' labels; other apps don't get it.
     pub only: Option<String>,
 }
 
@@ -137,7 +137,7 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
     )?;
     let fig_ref = re(r"Fig\. (\d+)(?:, (\d+))?")?;
     let twin_re = re(r"(?s)^([a-z]): (.*)$")?;
-    let only_re = re(r#"<span class="only">([\w ]+?) only</span>"#)?;
+    let only_re = re(r#"<span class="only">([\w ,]+?) only</span>"#)?;
     for c in row.captures_iter(src) {
         let id = c.get(1).map(|m| m.as_str()).unwrap_or_default().to_string();
         let rev = c
@@ -368,7 +368,7 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.73");
+        assert_eq!(b.version, "1.74");
         assert_eq!(b.date, "2026-11-22");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
@@ -413,7 +413,7 @@ mod tests {
         assert!(!b.history_intro.is_empty());
         let s08 = b.recipe("S08").expect("S08");
         assert!(
-            s08.only.as_deref() == Some("Inventor")
+            s08.only.as_deref() == Some("Inventor and FreeCAD")
                 && s08.priority
                 && !s08.make_html.contains("only")
         );

@@ -176,9 +176,11 @@ impl App {
     /// True if this app makes the recipe: its group, and not marked for another app only.
     pub fn makes(self, r: &Recipe) -> bool {
         self.groups().contains(&r.group)
-            && r.only
-                .as_deref()
-                .is_none_or(|o| o.split(" and ").any(|x| x == self.kind.label()))
+            && r.only.as_deref().is_none_or(|o| {
+                o.split(',')
+                    .flat_map(|part| part.split(" and "))
+                    .any(|x| x.trim() == self.kind.label())
+            })
             && !(matches!(self.kind, Kind::Nx | Kind::Alibre) && r.id == "A09")
             && !(self.kind == Kind::Catia && matches!(r.id.as_str(), "P14" | "A08" | "A09"))
     }
@@ -909,13 +911,31 @@ mod tests {
         );
         let bracket = Step::parse("inventor-2025:D04a").unwrap();
         assert!(!bracket.is_drawing() && bracket.companions().is_empty());
-        // Fusion makes D01 to D03; Inventor and SolidWorks the bracket; Creo and CATIA none.
+        // Fusion makes D01 to D03 and, with the bracket (D04) and the plate (D06), its builder's parts;
+        // Inventor and SolidWorks the bracket; Creo and CATIA none.
         let has = |app: &str, id: &str| {
             steps_for(&b, &[App::from_key(app).unwrap()])
                 .iter()
                 .any(|s| s.recipe == id)
         };
-        assert!(has("fusion", "D01") && has("fusion", "D03") && !has("fusion", "D04"));
+        assert!(has("fusion", "D01") && has("fusion", "D03") && has("fusion", "D04"));
+        // D04 and D06 are parts, not drawings, so Fusion asks for D04a and D06a as .f3d files and
+        // not for the D05 and D07 drawings of them.
+        assert!(has("fusion", "D06") && !has("fusion", "D05") && !has("fusion", "D07"));
+        for id in ["D04a", "D06a"] {
+            let s = Step::parse(&format!("fusion:{id}")).unwrap();
+            assert!(!s.is_drawing() && s.companions().is_empty());
+            assert!(is_valid(&b, &s), "{id}");
+            assert_eq!(s.file_name(1), format!("{id}.f3d"));
+        }
+        // The flow is in booklet order and each file is tracked by its own ID, so the two new
+        // steps sit between D03 and D08 and nobody's done files move.
+        let ids = steps_for(&b, &[App::from_key("fusion").unwrap()])
+            .iter()
+            .map(|s| s.file_id())
+            .collect::<Vec<_>>();
+        let at = |id: &str| ids.iter().position(|x| x == id).unwrap();
+        assert!(at("D03a") < at("D04a") && at("D04a") < at("D06a") && at("D06a") < at("D08a"));
         assert!(has("inventor-2025", "D05") && !has("inventor-2025", "D01"));
         assert!(has("solidworks-2024", "D04") && !has("solidworks-2024", "D02"));
         assert!(!has("creo-13", "D04") && !has("catia-r2024", "D05"));

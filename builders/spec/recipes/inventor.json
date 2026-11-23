@@ -6393,7 +6393,7 @@
               }
             }
           ],
-          "source_text": "High priorityInventor onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template, Sheet Metal Defaults as above. Start 2D Sketch on XZ: two lines, dimensioned, z upward. XZ: z up? Contour Flange: pick the L, Distance 40. Leave the side the thickness goes on as it comes; note which way it went."
+          "source_text": "High priorityInventor and FreeCAD onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template, Sheet Metal Defaults as above. Start 2D Sketch on XZ: two lines, dimensioned, z upward. XZ: z up? Contour Flange: pick the L, Distance 40. Leave the side the thickness goes on as it comes; note which way it went."
         },
         "b": {
           "from": "a",
@@ -6423,8 +6423,8 @@
       "id": "S08",
       "rev": 2,
       "app": "inventor",
-      "title": "High priorityInventor onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide.",
-      "source_text": "High priorityInventor onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template, Sheet Metal Defaults as above. Start 2D Sketch on XZ: two lines, dimensioned, z upward. XZ: z up? Contour Flange: pick the L, Distance 40. Leave the side the thickness goes on as it comes; note which way it went.",
+      "title": "High priorityInventor and FreeCAD onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide.",
+      "source_text": "High priorityInventor and FreeCAD onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template, Sheet Metal Defaults as above. Start 2D Sketch on XZ: two lines, dimensioned, z upward. XZ: z up? Contour Flange: pick the L, Distance 40. Leave the side the thickness goes on as it comes; note which way it went.",
       "expect": {
         "a": {
           "manual": "The size depends on which side the thickness went; we compare it by hand."
@@ -6493,7 +6493,7 @@
               }
             }
           ],
-          "source_text": "Inventor onlyS01a + a Contour Flange on the edge at y = 0 (the Contour Flange command, not Flange): from that edge, 20 straight up, then 10 toward +Y, back over the plate. The result is a 20 tall wall along the whole 100 long edge with a 10 lip at its top folded back over the plate, so seen from the end (along X) the sheet is a C. Fig. 7 Reference drawing (PNG)How: Work Plane through the face's end at x = 0 (or sketch on that end face). Two lines starting at the corner of the edge at y = 0: up 20, then 10 toward +Y, dimensioned. Contour Flange, pick the profile, then the edge at y = 0, Edge extents. If Inventor can't create it, or the body disappears, try once with the material on the other side; if it still fails, save the file as it is, with the failed Contour Flange in the tree, and write \"contour flange fails\" on the card. That file still counts: the failed feature keeps its profile, edge, and settings."
+          "source_text": "Inventor and FreeCAD onlyS01a + a Contour Flange on the edge at y = 0 (the Contour Flange command, not Flange): from that edge, 20 straight up, then 10 toward +Y, back over the plate. The result is a 20 tall wall along the whole 100 long edge with a 10 lip at its top folded back over the plate, so seen from the end (along X) the sheet is a C. Fig. 7 Reference drawing (PNG)How: Work Plane through the face's end at x = 0 (or sketch on that end face). Two lines starting at the corner of the edge at y = 0: up 20, then 10 toward +Y, dimensioned. Contour Flange, pick the profile, then the edge at y = 0, Edge extents. If Inventor can't create it, or the body disappears, try once with the material on the other side; if it still fails, save the file as it is, with the failed Contour Flange in the tree, and write \"contour flange fails\" on the card. That file still counts: the failed feature keeps its profile, edge, and settings."
         },
         "b": {
           "from": "a",
@@ -6538,8 +6538,8 @@
       "id": "S09",
       "rev": 2,
       "app": "inventor",
-      "title": "Inventor onlyS01a + a Contour Flange on the edge at y = 0 (the Contour Flange command, not Flange): from that edge, 20 straight up, then 10 toward +Y, back over the plate. The result is a 20 tall wall along the whole 100 long edge with a 10 lip at its top folded back over the plate, so seen from the end (along X) the sheet is a C. Fig. 7",
-      "source_text": "Inventor onlyS01a + a Contour Flange on the edge at y = 0 (the Contour Flange command, not Flange): from that edge, 20 straight up, then 10 toward +Y, back over the plate. The result is a 20 tall wall along the whole 100 long edge with a 10 lip at its top folded back over the plate, so seen from the end (along X) the sheet is a C. Fig. 7 Reference drawing (PNG)How: Work Plane through the face's end at x = 0 (or sketch on that end face). Two lines starting at the corner of the edge at y = 0: up 20, then 10 toward +Y, dimensioned. Contour Flange, pick the profile, then the edge at y = 0, Edge extents. If Inventor can't create it, or the body disappears, try once with the material on the other side; if it still fails, save the file as it is, with the failed Contour Flange in the tree, and write \"contour flange fails\" on the card. That file still counts: the failed feature keeps its profile, edge, and settings.",
+      "title": "Inventor and FreeCAD onlyS01a + a Contour Flange on the edge at y = 0 (the Contour Flange command, not Flange): from that edge, 20 straight up, then 10 toward +Y, back over the plate. The result is a 20 tall wall along the whole 100 long edge with a 10 lip at its top folded back over the plate, so seen from the end (along X) the sheet is a C. Fig. 7",
+      "source_text": "Inventor and FreeCAD onlyS01a + a Contour Flange on the edge at y = 0 (the Contour Flange command, not Flange): from that edge, 20 straight up, then 10 toward +Y, back over the plate. The result is a 20 tall wall along the whole 100 long edge with a 10 lip at its top folded back over the plate, so seen from the end (along X) the sheet is a C. Fig. 7 Reference drawing (PNG)How: Work Plane through the face's end at x = 0 (or sketch on that end face). Two lines starting at the corner of the edge at y = 0: up 20, then 10 toward +Y, dimensioned. Contour Flange, pick the profile, then the edge at y = 0, Edge extents. If Inventor can't create it, or the body disappears, try once with the material on the other side; if it still fails, save the file as it is, with the failed Contour Flange in the tree, and write \"contour flange fails\" on the card. That file still counts: the failed feature keeps its profile, edge, and settings.",
       "expect": {
         "a": {
           "bbox": [
@@ -8010,14 +8010,14 @@
               "through_all": true
             }
           ],
-          "source_text": "Inventor and SolidWorks onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.How: New part, units mm. Sketch on XZ: the L with the Line tool, dimensioned from the origin: 40, 5, 30, and 5. Finish the sketch. Extrude 30, New Body; flip the direction if it goes toward −Y, so it spans y 0…30. Hole tool (not an extrude cut): a point on the base's top face (z = 5) dimensioned to (25, 15), Simple, Ø6, Through All. Check the extents above before saving."
+          "source_text": "Inventor, SolidWorks, FreeCAD and Fusion onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.How: New part, units mm. Sketch on XZ: the L with the Line tool, dimensioned from the origin: 40, 5, 30, and 5. Finish the sketch. Extrude 30, New Body; flip the direction if it goes toward −Y, so it spans y 0…30. Hole tool (not an extrude cut): a point on the base's top face (z = 5) dimensioned to (25, 15), Simple, Ø6, Through All. Check the extents above before saving."
         }
       },
       "id": "D04",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor and SolidWorks onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.",
-      "source_text": "Inventor and SolidWorks onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.How: New part, units mm. Sketch on XZ: the L with the Line tool, dimensioned from the origin: 40, 5, 30, and 5. Finish the sketch. Extrude 30, New Body; flip the direction if it goes toward −Y, so it spans y 0…30. Hole tool (not an extrude cut): a point on the base's top face (z = 5) dimensioned to (25, 15), Simple, Ø6, Through All. Check the extents above before saving.",
+      "title": "Inventor, SolidWorks, FreeCAD and Fusion onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Fusion onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.How: New part, units mm. Sketch on XZ: the L with the Line tool, dimensioned from the origin: 40, 5, 30, and 5. Finish the sketch. Extrude 30, New Body; flip the direction if it goes toward −Y, so it spans y 0…30. Hole tool (not an extrude cut): a point on the base's top face (z = 5) dimensioned to (25, 15), Simple, Ø6, Through All. Check the extents above before saving.",
       "expect": {
         "a": {
           "volume": 9608.63,
@@ -8258,14 +8258,14 @@
               "through_all": true
             }
           ],
-          "source_text": "High priorityInventor onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving."
+          "source_text": "High priorityInventor, FreeCAD and Fusion onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving."
         }
       },
       "id": "D06",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityInventor onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.",
-      "source_text": "High priorityInventor onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving.",
+      "title": "High priorityInventor, FreeCAD and Fusion onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.",
+      "source_text": "High priorityInventor, FreeCAD and Fusion onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving.",
       "expect": {
         "a": {
           "volume": 21214.6,
