@@ -13,7 +13,7 @@ import zipfile
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.23.1"
+BUILDER_VERSION = "2026.11.23.2"
 RECIPE_SECONDS = 240
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -1218,6 +1218,34 @@ def run(app, output, designs=None):
                 pass
 
 
+def finish_message(rows, zip_path):
+    """The outcome and the next step, in plain words."""
+    def count(status):
+        return sum(1 for row in rows if row["status"] == status)
+    return ("%d recipe%s: %d built, %d failed, %d not scripted (details in run.log).\n"
+            "Next: send this zip to Dutchy in a Discord direct message:\n%s"
+            % (len(rows), "" if len(rows) == 1 else "s", count("ok"), count("failed"), count("not_scripted"), zip_path))
+
+
+def unattended(shared=False):
+    """No person is watching: FIXTURE_UNATTENDED=1, a shared-folder batch, or output that is not a console."""
+    if os.environ.get("FIXTURE_UNATTENDED", "").strip() == "1" or shared:
+        return True
+    try:
+        return not sys.stdout.isatty()
+    except Exception:
+        return True
+
+
+def reveal_file(path):
+    """Select the file in Explorer. Never raises, never waits."""
+    try:
+        import subprocess
+        subprocess.Popen(["explorer", "/select," + str(path)])
+    except Exception:
+        pass
+
+
 def run_recipes(app, output, designs=None, only=None, shared=None):
     only = recipe_filter_from_env() if only is None else only
     shared = shared_folder_from_env() if shared is None else shared
@@ -1307,22 +1335,29 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
             (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
     final = merge_results(prior, results) if shared else results
     (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
-    with zipfile.ZipFile(root / (folder_name + ".zip"), "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
+    zip_path = root / (folder_name + ".zip")
+    with zipfile.ZipFile(zip_path, "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(root.iterdir()):
             if path.is_file() and (path.name == "results.json" or any(path.name in row["files"] for row in final)):
                 archive.write(path, folder_name + "/" + path.name)
     with log_path.open("a", encoding="utf-8") as log:
         log.write("Fixture Builder output folder: " + str(root) + "\n")
-    print("Fixture Builder output folder: " + str(root))
+    print(finish_message(final, zip_path))
+    if not unattended(shared) and sys.platform == "win32":
+        reveal_file(zip_path)  # a person at a console; a batch (shared folder, redirected output) never opens windows
     return results
 
 
 if __name__ == "__main__":
     import win32com.client
+    started_here = False
     try:
         application = win32com.client.GetActiveObject("Inventor.Application")
     except Exception:
         application = win32com.client.Dispatch("Inventor.Application")
+        started_here = True
     application = win32com.client.gencache.EnsureDispatch(application)
-    application.Visible = True
+    if started_here:
+        # Only an Inventor this script started is shown or hidden; a running one is never touched.
+        application.Visible = not unattended(shared_folder_from_env())
     run(application, sys.argv[1] if len(sys.argv) > 1 else str(Path.cwd() / "inventor-fixtures"))

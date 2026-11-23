@@ -634,7 +634,20 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
         log.write("API calls: %d\nFixture Builder output folder: %s\n" % (client.calls, root))
     print("API calls: %d" % client.calls)
     print("Fixture Builder output folder: " + str(root))
+    message = finish_message(results, root / "results.json")
+    with log_path.open("a", encoding="utf-8") as log:
+        log.write(message + "\n")
+    print(message)  # a console script: no dialog and no Explorer/Finder window
     return results
+
+
+def finish_message(rows, results_path):
+    """The outcome and the next step, in plain words. Onshape builds in the cloud, so there is no zip: send results.json."""
+    def count(status):
+        return sum(1 for row in rows if row["status"] == status)
+    return ("%d recipe%s: %d built, %d failed, %d not scripted (details in run.log).\n"
+            "Next: send this file to Dutchy in a Discord direct message:\n%s"
+            % (len(rows), "" if len(rows) == 1 else "s", count("ok"), count("failed"), count("not_scripted"), results_path))
 
 
 def read_key(path):

@@ -15,7 +15,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.4'
+BUILDER_VERSION = '2026.11.23.1'
 LAST_PUBLISHED = '2026.11.22.1'
 
 
@@ -726,8 +726,22 @@ __DESIGNS__
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $run = [SolidEdgeFixtureBuilder]::RunFolder
 [IO.Compression.ZipFile]::CreateFromDirectory($run, ($run + '.zip'), [IO.Compression.CompressionLevel]::Optimal, $true)
+$zip = $run + '.zip'
+$rows = @()
+try { $rows = @(Get-Content -Raw -Path (Join-Path $run 'results.json') | ConvertFrom-Json) } catch { }
+$built = @($rows | Where-Object { $_.status -eq 'ok' }).Count
+$notScripted = @($rows | Where-Object { $_.status -eq 'not_scripted' }).Count
+$failed = $rows.Count - $built - $notScripted
+$plural = if ($rows.Count -eq 1) { '' } else { 's' }
 Write-Output ('Output folder: ' + $run)
-Write-Output ($run + '.zip')
+Write-Output ([string]$rows.Count + ' recipe' + $plural + ': ' + $built + ' built, ' + $failed + ' failed, ' + $notScripted + ' not scripted (details in FixtureBuilder.log).')
+Write-Output 'Next: send this zip to Dutchy in a Discord direct message:'
+Write-Output $zip
+# A person at a console gets the zip selected in Explorer; FIXTURE_UNATTENDED=1, a redirected or a scheduled run never opens a window.
+# This script attaches to the Solid Edge you started; it never starts, shows or hides it.
+if ($env:FIXTURE_UNATTENDED -ne '1' -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected) {
+    try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $zip + '"') } catch { }
+}
 '''
 
 _VB = r'''Option Explicit On

@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.1'
+BUILDER_VERSION = '2026.11.23.2'
 LAST_PUBLISHED = '2026.11.22.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1334,6 +1334,34 @@ def run(app, output, designs=None):
                 pass
 
 
+def finish_message(rows, zip_path):
+    """The outcome and the next step, in plain words."""
+    def count(status):
+        return sum(1 for row in rows if row["status"] == status)
+    return ("%d recipe%s: %d built, %d failed, %d not scripted (details in run.log).\n"
+            "Next: send this zip to Dutchy in a Discord direct message:\n%s"
+            % (len(rows), "" if len(rows) == 1 else "s", count("ok"), count("failed"), count("not_scripted"), zip_path))
+
+
+def unattended(shared=False):
+    """No person is watching: FIXTURE_UNATTENDED=1, a shared-folder batch, or output that is not a console."""
+    if os.environ.get("FIXTURE_UNATTENDED", "").strip() == "1" or shared:
+        return True
+    try:
+        return not sys.stdout.isatty()
+    except Exception:
+        return True
+
+
+def reveal_file(path):
+    """Select the file in Explorer. Never raises, never waits."""
+    try:
+        import subprocess
+        subprocess.Popen(["explorer", "/select," + str(path)])
+    except Exception:
+        pass
+
+
 def run_recipes(app, output, designs=None, only=None, shared=None):
     only = recipe_filter_from_env() if only is None else only
     shared = shared_folder_from_env() if shared is None else shared
@@ -1423,24 +1451,31 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
             (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
     final = merge_results(prior, results) if shared else results
     (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
-    with zipfile.ZipFile(root / (folder_name + ".zip"), "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
+    zip_path = root / (folder_name + ".zip")
+    with zipfile.ZipFile(zip_path, "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(root.iterdir()):
             if path.is_file() and (path.name == "results.json" or any(path.name in row["files"] for row in final)):
                 archive.write(path, folder_name + "/" + path.name)
     with log_path.open("a", encoding="utf-8") as log:
         log.write("Fixture Builder output folder: " + str(root) + "\n")
-    print("Fixture Builder output folder: " + str(root))
+    print(finish_message(final, zip_path))
+    if not unattended(shared) and sys.platform == "win32":
+        reveal_file(zip_path)  # a person at a console; a batch (shared folder, redirected output) never opens windows
     return results
 
 
 if __name__ == "__main__":
     import win32com.client
+    started_here = False
     try:
         application = win32com.client.GetActiveObject("Inventor.Application")
     except Exception:
         application = win32com.client.Dispatch("Inventor.Application")
+        started_here = True
     application = win32com.client.gencache.EnsureDispatch(application)
-    application.Visible = True
+    if started_here:
+        # Only an Inventor this script started is shown or hidden; a running one is never touched.
+        application.Visible = not unattended(shared_folder_from_env())
     run(application, sys.argv[1] if len(sys.argv) > 1 else str(Path.cwd() / "inventor-fixtures"))
 '''
 
@@ -1697,8 +1732,31 @@ Sub RunRecipes(major As Integer, output As String)
         End Using
     End Using
     File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
-    MsgBox("Fixture Builder output folder:" & vbCrLf & root & vbCrLf & "Send the zip inside it.", MsgBoxStyle.Information, "Inventor fixtures")
+    Dim okCount As Integer = 0, failCount As Integer = 0, skipCount As Integer = 0
+    For Each finalRow As Object In finalRows
+        Select Case CStr(finalRow("status"))
+            Case "ok" : okCount += 1
+            Case "failed" : failCount += 1
+            Case "not_scripted" : skipCount += 1
+        End Select
+    Next
+    Dim finishText As String = FinishMessage(finalRows.Count, okCount, failCount, skipCount, zipPath)
+    File.AppendAllText(logPath, finishText.Replace(vbLf, vbCrLf) & vbCrLf)
+    ' Unattended (FIXTURE_UNATTENDED=1 or a shared-folder batch): no Explorer window and no message box, only the log line above.
+    Dim unattended As Boolean = sharedFolder OrElse (CStr(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED")).Trim() = "1")
+    If Not unattended Then
+        ' A person is at the screen: show the zip in Explorer, then the message.
+        Try
+            System.Diagnostics.Process.Start("explorer.exe", "/select,""" & zipPath & """")
+        Catch revealEx As Exception
+        End Try
+        MsgBox(finishText, MsgBoxStyle.Information, "Inventor fixtures")
+    End If
 End Sub
+
+Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String) As String
+    Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
+End Function
 
 Function RecipeFilter() As List(Of String)
     ' FIXTURE_RECIPES: recipe ids separated by spaces, commas or lines ('#' starts a comment), or the path of a text file

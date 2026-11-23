@@ -3788,6 +3788,15 @@ def build_design(app, recipe, out, fc, part, sketcher, importer):
             pass
 
 
+def finish_message(results, zip_path):
+    """The outcome and the next step, in plain words."""
+    count = lambda status: sum(1 for r in results if r['status'] == status)
+    total = len(results)
+    return ('%d recipe%s: %d built, %d failed, %d not scripted (details in run.log).\n'
+            'Next: send this zip to Dutchy in a Discord direct message:\n%s'
+            % (total, '' if total == 1 else 's', count('ok'), count('failed'), count('not_scripted'), zip_path))
+
+
 def main():
     import FreeCAD as fc
     import Part
@@ -3839,7 +3848,10 @@ def main():
     with zipfile.ZipFile(out / (folder_name + '.zip'), 'x', zipfile.ZIP_DEFLATED) as archive:
         for path in members:
             archive.write(path, folder_name + '/' + path.name)
-    message = 'Fixture Builder output folder: ' + str(out)
+    with log_path.open('a', encoding='utf-8') as log:
+        log.write('Fixture Builder output folder: ' + str(out) + '\n')
+    # FreeCADCmd is headless: no dialog and no Explorer/Finder window, only these lines on the console.
+    message = finish_message(results, out / (folder_name + '.zip'))
     with log_path.open('a', encoding='utf-8') as log:
         log.write(message + '\n')
     print(message)
