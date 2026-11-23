@@ -6393,7 +6393,7 @@
               }
             }
           ],
-          "source_text": "High priorityInventor and FreeCAD onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template, Sheet Metal Defaults as above. Start 2D Sketch on XZ: two lines, dimensioned, z upward. XZ: z up? Contour Flange: pick the L, Distance 40. Leave the side the thickness goes on as it comes; note which way it went."
+          "source_text": "High priorityInventor, FreeCAD and Solid Edge onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template, Sheet Metal Defaults as above. Start 2D Sketch on XZ: two lines, dimensioned, z upward. XZ: z up? Contour Flange: pick the L, Distance 40. Leave the side the thickness goes on as it comes; note which way it went."
         },
         "b": {
           "from": "a",
@@ -6423,8 +6423,8 @@
       "id": "S08",
       "rev": 2,
       "app": "inventor",
-      "title": "High priorityInventor and FreeCAD onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide.",
-      "source_text": "High priorityInventor and FreeCAD onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template, Sheet Metal Defaults as above. Start 2D Sketch on XZ: two lines, dimensioned, z upward. XZ: z up? Contour Flange: pick the L, Distance 40. Leave the side the thickness goes on as it comes; note which way it went.",
+      "title": "High priorityInventor, FreeCAD and Solid Edge onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide.",
+      "source_text": "High priorityInventor, FreeCAD and Solid Edge onlyA Contour Flange as the first feature (the Contour Flange command, not Face or Flange): an open L on XZ from (0, 0) to (50, 0) to (50, 30), above the XY plane, 40 wide along Y. The result is one bent sheet: a 50 long floor and a 30 tall wall, 40 wide. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template, Sheet Metal Defaults as above. Start 2D Sketch on XZ: two lines, dimensioned, z upward. XZ: z up? Contour Flange: pick the L, Distance 40. Leave the side the thickness goes on as it comes; note which way it went.",
       "expect": {
         "a": {
           "manual": "The size depends on which side the thickness went; we compare it by hand."
@@ -6691,7 +6691,7 @@
               }
             }
           ],
-          "source_text": "High priorityInventor onlyS02a + Unfold the flange's bend, and save it unfolded. Reference drawing (PNG)How: Unfold command: Stationary Reference is the top face of the base (z = 2), then pick the bend. OK. Save while it is flat."
+          "source_text": "High priorityInventor, FreeCAD and Solid Edge onlyS02a + Unfold the flange's bend, and save it unfolded. Reference drawing (PNG)How: Unfold command: Stationary Reference is the top face of the base (z = 2), then pick the bend. OK. Save while it is flat."
         },
         "b": {
           "from": "a",
@@ -6711,8 +6711,8 @@
       "id": "S11",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityInventor onlyS02a + Unfold the flange's bend, and save it unfolded.",
-      "source_text": "High priorityInventor onlyS02a + Unfold the flange's bend, and save it unfolded. Reference drawing (PNG)How: Unfold command: Stationary Reference is the top face of the base (z = 2), then pick the bend. OK. Save while it is flat.",
+      "title": "High priorityInventor, FreeCAD and Solid Edge onlyS02a + Unfold the flange's bend, and save it unfolded.",
+      "source_text": "High priorityInventor, FreeCAD and Solid Edge onlyS02a + Unfold the flange's bend, and save it unfolded. Reference drawing (PNG)How: Unfold command: Stationary Reference is the top face of the base (z = 2), then pick the bend. OK. Save while it is flat.",
       "expect": {
         "a": {
           "volume": 15390.62,
@@ -6798,14 +6798,14 @@
               }
             }
           ],
-          "source_text": "Inventor onlyS11a + a cut across the bend while it is flat, then Refold. Open S11a, which is still flat: the base and the unfolded flange lie in one sheet that runs from y = 0 to about y = 80, with the bend zone just past y = 60. On that flat sheet, a rectangle x 40…60, y 50…66, so it straddles the bend line. Cut it through, then Refold. The result is the folded part with a 20 wide notch (x 40…60) through the bent corner: it takes 10 off the base's edge and the bottom of the flange. Reference drawing (PNG)How: Open S11a and Save As S12a while it is flat. Sketch on the flat top face (z = 2), rectangle dimensioned from the origin, x 40…60, y 50…66. Cut, Through All (in sheet metal, the Cut command). Then Refold the bend. Save it folded."
+          "source_text": "Inventor, FreeCAD and Solid Edge onlyS11a + a cut across the bend while it is flat, then Refold. Open S11a, which is still flat: the base and the unfolded flange lie in one sheet that runs from y = 0 to about y = 80, with the bend zone just past y = 60. On that flat sheet, a rectangle x 40…60, y 50…66, so it straddles the bend line. Cut it through, then Refold. The result is the folded part with a 20 wide notch (x 40…60) through the bent corner: it takes 10 off the base's edge and the bottom of the flange. Reference drawing (PNG)How: Open S11a and Save As S12a while it is flat. Sketch on the flat top face (z = 2), rectangle dimensioned from the origin, x 40…60, y 50…66. Cut, Through All (in sheet metal, the Cut command). Then Refold the bend. Save it folded."
         }
       },
       "id": "S12",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor onlyS11a + a cut across the bend while it is flat, then Refold. Open S11a, which is still flat: the base and the unfolded flange lie in one sheet that runs from y = 0 to about y = 80, with the bend zone just past y = 60. On that flat sheet, a rectangle x 40…60, y 50…66, so it straddles the bend line. Cut it through, then Refold. The result is the folded part with a 20 wide notch (x 40…60) through the bent corner: it takes 10 off the base's edge and the bottom of the flange.",
-      "source_text": "Inventor onlyS11a + a cut across the bend while it is flat, then Refold. Open S11a, which is still flat: the base and the unfolded flange lie in one sheet that runs from y = 0 to about y = 80, with the bend zone just past y = 60. On that flat sheet, a rectangle x 40…60, y 50…66, so it straddles the bend line. Cut it through, then Refold. The result is the folded part with a 20 wide notch (x 40…60) through the bent corner: it takes 10 off the base's edge and the bottom of the flange. Reference drawing (PNG)How: Open S11a and Save As S12a while it is flat. Sketch on the flat top face (z = 2), rectangle dimensioned from the origin, x 40…60, y 50…66. Cut, Through All (in sheet metal, the Cut command). Then Refold the bend. Save it folded.",
+      "title": "Inventor, FreeCAD and Solid Edge onlyS11a + a cut across the bend while it is flat, then Refold. Open S11a, which is still flat: the base and the unfolded flange lie in one sheet that runs from y = 0 to about y = 80, with the bend zone just past y = 60. On that flat sheet, a rectangle x 40…60, y 50…66, so it straddles the bend line. Cut it through, then Refold. The result is the folded part with a 20 wide notch (x 40…60) through the bent corner: it takes 10 off the base's edge and the bottom of the flange.",
+      "source_text": "Inventor, FreeCAD and Solid Edge onlyS11a + a cut across the bend while it is flat, then Refold. Open S11a, which is still flat: the base and the unfolded flange lie in one sheet that runs from y = 0 to about y = 80, with the bend zone just past y = 60. On that flat sheet, a rectangle x 40…60, y 50…66, so it straddles the bend line. Cut it through, then Refold. The result is the folded part with a 20 wide notch (x 40…60) through the bent corner: it takes 10 off the base's edge and the bottom of the flange. Reference drawing (PNG)How: Open S11a and Save As S12a while it is flat. Sketch on the flat top face (z = 2), rectangle dimensioned from the origin, x 40…60, y 50…66. Cut, Through All (in sheet metal, the Cut command). Then Refold the bend. Save it folded.",
       "expect": {
         "a": {
           "volume": 14780.78,
@@ -7045,14 +7045,14 @@
               }
             }
           ],
-          "source_text": "High priorityInventor onlyS02a + Mirror the Flange across a work plane at y = 30, so a second flange stands on the edge at y = 0.How: Work Plane, Offset from Plane: the XZ Plane under Origin, offset 30 (check it sits at y = +30). Mirror (Sheet Metal tab): Features, the Flange, Mirror Plane the work plane."
+          "source_text": "High priorityInventor, FreeCAD and Solid Edge onlyS02a + Mirror the Flange across a work plane at y = 30, so a second flange stands on the edge at y = 0.How: Work Plane, Offset from Plane: the XZ Plane under Origin, offset 30 (check it sits at y = +30). Mirror (Sheet Metal tab): Features, the Flange, Mirror Plane the work plane."
         }
       },
       "id": "S14",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityInventor onlyS02a + Mirror the Flange across a work plane at y = 30, so a second flange stands on the edge at y = 0.",
-      "source_text": "High priorityInventor onlyS02a + Mirror the Flange across a work plane at y = 30, so a second flange stands on the edge at y = 0.How: Work Plane, Offset from Plane: the XZ Plane under Origin, offset 30 (check it sits at y = +30). Mirror (Sheet Metal tab): Features, the Flange, Mirror Plane the work plane.",
+      "title": "High priorityInventor, FreeCAD and Solid Edge onlyS02a + Mirror the Flange across a work plane at y = 30, so a second flange stands on the edge at y = 0.",
+      "source_text": "High priorityInventor, FreeCAD and Solid Edge onlyS02a + Mirror the Flange across a work plane at y = 30, so a second flange stands on the edge at y = 0.How: Work Plane, Offset from Plane: the XZ Plane under Origin, offset 30 (check it sits at y = +30). Mirror (Sheet Metal tab): Features, the Flange, Mirror Plane the work plane.",
       "expect": {},
       "scripted": true
     },
@@ -7081,7 +7081,7 @@
               }
             }
           ],
-          "source_text": "High priorityInventor onlyS01a + Corner Round R3 on two corners of the face, (100, 60) and (0, 60), in one Corner Round.How: Corner Round command (sheet metal), click both corners, R3."
+          "source_text": "High priorityInventor, FreeCAD, Fusion and Solid Edge onlyS01a + Corner Round R3 on two corners of the face, (100, 60) and (0, 60), in one Corner Round.How: Corner Round command (sheet metal), click both corners, R3."
         },
         "b": {
           "from": "a",
@@ -7132,8 +7132,8 @@
       "id": "S15",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityInventor onlyS01a + Corner Round R3 on two corners of the face, (100, 60) and (0, 60), in one Corner Round.",
-      "source_text": "High priorityInventor onlyS01a + Corner Round R3 on two corners of the face, (100, 60) and (0, 60), in one Corner Round.How: Corner Round command (sheet metal), click both corners, R3.",
+      "title": "High priorityInventor, FreeCAD, Fusion and Solid Edge onlyS01a + Corner Round R3 on two corners of the face, (100, 60) and (0, 60), in one Corner Round.",
+      "source_text": "High priorityInventor, FreeCAD, Fusion and Solid Edge onlyS01a + Corner Round R3 on two corners of the face, (100, 60) and (0, 60), in one Corner Round.How: Corner Round command (sheet metal), click both corners, R3.",
       "expect": {},
       "scripted": true
     },
@@ -8010,14 +8010,14 @@
               "through_all": true
             }
           ],
-          "source_text": "Inventor, SolidWorks, FreeCAD and Fusion onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.How: New part, units mm. Sketch on XZ: the L with the Line tool, dimensioned from the origin: 40, 5, 30, and 5. Finish the sketch. Extrude 30, New Body; flip the direction if it goes toward −Y, so it spans y 0…30. Hole tool (not an extrude cut): a point on the base's top face (z = 5) dimensioned to (25, 15), Simple, Ø6, Through All. Check the extents above before saving."
+          "source_text": "Inventor, SolidWorks, FreeCAD, Fusion and Solid Edge onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.How: New part, units mm. Sketch on XZ: the L with the Line tool, dimensioned from the origin: 40, 5, 30, and 5. Finish the sketch. Extrude 30, New Body; flip the direction if it goes toward −Y, so it spans y 0…30. Hole tool (not an extrude cut): a point on the base's top face (z = 5) dimensioned to (25, 15), Simple, Ø6, Through All. Check the extents above before saving."
         }
       },
       "id": "D04",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, SolidWorks, FreeCAD and Fusion onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.",
-      "source_text": "Inventor, SolidWorks, FreeCAD and Fusion onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.How: New part, units mm. Sketch on XZ: the L with the Line tool, dimensioned from the origin: 40, 5, 30, and 5. Finish the sketch. Extrude 30, New Body; flip the direction if it goes toward −Y, so it spans y 0…30. Hole tool (not an extrude cut): a point on the base's top face (z = 5) dimensioned to (25, 15), Simple, Ø6, Through All. Check the extents above before saving.",
+      "title": "Inventor, SolidWorks, FreeCAD, Fusion and Solid Edge onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.",
+      "source_text": "Inventor, SolidWorks, FreeCAD, Fusion and Solid Edge onlyAn L-shaped bracket: on XZ, the profile (0, 0) → (40, 0) → (40, 5) → (5, 5) → (5, 30) → (0, 30) and back, extruded 30 so it spans y 0…30. Then a hole Ø6 through the base at (25, 15). It spans x 0…40, y 0…30, z 0…30.How: New part, units mm. Sketch on XZ: the L with the Line tool, dimensioned from the origin: 40, 5, 30, and 5. Finish the sketch. Extrude 30, New Body; flip the direction if it goes toward −Y, so it spans y 0…30. Hole tool (not an extrude cut): a point on the base's top face (z = 5) dimensioned to (25, 15), Simple, Ø6, Through All. Check the extents above before saving.",
       "expect": {
         "a": {
           "volume": 9608.63,
@@ -8140,14 +8140,14 @@
               }
             }
           ],
-          "source_text": "Inventor and SolidWorks onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole centre from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw), unchanged. Base View of D04a, the orientation that shows the L, scale 1:1, then Projected View for the other two. Dimension the four values. Save as D05a.idw in the folder with D04a.ipt. Save Copy As, type DXF, as D05a.dxf: in its Options, AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded."
+          "source_text": "Inventor, SolidWorks and FreeCAD onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole centre from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw), unchanged. Base View of D04a, the orientation that shows the L, scale 1:1, then Projected View for the other two. Dimension the four values. Save as D05a.idw in the folder with D04a.ipt. Save Copy As, type DXF, as D05a.dxf: in its Options, AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded."
         }
       },
       "id": "D05",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor and SolidWorks onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole centre from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).",
-      "source_text": "Inventor and SolidWorks onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole centre from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw), unchanged. Base View of D04a, the orientation that shows the L, scale 1:1, then Projected View for the other two. Dimension the four values. Save as D05a.idw in the folder with D04a.ipt. Save Copy As, type DXF, as D05a.dxf: in its Options, AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded.",
+      "title": "Inventor, SolidWorks and FreeCAD onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole centre from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).",
+      "source_text": "Inventor, SolidWorks and FreeCAD onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole centre from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw), unchanged. Base View of D04a, the orientation that shows the L, scale 1:1, then Projected View for the other two. Dimension the four values. Save as D05a.idw in the folder with D04a.ipt. Save Copy As, type DXF, as D05a.dxf: in its Options, AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded.",
       "expect": {},
       "scripted": true
     },
@@ -8258,14 +8258,14 @@
               "through_all": true
             }
           ],
-          "source_text": "High priorityInventor, FreeCAD and Fusion onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving."
+          "source_text": "High priorityInventor, FreeCAD, Fusion and Solid Edge onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving."
         }
       },
       "id": "D06",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityInventor, FreeCAD and Fusion onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.",
-      "source_text": "High priorityInventor, FreeCAD and Fusion onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving.",
+      "title": "High priorityInventor, FreeCAD, Fusion and Solid Edge onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.",
+      "source_text": "High priorityInventor, FreeCAD, Fusion and Solid Edge onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving.",
       "expect": {
         "a": {
           "volume": 21214.6,
@@ -8394,14 +8394,14 @@
               }
             }
           ],
-          "source_text": "High priorityInventor onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw). Right-click the sheet in the browser, Edit Sheet: Size A4, Portrait. Base View of D06a, the orientation that shows the sloped corner and the hole (Front in a new part), Scale 1:1, Show Label on. Projected View: one above or below and one beside. Edit each projected view: untick Style from Base, set its Scale (1:2 for the one above or below, 2:1 for the one beside), and Show Label on. Dimension on the base view: Dimension on the bottom edge (60), Dimension on the sloped edge choosing Aligned (28.28), Dimension on the hole's circle choosing Radius (R5), and Dimension clicking the top edge and then the sloped edge (an angle). New Sheet: Edit Sheet, Size A (Letter), Landscape, and place the same three views at the same scales, labels on. Save as D07a.idw in the folder with D06a.ipt. Save Copy As, type DXF, as D07a.dxf, all sheets (Inventor writes one DXF per sheet, so zip them as D07a.zip): Options AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded. In the upload note, write the four dimension values as Inventor shows them and, if your Inventor shows them, each view's centre on its sheet in mm."
+          "source_text": "High priorityInventor and FreeCAD onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw). Right-click the sheet in the browser, Edit Sheet: Size A4, Portrait. Base View of D06a, the orientation that shows the sloped corner and the hole (Front in a new part), Scale 1:1, Show Label on. Projected View: one above or below and one beside. Edit each projected view: untick Style from Base, set its Scale (1:2 for the one above or below, 2:1 for the one beside), and Show Label on. Dimension on the base view: Dimension on the bottom edge (60), Dimension on the sloped edge choosing Aligned (28.28), Dimension on the hole's circle choosing Radius (R5), and Dimension clicking the top edge and then the sloped edge (an angle). New Sheet: Edit Sheet, Size A (Letter), Landscape, and place the same three views at the same scales, labels on. Save as D07a.idw in the folder with D06a.ipt. Save Copy As, type DXF, as D07a.dxf, all sheets (Inventor writes one DXF per sheet, so zip them as D07a.zip): Options AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded. In the upload note, write the four dimension values as Inventor shows them and, if your Inventor shows them, each view's centre on its sheet in mm."
         }
       },
       "id": "D07",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityInventor onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).",
-      "source_text": "High priorityInventor onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw). Right-click the sheet in the browser, Edit Sheet: Size A4, Portrait. Base View of D06a, the orientation that shows the sloped corner and the hole (Front in a new part), Scale 1:1, Show Label on. Projected View: one above or below and one beside. Edit each projected view: untick Style from Base, set its Scale (1:2 for the one above or below, 2:1 for the one beside), and Show Label on. Dimension on the base view: Dimension on the bottom edge (60), Dimension on the sloped edge choosing Aligned (28.28), Dimension on the hole's circle choosing Radius (R5), and Dimension clicking the top edge and then the sloped edge (an angle). New Sheet: Edit Sheet, Size A (Letter), Landscape, and place the same three views at the same scales, labels on. Save as D07a.idw in the folder with D06a.ipt. Save Copy As, type DXF, as D07a.dxf, all sheets (Inventor writes one DXF per sheet, so zip them as D07a.zip): Options AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded. In the upload note, write the four dimension values as Inventor shows them and, if your Inventor shows them, each view's centre on its sheet in mm.",
+      "title": "High priorityInventor and FreeCAD onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).",
+      "source_text": "High priorityInventor and FreeCAD onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw). Right-click the sheet in the browser, Edit Sheet: Size A4, Portrait. Base View of D06a, the orientation that shows the sloped corner and the hole (Front in a new part), Scale 1:1, Show Label on. Projected View: one above or below and one beside. Edit each projected view: untick Style from Base, set its Scale (1:2 for the one above or below, 2:1 for the one beside), and Show Label on. Dimension on the base view: Dimension on the bottom edge (60), Dimension on the sloped edge choosing Aligned (28.28), Dimension on the hole's circle choosing Radius (R5), and Dimension clicking the top edge and then the sloped edge (an angle). New Sheet: Edit Sheet, Size A (Letter), Landscape, and place the same three views at the same scales, labels on. Save as D07a.idw in the folder with D06a.ipt. Save Copy As, type DXF, as D07a.dxf, all sheets (Inventor writes one DXF per sheet, so zip them as D07a.zip): Options AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded. In the upload note, write the four dimension values as Inventor shows them and, if your Inventor shows them, each view's centre on its sheet in mm.",
       "expect": {},
       "scripted": true
     }

@@ -368,7 +368,7 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.75");
+        assert_eq!(b.version, "1.76");
         assert_eq!(b.date, "2026-11-23");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
@@ -413,7 +413,7 @@ mod tests {
         assert!(!b.history_intro.is_empty());
         let s08 = b.recipe("S08").expect("S08");
         assert!(
-            s08.only.as_deref() == Some("Inventor and FreeCAD")
+            s08.only.as_deref() == Some("Inventor, FreeCAD and Solid Edge")
                 && s08.priority
                 && !s08.make_html.contains("only")
         );
@@ -441,7 +441,10 @@ mod tests {
                 && d01.twins.len() == 7
         );
         let d05 = b.recipe("D05").expect("D05");
-        assert_eq!(d05.only.as_deref(), Some("Inventor and SolidWorks"));
+        assert_eq!(
+            d05.only.as_deref(),
+            Some("Inventor, SolidWorks and FreeCAD")
+        );
         assert!(!b.drawings_intro.is_empty() && b.sw_table.contains("D05a.slddrw"));
         let cam: Vec<_> = b.recipes.iter().filter(|r| r.group == 'M').collect();
         assert_eq!(cam.len(), 11);

@@ -51,7 +51,7 @@ class Booklet(HTMLParser):
 
 def marked_programs(text):
     """The programs named in a row's "only" mark ("Inventor, FreeCAD and Fusion only"), or []."""
-    names = r'(?:Inventor|SolidWorks|Fusion|FreeCAD|Onshape)'
+    names = r'(?:Inventor|SolidWorks|Fusion|FreeCAD|Solid Edge|Onshape)'
     found = re.search(r'(%s(?:(?:, | and )%s)*) only' % (names, names), text)
     return re.split(r', | and ', found[1]) if found else []
 
