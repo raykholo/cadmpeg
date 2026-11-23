@@ -862,7 +862,7 @@ fn builder_cards() -> String {
             "freecad" => ("FreeCAD 1.1+ (free), any system. No separate Python install.", "build_freecad.py",
                 "<li>Download the script to a fresh folder.</li><li>Run it with FreeCAD's command-line program from a terminal (no FreeCAD window needed):</li><li class=\"command\"><code>FreeCADCmd build_freecad.py</code></li><li>Find the new folder in <code>FixtureBuilder/out</code> in your home folder; the last line the script prints gives its path. A full batch takes a few minutes.</li>"),
             _ => ("Windows, 64-bit Windows PowerShell 5.1, .NET Framework 4.x and the standard metric part template.", "build_solidedge.ps1",
-                "<li>Start Solid Edge. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li>"),
+                "<li>Start Solid Edge. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li><li>When it finishes it prints the zip path (the whole run takes about ten minutes). Send that zip to <b>Dutchy</b> in a Discord direct message.</li>"),
         };
         cards.push_str(&format!(r#"<article class="panel builder-card"><header><h3>{name}</h3><p class="builder-version">{versions}</p></header><p><strong>You need:</strong> {needs}</p><ol>{steps}</ol><div class="builder-actions"><a class="btn" href="/builders/{app}/{file}" download>Download {file}</a><a href="/builders/{app}/">Full {name} guide →</a></div></article>"#));
     }
@@ -17202,6 +17202,39 @@ esac
         let j = pair_json(r).await;
         assert_eq!(j["skipped_built"], 2);
         assert_eq!(j["failed"], 1);
+    }
+
+    /// The Solid Edge builder's own rows: the application number ("226.00.01.04" is Solid Edge 2026)
+    /// as the version, no builder field, and the builder version only in the run folder's name.
+    #[tokio::test]
+    async fn portal_builder_upload_takes_a_solid_edge_run() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "se-helper", None, "solidedge-2026");
+        let row = |id: &str, status: &str, files: Vec<&str>| {
+            serde_json::json!({
+                "id": id, "app": "SolidEdge", "version": "226.00.01.04", "build": "01.04",
+                "output": "build_solidedge-SolidEdge-2026.11.22.4", "status": status,
+                "error": "", "files": files, "seconds": 7.1,
+            })
+        };
+        let results = serde_json::Value::Array(vec![
+            row("P01a", "ok", vec!["P01a.par", "P01a.step"]),
+            row("A09b", "failed", vec![]),
+        ])
+        .to_string();
+        let zip = zip_of(&[
+            ("results.json", results.as_bytes()),
+            ("P01a.par", b"se part a"),
+            ("P01a.step", b"ISO-10303-21; a"),
+        ]);
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["flow"], "solidedge-2026");
+        assert_eq!(j["builder"], "2026.11.22.4");
+        assert_eq!(j["counts"]["built"], 1);
+        assert_eq!(j["counts"]["failed"], 1);
+        assert_eq!(j["uploads"][0]["recipe"], "P01a");
     }
 
     #[tokio::test]
