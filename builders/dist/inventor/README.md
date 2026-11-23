@@ -23,6 +23,13 @@ While it runs, the builder turns Inventor's own pop-up questions off so a batch 
 
 Open `results.json` in a text editor when it finishes. `ok` means that recipe was saved; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or a newer app. Partial batches help too. A saved file still needs the portal's checks.
 
+## Running only some recipes (small machines)
+
+On a computer with little memory, run the recipes in small batches, each in a fresh Inventor. Two optional settings, read from the environment of the process that runs the builder (Python route: set them in the Command Prompt before `python build_inventor.py`; they are not shown in the iLogic dialog):
+
+- `FIXTURE_RECIPES`: the recipe ids to run, separated by spaces, commas or lines (`#` starts a comment), or the path of a text file such as `recipes.txt` that holds them. Only those recipes run, in the builder's own order. An id the builder does not know stops the run before anything is built.
+- `FIXTURE_SHARED_FOLDER=1`: write into the output folder you give instead of making a new `build_inventor-Inventor-<version>` folder, so every batch lands in one place. `results.json` and the zip accumulate across batches; a recipe already built there (status `ok`, its files still present) is not built again and gets a row with status `skipped_built` and `built_in` naming the folder, while its earlier `ok` row stays in `results.json`. A recipe that failed or was not scripted is tried again. Nothing in the folder is deleted.
+
 ## Privacy and sending the zip
 
 Before saving, the builder blanks author, company, and related personal document properties where Inventor allows it. It keeps names, computer names, and personal paths out of its results. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
