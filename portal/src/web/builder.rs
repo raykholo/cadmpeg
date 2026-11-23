@@ -17,6 +17,7 @@ const LEFT_OUT: &str = "the builder didn't mark it ok in results.json, left out"
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/bot/builder-output", post(bot_builder_output))
+        .route("/api/bot/builder-receipts", get(bot_builder_receipts))
         .layer(DefaultBodyLimit::max(MAX_BUILDER_BYTES + 1024 * 1024))
         .merge(
             Router::new()
@@ -711,23 +712,72 @@ fn previous_batch(st: &AppState, volunteer: i64, flow: &str, batch: i64) -> serd
     .unwrap_or(serde_json::Value::Null)
 }
 
-/// Why a recipe the builder made ("ok") has no upload row of its own, in plain words. A recipe
-/// the flow lists but did not store was missing a file that goes with it, or was too large; a
-/// recipe the flow does not list stays
-/// with the batch's files.
-fn not_stored_why(st: &AppState, app: App, id: &str) -> String {
-    let listed = steps::steps_for(&st.content().booklet, &[app])
-        .iter()
-        .any(|s| s.file_id().eq_ignore_ascii_case(id));
-    if listed {
+/// The files a recorded batch kept (lower-case name to path), or None when its folder is gone.
+fn batch_files(st: &AppState, batch: i64) -> Option<HashMap<String, std::path::PathBuf>> {
+    let dir: String = st
+        .conn()
+        .ok()?
+        .query_row("SELECT dir FROM builder_batches WHERE id=?1", [batch], |r| {
+            r.get(0)
+        })
+        .ok()?;
+    (!dir.is_empty())
+        .then(|| folder_files(&st.data_dir.join(dir)).ok())
+        .flatten()
+}
+
+/// Why a recipe the builder made ("ok") has no upload row of its own, in plain words, and that
+/// the build still counts. Four causes: the flow has no step for it, its file wasn't in the
+/// zip, a file that must go with it wasn't, or it is too large.
+fn not_stored_why(st: &AppState, app: App, id: &str, batch: i64) -> String {
+    let step = steps::steps_for(&st.content().booklet, &[app])
+        .into_iter()
+        .find(|s| s.file_id().eq_ignore_ascii_case(id));
+    let Some(step) = step else {
         return format!(
-            "{id}: built, but not stored as an upload: a file that goes with it (its STEP, say) was missing, or it was too large."
+            "{id}: kept with this batch's files, but no upload row of its own: the {} list on the portal has no step for {id} (a recipe marked for another app only, say). The build still counts.",
+            app.label()
+        );
+    };
+    let generic = format!(
+        "{id}: built, but not stored as an upload (its file couldn't be used); the build still counts. Send the file again any time."
+    );
+    let Some(files) = batch_files(st, batch) else {
+        return generic;
+    };
+    let by_step = import_names(files.keys());
+    let lower = step.file_id().to_ascii_lowercase();
+    let Some(name) = step
+        .extensions()
+        .iter()
+        .find_map(|e| by_step.get(&format!("{lower}.{e}")))
+    else {
+        return format!(
+            "{id}: built, but its file wasn't in the zip (left out before upload), so there's no upload row; the build still counts. Send the file again any time."
+        );
+    };
+    let too_large = files
+        .get(name)
+        .and_then(|p| std::fs::metadata(p).ok())
+        .is_some_and(|m| m.len() as usize > MAX_CAD_BYTES);
+    if too_large {
+        return format!(
+            "{id}: built, but its file is larger than {} MB, which is the most the portal takes in a zip, so there's no upload row; the build still counts. Send that one file on its own from your upload page.",
+            MAX_CAD_BYTES / (1024 * 1024)
         );
     }
-    format!(
-        "{id}: kept with this batch's files, but no upload row of its own: the {} list on the portal has no step for {id} (a recipe marked for another app only, say).",
-        app.label()
-    )
+    let stem = name.rsplit_once('.').map_or(name.as_str(), |x| x.0);
+    for (field, exts, _) in step.companions() {
+        if Step::companion_required(field)
+            && !exts.iter().any(|e| files.contains_key(&format!("{stem}.{e}")))
+        {
+            return format!(
+                "{id}: built, but a file that goes with it (.{}) wasn't in the zip, so there's no upload row; the build still counts. Send the zip again with it, any time.",
+                exts.join(" or .")
+            );
+        }
+    }
+    generic
 }
 
 /// One plain sentence over `not_stored_why` rows, or None when every built recipe has its row.
@@ -780,7 +830,7 @@ fn receipt_json(
         .rows
         .iter()
         .filter(|row| row.status == "ok" && !stored(&row.id))
-        .map(|row| serde_json::json!({"recipe": row.id, "why": not_stored_why(st, run.app, &row.id)}))
+        .map(|row| serde_json::json!({"recipe": row.id, "why": not_stored_why(st, run.app, &row.id, r.batch)}))
         .collect();
     let previous = previous_batch(st, v.id, run.app.key().as_str(), r.batch);
     serde_json::json!({
@@ -1495,7 +1545,7 @@ fn portal_receipt(
         .map(|id| {
             let why = app.map_or_else(
                 || format!("{id}: no upload row of its own."),
-                |a| not_stored_why(st, a, id),
+                |a| not_stored_why(st, a, id, batch),
             );
             serde_json::json!({"recipe": id, "why": why})
         })
@@ -1518,6 +1568,152 @@ fn portal_receipt(
         "uploads": uploads,
         "left_out": left_out,
     }))
+}
+
+/// A portal-route send gets the same Discord receipt as a zip sent in a DM: queue it for Dutchy
+/// when this volunteer has a linked Discord account. Returns whether one was queued.
+fn queue_discord_receipt(
+    st: &AppState,
+    v: &Volunteer,
+    batch: i64,
+    already: bool,
+) -> Result<bool, Refusal> {
+    let c = st.conn().map_err(app_error)?;
+    let discord: Option<String> = c
+        .query_row(
+            "SELECT discord_user_id FROM volunteers WHERE id=?1",
+            [v.id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(internal)?
+        .flatten();
+    let Some(discord) = discord else {
+        return Ok(false);
+    };
+    c.execute(
+        "INSERT INTO builder_receipts(batch_id,volunteer_id,discord_user_id,already,created) VALUES(?1,?2,?3,?4,?5)",
+        rusqlite::params![batch, v.id, discord, already, db::now()],
+    )
+    .map_err(internal)?;
+    Ok(true)
+}
+
+fn add_discord_receipt(body: &mut serde_json::Value, queued: bool) {
+    body["discord_receipt"] = serde_json::json!(if queued {
+        "queued"
+    } else {
+        "no_discord"
+    });
+    body["discord_receipt_note"] = serde_json::json!(if queued {
+        "A receipt for this run is on its way to you on Discord."
+    } else {
+        "Link Discord to get a receipt there."
+    });
+}
+
+#[derive(Deserialize)]
+struct ReceiptQuery {
+    after: Option<i64>,
+    limit: Option<i64>,
+}
+
+/// GET /api/bot/builder-receipts?after=&limit= (bot token): the Discord receipts queued by
+/// portal-route sends, oldest first, in the same shape as the reply to `builder-output` so
+/// the bot words them with the same code. `next` is the cursor to ask from next time.
+async fn bot_builder_receipts(
+    State(st): St,
+    query: Result<Query<ReceiptQuery>, axum::extract::rejection::QueryRejection>,
+) -> R {
+    let Query(q) = query.map_err(|_| bad("Invalid receipt cursor or limit."))?;
+    let after = q.after.unwrap_or(0);
+    let limit = q.limit.unwrap_or(50);
+    if after < 0 || !(1..=100).contains(&limit) {
+        return Err(bad("Use after >= 0 and limit 1 to 100."));
+    }
+    let rows: Vec<(i64, i64, i64, String, bool)> = {
+        let c = st.conn()?;
+        let mut stmt = c
+            .prepare("SELECT id,batch_id,volunteer_id,discord_user_id,already FROM builder_receipts WHERE id>?1 ORDER BY id LIMIT ?2")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(rusqlite::params![after, limit], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        rows
+    };
+    let mut receipts = Vec::new();
+    for (id, batch, volunteer, discord, already) in rows.iter() {
+        let c = st.conn()?;
+        let row: Option<(String, String, String, String, i64, i64, i64)> = c
+            .query_row(
+                "SELECT flow,builder,app_version,consent,built,failed,not_scripted FROM builder_batches WHERE id=?1",
+                [batch],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some((flow, builder, app_version, consent, built, failed, not_scripted)) = row else {
+            continue;
+        };
+        drop(c);
+        let app = App::from_key(&flow);
+        let not_stored: Vec<serde_json::Value> = {
+            let c = st.conn()?;
+            let mut q = c
+                .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND status='ok' AND upload_id IS NULL ORDER BY recipe")
+                .map_err(|e| e.to_string())?;
+            let ids = q
+                .query_map([batch], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?;
+            ids.iter()
+                .map(|rid| {
+                    let why = app.map_or_else(
+                        || format!("{rid}: no upload row of its own."),
+                        |a| not_stored_why(&st, a, rid, *batch),
+                    );
+                    serde_json::json!({"recipe": rid, "why": why})
+                })
+                .collect()
+        };
+        receipts.push(serde_json::json!({
+            "id": id,
+            "discord_user_id": discord,
+            "already": already,
+            "batch": batch,
+            "flow": flow,
+            "program": app.map(|a| a.label()),
+            "builder": builder,
+            "app_version": app_version,
+            "consent": consent,
+            "built": built,
+            "failed": failed,
+            "not_scripted": not_scripted,
+            "previous": previous_batch(&st, *volunteer, &flow, *batch),
+            "not_stored": not_stored,
+        }));
+    }
+    let next = rows.last().map_or(after, |r| r.0);
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(serde_json::json!({"receipts": receipts, "next": next})),
+    )
+        .into_response())
 }
 
 /// POST /v/{token}/builder (the volunteer's own link): one Fixture Builder zip in the multipart
@@ -1716,7 +1912,9 @@ async fn portal_builder_inner(
         .optional()
         .map_err(internal)?;
     if let Some(batch) = same {
-        let body = portal_receipt(&st, batch, true, &unzipped.left_out)?;
+        let discord = queue_discord_receipt(&st, &v, batch, true)?;
+        let mut body = portal_receipt(&st, batch, true, &unzipped.left_out)?;
+        add_discord_receipt(&mut body, discord);
         return Ok(receipt_response(StatusCode::OK, body));
     }
     let booklet = st.content().booklet.version.clone();
@@ -1734,7 +1932,9 @@ async fn portal_builder_inner(
         .map_err(internal)?;
     // record_run kept or removed the folder itself.
     staging.0 = std::path::PathBuf::new();
+    let discord = queue_discord_receipt(&st, &v, receipt.batch, !receipt.new)?;
     let mut body = portal_receipt(&st, receipt.batch, !receipt.new, &unzipped.left_out)?;
+    add_discord_receipt(&mut body, discord);
     body["kept_private"] = receipt
         .held_private
         .iter()

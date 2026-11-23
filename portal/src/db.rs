@@ -519,6 +519,16 @@ pub fn open(path: &Path) -> Res<Connection> {
     c.execute_batch(&builder_ddl("builder_batches", "builder_results"))
         .map_err(e)?;
     migrate_builder_tables(&c)?;
+    // A builder zip sent from the portal: one row per send, for Dutchy to turn into a Discord
+    // receipt (only for a volunteer with a linked Discord account). No foreign key: the batch
+    // tables are rebuilt by migrations.
+    c.execute_batch(
+        "CREATE TABLE IF NOT EXISTS builder_receipts(
+           id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER NOT NULL,
+           volunteer_id INTEGER NOT NULL, discord_user_id TEXT NOT NULL,
+           already INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);",
+    )
+    .map_err(e)?;
     c.execute_batch(
         "CREATE INDEX IF NOT EXISTS builder_results_upload ON builder_results(upload_id);",
     )
