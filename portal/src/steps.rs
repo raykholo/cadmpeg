@@ -203,13 +203,13 @@ impl App {
         built
             || self.groups().contains(&r.group)
                 && (self.kind != Kind::SolidEdge || r.group != 'D')
-            && r.only.as_deref().is_none_or(|o| {
-                o.split(',')
-                    .flat_map(|part| part.split(" and "))
-                    .any(|x| x.trim() == self.kind.label())
-            })
-            && !(matches!(self.kind, Kind::Nx | Kind::Alibre) && r.id == "A09")
-            && !(self.kind == Kind::Catia && matches!(r.id.as_str(), "P14" | "A08" | "A09"))
+                && r.only.as_deref().is_none_or(|o| {
+                    o.split(',')
+                        .flat_map(|part| part.split(" and "))
+                        .any(|x| x.trim() == self.kind.label())
+                })
+                && !(matches!(self.kind, Kind::Nx | Kind::Alibre) && r.id == "A09")
+                && !(self.kind == Kind::Catia && matches!(r.id.as_str(), "P14" | "A08" | "A09"))
     }
 }
 

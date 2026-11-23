@@ -323,13 +323,13 @@ pub(crate) fn read_run(
                 _ => None,
             };
             solid_edge
-            .or_else(|| match (&year, build) {
-                (Some(y), Some(b)) => plain(&format!("{y} build {b}")),
-                _ => None,
-            })
-            .or_else(|| log_revision(log))
-            .or_else(|| year.as_deref().and_then(plain))
-            .unwrap_or_else(|| "unknown".into())
+                .or_else(|| match (&year, build) {
+                    (Some(y), Some(b)) => plain(&format!("{y} build {b}")),
+                    _ => None,
+                })
+                .or_else(|| log_revision(log))
+                .or_else(|| year.as_deref().and_then(plain))
+                .unwrap_or_else(|| "unknown".into())
         }
     };
     Ok(BuilderRun {
@@ -645,13 +645,18 @@ pub async fn rerecord_batch(st: &AppState, batch: i64) -> Result<Vec<String>, St
         rows.into_iter().map(|r| r.to_ascii_lowercase()).collect()
     };
     if missing.is_empty() {
-        return Ok(vec![format!("batch {batch}: every built recipe has its upload")]);
+        return Ok(vec![format!(
+            "batch {batch}: every built recipe has its upload"
+        )]);
     }
     let mut files = folder_files(&st.data_dir.join(&dir))?;
     files.remove(&RESULTS_NAME.to_ascii_lowercase());
     files.remove(&LOG_NAME.to_ascii_lowercase());
     let v = ensure_flow(st, &v, app)?;
-    let note = format!("Fixture Builder {builder}, {} version {app_version}", app.label());
+    let note = format!(
+        "Fixture Builder {builder}, {} version {app_version}",
+        app.label()
+    );
     let booklet = st.content().booklet.version.clone();
     let plan = ImportPlan {
         booklet: &booklet,
@@ -834,9 +839,11 @@ fn batch_files(st: &AppState, batch: i64) -> Option<HashMap<String, std::path::P
     let dir: String = st
         .conn()
         .ok()?
-        .query_row("SELECT dir FROM builder_batches WHERE id=?1", [batch], |r| {
-            r.get(0)
-        })
+        .query_row(
+            "SELECT dir FROM builder_batches WHERE id=?1",
+            [batch],
+            |r| r.get(0),
+        )
         .ok()?;
     (!dir.is_empty())
         .then(|| folder_files(&st.data_dir.join(dir)).ok())
@@ -886,7 +893,9 @@ fn not_stored_why(st: &AppState, app: App, id: &str, batch: i64) -> String {
     let stem = name.rsplit_once('.').map_or(name.as_str(), |x| x.0);
     for (field, exts, _) in step.companions() {
         if Step::companion_required(field)
-            && !exts.iter().any(|e| files.contains_key(&format!("{stem}.{e}")))
+            && !exts
+                .iter()
+                .any(|e| files.contains_key(&format!("{stem}.{e}")))
         {
             return format!(
                 "{id}: built, but a file that goes with it (.{}) wasn't in the zip, so there's no upload row; the build still counts. Send the zip again with it, any time.",
@@ -1723,11 +1732,7 @@ fn queue_discord_receipt(
 }
 
 fn add_discord_receipt(body: &mut serde_json::Value, queued: bool) {
-    body["discord_receipt"] = serde_json::json!(if queued {
-        "queued"
-    } else {
-        "no_discord"
-    });
+    body["discord_receipt"] = serde_json::json!(if queued { "queued" } else { "no_discord" });
     body["discord_receipt_note"] = serde_json::json!(if queued {
         "A receipt for this run is on its way to you on Discord."
     } else {

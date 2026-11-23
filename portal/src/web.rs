@@ -17236,17 +17236,30 @@ esac
             "{left_out}"
         );
         assert!(left_out.contains("the build still counts"), "{left_out}");
-        assert!(left_out.contains("Send the file again any time"), "{left_out}");
+        assert!(
+            left_out.contains("Send the file again any time"),
+            "{left_out}"
+        );
         let large = why("P03a");
         assert!(large.contains("larger than 50 MB"), "{large}");
         assert!(large.contains("the build still counts"), "{large}");
         let companion = why("M02a");
-        assert!(companion.contains("goes with it (.tools) wasn't in the zip"), "{companion}");
+        assert!(
+            companion.contains("goes with it (.tools) wasn't in the zip"),
+            "{companion}"
+        );
         assert!(companion.contains("the build still counts"), "{companion}");
         let no_step = why("S10a");
-        assert!(no_step.contains("list on the portal has no step for S10a"), "{no_step}");
+        assert!(
+            no_step.contains("list on the portal has no step for S10a"),
+            "{no_step}"
+        );
         assert!(no_step.contains("The build still counts"), "{no_step}");
-        assert!(j["not_stored"].as_array().unwrap().iter().all(|n| n["recipe"] != "X01a"));
+        assert!(j["not_stored"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n["recipe"] != "X01a"));
         // The same words when the receipt is read back by a re-post of the same zip.
         let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
         assert_eq!(r.status(), StatusCode::OK);
@@ -17261,7 +17274,10 @@ esac
         // X01a is built but its file was left out of the zip, so it has no upload.
         let zip = fusion_zip_of(
             &["P01a", "X01a"],
-            &[("P01a.f3d", b"fusion p01a".to_vec()), ("P01a.step", b"ISO-10303-21; p".to_vec())],
+            &[
+                ("P01a.f3d", b"fusion p01a".to_vec()),
+                ("P01a.step", b"ISO-10303-21; p".to_vec()),
+            ],
         );
         let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
         assert_eq!(r.status(), StatusCode::CREATED);
@@ -17272,7 +17288,11 @@ esac
         let dir: String = st
             .conn()
             .unwrap()
-            .query_row("SELECT dir FROM builder_batches WHERE id=?1", [batch], |r| r.get(0))
+            .query_row(
+                "SELECT dir FROM builder_batches WHERE id=?1",
+                [batch],
+                |r| r.get(0),
+            )
             .unwrap();
         std::fs::write(st.data_dir.join(&dir).join("X01a.f3d"), b"fusion x01a").unwrap();
         std::fs::write(st.data_dir.join(&dir).join("X01a.step"), b"ISO-10303-21; x").unwrap();
@@ -17291,7 +17311,10 @@ esac
         assert!(linked.is_some());
         assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 2);
         let again = builder::rerecord_batch(&st, batch).await.unwrap();
-        assert_eq!(again, [format!("batch {batch}: every built recipe has its upload")]);
+        assert_eq!(
+            again,
+            [format!("batch {batch}: every built recipe has its upload")]
+        );
         assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 2);
     }
 
