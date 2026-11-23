@@ -138,6 +138,21 @@ class CommonTests(unittest.TestCase):
         self.assertIn(('project',), log)
         self.assertEqual([c[1] for c in log if c[0] == 'feature'], ['extrude', 'extrude'])
 
+    def test_x04_extrudes_only_the_region_the_recipe_names(self):
+        # Measured on Fusion 2706.1.17 (X04a built 9000 against 6500, X04b 4200 against 5700): the sketch that
+        # projects the block's top edge also holds the rest of the face as a profile, so the whole face was
+        # extruded. Only the region bounded by drawn lines and the projected edge is taken.
+        for did in ('X04a', 'X04b'):
+            picked = [c[1] for c in self.feature_calls(did) if c[0] == 'extrude_profiles']
+            self.assertEqual([names for names in picked if 'face_rest' in names], [], did)
+            self.assertIn(['drawn_region'], [list(names) for names in picked], did)
+
+    def test_p10_sweep_path_names_every_curve_of_the_path_sketch(self):
+        # Measured on Fusion 2706.1.17 (P10a 377 against 826, P10b 589 against 1290): chaining from the first
+        # curve swept only the first line (volume = section area x 30).
+        for did in ('P10a', 'P10b'):
+            self.assertIn(('path_curves', 3, True), self.feature_calls(did), did)
+
     def test_x06_arc_is_dimensioned_by_its_radius(self):
         log = self.feature_calls('X06a')
         self.assertIn(('arc', (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)), log)

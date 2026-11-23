@@ -195,8 +195,28 @@ class Profile:
     def __init__(self, sketch, label, loops, reference_loops=()):
         # reference_loops: indexes of loops made of reference (projected) sketch curves, like a face's outline.
         self.sketch, self.name = sketch, label
+        self.area = 1.0
         self.profileLoops = Items([NS(profileCurves=Items([NS(geometry=c, sketchEntity=NS(isReference=i in reference_loops))
                                                            for c in loop])) for i, loop in enumerate(loops)])
+
+
+    def areaProperties(self):
+        return NS(area=self.area)
+
+
+def projected_profiles(sketch):
+    """A face sketch that projects an edge and draws lines closed by it (X04). Real Fusion (measured on X04a/b)
+    makes two profiles: the drawn region, bounded by drawn lines and the projected edge, and the rest of the face,
+    whose loop holds the drawn lines plus the face's other outline curves."""
+    def curve(reference, token):
+        return NS(geometry=None, sketchEntity=NS(isReference=reference, entityToken=token))
+    drawn = [curve(False, 'drawn%d' % i) for i in range(3)]
+    region = Profile(sketch, 'drawn_region', [])
+    region.profileLoops = Items([NS(profileCurves=Items(drawn + [curve(True, sketch.projected_tokens[0])]))])
+    rest = Profile(sketch, 'face_rest', [])
+    rest.profileLoops = Items([NS(profileCurves=Items(drawn + [curve(True, 'outline%d' % i) for i in range(3)]))])
+    rest.area = 5.0
+    return Items([rest, region])
 
 
 def polygon(points):
@@ -312,6 +332,7 @@ class Sketch:
         self.originPoint.isFixed = True
         self.entities = []
         self.projected_edges = False
+        self.projected_tokens = []
         self.sketchPoints = Items()
         def point_add(p):
             log.append(('point', p.x, p.y, p.z))
@@ -329,11 +350,17 @@ class Sketch:
         lines.addTwoPointRectangle = self.rectangle
         lines.addByTwoPoints = self.line
         self.curves = Items()
-        self.sketchCurves = NS(sketchLines=lines, sketchCircles=NS(addByCenterRadius=self.circle),
-                               sketchArcs=NS(addByThreePoints=self.arc, addByCenterStartEnd=self.arc_center,
-                                             addFillet=self.fillet),
-                               sketchFittedSplines=NS(add=self.spline),
-                               item=lambda index: self.curves[index], count=lambda: len(self.curves))
+        owner = self
+
+        class CurveSet(NS):
+            @property
+            def count(self):
+                return len(owner.curves)
+        self.sketchCurves = CurveSet(sketchLines=lines, sketchCircles=NS(addByCenterRadius=self.circle),
+                                     sketchArcs=NS(addByThreePoints=self.arc, addByCenterStartEnd=self.arc_center,
+                                                   addFillet=self.fillet),
+                                     sketchFittedSplines=NS(add=self.spline),
+                                     item=lambda index: self.curves[index])
         self.geometricConstraints = NS(**{name: self.constraint(name) for name in
             ('addHorizontal', 'addVertical', 'addVerticalPoints', 'addHorizontalPoints', 'addCoincident', 'addFixed')})
         self.sketchDimensions = NS(addDistanceDimension=self.dimension, addDiameterDimension=self.dimension,
@@ -341,6 +368,8 @@ class Sketch:
 
     @property
     def profiles(self):
+        if self.projected_tokens and not isinstance(self.plane, str) and len(self.sketchCurves.sketchLines) == 3:
+            return projected_profiles(self)
         result = sketch_profiles(self)
         rectangles = [e for e in self.entities if e[0] == 'rectangle']
         if not isinstance(self.plane, str) and rectangles and not self.projected_edges:
@@ -463,7 +492,8 @@ class Sketch:
     def project(self, entity):
         self.log.append(('project',))
         self.projected_edges = True
-        return Items([entity])
+        self.projected_tokens.append('projected%d' % len(self.projected_tokens))
+        return Items([NS(entityToken=self.projected_tokens[-1])])
 
     def arc_center(self, centre, start, end):
         self.log.append(('arc_center', (centre.x,centre.y), (start.x,start.y), (end.x,end.y)))
@@ -1004,7 +1034,10 @@ def make_root(log):
          'loft','sweep','mirror','splitBody','splitFace')})
     for feature in vars(root.features).values():
         feature.root = root
-    root.features.createPath = lambda curve, chain=True: curve
+    def create_path(curves, chain=True):
+        log.append(('path_curves', len(curves) if isinstance(curves, list) else 1, chain))
+        return curves
+    root.features.createPath = create_path
     def plane_add(inp):
         return NS(name='Plane',healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'],z=getattr(inp,'z',0),
                   base=getattr(inp,'base',None),pos=getattr(inp,'pos',0))

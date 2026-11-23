@@ -21,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.4'
+BUILDER_VERSION = '2026.11.22.5'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -260,10 +260,24 @@ def build(design, recipe, adsk, component=None):
                 # outline as reference curves, so the face minus the drawn shape is a second profile and
                 # "every profile" extruded the whole face. That profile has a loop made only of reference curves;
                 # a drawn shape that merely touches the outline (F32 wings) has a loop of mixed curves and stays.
-                # A sketch that projects edges on purpose keeps every profile.
                 profiles = [p for p in profiles
                             if not any(all(curve.sketchEntity.isReference for curve in loop.profileCurves)
                                        for loop in p.profileLoops)]
+            else:
+                # A sketch that projects an edge on purpose (X04a/b: three lines closed by the block's top edge)
+                # also holds the face outline, so the face minus the drawn region is one more profile that shares
+                # the drawn lines; "every profile" extruded the whole face (built 9000 against 6500). The region
+                # the recipe names is bounded only by drawn curves and the edges it projected; the rest of the
+                # face has other outline curves in its loop.
+                own = projected.get(id(sketch), set())
+                def ours(curve):
+                    entity = curve.sketchEntity
+                    return not entity.isReference or entity.entityToken in own
+                region = [p for p in profiles if all(ours(c) for loop in p.profileLoops for c in loop.profileCurves)]
+                if not region:
+                    # The projection did not come back as the same curve: take the smallest region.
+                    region = [min(profiles, key=lambda p: p.areaProperties().area)] if profiles else []
+                profiles = region
             if not profiles:
                 raise RuntimeError('Extrude sketch has no closed profile')
             return collection(profiles)
@@ -449,6 +463,7 @@ def build(design, recipe, adsk, component=None):
     # corners, so a hole must never be placed at every point of the sketch.
     placed_points = {}
     projecting = set()   # id() of sketches that project model edges on purpose
+    projected = {}       # id() of such a sketch -> entityTokens of the curves its projections made
     for spec in recipe['features']:
         kind = spec['type']
         observations = {}
@@ -602,8 +617,11 @@ def build(design, recipe, adsk, component=None):
             for selector in spec.get('project', []):
                 # Project a model edge into the sketch: the projected curve is part of the sketch geometry.
                 projecting.add(id(obj))
-                if not obj.project(edge_at(selector)).count:
+                made_curves = obj.project(edge_at(selector))
+                if not made_curves.count:
                     raise RuntimeError('Edge projection made no sketch curve')
+                projected.setdefault(id(obj), set()).update(made_curves.item(i).entityToken
+                                                             for i in range(made_curves.count))
             for entity in spec['entities']:
                 if entity['type'] == 'rectangle':
                     corners = [sketch_point(v) for v in entity['corners']]
@@ -737,8 +755,11 @@ def build(design, recipe, adsk, component=None):
             obj = lofts.add(inp)
         elif kind == 'Sweep':
             sweeps = root.features.sweepFeatures
-            # One curve with chaining picks up the whole connected path.
-            path = root.features.createPath(named[spec['path']].sketchCurves.item(0), True)
+            # Measured on Fusion 2706.1.17 (P10a/b): one curve with chaining swept only that first line (volume
+            # 377 against 826): chaining follows tangent-connected edges, which this sketch's arc is not for
+            # Fusion. Name every curve of the path sketch, end to end, as the path.
+            path_curves = named[spec['path']].sketchCurves
+            path = root.features.createPath(collection([path_curves.item(i) for i in range(path_curves.count)]), True)
             inp = sweeps.createInput(one_profile(named[spec['profile']]), path, operation(spec))
             obj = sweeps.add(inp)
         elif kind == 'Mirror':
