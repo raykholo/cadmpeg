@@ -15,19 +15,27 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.11.22.2'
+BUILDER_VERSION = '2026.11.22.3'
 LAST_PUBLISHED = '2026.11.22.1'
 FAMILIES = 'PSAXED'
 RUNTIME = Path(__file__).with_name('freecad_runtime.py')
 
-SHEETMETAL_WHY = ('FreeCAD 1.1.4 has no sheet-metal workbench of its own and the SheetMetal add-on is not installed '
-                  '(import SheetMetal fails on the build machines)')
+# Sheet metal (family S) is built through the free SheetMetal add-on (LGPL, github.com/shaise/FreeCAD_SheetMetal),
+# called at run time only: nothing of it is copied here. The add-on is pinned to one commit.
+SHEETMETAL_COMMIT = 'c505f5ea60f5e627bc3930ad846f7ba5a1edbb27'
+SHEETMETAL_VERSION = '0.8.27'
+SHEETMETAL_ACTIONS = frozenset(('base_flange', 'flange', 'hem', 'corner_round', 'cut', 'flat_pattern', 'unfold',
+                                'refold', 'contour_flange'))
+SHEETMETAL_GAPS = {
+    'face': 'the SheetMetal add-on has no Bend feature that joins two separate faces (Inventor Face + Bend)',
+    'bend': 'the SheetMetal add-on has no Bend feature that joins two separate faces (Inventor Face + Bend)',
+}
 
 # Capability table. Operation types the runtime builds; anything else is not scripted with the reason.
 SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'fillet_variable', 'chamfer',
-                           'pattern_rect', 'pattern_circ', 'shell', 'loft', 'sweep', 'assembly', 'app_specific'))
+                           'pattern_rect', 'pattern_circ', 'shell', 'loft', 'sweep', 'assembly', 'app_specific',
+                           'sheetmetal'))
 UNSUPPORTED_OPS = {
-    'sheetmetal': SHEETMETAL_WHY,
 }
 # app_specific operations: name -> None (built) or the reason it is not.
 APP_OPS = {
@@ -63,14 +71,42 @@ def _drawing_why(op):
     return ''
 
 
+def _sheet_op_why(op, seen_unfold):
+    """Reason one sheet metal operation cannot be built with the SheetMetal add-on, or ''."""
+    action, a = op.get('action'), op.get('app', {})
+    if action in SHEETMETAL_GAPS:
+        return SHEETMETAL_GAPS[action]
+    if action not in SHEETMETAL_ACTIONS:
+        return 'sheet metal operation ' + str(action) + ' is not in the FreeCAD capability table'
+    if action == 'cut' and seen_unfold:
+        return ('the SheetMetal add-on cannot edit the flat state of a part and refold it: a cut made while unfolded '
+                'would have to wrap around the bend, and the add-on only unfolds a finished shape')
+    if action == 'flange':
+        if a.get('bend_transition'):
+            return 'the SheetMetal add-on has no bend transition option (arc or straight line) on a flange'
+        if a.get('corner_relief') == 'tear':
+            return 'the SheetMetal add-on has no tear corner relief (it makes circle, square and weld reliefs only)'
+    if action == 'hem' and a.get('hem_type') == 'double':
+        return 'the SheetMetal add-on has no double hem (it makes flat, open, teardrop and rolled hems)'
+    if action == 'flat_pattern' and a.get('save_state', 'folded') != 'folded':
+        return 'the SheetMetal add-on cannot save a part in its flat state'
+    return ''
+
+
 def _design_why(design):
     """Reason this design is not scripted, or '' when it is."""
     if not design['scripted']:
         return design['why_not'] or 'marked not scripted in the recipe spec'
-    if design['id'][0] == 'S':
-        return SHEETMETAL_WHY
+    seen_unfold = False
     for op in _walk(design['ops']):
         t = op.get('type')
+        if t == 'sheetmetal':
+            reason = _sheet_op_why(op, seen_unfold)
+            if reason:
+                return reason
+            seen_unfold = seen_unfold or op.get('action') == 'unfold'
+            if op.get('action') == 'refold':
+                seen_unfold = False
         if t in UNSUPPORTED_OPS:
             return UNSUPPORTED_OPS[t]
         if t == 'drawing':
@@ -171,7 +207,7 @@ def emit(specs):
         row = dict(id=design['id'], scripted=not why, why_not=why)
         if not why:
             kind = 'assembly' if design['id'][0] == 'A' else 'part'
-            row.update(kind=kind, ops=design['ops'], expect={k: v for k, v in design.get('expect', {}).items() if k in ('volume', 'bbox')})
+            row.update(kind=kind, ops=design['ops'], expect={k: v for k, v in design.get('expect', {}).items() if k in ('volume', 'bbox', 'flat')})
             if any(op.get('type') == 'drawing' for op in design['ops']):
                 row.update(kind='drawing', models=_models(design, lookup), expect={})
         rows.append(row)
@@ -181,6 +217,7 @@ def emit(specs):
     if n != 1:
         raise ValueError('runtime has no RECIPES placeholder')
     source = source.replace('@@BUILDER_VERSION@@', BUILDER_VERSION)
+    source = source.replace('@@SHEETMETAL_COMMIT@@', SHEETMETAL_COMMIT).replace('@@SHEETMETAL_VERSION@@', SHEETMETAL_VERSION)
     summary = capability(specs)
     return {
         'builders/dist/freecad/build_freecad.py': source,

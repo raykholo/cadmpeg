@@ -2,6 +2,8 @@
 # Run headless:   FreeCADCmd build_freecad.py          (FreeCAD 1.0 or newer; tested on 1.1.4)
 # Output parent:  $FIXTURE_OUTPUT (default ~/FixtureBuilder/out). Every run makes a NEW folder
 #                 <script name>-FreeCAD-<builder version> (then -2, -3, ...); nothing existing is touched.
+# Sheet metal (S): needs the free SheetMetal add-on, pinned to commit @@SHEETMETAL_COMMIT@@ (version @@SHEETMETAL_VERSION@@),
+#                 in FreeCAD's user Mod folder or at $FIXTURE_SHEETMETAL. Without it the S recipes say so, not_scripted.
 # Subset:         $FIXTURE_FILTER=P01a,P02a  builds only those recipe ids.
 import json
 import math
@@ -142,6 +144,20 @@ def expected_ok(expect, volume, bbox):
                 want = eb[side][k]
                 if isinstance(want, (int, float)) and abs(bbox[side][k] - want) > 0.05:
                     problems.append('bbox %s%s %.3f, expected %.3f' % ('min' if side == 0 else 'max', 'XYZ'[k], bbox[side][k], want))
+    return problems
+
+
+def flat_problems(expect, flat):
+    """Compare the flat pattern's two sizes (largest first) with the recipe's expected flat size."""
+    want = expect.get('flat')
+    if not want:
+        return []
+    if not flat:
+        return ['no flat pattern was made']
+    problems = []
+    for got, exp in zip(flat, sorted(want, reverse=True)):
+        if abs(got - exp) > 0.05:
+            problems.append('flat pattern %.2f, expected %.2f' % (got, exp))
     return problems
 
 
@@ -1118,8 +1134,480 @@ class Build:
         return [o for o in self.outputs if o is not None and getattr(o, 'Visibility', True)]
 
 
+# ---------------------------------------------------------------- sheet metal (family S): the SheetMetal add-on
+# SheetMetal (github.com/shaise/FreeCAD_SheetMetal, LGPL) is only CALLED here, never copied: its feature classes build
+# the walls, hems, reliefs and flat patterns; PartDesign builds the plate, holes, cuts and corner rounds.
+SHEETMETAL_COMMIT = '@@SHEETMETAL_COMMIT@@'
+SHEETMETAL_VERSION = '@@SHEETMETAL_VERSION@@'
+SHEETMETAL_MODULES = ('SheetMetalCmd', 'SheetMetalBaseCmd', 'SheetMetalHem', 'SheetMetalCornerReliefCmd',
+                      'SheetMetalUnfoldCmd')
+SHEETMETAL_MISSING = ('the SheetMetal add-on is not installed for this FreeCAD: put its pinned release (commit %s, '
+                      'version %s) in the FreeCAD user Mod folder, or point FIXTURE_SHEETMETAL at its folder (see the guide)'
+                      % (SHEETMETAL_COMMIT[:10], SHEETMETAL_VERSION))
+HEM_TYPES = {'single': 'Open', 'teardrop': 'Teardrop', 'rolled': 'Rolled'}
+
+
+def axis_of(text):
+    """('+Z') -> (2, 1.0): the world axis index and sign of a direction like +Z or -Y."""
+    text = str(text).strip()
+    if len(text) == 2 and text[0] in '+-' and text[1] in 'XYZ':
+        return 'XYZ'.index(text[1]), (1.0 if text[0] == '+' else -1.0)
+    raise NotScripted('direction ' + text + ' is not a world axis')
+
+
+def point_part(p, idx):
+    return (p.x, p.y, p.z)[idx]
+
+
+def top_span(shape, axis, up, sign):
+    """Extent along world axis index `axis` of the vertices farthest along `up` (the free edge of a flange)."""
+    vs = [(point_part(v.Point, up) * sign, point_part(v.Point, axis)) for v in shape.Vertexes]
+    top = max(v[0] for v in vs)
+    ends = [v[1] for v in vs if abs(v[0] - top) < 1e-3]
+    return min(ends), max(ends)
+
+
+def added_centre(shape):
+    """Volume-weighted centre of the solids in a cut result (a compound has no CenterOfMass of its own)."""
+    solids = [x for x in shape.Solids if x.Volume > 1e-9]
+    if not solids:
+        raise RuntimeError('the feature added no material')
+    total = sum(x.Volume for x in solids)
+    return tuple(sum(x.Volume * point_part(x.CenterOfMass, i) for x in solids) / total for i in range(3))
+
+
+def sheet_bbox(shape):
+    try:
+        return shape.optimalBoundingBox(True, False)
+    except Exception:
+        return shape.BoundBox
+
+
+def load_sheetmetal(fc):
+    """Import the SheetMetal add-on's feature modules; returns ({name: module}, version text)."""
+    import importlib
+    import sys
+    names = {}
+    for attempt in (0, 1):
+        try:
+            for n in SHEETMETAL_MODULES:
+                names[n] = importlib.import_module(n)
+            break
+        except ImportError:
+            if attempt:
+                raise NotScripted(SHEETMETAL_MISSING)
+            for folder in (os.environ.get('FIXTURE_SHEETMETAL'), os.path.join(fc.getUserAppDataDir(), 'Mod', 'SheetMetal')):
+                if folder and os.path.isdir(folder) and folder not in sys.path:
+                    sys.path.append(folder)
+    version = ''
+    try:
+        xml = (Path(names['SheetMetalCmd'].__file__).parent / 'package.xml').read_text(encoding='utf-8')
+        m = re.search(r'<version>([^<]+)</version>', xml)
+        version = m.group(1) if m else ''
+    except Exception:
+        pass
+    return names, version
+
+
+class SheetMetalBuild(Build):
+    """Build of a family S recipe: PartDesign for the plate, SheetMetal add-on objects for the bent features."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.sm = None             # sheet rules from the base flange: thickness t, bend radius r, K-factor k, up (axis, sign)
+        self.sm_mods = None
+        self.sm_ops = {}           # feature name -> the recipe operation (for a mirror)
+        self.flat = None           # sorted XY sizes of the flat pattern, when one was made
+        self.unfolded = None       # (unfold object, feature before it) while the part is shown flat
+        self.last_flange = None
+
+    # -- plumbing
+    def need_mods(self):
+        if self.sm_mods is None:
+            self.sm_mods, version = load_sheetmetal(self.App)
+            note = 'SheetMetal add-on %s (pinned commit %s)' % (version or 'version unknown', SHEETMETAL_COMMIT[:10])
+            if version and version != SHEETMETAL_VERSION:
+                note += '; this builder was tested with %s' % SHEETMETAL_VERSION
+            self.notes.append(note)
+        return self.sm_mods
+
+    def need_sm(self):
+        if self.sm is None:
+            raise NotScripted('a sheet metal feature needs the base flange first')
+        return self.sm
+
+    def sm_feature(self, label):
+        return self.body.newObject('PartDesign::FeaturePython', self.label(label))
+
+    def edge_name(self, sel, shape):
+        return 'Edge%d' % (self.find_edge(sel, shape)[0] + 1)
+
+    def finish(self, feat, what):
+        self.recompute(feat, what)
+        if feat.Shape.isNull() or not feat.Shape.isValid() or not feat.Shape.Solids:
+            raise RuntimeError('%s made no valid solid' % what)
+
+    def do_sheetmetal(self, op):
+        action = op['action']
+        fn = getattr(self, 'sm_' + action, None)
+        if fn is None:
+            raise NotScripted('sheet metal operation ' + action)
+        self.need_mods()
+        return fn(op, op.get('app', {}))
+
+    # -- base flange: a plate padded from the sketch (the add-on bends and unfolds finished sheet solids)
+    def sm_base_flange(self, op, a):
+        sk = self.sketch_for(a.get('profile'))
+        frame = self.frames[sk.Name]
+        up, sign = axis_of(a.get('direction', '+Z'))
+        normal = self.world_direction({}, frame)
+        along = vdot(normal, AXIS['XYZ'[up]]) * sign
+        if abs(along) < 0.999:
+            raise NotScripted('the thickness direction is not along the sketch normal')
+        self.do_extrude({'type': 'extrude', 'op': 'new', 'profile': 'last', 'distance': float(a['thickness']),
+                         'direction': '+' if along > 0 else '-'})
+        self.sm = dict(t=float(a['thickness']), r=float(a.get('bend_radius', a['thickness'])),
+                       k=float(a.get('k_factor', 0.44)), up=up, sign=sign)
+        self.sm_ops['base_flange'] = op
+        return self.body.Tip
+
+    # -- flange on one or more edges
+    def flange_props(self, a, sm):
+        props = dict(length=float(a['height']), angle=float(a.get('angle', 90)), radius=float(a.get('bend_radius', sm['r'])),
+                     kfactor=sm['k'])
+        datum, position = a.get('height_datum', 'default'), a.get('bend_position', 'default')
+        props['LengthSpec'] = 'Outer Sharp' if datum == 'default' else 'Inner Sharp'
+        props['BendType'] = 'Material Inside' if position == 'default' else 'Material Outside'
+        if datum != 'default':
+            self.notes.append('height datum: the recipe names an alternative option without saying which; built with the height measured to the inner sharp')
+        if position != 'default':
+            self.notes.append('bend position: the recipe names an alternative option without saying which; built with the bend outside the edge (material outside)')
+        if props['angle'] != 90:
+            self.notes.append('flange angle %g is the add-on bend angle, the turn from the flat sheet' % props['angle'])
+        relief = a.get('bend_relief', 'default')
+        if relief in ('round', 'straight'):
+            props['reliefType'] = 'Round' if relief == 'round' else 'Rectangle'
+        if isinstance(a.get('bend_relief_width'), (int, float)):
+            props['reliefw'] = float(a['bend_relief_width'])
+        if isinstance(a.get('bend_relief_depth'), (int, float)):
+            props['reliefd'] = float(a['bend_relief_depth'])
+        if a.get('corner_gap') is not None:
+            props['minGap'] = float(a['corner_gap'])
+        return props
+
+    def make_wall(self, base, edges, props, label='Flange', sketch=None):
+        feat = self.sm_feature(label)
+        self.sm_mods['SheetMetalCmd'].SMBendWall(feat, base, edges)
+        if sketch is not None:
+            feat.Sketch = sketch
+        for k, v in props.items():
+            setattr(feat, k, v)
+        self.finish(feat, feat.Name)
+        return feat
+
+    def part_width(self, a, sel, shape):
+        """(axis index, lo, hi, edge lo, edge hi) of a part-width flange, or None for the full edge."""
+        kind = a.get('width_type')
+        if kind not in ('width', 'offset'):
+            return None
+        spec = sel['edge'] if 'edge' in sel else sel
+        axis = 'XYZ'.index(spec['dir'])
+        bb = self.find_edge(sel, shape)[1].BoundBox
+        lo_e, hi_e = (bb.XMin, bb.XMax) if axis == 0 else (bb.YMin, bb.YMax) if axis == 1 else (bb.ZMin, bb.ZMax)
+        if kind == 'width':
+            corner = float(a['from_corner'][axis])
+            lo = corner + float(a['offset']) if abs(corner - lo_e) < abs(corner - hi_e) else corner - float(a['offset']) - float(a['width'])
+            hi = lo + float(a['width'])
+        else:
+            lo, hi = lo_e + float(a['offset1']), hi_e - float(a['offset2'])
+        return axis, lo, hi, lo_e, hi_e
+
+    def sm_flange(self, op, a):
+        sm = self.need_sm()
+        base = self.shape_owner()
+        edges = [self.edge_name(e, base.Shape) for e in a['edges']]
+        props = self.flange_props(a, sm)
+        up, sign = axis_of(a.get('direction', '+Z'))
+        width = self.part_width(a, a['edges'][0], base.Shape) if len(a['edges']) == 1 else None
+        feat = None
+        if width:
+            axis, lo, hi, lo_e, hi_e = width
+            for left, right in ((lo - lo_e, hi_e - hi), (hi_e - hi, lo - lo_e)):
+                trial = self.make_wall(base, edges, dict(props, gap1=left, gap2=right))
+                span = top_span(trial.Shape, axis, up, sign)
+                if abs(span[0] - lo) < 0.05 and abs(span[1] - hi) < 0.05:
+                    feat = trial
+                    break
+                self.drop(trial)
+            if feat is None:
+                raise RuntimeError('part-width flange did not land on x %g..%g' % (lo, hi))
+        else:
+            feat = self.make_wall(base, edges, props)
+        if len(edges) > 1 and a.get('corner_relief') in ('round', 'square'):
+            feat = self.corner_relief(feat, a, sm, a['edges'], base.Shape, up, sign)
+            self.notes.append('corner relief %s size %g: the add-on %s relief on the corner; corner gap %g is its auto-miter minimum gap'
+                              % (a['corner_relief'], float(a.get('corner_relief_size', 3)),
+                                 'circle' if a['corner_relief'] == 'round' else 'square', float(a.get('corner_gap', 0.2))))
+        self.last_flange = dict(up=up, sign=sign, edges=a['edges'])
+        self.sm_ops['flange'] = op
+        return feat
+
+    def drop(self, feat):
+        self.body.removeObject(feat)
+        self.doc.removeObject(feat.Name)
+        self.doc.recompute()
+
+    def corner_relief(self, flange, a, sm, edges, base_shape, up, sign):
+        """Corner relief where two flanges meet, from the add-on's Add Corner Relief on the bends' flat-face edges."""
+        centre = base_shape.BoundBox.Center
+        bb = base_shape.BoundBox
+        bottom = (bb.XMin, bb.YMin, bb.ZMin)[up] if sign > 0 else (bb.XMax, bb.YMax, bb.ZMax)[up]
+        names = []
+        for sel in edges:
+            spec = sel['edge'] if 'edge' in sel else sel
+            axis = 'XYZ'.index(spec['dir'])
+            pt = list(p3(spec['through']))
+            across = [i for i in range(3) if i not in (axis, up)][0]
+            step = 1.0 if point_part(centre, across) > pt[across] else -1.0
+            pt[across] += step * (sm['r'] + sm['t'])
+            pt[up] = bottom
+            names.append(self.edge_name({'edge': {'through': pt, 'dir': spec['dir']}}, flange.Shape))
+        feat = self.sm_feature('CornerRelief')
+        self.sm_mods['SheetMetalCornerReliefCmd'].SMCornerRelief(feat, flange, names)
+        feat.ReliefSketch = 'Circle' if a['corner_relief'] == 'round' else 'Square'
+        feat.Size = float(a.get('corner_relief_size', 3))
+        feat.kfactor = sm['k']
+        self.finish(feat, feat.Name)
+        return feat
+
+    # -- hem on the free edge of the last flange
+    def free_edge(self, shape, spec):
+        lf = self.last_flange or dict(up=2, sign=1.0)
+        axis = 'XYZ'.index(spec['dir'])
+        far = [(point_part(e.CenterOfMass, lf['up']) * lf['sign'], i) for i, e in enumerate(shape.Edges)
+               if len(e.Vertexes) == 2 and abs((e.Vertexes[1].Point - e.Vertexes[0].Point).Length - e.Length) < 1e-6
+               and abs(abs(point_part(e.Vertexes[1].Point - e.Vertexes[0].Point, axis)) - e.Length) < 1e-6]
+        if not far:
+            raise RuntimeError('no free edge along %s on the flange' % spec['dir'])
+        top = max(f[0] for f in far)
+        across = [i for i in range(3) if i not in (axis, lf['up'])][0]
+        want = float(p3(spec['through'])[across])
+        cands = [(abs(point_part(shape.Edges[i].CenterOfMass, across) - want), i) for v, i in far if abs(v - top) < 1e-6]
+        return 'Edge%d' % (min(cands)[1] + 1), across
+
+    def sm_hem(self, op, a):
+        sm = self.need_sm()
+        base = self.shape_owner()
+        sel = a['edge']['edge'] if 'edge' in a['edge'] else a['edge']
+        name, across = self.free_edge(base.Shape, sel)
+        kind = a.get('hem_type', 'single')
+        if kind not in HEM_TYPES:
+            raise NotScripted('hem type ' + str(kind))
+        props = dict(HemType=HEM_TYPES[kind], kfactor=sm['k'])
+        gap = a.get('gap')
+        if kind == 'single':
+            gap, length = float(gap), float(a['length'])
+            # The recipe's length runs over the whole bend; the add-on's width starts at the bend's outer top.
+            props.update(opening=gap, width=length - (gap / 2.0 + sm['t']))
+        elif kind == 'teardrop':
+            props.update(radius=sm['r'])
+        else:
+            props.update(radius=sm['r'])
+        index, sign = axis_of(a['direction']) if a.get('direction') else (None, 1.0)
+        before = base.Shape
+        for invert in (False, True):
+            feat = self.sm_feature('Hem')
+            self.sm_mods['SheetMetalHem'].SMHem(feat, base, [name])
+            for k, v in dict(props, invert=invert).items():
+                setattr(feat, k, v)
+            self.finish(feat, feat.Name)
+            if index is None:
+                break
+            side = (added_centre(feat.Shape.cut(before))[index] - float(p3(sel['through'])[index])) * sign
+            if side > 0 or index != across:
+                break
+            self.drop(feat)
+        else:
+            raise RuntimeError('hem did not fold toward %s' % a['direction'])
+        if kind != 'single':
+            self.notes.append('%s hem built with the add-on defaults for the sizes the recipe leaves as they come' % kind)
+        self.sm_ops['hem'] = op
+        return feat
+
+    # -- corner round, cut: PartDesign on the sheet's thickness edges and faces
+    def sm_corner_round(self, op, a):
+        sm = self.need_sm()
+        axis = 'XYZ'[sm['up']]
+        self.do_fillet({'edges': [{'edge': {'through': c, 'dir': axis}} for c in a['corners']], 'r': float(a['r'])})
+        return self.body.Tip
+
+    def sm_cut(self, op, a):
+        self.need_sm()
+        before = self.shape().Volume
+        self.do_extrude({'type': 'extrude', 'op': 'cut', 'profile': a.get('profile', 'last'), 'extent': 'through_all',
+                         'direction': '-'})
+        if self.shape().Volume > before - 1e-6:
+            raise RuntimeError('the cut removed no material')
+        return self.body.Tip
+
+    # -- contour flange: the add-on's base wall from an open profile, or a wall from a profile on an edge
+    def sm_contour_flange(self, op, a):
+        if 'width' in a:
+            return self.contour_base(op, a)
+        sm = self.need_sm()
+        base = self.shape_owner()
+        sk = self.sketch_for(a.get('profile'))
+        if sk.getParentGeoFeatureGroup() is None:
+            self.body.addObject(sk)
+        sel = a['edge']['edge'] if 'edge' in a['edge'] else a['edge']
+        props = dict(radius=sm['r'], kfactor=sm['k'], BendType='Material Inside')
+        feat = self.make_wall(base, [self.edge_name(sel, base.Shape)], props, 'ContourFlange', sketch=sk)
+        self.sm_ops['contour_flange'] = op
+        return feat
+
+    def contour_base(self, op, a):
+        if a.get('thickness_side', 'default') != 'default':
+            raise NotScripted('contour flange thickness side ' + str(a['thickness_side']))
+        sk = self.sketch_for(a.get('profile'))
+        if self.body is None:
+            self.new_body()
+        if sk.getParentGeoFeatureGroup() is None:
+            self.body.addObject(sk)
+        t, r = float(a['thickness']), float(a.get('bend_radius', a['thickness']))
+        self.sm = dict(t=t, r=r, k=float(a.get('k_factor', 0.44)), up=2, sign=1.0)
+        feat = self.sm_feature('ContourFlange')
+        self.sm_mods['SheetMetalBaseCmd'].SMBaseBend(feat, sk)
+        feat.Thickness, feat.Radius, feat.Length = t, r, float(a['width'])
+        want = 'XYZ'.index(a.get('axis', 'Y'))
+        # Keep the material above the XY plane (the recipe's "above"): try thickness inside, then outside.
+        for side in ('Inside', 'Outside'):
+            feat.BendSide = side
+            for reverse in (False, True):
+                feat.Reverse = reverse
+                self.finish(feat, feat.Name)
+                bb = sheet_bbox(feat.Shape)
+                lo = (bb.XMin, bb.YMin, bb.ZMin)[want]
+                if lo > -1e-6 and bb.ZMin > -1e-6:
+                    self.sm_ops['contour_flange'] = op
+                    self.notes.append('contour flange: thickness side left to the add-on default that keeps the material above the XY plane (%s)' % side.lower())
+                    return feat
+        raise RuntimeError('contour flange did not land above the XY plane')
+
+    # -- unfold, refold, flat pattern
+    def unfold_object(self, base, face_sel):
+        shape = base.Shape
+        fi = self.find_face(face_sel, shape)[0] if face_sel else self.largest_flat_face(shape)
+        feat = self.sm_feature('Unfold')
+        self.sm_mods['SheetMetalUnfoldCmd'].SMUnfold(feat, base, ['Face%d' % (fi + 1)])
+        feat.KFactor = self.need_sm()['k']
+        self.finish(feat, feat.Name)
+        return feat
+
+    def largest_flat_face(self, shape):
+        up = self.need_sm()['up']
+        faces = [(f.Area, i) for i, f in enumerate(shape.Faces) if f.Surface.__class__.__name__ == 'Plane'
+                 and abs(abs(point_part(f.normalAt(0, 0), up)) - 1) < 1e-6]
+        if not faces:
+            raise RuntimeError('no flat face to hold still')
+        return max(faces)[1]
+
+    def sm_unfold(self, op, a):
+        base = self.shape_owner()
+        feat = self.unfold_object(base, a.get('stationary_face'))
+        self.unfolded = (feat, base)
+        self.sm_ops['unfold'] = op
+        return feat
+
+    def sm_refold(self, op, a):
+        if self.unfolded is None:
+            raise NotScripted('refold needs an unfolded part')
+        feat, prev = self.unfolded
+        self.body.Tip = prev
+        feat.Visibility = False
+        self.unfolded = None
+        self.doc.recompute()
+        return prev
+
+    def sm_flat_pattern(self, op, a):
+        base = self.shape_owner()
+        shape = base.Shape
+        sm = self.need_sm()
+        try:
+            feat = self.unfold_object(base, None)
+        except Exception:
+            if shape.Faces and len([f for f in shape.Faces if f.Surface.__class__.__name__ != 'Plane']) == 0:
+                # a plate with no bends is its own flat pattern
+                bb = sheet_bbox(shape)
+                self.flat = sorted([bb.XLength, bb.YLength, bb.ZLength], reverse=True)[:2]
+                self.notes.append('flat pattern: the part has no bends, so the plate itself is the flat pattern')
+                return base
+            raise
+        bb = sheet_bbox(feat.Shape)
+        self.flat = sorted([bb.XLength, bb.YLength, bb.ZLength], reverse=True)[:2]
+        self.body.Tip = base
+        feat.Visibility = False
+        self.doc.recompute()
+        return base
+
+    def do_pattern_rect(self, op):
+        super().do_pattern_rect(op)
+        if op.get('name'):
+            self.named[op['name']] = self.body.Tip
+
+    # -- mirror: PartDesign Mirrored about a datum plane; a mirrored wall is built again on the mirrored edge
+    def do_mirror(self, params):
+        plane = params['plane']
+        names = params['features']
+        if any(n in self.sm_ops and n not in self.named for n in names):
+            return self.mirror_wall(params)
+        feats = [self.named[n] for n in names]
+        if isinstance(plane, dict):
+            if not self.planes:
+                raise RuntimeError('mirror plane was not made')
+            target = (self.planes[-1], [''])
+        else:
+            role = {'XY': 'XY_Plane', 'XZ': 'XZ_Plane', 'YZ': 'YZ_Plane'}[plane]
+            target = (self.origin_feature(role), [''])
+        mir = self.body.newObject('PartDesign::Mirrored', self.label('Mirrored'))
+        mir.MirrorPlane = target
+        patterns = [f for f in feats if f.TypeId == 'PartDesign::MultiTransform']
+        if patterns:
+            # A pattern cannot be mirrored by itself: the mirror joins the pattern's own chain of transformations.
+            for mt in patterns:
+                mt.Transformations = list(mt.Transformations) + [mir]
+            self.body.Tip = patterns[-1]
+            self.recompute(patterns[-1], patterns[-1].Name)
+            return
+        mir.Originals = feats
+        self.body.Tip = mir
+        self.recompute(mir, mir.Name)
+
+    def mirror_wall(self, params):
+        plane = params['plane']
+        base_name, offset = (plane['base'], float(plane.get('offset', 0))) if isinstance(plane, dict) else (plane, 0.0)
+        axis = {'XY': 2, 'XZ': 1, 'YZ': 0}[base_name]
+        for n in params['features']:
+            op = self.sm_ops[n]
+            if op['action'] != 'flange' or any(k in op['app'] for k in ('width_type', 'from_corner')):
+                raise NotScripted('mirror of ' + n)
+            app = dict(op['app'])
+            edges = []
+            for e in app['edges']:
+                spec = dict(e['edge'])
+                through = list(p3(spec['through']))
+                through[axis] = 2 * offset - through[axis]
+                spec['through'] = through
+                edges.append({'edge': spec})
+            app['edges'] = edges
+            up, sign = axis_of(app.get('direction', '+Z'))
+            if up == axis:
+                app['direction'] = ('-' if sign > 0 else '+') + 'XYZ'[up]
+            self.sm_flange(dict(op, app=app), app)
+        self.notes.append('mirrored flange built as a second flange on the mirrored edge (the add-on has no mirror feature)')
+
+
 def build_recipe(doc, recipe, fc, part, sketcher):
-    b = Build(doc, recipe['id'], fc, part, sketcher)
+    b = (SheetMetalBuild if recipe['id'][0] == 'S' else Build)(doc, recipe['id'], fc, part, sketcher)
     b.run(recipe['ops'])
     return b
 
@@ -2467,6 +2955,7 @@ def build_design(app, recipe, out, fc, part, sketcher, importer):
         if recipe.get('kind') == 'part':
             vol, bbox = measure(objs, fc)
             problems = expected_ok(recipe.get('expect', {}), vol, bbox)
+            problems += flat_problems(recipe.get('expect', {}), getattr(b, 'flat', None))
             if problems:
                 raise RuntimeError('geometry differs from the recipe expectation: ' + '; '.join(problems))
             for s in shapes_of(objs):

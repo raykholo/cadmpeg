@@ -42,11 +42,20 @@ class EmitterTests(unittest.TestCase):
         for rid, row in self.cap.items():
             self.assertEqual(bool(row['why_not']), not row['scripted'], rid)
 
-    def test_sheet_metal_is_not_scripted_with_the_addon_reason(self):
-        for rid, row in self.cap.items():
-            if rid[0] == 'S':
-                self.assertFalse(row['scripted'])
-                self.assertIn('SheetMetal', row['why_not'])
+    def test_sheet_metal_is_scripted_except_what_the_addon_cannot_do(self):
+        s_rows = {rid: row for rid, row in self.cap.items() if rid[0] == 'S'}
+        self.assertEqual(sorted(rid for rid, row in s_rows.items() if not row['scripted']),
+                         ['S02i', 'S03c', 'S04c', 'S10a', 'S12a'])
+        for rid, row in s_rows.items():
+            if not row['scripted']:
+                self.assertIn('SheetMetal add-on', row['why_not'], rid)
+
+    def test_sheet_metal_rows_carry_the_flat_size_and_the_pinned_addon(self):
+        text = self.out['builders/dist/freecad/build_freecad.py']
+        self.assertIn(emit_freecad.SHEETMETAL_COMMIT, text)
+        self.assertIn(emit_freecad.SHEETMETAL_VERSION, text)
+        rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
+        self.assertEqual(rt['BY_ID']['S05a']['expect']['flat'], [116.95, 76.95])
 
     def test_every_drawing_recipe_is_a_drawing_row_with_its_model(self):
         rows = {}
@@ -94,6 +103,59 @@ class RuntimeHelperTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rt = load_runtime()
+
+    def test_sheet_metal_helpers(self):
+        self.assertEqual(self.rt['axis_of']('-Y'), (1, -1.0))
+        with self.assertRaises(self.rt['NotScripted']):
+            self.rt['axis_of']('up')
+        flat = self.rt['flat_problems']
+        self.assertEqual(flat({'flat': [116.95, 76.95]}, [116.96, 76.95]), [])
+        self.assertTrue(flat({'flat': [116.95, 76.95]}, [100.0, 76.95]))
+        self.assertTrue(flat({'flat': [116.95, 76.95]}, None))
+        self.assertEqual(flat({}, None), [])
+
+    def test_missing_addon_is_not_scripted_with_the_pinned_version(self):
+        class Fc:
+            @staticmethod
+            def getUserAppDataDir():
+                return '/nonexistent/'
+        names = ('SheetMetalCmd', 'SheetMetalBaseCmd', 'SheetMetalHem', 'SheetMetalCornerReliefCmd', 'SheetMetalUnfoldCmd')
+        with mock.patch.dict(sys.modules, {n: None for n in names}), \
+                mock.patch.dict(os.environ, {'FIXTURE_SHEETMETAL': '/nonexistent/x'}):
+            with self.assertRaises(self.rt['NotScripted']) as ctx:
+                self.rt['load_sheetmetal'](Fc)
+        self.assertIn(emit_freecad.SHEETMETAL_COMMIT[:10], str(ctx.exception))
+        self.assertIn('FIXTURE_SHEETMETAL', str(ctx.exception))
+
+    def test_addon_version_is_read_from_its_package_file(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            (pathlib.Path(d) / 'package.xml').write_text('<package><version>9.9.9</version></package>')
+            fakes = {}
+            for n in ('SheetMetalCmd', 'SheetMetalBaseCmd', 'SheetMetalHem', 'SheetMetalCornerReliefCmd', 'SheetMetalUnfoldCmd'):
+                fakes[n] = mock.MagicMock(__file__=str(pathlib.Path(d) / (n + '.py')))
+            with mock.patch.dict(sys.modules, fakes):
+                mods, version = self.rt['load_sheetmetal'](FakeFreeCAD)
+            self.assertEqual(version, '9.9.9')
+            self.assertEqual(sorted(mods), sorted(fakes))
+
+    def test_hem_length_maps_to_the_addon_width(self):
+        # Inventor's hem length runs over the whole bend; the add-on's width starts at the bend's outer top.
+        # Recipe S04a (gap 1, length 8, t 2) makes the add-on width 8 - (1/2 + 2) = 5.5; S04b (gap 1.5) 5.25.
+        build = self.rt['SheetMetalBuild'](mock.MagicMock(), 'S04a', mock.MagicMock(), mock.MagicMock(), mock.MagicMock())
+        build.sm = dict(t=2.0, r=1.0, k=0.44, up=2, sign=1.0)
+        build.sm_mods = {'SheetMetalHem': mock.MagicMock()}
+        build.sm_feature = mock.MagicMock()
+        build.finish = mock.MagicMock()
+        build.free_edge = mock.MagicMock(return_value=('Edge7', 1))
+        build.shape_owner = mock.MagicMock()
+        feat = build.sm_feature.return_value
+        feat.Shape.cut.return_value.Solids = [mock.MagicMock(Volume=10.0, CenterOfMass=mock.MagicMock(x=50.0, y=55.0, z=20.0))]
+        op = {'edge': {'edge': {'through': [50, 60, 22], 'dir': 'X'}}, 'hem_type': 'single', 'direction': '-Y', 'gap': 1, 'length': 8}
+        build.sm_hem({'action': 'hem', 'app': op}, op)
+        self.assertEqual((feat.width, feat.opening, feat.HemType), (5.5, 1.0, 'Open'))
+        op['gap'] = 1.5
+        build.sm_hem({'action': 'hem', 'app': op}, op)
+        self.assertEqual(feat.width, 5.25)
 
     def test_frames_follow_freecad_planes(self):
         f = self.rt['frame_for']({'plane': 'XZ'})
@@ -272,14 +334,14 @@ class ContractTests(unittest.TestCase):
                 return recipe['id'] + '.FCStd', recipe['id'] + '.step', []
             rt['build_design'] = build_design
             rt['main'].__globals__['build_design'] = build_design
-            env = {'FIXTURE_OUTPUT': d, 'FIXTURE_FILTER': 'P01a,P02a,S01a,D05a'}
+            env = {'FIXTURE_OUTPUT': d, 'FIXTURE_FILTER': 'P01a,P02a,S10a,D05a'}
             mods = {'FreeCAD': fake, 'Part': mock.MagicMock(), 'Sketcher': mock.MagicMock(), 'Import': mock.MagicMock()}
             with mock.patch.dict(os.environ, env), mock.patch.dict(sys.modules, mods):
                 results = rt['main']()
             folder = next(pathlib.Path(d).iterdir())
             self.assertEqual(folder.name, 'build_freecad-FreeCAD-' + emit_freecad.BUILDER_VERSION)
             rows = json.loads((folder / 'results.json').read_text())
-            self.assertEqual([(r['id'], r['status']) for r in rows], [('P01a', 'ok'), ('P02a', 'failed'), ('S01a', 'not_scripted'), ('D05a', 'ok')])
+            self.assertEqual([(r['id'], r['status']) for r in rows], [('P01a', 'ok'), ('P02a', 'failed'), ('S10a', 'not_scripted'), ('D05a', 'ok')])
             self.assertEqual(rows[3]['files'], ['D05a.FCStd', 'D05a.pdf', 'D05a.dxf'])
             for r in rows:
                 self.assertEqual((r['app'], r['version'], r['build'], r['output_folder']), ('FreeCAD', '1.1.4', '20260928', folder.name))
@@ -288,10 +350,33 @@ class ContractTests(unittest.TestCase):
             self.assertIn('SheetMetal', rows[2]['error'])
             log = (folder / 'run.log').read_text().splitlines()
             self.assertEqual(log[0], str(folder))
-            self.assertEqual([l for l in log if l.startswith('START')], ['START P01a', 'START P02a', 'START S01a', 'START D05a'])
+            self.assertEqual([l for l in log if l.startswith('START')], ['START P01a', 'START P02a', 'START S10a', 'START D05a'])
             self.assertFalse((folder / 'P02a.FCStd').exists())
             with zipfile.ZipFile(folder / 'FreeCAD-1.1.4-20260928.zip') as z:
                 self.assertEqual(sorted(n.split('/')[-1] for n in z.namelist()), ['D05a.FCStd', 'D05a.dxf', 'D05a.pdf', 'P01a.FCStd', 'P01a.step', 'results.json'])
+
+
+@unittest.skipUnless(os.environ.get('FREECADCMD') and os.environ.get('FIXTURE_REAL_SHEETMETAL'),
+                     'set FREECADCMD and FIXTURE_REAL_SHEETMETAL=1 (the pinned SheetMetal add-on installed) to run S in real FreeCAD')
+class RealSheetMetalRun(unittest.TestCase):
+    """Runs the generated script in headless FreeCAD for the S recipes (mini256 does this; no mock)."""
+
+    def test_every_scripted_s_recipe_builds_and_matches_its_expected_size(self):
+        import subprocess
+        out = emit_freecad.emit(core.load_specs())
+        cap = emit_freecad.capability(core.load_specs())
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            script = pathlib.Path(d) / 'build_freecad.py'
+            script.write_text(out['builders/dist/freecad/build_freecad.py'], encoding='utf-8')
+            ids = sorted(r for r in cap if r[0] == 'S')
+            env = dict(os.environ, FIXTURE_OUTPUT=str(pathlib.Path(d) / 'out'), FIXTURE_FILTER=','.join(ids))
+            subprocess.run([os.environ['FREECADCMD'], str(script)], env=env, cwd=d, capture_output=True, timeout=1500)
+            results = json.loads(next((pathlib.Path(d) / 'out').iterdir()).joinpath('results.json').read_text())
+        by_id = {r['id']: r for r in results}
+        self.assertEqual(sorted(by_id), ids)
+        for rid in ids:
+            want = 'ok' if cap[rid]['scripted'] else 'not_scripted'
+            self.assertEqual(by_id[rid]['status'], want, '%s: %s' % (rid, by_id[rid]['error']))
 
 
 if __name__ == '__main__':
