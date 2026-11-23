@@ -13,6 +13,7 @@ mod formats;
 mod html;
 mod intercom;
 mod pairs;
+mod privacy;
 mod progress;
 mod push;
 mod reports;

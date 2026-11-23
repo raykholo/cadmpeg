@@ -1609,7 +1609,7 @@ async fn root(State(st): St) -> Html<String> {
             r##"<main class="builder-home">
 <section class="builder-hero" aria-labelledby="intro"><p class="eyebrow">CAD Fixture Recipes</p><h1 id="intro">Your CAD.<br>Our test parts.<br>One script.</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you.</p><p>Download, run, then upload the zip. No coding needed.</p><a class="btn" href="#programs">Choose your program ↓</a></section>
 <section id="programs" aria-labelledby="program-heading"><h2 id="program-heading">Choose your program</h2><p>Please use a licensed copy.</p><p>Save and close your own work first. Leave your CAD alone while the script runs. The builders save native files, STEP copies and a zip. Partial batches help too.</p>{cards}</section>
-<section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Send the builder's zip to <b>Dutchy</b> in a direct message and say you used the Fixture Builder; Dutchy reads your program version from the zip. (Your private page's <b>bulk upload</b> address is only for CAM design files.)</p></li><li><h3>Privacy comes first</h3><p>A privacy strip and scan removes names and paths before anything is kept. Files that cannot pass the privacy check are rejected.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
+<section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Send the builder's zip to <b>Dutchy</b> in a direct message and say you used the Fixture Builder; Dutchy reads your program version from the zip. (Your private page's <b>bulk upload</b> address is only for CAM design files.)</p></li><li><h3>Privacy comes first</h3><p>Before a Fusion file is released as CC0 it is checked for names, paths and email addresses. A file that does not pass is kept, but stays private.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
 <section aria-labelledby="why"><h2 id="why">Why it matters</h2><p>Open CAD readers need small files with known shapes to test against. These standard parts help cadmpeg and SolidCraft read native CAD files correctly, one feature at a time. Each program and version adds a useful test.</p>{progress}<p><a href="/scoreboard">See the progress scoreboard →</a></p></section>
 <aside class="manual"><h2>No script for your program or version?</h2><p>You can still make files by hand. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p></aside>
 <footer class="builder-footer"><a href="https://fixtures.dutchmancad.xyz">fixtures.dutchmancad.xyz</a><p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></footer></main>"##,
@@ -17235,6 +17235,51 @@ esac
         assert_eq!(j["counts"]["built"], 1);
         assert_eq!(j["counts"]["failed"], 1);
         assert_eq!(j["uploads"][0]["recipe"], "P01a");
+    }
+
+    #[tokio::test]
+    async fn portal_fusion_cc0_is_released_only_for_files_that_pass_the_privacy_check() {
+        use std::os::unix::fs::PermissionsExt;
+        let st = pair_state();
+        let dir = std::env::temp_dir().join(format!("fusion-cc0-gate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let scanner = dir.join("scan.sh");
+        // One test owns FH_F3D_SCAN: the cases run in order.
+        let cases = [
+            ("no scanner", None, "private"),
+            ("a finding", Some("exit 1"), "private"),
+            ("a pass", Some("exit 0"), "cc0"),
+        ];
+        for (n, (label, script, want)) in cases.iter().enumerate() {
+            match script {
+                Some(body) => {
+                    std::fs::write(&scanner, format!("#!/bin/sh\n{body}\n")).unwrap();
+                    std::fs::set_permissions(&scanner, std::fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                    std::env::set_var("FH_F3D_SCAN", &scanner);
+                }
+                None => std::env::remove_var("FH_F3D_SCAN"),
+            }
+            let v = bot_volunteer(&st, &format!("gate-helper-{n}"), None, "fusion");
+            let zip = fusion_zip(true, None);
+            let r = portal_builder_post(&st, &v.token, Some(&zip), &[("consent", "cc0")]).await;
+            assert_eq!(r.status(), StatusCode::CREATED, "{label}");
+            let j = pair_json(r).await;
+            let uploads = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+            assert_eq!(uploads.len(), 5, "{label}");
+            for u in &uploads {
+                if u.original_name.to_ascii_lowercase().ends_with(".f3d") {
+                    assert_eq!(u.consent, *want, "{label} {}", u.original_name);
+                }
+            }
+            assert_eq!(
+                j["kept_private"].as_array().unwrap().len(),
+                if *want == "private" { 5 } else { 0 },
+                "{label}"
+            );
+        }
+        std::env::remove_var("FH_F3D_SCAN");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
