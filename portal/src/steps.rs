@@ -220,12 +220,19 @@ impl App {
 }
 
 impl App {
-    /// True if this app has the file: every twin of a recipe it makes, except that Onshape's P
-    /// recipes have only the twins its builder makes (P04 a to c, P05 a to d).
+    /// True if this app has the file: every twin of a recipe it makes, except the twins the
+    /// booklet tells this app to skip (`Twin::skipped`), and that Onshape's P recipes have only
+    /// the twins its builder makes (P04 a to c, P05 a to d).
     pub fn has_file(self, r: &Recipe, file_id: &str) -> bool {
-        self.kind != Kind::Onshape
+        let skipped = file_id.chars().last().is_some_and(|letter| {
+            r.twins
+                .iter()
+                .any(|t| t.letter == letter && t.skipped.iter().any(|a| a == self.kind.key()))
+        });
+        !skipped
+            && (self.kind != Kind::Onshape
             || r.group != 'P'
-            || ONSHAPE_BUILDER.split_whitespace().any(|f| f == file_id)
+            || ONSHAPE_BUILDER.split_whitespace().any(|f| f == file_id))
     }
 }
 
@@ -872,6 +879,17 @@ mod tests {
         let has = |app: App, id: &str| steps_for(&b, &[app]).iter().any(|s| s.recipe == id);
         assert!(has(inv, "X02") && has(inv, "E01") && has(inv, "S08") && has(inv, "S07"));
         assert!(!has(sw, "X02") && !has(sw, "S08") && has(sw, "S07"));
+        // The booklet's skip marks: a twin an app cannot make is not one of its steps, but the other
+        // apps still get it.
+        let se = App::from_key("solidedge-2026").expect("app");
+        let file = |app: App, id: &str| steps_for(&b, &[app]).iter().any(|s| s.file_id() == id);
+        assert!(!file(sw, "S02i") && !file(se, "S02i"));
+        assert!(!file(sw, "S04c") && file(se, "S04c") && !file(se, "S03f"));
+        assert!(file(sw, "S03f") && file(sw, "S02h") && file(se, "S02h"));
+        assert!(file(inv, "S02i") && file(inv, "S04c") && file(inv, "S03f"));
+        assert!(!is_valid(&b, &Step::parse("solidworks-2024:S04c").expect("step")));
+        assert!(!is_valid(&b, &Step::parse("solidedge-2026:S03f").expect("step")));
+        assert!(is_valid(&b, &Step::parse("creo-13:S02i").expect("step")));
         // W01 (helix and spiral) is SolidWorks only.
         assert!(has(sw, "W01") && !has(inv, "W01"));
         assert_eq!(section("W01"), "Curves");
