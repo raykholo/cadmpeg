@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.5'
-LAST_PUBLISHED = '2026.11.23.4'
+BUILDER_VERSION = '2026.11.23.6'
+LAST_PUBLISHED = '2026.11.23.5'
 
 
 def next_version(last_published=None, today=None):
@@ -56,10 +56,14 @@ _R_BEND2FACES = ('Probed on Solid Edge 2026: Bends.Add takes one bend-line profi
 _R_TRANSITION = ('Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and '
                  'ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet '
                  '(the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected')
-_R_CONTOUR_EDGE = ('Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on Solid Edge 2026 (2026-11-23) with the open profile starting on the plate edge, '
-                    'every extent (to end of edge, finite), both projection sides, bend relief none/rectangular/fillet/rip and corner relief none/closed: with the edge as an Object[] the server raises a fault (RPC_E_SERVERFAULT), '
-                    'with a typed Edge[], the single edge or no edge the call returns E_FAIL; AddSync and AddSyncEx fault the same way, AddEx and Add3 need the key-point arguments and were not accepted, so no working call is confirmed; '
-                    'the base contour flange (Models.AddBaseContourFlange) is confirmed and used for S08')
+_R_CONTOUR_EDGE = ('Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (z87, 2026-11-23, own hidden instance, 8 probe runs). '
+                    'ContourFlanges.Add has no edge argument (the edge comes from the profile start and the optional chained edge set); Add, AddEx and Add3 (with the key-point arguments) '
+                    'return E_FAIL with the chained edge set missing, as a typed Edge[] or as the single edge, and RPC_E_SERVERFAULT with an Object[]; tried with extent to end of edge (14) and finite (13), '
+                    'both projection sides, bend relief square/none and corner relief none/closed from FlangeFeatureConstants, explicit neutral factor, close-corner and mitre arguments, and the open '
+                    'up-20-then-10 profile on the end plane at x = 0, on a parallel plane, on a plane normal to the edge, starting at z = 0 or 2, with the wall on either side of the edge and the lip toward +Y or -Y, '
+                    'with and without the profile check; AddSync and AddSyncEx are the synchronous-mode calls (E_POINTER or the same fault in ordered mode). '
+                    'The same profile builds as a base contour flange (Models.AddBaseContourFlange, used for S08), so the failure is the edge-attached call; two stacked flanges would give the C shape '
+                    'but not a contour flange, so the recipe is not built that way')
 NOT_EXPRESSIBLE = {}
 for _id, _why in [('X10f', _R_SPIRAL), ('E03e', _R_SPLITSAME), ('S10a', _R_BEND2FACES)]:
     NOT_EXPRESSIBLE[_id] = _why
@@ -994,9 +998,20 @@ $designs = @'
 __DESIGNS__
 '@
 [SolidEdgeFixtureBuilder]::Run($OutputFolder, $designs)
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $run = [SolidEdgeFixtureBuilder]::RunFolder
-[IO.Compression.ZipFile]::CreateFromDirectory($run, ($run + '.zip'), [IO.Compression.CompressionLevel]::Optimal, $true)
+# ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on z87, .NET 4.8:
+# 'build_solidedge-...\A01a.asm'), which the zip format forbids and unzip/Python read as one flat name. Entries are written
+# one by one with forward slashes, under the run folder's name.
+$top = Split-Path -Leaf $run
+$za = [IO.Compression.ZipFile]::Open(($run + '.zip'), [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($f in @(Get-ChildItem -LiteralPath $run -Recurse -File)) {
+        $rel = $f.FullName.Substring($run.TrimEnd('\').Length + 1).Replace('\', '/')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, ($top + '/' + $rel), [IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally { $za.Dispose() }
 $zip = $run + '.zip'
 $rows = @()
 # Windows PowerShell 5.1 hands a JSON array on as ONE object; the second pipeline unrolls it, so the counts below are per recipe.
