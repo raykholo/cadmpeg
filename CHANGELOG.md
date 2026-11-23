@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.78 — 2026-11-23
+- The booklet's per-program "skip it" lines are now machine-readable: each is wrapped in `<span class="skip" data-app="solidworks" data-ids="S02i">…</span>` (the visible text is unchanged; `data-app` is the portal's app key, `data-ids` the twin ids, comma separated). The portal and the scoreboard grid read them, so a twin a program cannot make is no longer asked for or counted as a missing file. Marked: SolidWorks S02i and S04c.
+- Two new Solid Edge skips: S02i (Solid Edge's flange has no bend-transition choice) and S03f (its default bend relief is already round at full width, so it would equal S03a).
+- No recipe's steps or expected values changed; only the skip marks and the version.
+
 ## v1.77 — 2026-11-23
 - Solid Edge is added to the "only" marks of the drawing recipes its Fixture Builder now makes through Draft documents: D01, D02, D03, D05, D08 and D09 (D04 and D06 already had it). D07 keeps its mark.
 - Onshape's Fixture Builder makes P01a, P01b, P02a, P02b, P03a, P03b, P04a to P04c, P05a to P05d and P16a. The P recipes carry no "only" marks (an unmarked recipe is for every program, with the tool table), so they stay unmarked and the portal's Onshape flow now lists exactly those files (`portal/src/onshape-files.txt`, generated from the builder's spec).

@@ -11,6 +11,9 @@ pub struct Twin {
     pub html: String,
     /// Figure numbers this twin's change points to.
     pub figs: Vec<u32>,
+    /// App keys ("solidworks", "solidedge", ...) whose tool table says to skip this twin
+    /// (`<span class="skip" data-app="..." data-ids="S02i">`): that app has no file for it.
+    pub skipped: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -182,7 +185,12 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
                         .unwrap_or('?');
                     let html = t.get(2).map(|m| m.as_str().to_string()).unwrap_or_default();
                     let figs = figs_in(&html);
-                    twins.push(Twin { letter, html, figs });
+                    twins.push(Twin {
+                        letter,
+                        html,
+                        figs,
+                        skipped: Vec::new(),
+                    });
                 }
             }
         }
@@ -323,6 +331,28 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
         .unwrap_or_default();
     }
     b.cam_intro = first(&re(r#"(?s)<h2 id="cam">CAM</h2>\s*<p>(.*?)</p>"#)?, src);
+    // A program's "skip it" lines: `<span class="skip" data-app="solidworks" data-ids="S02i, S04c">`.
+    let skip = re(r#"<span class="skip" data-app="([a-z]+)" data-ids="([^"]*)">"#)?;
+    for c in skip.captures_iter(src) {
+        let app = c[1].to_string();
+        for id in c[2].split(',').map(str::trim) {
+            let (Some(letter), Some(recipe)) = (id.chars().last(), id.get(..id.len().saturating_sub(1)))
+            else {
+                continue;
+            };
+            let twin = b
+                .recipes
+                .iter_mut()
+                .filter(|r| r.id == recipe)
+                .flat_map(|r| r.twins.iter_mut())
+                .find(|t| t.letter == letter);
+            if let Some(t) = twin {
+                if !t.skipped.contains(&app) {
+                    t.skipped.push(app.clone());
+                }
+            }
+        }
+    }
     Ok(b)
 }
 
@@ -368,7 +398,27 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.77");
+        assert_eq!(b.version, "1.78");
+        // The skip marks in the tool tables, per recipe twin.
+        let skipped = |id: &str, letter: char| {
+            b.recipe(id)
+                .and_then(|r| r.twins.iter().find(|t| t.letter == letter))
+                .map(|t| t.skipped.clone())
+                .expect("twin")
+        };
+        assert_eq!(skipped("S02", 'i'), ["solidworks", "solidedge"]);
+        assert_eq!(skipped("S04", 'c'), ["solidworks"]);
+        assert_eq!(skipped("S03", 'f'), ["solidedge"]);
+        assert!(skipped("S02", 'h').is_empty());
+        assert_eq!(
+            b.recipes
+                .iter()
+                .flat_map(|r| &r.twins)
+                .filter(|t| !t.skipped.is_empty())
+                .count(),
+            3
+        );
+        assert!(b.sw_table.contains("S04c: SolidWorks has no Double hem type"));
         assert_eq!(b.date, "2026-11-23");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
