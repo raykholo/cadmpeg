@@ -17130,7 +17130,11 @@ esac
                 .map(|u| u["recipe"].as_str().unwrap())
                 .collect();
             uploads.sort_unstable();
-            assert_eq!(uploads, ["E01a", "M01a", "P01a", "P03a", "X01a"], "{handle}");
+            assert_eq!(
+                uploads,
+                ["E01a", "M01a", "P01a", "P03a", "X01a"],
+                "{handle}"
+            );
             let not_stored = j["not_stored"].as_array().unwrap();
             let names: Vec<&str> = not_stored
                 .iter()
@@ -17139,7 +17143,10 @@ esac
             assert_eq!(names, ["S10a"], "{handle}");
             let why = not_stored[0]["why"].as_str().unwrap();
             assert!(why.contains("kept with this batch's files"), "{why}");
-            assert!(why.contains("the Fusion list on the portal has no step for S10a"), "{why}");
+            assert!(
+                why.contains("the Fusion list on the portal has no step for S10a"),
+                "{why}"
+            );
             assert_eq!(
                 j["not_stored_note"],
                 "6 recipes built: 5 stored as uploads, 1 kept with the batch's files without an upload row (see not_stored)."
@@ -19916,7 +19923,13 @@ esac
             assert!(last(w[0]) < first(w[1]), "{} before {}", w[0], w[1]);
         }
         // S10 is marked Inventor only; the common ones Fusion applies to are in.
-        for k in ["fusion:P01a", "fusion:X01a", "fusion:E01a", "fusion:S01a", "fusion:A01a"] {
+        for k in [
+            "fusion:P01a",
+            "fusion:X01a",
+            "fusion:E01a",
+            "fusion:S01a",
+            "fusion:A01a",
+        ] {
             assert!(keys.iter().any(|x| x == k), "{k}");
         }
         assert!(!keys.iter().any(|k| k == "fusion:S10a"));
