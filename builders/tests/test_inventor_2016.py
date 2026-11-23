@@ -383,6 +383,34 @@ class Inventor2016Round3Tests(unittest.TestCase):
 
     real = Inventor2016Tests.real
 
+    def test_contour_flange_sketch_has_no_line_dimensions_on_2016_to_2021(self):
+        # A dimension on every line of the open path left Inventor 2016 refusing the sheet metal style edit and the contour
+        # flange itself with E_FAIL (S08, S09; the Python mock runs S08 only); the lines are positioned by their points. Newer versions keep the dimensions.
+        for did in ('S08a', 'S08b'):
+            for major, dimensioned in ((20, False), (21, False), (22, True), (30, True)):
+                with self.subTest(design=did, major=major):
+                    _, app = self.real(did, major)
+                    names = [c[0] for c in app.calls]
+                    self.assertEqual(any(n == 'DimensionConstraints.AddTwoPointDistance' for n in names), dimensioned)
+        self.assertIn('Not (Legacy() AndAlso openPathSketches.Contains(opIndex))', self.vb())
+
+    def test_surface_extrude_then_split_by_that_surface(self):
+        # Measured on 2016: AddForSurface profile + kSurfaceOperation (20484) extrude; SplitBody takes the part's WorkSurface.
+        for major in (20, 22, 30):
+            with self.subTest(major=major):
+                _, app = self.real('E03e', major)
+                names = [c[0] for c in app.calls]
+                self.assertIn('Profiles.AddForSurface', names)
+                extrudes = [c for c in app.calls if c[0] == 'ExtrudeFeatures.CreateExtrudeDefinition']
+                self.assertEqual([c[2] for c in extrudes], [20485, 20484])
+                split = next(c for c in app.calls if c[0] == 'SplitFeatures.SplitBody')
+                self.assertEqual(split[1].Name, 'Surface1')
+                self.assertIs(split[1].Visible, False)  # only the two solids stay in the export
+        vb = self.vb()
+        self.assertIn('lastProfile.Profiles.AddForSurface()', vb)
+        self.assertIn('cd.WorkSurfaces.Item(cd.WorkSurfaces.Count)', vb)
+        self.assertIn('splitTool.Visible = False', vb)
+
     def vb(self):
         return emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
 

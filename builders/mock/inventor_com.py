@@ -18,7 +18,7 @@ ENUMS = {
     'SystemOfMeasureEnum': {'kDefaultSystemOfMeasure': 8961, 'kEnglishSystemOfMeasure': 8963, 'kMetricSystemOfMeasure': 8962},
     'DocumentTypeEnum': {'kPartDocumentObject': 12290, 'kAssemblyDocumentObject': 12291, 'kDrawingDocumentObject': 12292},
     'PartFeatureOperationEnum': {'kJoinOperation': 20481, 'kCutOperation': 20482,
-        'kIntersectOperation': 20483, 'kNewBodyOperation': 20485},
+        'kIntersectOperation': 20483, 'kSurfaceOperation': 20484, 'kNewBodyOperation': 20485},
     'PartFeatureExtentDirectionEnum': {'kPositiveExtentDirection': 20993,
         'kNegativeExtentDirection': 20994, 'kSymmetricExtentDirection': 20995},
     'DimensionOrientationEnum': {'kHorizontalDim': 19201, 'kVerticalDim': 19202, 'kAlignedDim': 19203},
@@ -378,7 +378,7 @@ class Sketch:
         self.SketchPoints = NS(Add=self.point)
         self.DimensionConstraints = Methods(app, "DimensionConstraints")
         self.GeometricConstraints = Methods(app, "GeometricConstraints")
-        self.Profiles = NS(AddForSolid=self.profile)
+        self.Profiles = NS(AddForSolid=self.profile, AddForSurface=self.surface_profile)
     def ModelToSketchSpace(self, point):
         self.app.calls.append(("Sketch.ModelToSketchSpace", point))
         if self.plane == "YZ":
@@ -425,6 +425,12 @@ class Sketch:
         object.__setattr__(spline, "FitPointCount", points.Count)
         object.__setattr__(spline, "FitPoint", lambda i: NS(Geometry=points.Item(i), periodic_fit_point=True))
         return spline
+    def surface_profile(self, *path):
+        # an open path is a valid surface profile (it is not for a solid)
+        self.app.calls.append(("Profiles.AddForSurface",))
+        profile = self.profile()
+        self.app.calls.pop()  # the inner solid-profile call is not what was asked for
+        return profile
     def profile(self, combine=True):
         self.app.calls.append(("Profiles.AddForSolid", combine))
         loops = self.loops
@@ -610,7 +616,7 @@ class Document:
             return Definition(app, "Path", (curves,))
         features.CreateSpecifiedPath = specified_path
         self.ComponentDefinition = NS(Features=features, Sketches=Sketches(app), Sketches3D=Sketches3D(app),
-            WorkPlanes=WorkPlanes(app), WorkAxes=Collection(["X","Y","Z"]),
+            WorkPlanes=WorkPlanes(app), WorkAxes=Collection(["X","Y","Z"]), WorkSurfaces=Collection([NS(Name="Surface1")]),
             SurfaceBodies=Collection([NS(IsSolid=True, Edges=Collection(app.edges), Faces=Collection(app.faces), Vertices=Collection(app.vertices), RangeBox=app.range_box)]))
         self.ComponentDefinition.Bends = Collection([NS(IsFlat=False)])
         self.AppearanceAssets = Collection()

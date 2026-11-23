@@ -157,7 +157,7 @@ class InventorContractTests(unittest.TestCase):
             if major < 22:
                 expected = [name.replace('PatternFeatures.AddByDefinition', 'PatternFeatures.Add') for name in expected]
             self.assertEqual(actual, expected)
-            if any(op['type']=='sketch' and op.get('dims',True) for op in design['ops']):
+            if any(op['type']=='sketch' and op.get('dims',True) and not (major < 22 and position in design.get('open_path_sketches', [])) for position, op in enumerate(design['ops'])):
                 self.assertTrue(any(n.startswith('DimensionConstraints.Add') for n in names))
             # Key physical parameters independently checked against the millimetre spec.
             calls = iter(app.calls)
@@ -404,7 +404,7 @@ class InventorContractTests(unittest.TestCase):
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
         self.assertEqual(len(module.DESIGNS), 167)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 163)
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 164)
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])

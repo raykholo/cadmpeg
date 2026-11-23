@@ -99,7 +99,7 @@
  },
  "D05a": {
   "scripted": false,
-  "why_not": "drawing views, associative dimensions and IDW export are not implemented"
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
  },
  "D06a": {
   "scripted": true,
@@ -107,7 +107,7 @@
  },
  "D07a": {
   "scripted": false,
-  "why_not": "drawing views, associative dimensions and IDW export are not implemented"
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
  },
  "E01a": {
   "scripted": true,
@@ -170,8 +170,8 @@
   "why_not": ""
  },
  "E03e": {
-  "scripted": false,
-  "why_not": "extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "P01a": {
   "scripted": true,
