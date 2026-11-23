@@ -1912,6 +1912,9 @@ Sub BuildOp(o As Object)
                             End If
                         End If
                     End If
+                    If TypeOf app_specific_parameters("tool") Is String AndAlso surfaceNames.Contains(CStr(app_specific_parameters("tool"))) Then
+                        splitTool.Visible = False ' the surface is only the tool: the export keeps just the split solids
+                    End If
                 Case "appearance"
                     result = BuildAppearance(app_specific_parameters)
                 Case "model_state"

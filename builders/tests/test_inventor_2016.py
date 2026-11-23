@@ -405,9 +405,11 @@ class Inventor2016Round3Tests(unittest.TestCase):
                 self.assertEqual([c[2] for c in extrudes], [20485, 20484])
                 split = next(c for c in app.calls if c[0] == 'SplitFeatures.SplitBody')
                 self.assertEqual(split[1].Name, 'Surface1')
+                self.assertIs(split[1].Visible, False)  # only the two solids stay in the export
         vb = self.vb()
         self.assertIn('lastProfile.Profiles.AddForSurface()', vb)
         self.assertIn('cd.WorkSurfaces.Item(cd.WorkSurfaces.Count)', vb)
+        self.assertIn('splitTool.Visible = False', vb)
 
     def vb(self):
         return emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']

@@ -910,6 +910,8 @@ class Builder:
                         if basis == "XZ":
                             positive = not positive
                         value = self.cd.Features.SplitFeatures.TrimSolid(tool, solids[0], positive)
+                if isinstance(params["tool"], str) and params["tool"] in self.surfaces:
+                    tool.Visible = False  # the surface is only the tool: the export keeps just the split solids
             elif op["op"] == "appearance":
                 value = self.appearance(params)
             elif op["op"] == "model_state":
@@ -3336,6 +3338,9 @@ Sub BuildOp(o As Object)
                                 Next
                             End If
                         End If
+                    End If
+                    If TypeOf app_specific_parameters("tool") Is String AndAlso surfaceNames.Contains(CStr(app_specific_parameters("tool"))) Then
+                        splitTool.Visible = False ' the surface is only the tool: the export keeps just the split solids
                     End If
                 Case "appearance"
                     result = BuildAppearance(app_specific_parameters)

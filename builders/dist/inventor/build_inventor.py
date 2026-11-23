@@ -786,6 +786,8 @@ class Builder:
                         if basis == "XZ":
                             positive = not positive
                         value = self.cd.Features.SplitFeatures.TrimSolid(tool, solids[0], positive)
+                if isinstance(params["tool"], str) and params["tool"] in self.surfaces:
+                    tool.Visible = False  # the surface is only the tool: the export keeps just the split solids
             elif op["op"] == "appearance":
                 value = self.appearance(params)
             elif op["op"] == "model_state":
