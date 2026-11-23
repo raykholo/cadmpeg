@@ -17404,6 +17404,47 @@ esac
         assert_eq!(j["uploads"][0]["recipe"], "P01a");
     }
 
+    /// Everything the Solid Edge builder makes has a step in the Solid Edge flow (batch 20 built D04a,
+    /// D06a, S08a, S08b, S11a, S14a, S15a and S15b, and they had none), and the list the portal uses
+    /// has every recipe of the builder's spec.
+    #[test]
+    fn solid_edge_flow_has_a_step_for_every_recipe_its_builder_makes() {
+        let st = pair_state();
+        let app = App::from_key("solidedge-2026").unwrap();
+        let ids: Vec<String> = steps::steps_for(&st.content().booklet, &[app])
+            .iter()
+            .map(|s| s.file_id())
+            .collect();
+        for id in [
+            "D04a", "D06a", "S08a", "S08b", "S11a", "S14a", "S15a", "S15b", "P01a", "A01a",
+        ] {
+            assert!(ids.iter().any(|i| i == id), "{id} has no Solid Edge step");
+        }
+        // The files Solid Edge makes: parts .par, sheet metal .psm, assemblies .asm.
+        let ext = |id: &str| {
+            steps::steps_for(&st.content().booklet, &[app])
+                .into_iter()
+                .find(|s| s.file_id() == id)
+                .map(|s| s.extensions()[0])
+        };
+        assert_eq!(ext("S08a"), Some("psm"));
+        assert_eq!(ext("D04a"), Some("par"));
+        // Drawings are not part of this flow.
+        assert!(!ids.iter().any(|i| i == "D01a"));
+        let spec: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string("../builders/spec/recipes/solidedge.json").unwrap(),
+        )
+        .unwrap();
+        let listed = include_str!("solidedge-recipes.txt");
+        for r in spec["recipes"].as_array().unwrap() {
+            let id = r["id"].as_str().unwrap();
+            assert!(
+                listed.split_whitespace().any(|l| l == id),
+                "{id} is in the builder's spec but not in portal/src/solidedge-recipes.txt; run python3 builders/gen/solidedge_recipes.py"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn portal_fusion_cc0_is_released_only_for_files_that_pass_the_privacy_check() {
         use std::os::unix::fs::PermissionsExt;

@@ -131,7 +131,7 @@ impl Kind {
         match self {
             Kind::Inventor => &['P', 'X', 'E', 'S', 'A', 'D'],
             Kind::SolidWorks => &['P', 'S', 'A', 'D', 'W'],
-            Kind::SolidEdge => &['P', 'S', 'A', 'X', 'E'],
+            Kind::SolidEdge => &['P', 'S', 'A', 'X', 'E', 'D'],
             Kind::Creo | Kind::Catia | Kind::Nx | Kind::Alibre => &['P', 'S', 'A'],
             // The booklet gives Fusion and Onshape tool tables for the common P, S, A, X, E recipes
             // (`Booklet::mapping`). Fusion's flow holds them too, so a volunteer's builder results
@@ -193,9 +193,16 @@ impl App {
         self.kind.groups()
     }
 
-    /// True if this app makes the recipe: its group, and not marked for another app only.
+    /// True if this app makes the recipe: its group, and not marked for another app only. Solid
+    /// Edge also makes every recipe its builder makes (`SOLIDEDGE_BUILDER`), whatever the
+    /// booklet marks it for, except drawings, which it has no file type for here.
     pub fn makes(self, r: &Recipe) -> bool {
-        self.groups().contains(&r.group)
+        let built = self.kind == Kind::SolidEdge
+            && !recipe_is_drawing(&r.id)
+            && SOLIDEDGE_BUILDER.split_whitespace().any(|id| id == r.id);
+        built
+            || self.groups().contains(&r.group)
+                && (self.kind != Kind::SolidEdge || r.group != 'D')
             && r.only.as_deref().is_none_or(|o| {
                 o.split(',')
                     .flat_map(|part| part.split(" and "))
@@ -213,6 +220,15 @@ pub struct Step {
     pub recipe: String,
     /// 'a' for the base file, otherwise the twin letter.
     pub variant: char,
+}
+
+/// The recipe ids the Solid Edge builder makes, one per line. Generated from the builder's spec by
+/// `python3 builders/gen/solidedge_recipes.py`; a test keeps it in step with the spec.
+const SOLIDEDGE_BUILDER: &str = include_str!("solidedge-recipes.txt");
+
+/// D recipes are drawings, except D04 and D06 (a part and its drawing's model).
+fn recipe_is_drawing(id: &str) -> bool {
+    id.starts_with('D') && !matches!(id, "D04" | "D06")
 }
 
 pub type Companion = (&'static str, &'static [&'static str], bool);
@@ -248,7 +264,7 @@ impl Step {
     /// A 2D drawing (every D recipe but the parts the drawings show: D04 and D06): sent with
     /// exports of its sheets, and checked by hand.
     pub fn is_drawing(&self) -> bool {
-        self.recipe.starts_with('D') && !matches!(self.recipe.as_str(), "D04" | "D06")
+        recipe_is_drawing(&self.recipe)
     }
 
     pub fn is_cam(&self) -> bool {
