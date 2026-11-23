@@ -17,7 +17,7 @@ SCRIPT = (ROOT / 'dist' / 'alibre' / 'build_alibre.ps1').read_text(encoding='utf
 DESIGNS = {d['id']: d for d in emit_alibre.designs(SPEC)}
 SCRIPTED = [i for i, d in DESIGNS.items() if 'not_scripted' not in d]
 PARTS = ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P03b', 'P04a', 'P04b', 'P04c', 'P04d', 'P04e', 'P05a', 'P05b', 'P05c', 'P05d', 'P05e', 'P05f',
-         'P10a', 'P10b', 'P11a', 'P11b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a', 'P16a']
+         'P10a', 'P10b', 'P11a', 'P11b', 'P12a', 'P12b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a', 'P16a']
 ASSEMBLIES = ['A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A04a', 'A04b', 'A05a', 'A05b', 'A06a', 'A06b', 'A10a', 'A10b']
 
 
@@ -60,7 +60,6 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertEqual(sum(len(v) for v in groups.values()), len(DESIGNS) - len(SCRIPTED))
         for i in ('S01a', 'S04g'):
             self.assertIn('IsSheetMetalFeature false', DESIGNS[i]['not_scripted'])
-        self.assertIn('100 times', DESIGNS['P12a']['not_scripted'])
         self.assertIn('read-only', DESIGNS['P15b']['not_scripted'])
         self.assertIn('component-pattern', DESIGNS['A07a']['not_scripted'])
         self.assertIn('per configuration', DESIGNS['A08a']['not_scripted'])
