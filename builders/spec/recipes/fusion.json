@@ -35,7 +35,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Sketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Reference drawing (PNG)How: Create Sketch on XY. Center Rectangle tool, centre clicked on the origin. Sketch Dimension 20 and 30: the 30 runs along Y (vertical in the sketch), as in Fig. 1. Finish Sketch. Extrude, One Side, 10, New Body."
+          "source_text": "Fusion and Solid Edge onlySketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Reference drawing (PNG)How: Create Sketch on XY. Center Rectangle tool, centre clicked on the origin. Sketch Dimension 20 and 30: the 30 runs along Y (vertical in the sketch), as in Fig. 1. Finish Sketch. Extrude, One Side, 10, New Body."
         },
         "b": {
           "from": "a",
@@ -53,8 +53,8 @@
       "id": "F01",
       "rev": 2,
       "app": "fusion",
-      "title": "Sketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z).",
-      "source_text": "Sketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Reference drawing (PNG)How: Create Sketch on XY. Center Rectangle tool, centre clicked on the origin. Sketch Dimension 20 and 30: the 30 runs along Y (vertical in the sketch), as in Fig. 1. Finish Sketch. Extrude, One Side, 10, New Body.",
+      "title": "Fusion and Solid Edge onlySketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z).",
+      "source_text": "Fusion and Solid Edge onlySketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Reference drawing (PNG)How: Create Sketch on XY. Center Rectangle tool, centre clicked on the origin. Sketch Dimension 20 and 30: the 30 runs along Y (vertical in the sketch), as in Fig. 1. Finish Sketch. Extrude, One Side, 10, New Body.",
       "expect": {
         "a": {
           "volume": 6000,
@@ -132,7 +132,7 @@
               "distance_expression": "plate_w/2"
             }
           ],
-          "source_text": "User parameter plate_w = 20 mm; rectangle plate_w × 30, extrude plate_w/2. Reference drawing (PNG)How: Modify → Change Parameters, add a User Parameter. Type the names into the dimension and extrude distance."
+          "source_text": "Fusion onlyUser parameter plate_w = 20 mm; rectangle plate_w × 30, extrude plate_w/2. Reference drawing (PNG)How: Modify → Change Parameters, add a User Parameter. Type the names into the dimension and extrude distance."
         },
         "b": {
           "from": "a",
@@ -177,8 +177,8 @@
       "id": "F02",
       "rev": 2,
       "app": "fusion",
-      "title": "User parameter plate_w = 20 mm; rectangle plate_w × 30, extrude plate_w/2.",
-      "source_text": "User parameter plate_w = 20 mm; rectangle plate_w × 30, extrude plate_w/2. Reference drawing (PNG)How: Modify → Change Parameters, add a User Parameter. Type the names into the dimension and extrude distance.",
+      "title": "Fusion onlyUser parameter plate_w = 20 mm; rectangle plate_w × 30, extrude plate_w/2.",
+      "source_text": "Fusion onlyUser parameter plate_w = 20 mm; rectangle plate_w × 30, extrude plate_w/2. Reference drawing (PNG)How: Modify → Change Parameters, add a User Parameter. Type the names into the dimension and extrude distance.",
       "expect": {
         "a": {
           "volume": 6000,
@@ -221,7 +221,7 @@
               "r": 2
             }
           ],
-          "source_text": "F01a + fillet the vertical edge at x = +10, y = +15, radius 2 mm (R2; the corner edge, not a top edge; Fig. 1). Reference drawing (PNG)How: Fillet tool, select one edge, Constant radius."
+          "source_text": "Fusion onlyF01a + fillet the vertical edge at x = +10, y = +15, radius 2 mm (R2; the corner edge, not a top edge; Fig. 1). Reference drawing (PNG)How: Fillet tool, select one edge, Constant radius."
         },
         "b": {
           "from": "a",
@@ -306,8 +306,8 @@
       "id": "F03",
       "rev": 3,
       "app": "fusion",
-      "title": "F01a + fillet the vertical edge at x = +10, y = +15, radius 2 mm (R2; the corner edge, not a top edge; Fig. 1).",
-      "source_text": "F01a + fillet the vertical edge at x = +10, y = +15, radius 2 mm (R2; the corner edge, not a top edge; Fig. 1). Reference drawing (PNG)How: Fillet tool, select one edge, Constant radius.",
+      "title": "Fusion onlyF01a + fillet the vertical edge at x = +10, y = +15, radius 2 mm (R2; the corner edge, not a top edge; Fig. 1).",
+      "source_text": "Fusion onlyF01a + fillet the vertical edge at x = +10, y = +15, radius 2 mm (R2; the corner edge, not a top edge; Fig. 1). Reference drawing (PNG)How: Fillet tool, select one edge, Constant radius.",
       "expect": {
         "a": {
           "volume": 5991.42,
@@ -401,7 +401,7 @@
               "through_all": true
             }
           ],
-          "source_text": "High priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All."
+          "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All."
         },
         "b": {
           "from": "a",
@@ -471,8 +471,8 @@
       "id": "F04",
       "rev": 2,
       "app": "fusion",
-      "title": "High priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10).",
-      "source_text": "High priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All.",
+      "title": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10).",
+      "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All.",
       "expect": {
         "a": {
           "volume": 5803.65,
@@ -638,7 +638,7 @@
               }
             }
           ],
-          "source_text": "Plate x 0…60, y 0…40, z 0…5 + Ø4 hole at (5, 5), rectangular pattern 3 along +X × 2 along +Y, spacing 10. Reference drawing (PNG)How: Hole tool for one hole, then Rectangular Pattern, type Features, on that hole."
+          "source_text": "Fusion onlyPlate x 0…60, y 0…40, z 0…5 + Ø4 hole at (5, 5), rectangular pattern 3 along +X × 2 along +Y, spacing 10. Reference drawing (PNG)How: Hole tool for one hole, then Rectangular Pattern, type Features, on that hole."
         },
         "b": {
           "from": "a",
@@ -660,8 +660,8 @@
       "id": "F05",
       "rev": 1,
       "app": "fusion",
-      "title": "Plate x 0…60, y 0…40, z 0…5 + Ø4 hole at (5, 5), rectangular pattern 3 along +X × 2 along +Y, spacing 10.",
-      "source_text": "Plate x 0…60, y 0…40, z 0…5 + Ø4 hole at (5, 5), rectangular pattern 3 along +X × 2 along +Y, spacing 10. Reference drawing (PNG)How: Hole tool for one hole, then Rectangular Pattern, type Features, on that hole.",
+      "title": "Fusion onlyPlate x 0…60, y 0…40, z 0…5 + Ø4 hole at (5, 5), rectangular pattern 3 along +X × 2 along +Y, spacing 10.",
+      "source_text": "Fusion onlyPlate x 0…60, y 0…40, z 0…5 + Ø4 hole at (5, 5), rectangular pattern 3 along +X × 2 along +Y, spacing 10. Reference drawing (PNG)How: Hole tool for one hole, then Rectangular Pattern, type Features, on that hole.",
       "expect": {
         "a": {
           "volume": 11623.01,
@@ -729,7 +729,7 @@
               "op": "new"
             }
           ],
-          "source_text": "Revolve: rectangle x 20–30, z 0–40 (above the XY plane), about Z, 360°. Fig. 2 Reference drawing (PNG)How: Create Sketch on XZ, Two-Point Rectangle, dimension. XZ: z up? Revolve about the Z axis."
+          "source_text": "Fusion onlyRevolve: rectangle x 20–30, z 0–40 (above the XY plane), about Z, 360°. Fig. 2 Reference drawing (PNG)How: Create Sketch on XZ, Two-Point Rectangle, dimension. XZ: z up? Revolve about the Z axis."
         },
         "b": {
           "from": "a",
@@ -747,8 +747,8 @@
       "id": "F06",
       "rev": 4,
       "app": "fusion",
-      "title": "Revolve: rectangle x 20–30, z 0–40 (above the XY plane), about Z, 360°. Fig. 2",
-      "source_text": "Revolve: rectangle x 20–30, z 0–40 (above the XY plane), about Z, 360°. Fig. 2 Reference drawing (PNG)How: Create Sketch on XZ, Two-Point Rectangle, dimension. XZ: z up? Revolve about the Z axis.",
+      "title": "Fusion onlyRevolve: rectangle x 20–30, z 0–40 (above the XY plane), about Z, 360°. Fig. 2",
+      "source_text": "Fusion onlyRevolve: rectangle x 20–30, z 0–40 (above the XY plane), about Z, 360°. Fig. 2 Reference drawing (PNG)How: Create Sketch on XZ, Two-Point Rectangle, dimension. XZ: z up? Revolve about the Z axis.",
       "expect": {
         "a": {
           "volume": 62831.85,
@@ -838,7 +838,7 @@
               }
             }
           ],
-          "source_text": "Sheet metal rule: thickness 2, bend radius 1, gap 0.5. Flange from the rectangle x 0…100, y 0…60.How: Sheet Metal tab. Sheet Metal Rules, new rule with these values. Sketch the rectangle, Flange from the profile."
+          "source_text": "Fusion onlySheet metal rule: thickness 2, bend radius 1, gap 0.5. Flange from the rectangle x 0…100, y 0…60.How: Sheet Metal tab. Sheet Metal Rules, new rule with these values. Sketch the rectangle, Flange from the profile."
         },
         "b": {
           "from": "a",
@@ -882,8 +882,8 @@
       "id": "F07",
       "rev": 1,
       "app": "fusion",
-      "title": "Sheet metal rule: thickness 2, bend radius 1, gap 0.5. Flange from the rectangle x 0…100, y 0…60.",
-      "source_text": "Sheet metal rule: thickness 2, bend radius 1, gap 0.5. Flange from the rectangle x 0…100, y 0…60.How: Sheet Metal tab. Sheet Metal Rules, new rule with these values. Sketch the rectangle, Flange from the profile.",
+      "title": "Fusion onlySheet metal rule: thickness 2, bend radius 1, gap 0.5. Flange from the rectangle x 0…100, y 0…60.",
+      "source_text": "Fusion onlySheet metal rule: thickness 2, bend radius 1, gap 0.5. Flange from the rectangle x 0…100, y 0…60.How: Sheet Metal tab. Sheet Metal Rules, new rule with these values. Sketch the rectangle, Flange from the profile.",
       "expect": {
         "a": {
           "volume": 12000,
@@ -945,7 +945,7 @@
               }
             }
           ],
-          "source_text": "F07a + edge flange on the top edge at y = 60, height 20, going up. Fig. 3, 4How: Flange tool on the edge (Edge selection), Height datum and bend position left at defaults unless the twin says."
+          "source_text": "Fusion onlyF07a + edge flange on the top edge at y = 60, height 20, going up. Fig. 3, 4How: Flange tool on the edge (Edge selection), Height datum and bend position left at defaults unless the twin says."
         },
         "b": {
           "from": "a",
@@ -1187,8 +1187,8 @@
       "id": "F08",
       "rev": 3,
       "app": "fusion",
-      "title": "F07a + edge flange on the top edge at y = 60, height 20, going up. Fig. 3, 4",
-      "source_text": "F07a + edge flange on the top edge at y = 60, height 20, going up. Fig. 3, 4How: Flange tool on the edge (Edge selection), Height datum and bend position left at defaults unless the twin says.",
+      "title": "Fusion onlyF07a + edge flange on the top edge at y = 60, height 20, going up. Fig. 3, 4",
+      "source_text": "Fusion onlyF07a + edge flange on the top edge at y = 60, height 20, going up. Fig. 3, 4How: Flange tool on the edge (Edge selection), Height datum and bend position left at defaults unless the twin says.",
       "expect": {
         "a": {
           "bbox": [
@@ -1265,14 +1265,14 @@
               }
             }
           ],
-          "source_text": "F08c + Create Flat Pattern, finish, save.How: Create Flat Pattern, Finish Flat Pattern, save."
+          "source_text": "Fusion onlyF08c + Create Flat Pattern, finish, save.How: Create Flat Pattern, Finish Flat Pattern, save."
         }
       },
       "id": "F09",
       "rev": 2,
       "app": "fusion",
-      "title": "F08c + Create Flat Pattern, finish, save.",
-      "source_text": "F08c + Create Flat Pattern, finish, save.How: Create Flat Pattern, Finish Flat Pattern, save.",
+      "title": "Fusion onlyF08c + Create Flat Pattern, finish, save.",
+      "source_text": "Fusion onlyF08c + Create Flat Pattern, finish, save.How: Create Flat Pattern, Finish Flat Pattern, save.",
       "expect": {
         "a": {
           "bbox": [
@@ -1405,7 +1405,7 @@
               }
             }
           ],
-          "source_text": "High priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces."
+          "source_text": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces."
         },
         "b": {
           "from": "a",
@@ -1562,8 +1562,8 @@
       "id": "F10",
       "rev": 4,
       "app": "fusion",
-      "title": "High priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).",
-      "source_text": "High priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces.",
+      "title": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).",
+      "source_text": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces.",
       "expect": {},
       "scripted": true
     },
@@ -1582,7 +1582,7 @@
               }
             }
           ],
-          "source_text": "F01a with the body appearance set to a red paint. Reference drawing (PNG)How: Appearance dialog, drag the paint onto the body; for b, onto the top face."
+          "source_text": "Fusion onlyF01a with the body appearance set to a red paint. Reference drawing (PNG)How: Appearance dialog, drag the paint onto the body; for b, onto the top face."
         },
         "b": {
           "from": "a",
@@ -1613,8 +1613,8 @@
       "id": "F11",
       "rev": 1,
       "app": "fusion",
-      "title": "F01a with the body appearance set to a red paint.",
-      "source_text": "F01a with the body appearance set to a red paint. Reference drawing (PNG)How: Appearance dialog, drag the paint onto the body; for b, onto the top face.",
+      "title": "Fusion onlyF01a with the body appearance set to a red paint.",
+      "source_text": "Fusion onlyF01a with the body appearance set to a red paint. Reference drawing (PNG)How: Appearance dialog, drag the paint onto the body; for b, onto the top face.",
       "expect": {
         "a": {
           "volume": 6000,
@@ -1654,7 +1654,7 @@
       "variants": {
         "a": {
           "ops": [],
-          "source_text": "High priorityCopy of F10a, saved with no change. Each twin changes only the joint's motion type and axis, or its limits. Keep the two snap points; don't move or animate the pin.How: For each twin, open F12a, right-click the joint under Joints in the browser, Edit Joint, set the motion type and axis the twin names, OK. For limits, right-click the joint, Edit Joint Limits, tick only the limits the twin names, type the values, OK. The axes are the joint's own: its Z points up, out of the block's top face. If Fusion offers other axis names, pick the X, Y, or Z named and note what you saw."
+          "source_text": "Fusion onlyHigh priorityCopy of F10a, saved with no change. Each twin changes only the joint's motion type and axis, or its limits. Keep the two snap points; don't move or animate the pin.How: For each twin, open F12a, right-click the joint under Joints in the browser, Edit Joint, set the motion type and axis the twin names, OK. For limits, right-click the joint, Edit Joint Limits, tick only the limits the twin names, type the values, OK. The axes are the joint's own: its Z points up, out of the block's top face. If Fusion offers other axis names, pick the X, Y, or Z named and note what you saw."
         },
         "b": {
           "from": "a",
@@ -2019,8 +2019,8 @@
       "id": "F12",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityCopy of F10a, saved with no change. Each twin changes only the joint's motion type and axis, or its limits. Keep the two snap points; don't move or animate the pin.",
-      "source_text": "High priorityCopy of F10a, saved with no change. Each twin changes only the joint's motion type and axis, or its limits. Keep the two snap points; don't move or animate the pin.How: For each twin, open F12a, right-click the joint under Joints in the browser, Edit Joint, set the motion type and axis the twin names, OK. For limits, right-click the joint, Edit Joint Limits, tick only the limits the twin names, type the values, OK. The axes are the joint's own: its Z points up, out of the block's top face. If Fusion offers other axis names, pick the X, Y, or Z named and note what you saw.",
+      "title": "Fusion onlyHigh priorityCopy of F10a, saved with no change. Each twin changes only the joint's motion type and axis, or its limits. Keep the two snap points; don't move or animate the pin.",
+      "source_text": "Fusion onlyHigh priorityCopy of F10a, saved with no change. Each twin changes only the joint's motion type and axis, or its limits. Keep the two snap points; don't move or animate the pin.How: For each twin, open F12a, right-click the joint under Joints in the browser, Edit Joint, set the motion type and axis the twin names, OK. For limits, right-click the joint, Edit Joint Limits, tick only the limits the twin names, type the values, OK. The axes are the joint's own: its Z points up, out of the block's top face. If Fusion offers other axis names, pick the X, Y, or Z named and note what you saw.",
       "expect": {},
       "scripted": true
     },
@@ -2053,7 +2053,7 @@
               }
             }
           ],
-          "source_text": "High priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6 Reference drawing (PNG)How: Create → Coil, New Body. Pick the XY plane, click the origin for the centre, type 20 for the diameter. Type: Revolution and Pitch; Revolutions 4, Pitch 5, Angle 0. Section: Circular, Section Position On Center, Section Size 2 (the wire's diameter; Fusion's default is thicker than the pitch, and the turns would collide). Leave Fusion's rotation checkbox as it comes (unticked): that makes the right-hand coil. Check it: looking down from above, the wire turns counter-clockwise as it climbs."
+          "source_text": "Fusion onlyHigh priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6 Reference drawing (PNG)How: Create → Coil, New Body. Pick the XY plane, click the origin for the centre, type 20 for the diameter. Type: Revolution and Pitch; Revolutions 4, Pitch 5, Angle 0. Section: Circular, Section Position On Center, Section Size 2 (the wire's diameter; Fusion's default is thicker than the pitch, and the turns would collide). Leave Fusion's rotation checkbox as it comes (unticked): that makes the right-hand coil. Check it: looking down from above, the wire turns counter-clockwise as it climbs."
         },
         "b": {
           "from": "a",
@@ -2088,8 +2088,8 @@
       "id": "F13",
       "rev": 3,
       "app": "fusion",
-      "title": "High priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6",
-      "source_text": "High priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6 Reference drawing (PNG)How: Create → Coil, New Body. Pick the XY plane, click the origin for the centre, type 20 for the diameter. Type: Revolution and Pitch; Revolutions 4, Pitch 5, Angle 0. Section: Circular, Section Position On Center, Section Size 2 (the wire's diameter; Fusion's default is thicker than the pitch, and the turns would collide). Leave Fusion's rotation checkbox as it comes (unticked): that makes the right-hand coil. Check it: looking down from above, the wire turns counter-clockwise as it climbs.",
+      "title": "Fusion onlyHigh priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6",
+      "source_text": "Fusion onlyHigh priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6 Reference drawing (PNG)How: Create → Coil, New Body. Pick the XY plane, click the origin for the centre, type 20 for the diameter. Type: Revolution and Pitch; Revolutions 4, Pitch 5, Angle 0. Section: Circular, Section Position On Center, Section Size 2 (the wire's diameter; Fusion's default is thicker than the pitch, and the turns would collide). Leave Fusion's rotation checkbox as it comes (unticked): that makes the right-hand coil. Check it: looking down from above, the wire turns counter-clockwise as it climbs.",
       "expect": {},
       "scripted": true
     },
@@ -2116,7 +2116,7 @@
               }
             }
           ],
-          "source_text": "High priorityA Box primitive (not a sketch and extrude): first corner at the origin, 20 along +X, 30 along +Y, 10 up, so it spans x 0…20, y 0…30, z 0…10. Reference drawing (PNG)How: Create → Box, New Body. Pick the XY plane, click the origin for the first corner, then type Length 20 and Width 30, dragging toward +X and +Y, and Height 10 upward. Check the extents above before saving."
+          "source_text": "Fusion onlyHigh priorityA Box primitive (not a sketch and extrude): first corner at the origin, 20 along +X, 30 along +Y, 10 up, so it spans x 0…20, y 0…30, z 0…10. Reference drawing (PNG)How: Create → Box, New Body. Pick the XY plane, click the origin for the first corner, then type Length 20 and Width 30, dragging toward +X and +Y, and Height 10 upward. Check the extents above before saving."
         },
         "b": {
           "from": "a",
@@ -2212,8 +2212,8 @@
       "id": "F14",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityA Box primitive (not a sketch and extrude): first corner at the origin, 20 along +X, 30 along +Y, 10 up, so it spans x 0…20, y 0…30, z 0…10.",
-      "source_text": "High priorityA Box primitive (not a sketch and extrude): first corner at the origin, 20 along +X, 30 along +Y, 10 up, so it spans x 0…20, y 0…30, z 0…10. Reference drawing (PNG)How: Create → Box, New Body. Pick the XY plane, click the origin for the first corner, then type Length 20 and Width 30, dragging toward +X and +Y, and Height 10 upward. Check the extents above before saving.",
+      "title": "Fusion onlyHigh priorityA Box primitive (not a sketch and extrude): first corner at the origin, 20 along +X, 30 along +Y, 10 up, so it spans x 0…20, y 0…30, z 0…10.",
+      "source_text": "Fusion onlyHigh priorityA Box primitive (not a sketch and extrude): first corner at the origin, 20 along +X, 30 along +Y, 10 up, so it spans x 0…20, y 0…30, z 0…10. Reference drawing (PNG)How: Create → Box, New Body. Pick the XY plane, click the origin for the first corner, then type Length 20 and Width 30, dragging toward +X and +Y, and Height 10 upward. Check the extents above before saving.",
       "expect": {
         "a": {
           "volume": 6000,
@@ -4859,7 +4859,7 @@
               }
             }
           ],
-          "source_text": "High priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centred on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centred at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.How: New Component, then the sketch and Extrude inside it. Activate the top-level design, New Component again, and make both of its bodies inside it: the block as a New Body, not a Join. Keep each eye icon on. Each twin changes only one eye icon in the browser."
+          "source_text": "Fusion onlyHigh priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centred on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centred at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.How: New Component, then the sketch and Extrude inside it. Activate the top-level design, New Component again, and make both of its bodies inside it: the block as a New Body, not a Join. Keep each eye icon on. Each twin changes only one eye icon in the browser."
         },
         "b": {
           "from": "a",
@@ -4890,8 +4890,8 @@
       "id": "F28",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centred on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centred at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.",
-      "source_text": "High priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centred on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centred at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.How: New Component, then the sketch and Extrude inside it. Activate the top-level design, New Component again, and make both of its bodies inside it: the block as a New Body, not a Join. Keep each eye icon on. Each twin changes only one eye icon in the browser.",
+      "title": "Fusion onlyHigh priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centred on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centred at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.",
+      "source_text": "Fusion onlyHigh priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centred on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centred at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.How: New Component, then the sketch and Extrude inside it. Activate the top-level design, New Component again, and make both of its bodies inside it: the block as a New Body, not a Join. Keep each eye icon on. Each twin changes only one eye icon in the browser.",
       "expect": {
         "a": {
           "volume": 9515.93,

@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.76 — 2026-11-23
+- "Only" marks now name the programs whose Fixture Builder makes the recipe and reads it back (results ok, never not scripted). Solid Edge is added to D04, D06, S08, S11, S12, S14 and S15, and to the Fusion recipes whose parts its drawing builds use (F01, F04, F10). FreeCAD is added to D05, D07, S11, S12, S14 and S15, and Fusion to S15. Other F recipes that had no mark now say "Fusion only", which is what they already meant, so adding the F recipes to Solid Edge's column does not list them as missing.
+- No recipe's steps or expected values changed; only the marks and the version. Spec files carry the new marks, the portal test expects 1.76.
+
 ## v1.75 — 2026-11-23
 - The Fusion drawing recipes D01, D02, D03, D08 and D09 now say "Fusion and FreeCAD only". The FreeCAD Fixture Builder makes all of them through TechDraw (views, dimension values, notes, the parts list and the update after a part edit were read back), so its results count on the scoreboard. D05 and D07 keep their marks. The portal's Fusion flow is unchanged.
 - Builder spec only, booklet text unchanged: the hem's edge point in the S04 spec (and the Inventor and FreeCAD builders generated from it) is the flange's free edge at z = 20, not 22. The flange height is measured from the base's far face, as in S02a's expected values. Generated builder files regenerated.
