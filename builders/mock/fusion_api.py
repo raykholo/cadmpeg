@@ -192,9 +192,11 @@ class BoundaryCurve:
 
 
 class Profile:
-    def __init__(self, sketch, label, loops):
+    def __init__(self, sketch, label, loops, reference_loops=()):
+        # reference_loops: indexes of loops made of reference (projected) sketch curves, like a face's outline.
         self.sketch, self.name = sketch, label
-        self.profileLoops = Items([NS(profileCurves=Items([NS(geometry=c) for c in loop])) for loop in loops])
+        self.profileLoops = Items([NS(profileCurves=Items([NS(geometry=c, sketchEntity=NS(isReference=i in reference_loops))
+                                                           for c in loop])) for i, loop in enumerate(loops)])
 
 
 def polygon(points):
@@ -309,6 +311,7 @@ class Sketch:
         self.originPoint = SketchPoint(Point(0, 0, 0))
         self.originPoint.isFixed = True
         self.entities = []
+        self.projected_edges = False
         self.sketchPoints = Items()
         def point_add(p):
             log.append(('point', p.x, p.y, p.z))
@@ -338,7 +341,16 @@ class Sketch:
 
     @property
     def profiles(self):
-        return sketch_profiles(self)
+        result = sketch_profiles(self)
+        rectangles = [e for e in self.entities if e[0] == 'rectangle']
+        if not isinstance(self.plane, str) and rectangles and not self.projected_edges:
+            # Measured on Fusion 2706.1.17: a sketch on a model face holds the face outline as reference curves,
+            # so the face minus the drawn rectangle is a profile of its own (outer loop = the reference outline).
+            a, b = rectangles[0][1:]
+            outline = polygon([Point(-1, -1, 0), Point(1, -1, 0), Point(1, 1, 0), Point(-1, 1, 0)])
+            inner = polygon([a, Point(b.x, a.y, 0), b, Point(a.x, b.y, 0)])
+            result.append(Profile(self, 'face_ring', [inner, outline], reference_loops=(1,)))
+        return result
 
     def frame(self):
         """(base plane name, world position along its axis) of a base or offset construction plane."""
@@ -428,8 +440,11 @@ class Sketch:
         d = 2*(a.x*(through.y-b.y)+through.x*(b.y-a.y)+b.x*(a.y-through.y))
         ux = ((a.x**2+a.y**2)*(through.y-b.y)+(through.x**2+through.y**2)*(b.y-a.y)+(b.x**2+b.y**2)*(a.y-through.y))/d
         uy = ((a.x**2+a.y**2)*(b.x-through.x)+(through.x**2+through.y**2)*(a.x-b.x)+(b.x**2+b.y**2)*(through.x-a.x))/d
-        arc = NS(centerSketchPoint=SketchPoint(Point(ux, uy, 0)), startSketchPoint=SketchPoint(a),
-                 endSketchPoint=SketchPoint(b), through=through, radius=math.hypot(a.x-ux, a.y-uy))
+        # Like Fusion, an arc is stored counter-clockwise: a clockwise a-through-b has b as its start point.
+        clockwise = ((through.x-a.x)*(b.y-through.y)-(through.y-a.y)*(b.x-through.x)) < 0
+        start, end = (b, a) if clockwise else (a, b)
+        arc = NS(centerSketchPoint=SketchPoint(Point(ux, uy, 0)), startSketchPoint=SketchPoint(start),
+                 endSketchPoint=SketchPoint(end), through=through, radius=math.hypot(a.x-ux, a.y-uy))
         self.curves.append(arc)
         return arc
 
@@ -447,6 +462,7 @@ class Sketch:
 
     def project(self, entity):
         self.log.append(('project',))
+        self.projected_edges = True
         return Items([entity])
 
     def arc_center(self, centre, start, end):
@@ -474,6 +490,10 @@ class Sketch:
                     if hasattr(args[0],endpoint):
                         getattr(args[0],endpoint).isFixed = True
             elif name == 'addCoincident':
+                first, second = args[0].geometry, args[1].geometry
+                if math.dist((first.x, first.y), (second.x, second.y)) > 1e-6:
+                    # What Fusion does when asked to move a placed end onto another place (measured on X06b).
+                    raise RuntimeError('3 : failed to create offset: VCS_SKETCH_SOLVING_FAILED - Failed to solve.')
                 args[0].isFixed = args[1].isFixed
                 args[0].drivers.update(args[1].drivers)
             elif name in ('addHorizontalPoints','addVerticalPoints'):

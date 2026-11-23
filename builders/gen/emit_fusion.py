@@ -21,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.3'
+BUILDER_VERSION = '2026.11.22.4'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -102,6 +102,10 @@ def _rows(spec, common=True):
         # An inserted part becomes a component built from that part's own recipe, placed at the origin (the
         # recipes' "off to the side" default placement is the origin too: the ring's own geometry is off to the side).
         for op in row['ops']:
+            if op.get('type') == 'extrude' and op.get('direction') == 'sym' and 'symmetric_measure' not in op:
+                # The shared spec's symmetric distance is the whole distance (E01b: 10 gives z = -5 to 5, volume
+                # 6000); Fusion's default measures each side, which made the block 20 thick (12000).
+                op['symmetric_measure'] = 'whole'
             insert = op.get('insert') if op.get('type') == 'assembly' else None
             if (insert and set(insert) == {'recipe', 'at', 'grounded', 'name'} and insert['recipe'] in ops_of
                     and insert['at'] in ([0, 0, 0], 'off_to_side_default')):
@@ -249,7 +253,17 @@ def build(design, recipe, adsk, component=None):
         return col
     def selected_profiles(ref):
         if ref == 'last':
-            profiles = list(sketches[-1].profiles)
+            sketch = sketches[-1]
+            profiles = list(sketch.profiles)
+            if id(sketch) not in projecting:
+                # Measured on Fusion 2706.1.17 (X14a): a sketch made on a model face also holds the face's own
+                # outline as reference curves, so the face minus the drawn shape is a second profile and
+                # "every profile" extruded the whole face. That profile has a loop made only of reference curves;
+                # a drawn shape that merely touches the outline (F32 wings) has a loop of mixed curves and stays.
+                # A sketch that projects edges on purpose keeps every profile.
+                profiles = [p for p in profiles
+                            if not any(all(curve.sketchEntity.isReference for curve in loop.profileCurves)
+                                       for loop in p.profileLoops)]
             if not profiles:
                 raise RuntimeError('Extrude sketch has no closed profile')
             return collection(profiles)
@@ -319,7 +333,8 @@ def build(design, recipe, adsk, component=None):
                     if edge.geometry.curveType == core.Curve3DTypes.Line3DCurveType:
                         found.append(edge)
         if len(found) != 1:
-            raise RuntimeError('Coordinate edge selection was not unique (%d matches near %s)' % (len(found), [round(v * 10, 3) for v in (point.x, point.y, point.z)]))
+            raise RuntimeError('Coordinate edge selection was not unique (%d straight edges parallel to %s pass through %s)'
+                               % (len(found), wanted['dir'], [round(v * 10, 3) for v in (point.x, point.y, point.z)]))
         return found[0]
     def face_at(selector):
         wanted = selector['face']
@@ -433,6 +448,7 @@ def build(design, recipe, adsk, component=None):
     # Points the recipe placed, per sketch. A sketch on a face also holds the face's projected
     # corners, so a hole must never be placed at every point of the sketch.
     placed_points = {}
+    projecting = set()   # id() of sketches that project model edges on purpose
     for spec in recipe['features']:
         kind = spec['type']
         observations = {}
@@ -585,6 +601,7 @@ def build(design, recipe, adsk, component=None):
                     point.isFixed = True
             for selector in spec.get('project', []):
                 # Project a model edge into the sketch: the projected curve is part of the sketch geometry.
+                projecting.add(id(obj))
                 if not obj.project(edge_at(selector)).count:
                     raise RuntimeError('Edge projection made no sketch curve')
             for entity in spec['entities']:
@@ -648,8 +665,14 @@ def build(design, recipe, adsk, component=None):
                 elif entity['type'] == 'arc_three':
                     a, through, b = [sketch_point(entity[key]) for key in ('a', 'through', 'b')]
                     arc = obj.sketchCurves.sketchArcs.addByThreePoints(a, through, b)
-                    locate(arc.startSketchPoint, a)
-                    locate(arc.endSketchPoint, b)
+                    # Fusion stores every arc counter-clockwise: for a clockwise a-through-b the arc's start point
+                    # is b (measured: X06b, the D shape drawn the other way round, failed "failed to create offset:
+                    # VCS_SKETCH_SOLVING_FAILED" when the start was forced onto a). Pair each end by position.
+                    first, second = arc.startSketchPoint, arc.endSketchPoint
+                    if first.geometry.distanceTo(a) > first.geometry.distanceTo(b):
+                        first, second = second, first
+                    locate(first, a)
+                    locate(second, b)
                     dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(through.x/2, through.y/2, 0))
                     dim.parameter.expression = str(entity['r']) + ' mm'
                 elif entity['type'] == 'arc_center':
