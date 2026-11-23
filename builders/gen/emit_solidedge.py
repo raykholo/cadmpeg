@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.3'
+BUILDER_VERSION = '2026.11.23.4'
 LAST_PUBLISHED = '2026.11.22.1'
 
 
@@ -56,11 +56,10 @@ _R_BEND2FACES = ('Probed on Solid Edge 2026: Bends.Add takes one bend-line profi
 _R_TRANSITION = ('Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and '
                  'ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet '
                  '(the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected')
-_R_CONTOUR_EDGE = ('Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on Solid Edge 2026 with the open profile, the edge and the end-of-edge '
-                    'or finite extent, but the first five arguments are required and the call was not accepted with the values tried (ContourFlanges.Add flags: nine required, then optional; the last probe failed on the relief enum name), so no working call is confirmed; '
+_R_CONTOUR_EDGE = ('Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on Solid Edge 2026 (2026-11-23) with the open profile starting on the plate edge, '
+                    'every extent (to end of edge, finite), both projection sides, bend relief none/rectangular/fillet/rip and corner relief none/closed: with the edge as an Object[] the server raises a fault (RPC_E_SERVERFAULT), '
+                    'with a typed Edge[], the single edge or no edge the call returns E_FAIL; AddSync and AddSyncEx fault the same way, AddEx and Add3 need the key-point arguments and were not accepted, so no working call is confirmed; '
                     'the base contour flange (Models.AddBaseContourFlange) is confirmed and used for S08')
-_R_REFOLD = ('Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026 rejected the unbend feature, its array, the flange and an array of the flange (invalid cast or no such interface), '
-             'and accepted one face of the unbend feature without refolding (volume stayed 15390.619 mm3, flat), so no confirmed call refolds the bend')
 NOT_EXPRESSIBLE = {}
 for _id, _why in [('X10f', _R_SPIRAL), ('E03e', _R_SPLITSAME), ('S10a', _R_BEND2FACES)]:
     NOT_EXPRESSIBLE[_id] = _why
@@ -125,12 +124,7 @@ def model_designs(ds):
 # The calls for them are in solidedge_draft.vb; a recipe moves out of this table when a probe reads it back right.
 _R_INK = 'Solid Edge 2026 raised "TabletPC inking error code. Initialization failure" (HRESULT 0x80040223) on the test machine'
 DRAFT_NOT_SCRIPTED = {
-    'D01g': 'The note needs a leader to the top edge: Leaders.Add and Leaders.AddByConnect leave the Draft document unsaveable (' + _R_INK + '), and a callout balloon has not read back right yet',
-    'D03b': 'Dimensioning across the hole in the section view: Dimensions.AddDistanceBetweenObjects on the two hole wall edges read 10 mm, not 5, so the dimension is not made',
-    'D03c': 'Dimensioning across the hole in the section view reads 10 mm, not 5, and no centerline call has been checked',
-    'D05a': 'The hole centre dimension: Dimensions.AddDistanceBetweenObjects from the left edge to the hole circle centre in the projected view read 15 mm, not 25',
-    'D07a': 'The radial and angular dimensions: a Dimensions call raised the TabletPC inking error (' + _R_INK + ') before the sheet was saved',
-    'D09b': 'Editing the part after the drawing: ExtrudedProtrusion has no Length member; the Depth member has not been read back after the update yet',
+    'D07a': 'The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (' + _R_INK + ', also after Activate on the document and the sheet); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the centre is a linear dimension, not a radius',
 }
 
 
@@ -174,7 +168,6 @@ def reason(design):
                     if a.get('extent')!='edge':return 'Contour flange extent '+str(a.get('extent'))+' is not mapped (only the whole edge)'
                 elif a.get('axis')!='Y' or a.get('thickness_side','default')!='default':return 'Contour flange width axis or thickness side is not mapped'
             if o['action']=='unfold' and a.get('bend')!='flange_bend':return 'Only the unfold of the flange bend is mapped'
-            if o['action']=='refold':return _R_REFOLD
             if o['action']=='refold' and a.get('bend')!='flange_bend':return 'Only the refold of the flange bend is mapped'
             if o['action']=='cut' and a.get('extent')!='through_all':return 'Only a through-all sheet-metal cut is mapped'
             if o['action']=='flange':
@@ -641,6 +634,11 @@ def plan(design):
                 call('','helpers','CheckContourBase','@doc','@model',legs[0],legs[1],a['width']/1000,a['thickness']/1000,a['bend_radius']/1000)
             elif o['action']=='unfold':
                 call(fresh('unbend'),'model.Unbends','Add',select(a['stationary_face']),helper('bend','BendFace','@model'))
+            elif o['action']=='refold':
+                # Measured on Solid Edge 2026 (z87, 2026-11-23): Rebends.Add takes ONE face, the flat face of the unfolded bend
+                # zone (a face of the Unbend feature or of the unbent sheet does nothing: Rebends.Count stays 0); the whole bend folds back
+                # (S11a flat 15390.619 mm3, y to 76.953 -> 15428.319 mm3, z to 20).
+                call(fresh('rebend'),'model.Rebends','Add',helper('bend','FlatBendFace','@model',sheet_settings['thickness']/1000))
             elif o['action']=='cut':
                 cp=names[a.get('profile','last')]
                 feature=call(fresh('feature'),'model.ExtrudedCutouts','AddThroughAll',cp,1,{'side':[profile_planes[cp],profile_axes[cp],1]})
@@ -1001,7 +999,8 @@ $run = [SolidEdgeFixtureBuilder]::RunFolder
 [IO.Compression.ZipFile]::CreateFromDirectory($run, ($run + '.zip'), [IO.Compression.CompressionLevel]::Optimal, $true)
 $zip = $run + '.zip'
 $rows = @()
-try { $rows = @(Get-Content -Raw -Path (Join-Path $run 'results.json') | ConvertFrom-Json) } catch { }
+# Windows PowerShell 5.1 hands a JSON array on as ONE object; the second pipeline unrolls it, so the counts below are per recipe.
+try { $rows = @((Get-Content -Raw -Path (Join-Path $run 'results.json') | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { }
 $built = @($rows | Where-Object { $_.status -eq 'ok' }).Count
 $notScripted = @($rows | Where-Object { $_.status -eq 'not_scripted' }).Count
 $failed = $rows.Count - $built - $notScripted
@@ -2009,6 +2008,14 @@ Public Module SolidEdgeFixtureBuilder
             members.ActivateMember(active)
             If CStr(members.ActiveMember)<>active Then Throw New Exception("Assembly member activation did not persist")
         Else
+            ' Measured on Solid Edge 2026 (z87, 2026-11-23): Configurations.Apply changes the occurrences' display state only when Solid Edge
+            ' has a visible window. Hidden (Application.Visible = False) every occurrence stays Visible = True after Apply, so the view
+            ' representation cannot be applied and read back; the recipe is then reported as not scripted, never as built.
+            If Not CBool(doc.Application.Visible) Then
+                Dim hidden As New Exception("View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves every occurrence Visible = True (measured on Solid Edge 2026), so the hidden view cannot be applied and read back. Start Solid Edge visibly to build this recipe")
+                hidden.Data("NotScripted")=True
+                Throw hidden
+            End If
             stepName="Configurations.Add/Default"
             doc.Configurations.Add("Default")
             For Each occurrence As Object In occurrences
@@ -2187,6 +2194,21 @@ Public Module SolidEdgeFixtureBuilder
             If IsBendFace(face) Then found.Add(face)
         Next
         If found.Count<>2 Then Throw New Exception("Expected the inner and outer bend face of one bend; found " & CStr(found.Count))
+        Return found(0)
+    End Function
+    ' The flat face of an unfolded bend zone: a planar face on the top plane (z = thickness) that is narrower than 10 mm along y.
+    ' Rebends.Add takes this one face and folds the whole bend back (real run on Solid Edge 2026).
+    Private Function FlatBendFace(ByVal model As Object, ByVal thickness As Double) As Object
+        stepName="flat bend face lookup"
+        Dim found As New List(Of Object)()
+        Dim faces As Object=model.Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants","igQueryAll"))
+        For i As Integer=1 To CInt(faces.Count)
+            Dim face As Object=faces.Item(i)
+            Dim low(2),high(2) As Double
+            face.GetRange(low,high)
+            If high(2)-low(2)<0.0000001 AndAlso Math.Abs(low(2)-thickness)<0.0000001 AndAlso high(1)-low(1)>0.0001 AndAlso high(1)-low(1)<0.01 Then found.Add(face)
+        Next
+        If found.Count=0 Then Throw New Exception("No flat bend face on the unfolded sheet")
         Return found(0)
     End Function
     Private Function IsBendFace(ByVal face As Object) As Boolean
@@ -2467,6 +2489,18 @@ Public Module SolidEdgeFixtureBuilder
         Next
         Return If(found.Count > 0, found(0), Nothing)
     End Function
+    Private Function BytesContain(ByVal data As Byte(), ByVal needle As Byte()) As Boolean
+        For i As Integer = 0 To data.Length - needle.Length
+            If data(i) = needle(0) Then
+                Dim j As Integer = 1
+                While j < needle.Length AndAlso data(i + j) = needle(j)
+                    j += 1
+                End While
+                If j = needle.Length Then Return True
+            End If
+        Next
+        Return False
+    End Function
     Private Sub Readback(ByVal app As Object, ByVal id As String, ByVal nativeSuffix As String, ByVal row As Dictionary(Of String, Object))
         ' Reopen what was just saved (native, then the STEP translated back in) and compare with the pre-save measurement.
         Dim measured As Dictionary(Of String, Object) = CType(row("measured"), Dictionary(Of String, Object))
@@ -2478,6 +2512,11 @@ Public Module SolidEdgeFixtureBuilder
             Try
                 stepName = "readback/open " & kind
                 Dim target As String = Path.Combine(RunFolder, id & suffix)
+                If suffix <> ".step" AndAlso nativeSuffix <> ".asm" Then
+                    ' A saved part or sheet metal file always carries its solid in the PARASOLID storage (stream STREAM0.P_B, stored as UTF-16 names in the
+                    ' directory). A file without it opens as an empty part (a loft once saved that way), so it never counts as built.
+                    If Not BytesContain(File.ReadAllBytes(target), System.Text.Encoding.Unicode.GetBytes("STREAM0.P_B")) Then Throw New Exception(id & " saved native file has no solid body stream (PARASOLID/STREAM0.P_B)")
+                End If
                 If suffix = ".step" Then
                     Dim template As String = ImportTemplate(If(nativeSuffix = ".asm", "*metric assembly.asm", "*metric part.par"))
                     If template Is Nothing Then
@@ -2648,9 +2687,9 @@ __DRAFT_VB__
                     If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
                     Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex)
                     File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
-                    If CStr(row("status")) <> "fail" Then row("status") = If(ex.Data.Contains("ExpectationMismatch"),"fail","failed")
+                    If CStr(row("status")) <> "fail" Then row("status") = If(ex.Data.Contains("ExpectationMismatch"),"fail",If(ex.Data.Contains("NotScripted"),"not_scripted","failed"))
                     If nativeSuffix=".asm" Then row("joints")=jointRecords.ToArray()
-                    row("error") = errorText
+                    row("error") = If(ex.Data.Contains("NotScripted"), SafeError(ex), errorText)
                 Finally
                     If doc IsNot Nothing Then
                         Try
@@ -2675,7 +2714,7 @@ __DRAFT_VB__
                             row("error") = errorText
                         End Try
                     End If
-                    If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" Then
+                    If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" OrElse (CStr(row("status")) = "not_scripted" AndAlso CBool(design("scripted"))) Then
                         ' Close first: Windows may lock a partially saved document.
                         For Each suffix As String In New String() {nativeSuffix, ".step", ".pdf", ".dxf", ".zip"}
                             Try

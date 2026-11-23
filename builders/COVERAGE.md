@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 347 | 282 | 65 |
-| Solid Edge | 183 | 168 | 15 |
+| Solid Edge | 183 | 175 | 8 |
 | Onshape | 106 | 16 | 90 |
 | Alibre Design | 97 | 44 | 53 |
 
@@ -146,8 +146,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — | — |
 | S10a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — | — |
 | S11a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| S11b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — | — |
-| S12a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — | — |
+| S11b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
+| S12a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S13a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
 | S13b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
 | S13c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
@@ -179,9 +179,9 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A10a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
 | A10b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
 | D04a | scripted | scripted | scripted | scripted | — | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The hole centre dimension: Dimensions.AddDistanceBetweenObjects from the left edge to the hole circle centre in the p… | — | — |
+| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |
-| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radial and angular dimensions: a Dimensions call raised the TabletPC inking error (Solid Edge 2026 raised "Tablet… | — | — |
+| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletP… | — | — |
 | W01a | — | scripted | — | — | — | — |
 | W01b | — | scripted | — | — | — | — |
 | W01c | — | scripted | — | — | — | — |
@@ -335,16 +335,16 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | D01d | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D01e | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D01f | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D01g | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: The note needs a leader to the top edge: Leaders.Add and Leaders.AddByConnect leave the Draft document unsaveable (So… | — | — |
+| D01g | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D01h | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D02a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D03a | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
-| D03b | — | — | not yet: Fusion's API has no section-view call | not yet: Dimensioning across the hole in the section view: Dimensions.AddDistanceBetweenObjects on the two hole wall edges rea… | — | — |
-| D03c | — | — | not yet: Fusion's API has no section-view call | not yet: Dimensioning across the hole in the section view reads 10 mm, not 5, and no centerline call has been checked | — | — |
+| D03b | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
+| D03c | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
 | D08a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D08b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Editing the part after the drawing: ExtrudedProtrusion has no Length member; the Depth member has not been read back… | — | — |
+| D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | M01a | — | — | scripted | — | — | — |
 | M01b | — | — | scripted | — | — | — |
 | M01c | — | — | scripted | — | — | — |

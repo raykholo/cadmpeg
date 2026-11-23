@@ -17,9 +17,9 @@ from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,a
 from builders.mock.solidedge_com import measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
-SCRIPTED_COMMON=('S08a S08b S11a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d D01a D01b D01c D01d D01e D01f D01h D02a D03a D04a D06a D08a D08b D09a').split()
+SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D08a D08b D09a D09b').split()
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ('D04a','D06a')]
-DRAFTS_NOT_YET='D01g D03b D03c D05a D07a D09b'.split()
+DRAFTS_NOT_YET='D07a'.split()
 
 class SolidEdgeTests(unittest.TestCase):
     @classmethod
@@ -325,6 +325,17 @@ class SolidEdgeTests(unittest.TestCase):
         source=module_source(self.spec)
         for text in ('igEdgeBasedCrossSection','igDCComposite','ComputePhysicalProperties(1.0, 1.0','ExactVolume(body)'):
             self.assertIn(text,source)
+
+    def test_leftovers_measured_on_solid_edge_2026_are_in_the_script(self):
+        source=module_source(self.spec)
+        for text in ('Rebends','FlatBendFace','STREAM0.P_B','no solid body stream','View representations need a visible Solid Edge window','NotScripted',
+                     'CenterLines.Add(ox + axisX','igDimBalloonRectangle'):
+            self.assertIn(text,source,text)
+        self.assertNotIn('AddBetweenTwoParallelLines(view',source)
+        self.assertIn('ForEach-Object { $_ }',(ROOT/'builders/dist/solidedge/build_solidedge.ps1').read_text())
+        for rid in ('S11b','S12a','D01g','D03b','D03c','D05a','D09b'):self.assertTrue(self.by_id[rid]['scripted'],rid)
+        for rid in ('S09a','S10a','S03f','D07a'):self.assertFalse(self.by_id[rid]['scripted'],rid)
+
 
     def test_saved_native_and_step_are_reopened_and_compared(self):
         source=module_source(self.spec)
