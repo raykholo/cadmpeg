@@ -69,8 +69,8 @@ class ScopeTests(Round9Base):
 
     def test_the_version_is_the_one_being_published(self):
         import builders.gen.emit_solidworks as emitter
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.23.5')
-        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.23.5')
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.23.6')
+        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.23.6')
 
     def test_every_variant_builds_on_2026_and_on_the_2018_floor(self):
         for revision in ('34.4.0', '26.5.0'):
@@ -230,8 +230,9 @@ class PlaneAndSweepTests(Round9Base):
                 self.assertIn('result differs from expect.json', row['error'])
                 self.assertIn(text, row['error'])
                 self.assertNotIn(design_id + '.sldprt', self.files)
+        # Round 16: the mock builds expect.json's checked volume, which for SolidWorks is 'solidworks_volume' (791.888).
         row, app, entries = self.build_one('W01a')
-        self.assertIn('volume=792.0600', self.log(entries, 'expect check')[0])
+        self.assertIn('volume=791.8880', self.log(entries, 'expect check')[0])
 
     def test_the_expect_entries_that_are_not_numbers_are_not_invented(self):
         # g and h carry volume null and manual notes only; only their bounds are checked.

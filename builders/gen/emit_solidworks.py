@@ -102,6 +102,10 @@ def _checked_expect(expect):
     # 'solidworks_size': SolidWorks' own start position turns the part (W01f/W01g), so it replaces 'size' here.
     if (expect or {}).get('solidworks_size') is not None:
         checked['size'] = expect['solidworks_size']
+    # 'solidworks_volume': SolidWorks' kernel answer, proven deterministic, where it differs from the analytic one (W01a-e,
+    # see 'solidworks_why'); it replaces 'volume' at the same relative tolerance.
+    if (expect or {}).get('solidworks_volume') is not None:
+        checked['volume'] = expect['solidworks_volume']
     return checked
 
 
@@ -175,8 +179,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.5'
-LAST_PUBLISHED = '2026.11.23.5'
+BUILDER_VERSION = '2026.11.23.6'
+LAST_PUBLISHED = '2026.11.23.6'
 
 
 def next_version(last_published=None, today=None):

@@ -1,8 +1,8 @@
 Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.11.23.5 (sheet metal, expect.json checks, round 5).
-Private Const BUILDER_VERSION As String = "2026.11.23.5"
+' Fixture Builder version 2026.11.23.6 (sheet metal, expect.json checks, round 5).
+Private Const BUILDER_VERSION As String = "2026.11.23.6"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
@@ -5529,7 +5529,7 @@ Private Sub VerifyDesign(ByVal index As Long)
 5529             ExpectSheet "k_factor", 0.44#
 5530             ExpectSheet "thickness", 2.0#
         Case 97
-5532             ExpectVolume 792.06#
+5532             ExpectVolume 791.888#
 5533             ExpectBound 0, -1, -11.0#
 5534             ExpectBound 1, -1, -0.997#
 5535             ExpectBound 2, -1, -11.0#
@@ -5537,7 +5537,7 @@ Private Sub VerifyDesign(ByVal index As Long)
 5537             ExpectBound 1, 1, 20.997#
 5538             ExpectBound 2, 1, 11.0#
         Case 98
-5540             ExpectVolume 792.06#
+5540             ExpectVolume 791.888#
 5541             ExpectBound 0, -1, -11.0#
 5542             ExpectBound 1, -1, -20.997#
 5543             ExpectBound 2, -1, -11.0#
@@ -5545,7 +5545,7 @@ Private Sub VerifyDesign(ByVal index As Long)
 5545             ExpectBound 1, 1, 0.997#
 5546             ExpectBound 2, 1, 11.0#
         Case 99
-5548             ExpectVolume 792.06#
+5548             ExpectVolume 791.888#
 5549             ExpectBound 0, -1, -11.0#
 5550             ExpectBound 1, -1, -0.997#
 5551             ExpectBound 2, -1, -11.0#
@@ -5553,7 +5553,7 @@ Private Sub VerifyDesign(ByVal index As Long)
 5553             ExpectBound 1, 1, 20.997#
 5554             ExpectBound 2, 1, 11.0#
         Case 100
-5556             ExpectVolume 792.06#
+5556             ExpectVolume 791.888#
 5557             ExpectBound 0, -1, -11.0#
 5558             ExpectBound 1, -1, -0.997#
 5559             ExpectBound 2, -1, -11.0#
@@ -5561,7 +5561,7 @@ Private Sub VerifyDesign(ByVal index As Long)
 5561             ExpectBound 1, 1, 20.997#
 5562             ExpectBound 2, 1, 11.0#
         Case 101
-5564             ExpectVolume 792.06#
+5564             ExpectVolume 791.888#
 5565             ExpectBound 0, -1, -11.0#
 5566             ExpectBound 1, -1, -0.997#
 5567             ExpectBound 2, -1, -11.0#

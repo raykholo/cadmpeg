@@ -4925,7 +4925,9 @@
               "volume": 789.57,
               "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
             }
-          ]
+          ],
+          "solidworks_volume": 791.888,
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
         },
         "b": {
           "volume": 792.06,
@@ -4946,7 +4948,9 @@
               "volume": 789.57,
               "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
             }
-          ]
+          ],
+          "solidworks_volume": 791.888,
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
         },
         "c": {
           "volume": 792.06,
@@ -4967,7 +4971,9 @@
               "volume": 789.57,
               "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
             }
-          ]
+          ],
+          "solidworks_volume": 791.888,
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
         },
         "d": {
           "volume": 792.06,
@@ -4988,7 +4994,9 @@
               "volume": 789.57,
               "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
             }
-          ]
+          ],
+          "solidworks_volume": 791.888,
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
         },
         "e": {
           "volume": 792.06,
@@ -5009,7 +5017,9 @@
               "volume": 789.57,
               "text": "789.57 mm³ usually means the circle was sketched on the Front plane instead of the plane perpendicular to the helix at its start; that tilts it 4.55° off square to the path and shrinks the swept volume. Redo the profile on the perpendicular plane."
             }
-          ]
+          ],
+          "solidworks_volume": 791.888,
+          "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)"
         },
         "f": {
           "volume": 1580.51,

@@ -211,3 +211,33 @@ class SolidWorksSize(Round10Base):
         self.assertEqual(_checked_expect(files['W01g'])['size'], [28.173, 21.995, 28.612])
         self.assertNotIn('solidworks_size', _checked_expect(files['W01f']))
         self.assertEqual(_checked_expect(files['W01a']).get('size'), files['W01a'].get('size'))
+
+
+class SolidWorksVolume(Round10Base):
+    """W01a-e: SolidWorks' helix is 252.1132 mm against 252.1220 analytic, so its swept tube is 791.888 mm3 on every route, run and
+    accuracy level; expect.json's 'solidworks_volume' replaces 'volume' for SolidWorks only, and 'solidworks_why' records why."""
+    def test_solidworks_volume_replaces_volume(self):
+        import json
+        from pathlib import Path
+        from builders.gen.emit_solidworks import _checked_expect
+        files = json.loads((Path(__file__).resolve().parents[2] / 'expect.json').read_text())['files']
+        for v in 'abcde':
+            entry = files['W01' + v]
+            self.assertEqual(entry['volume'], 792.06)
+            self.assertEqual(_checked_expect(entry)['volume'], 791.888)
+            self.assertIn('252.1132', entry['solidworks_why'])
+            self.assertNotIn('solidworks_volume', _checked_expect(entry))
+            self.assertNotIn('solidworks_why', _checked_expect(entry))
+        self.assertEqual(_checked_expect(files['W01f'])['volume'], files['W01f']['volume'])
+        self.assertEqual(_checked_expect(files['P01a'])['volume'], files['P01a']['volume'])
+
+    def test_the_field_volume_passes_and_the_wrong_plane_hint_still_fails(self):
+        import json
+        from pathlib import Path
+        from builders.gen.emit_solidworks import _checked_expect
+        expected = _checked_expect(json.loads((Path(__file__).resolve().parents[2] / 'expect.json').read_text())['files']['W01a'])['volume']
+        tolerance = expected * 1e-4
+        self.assertLessEqual(abs(791.887841822685 - expected), tolerance)
+        self.assertLessEqual(abs(791.887731923014 - expected), tolerance)
+        self.assertGreater(abs(789.57 - expected), tolerance)
+        self.assertGreater(abs(792.06 - expected), tolerance)
