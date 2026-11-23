@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.7'
-LAST_PUBLISHED = '2026.11.23.6'
+BUILDER_VERSION = '2026.11.23.8'
+LAST_PUBLISHED = '2026.11.23.7'
 
 
 def next_version(last_published=None, today=None):
@@ -64,6 +64,12 @@ _R_CONTOUR_EDGE = ('Contour flange on an existing edge: no working call on Solid
                     'with and without the profile check; AddSync and AddSyncEx are the synchronous-mode calls (E_POINTER or the same fault in ordered mode). '
                     'The same profile builds as a base contour flange (Models.AddBaseContourFlange, used for S08), so the failure is the edge-attached call; two stacked flanges would give the C shape '
                     'but not a contour flange, so the recipe is not built that way')
+_R_JOINT_ANGLE = ('A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on z87 (2026-11-23), '
+                  'Relations3d.AddAngular between the pin and block reference planes reports the angle (30) and solves, but the solver '
+                  'turns the pin to a multiple of 90 degrees (0 or 180, or 90 or -90 for crossed planes, over about 100 flag '
+                  'combinations); between the coordinate-system X axes it stays unsolved (missing geometry); an axial relation with '
+                  'FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone '
+                  'builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint')
 NOT_EXPRESSIBLE = {}
 for _id, _why in [('X10f', _R_SPIRAL), ('E03e', _R_SPLITSAME), ('S10a', _R_BEND2FACES)]:
     NOT_EXPRESSIBLE[_id] = _why
@@ -115,6 +121,15 @@ def model_designs(ds):
     """The part designs the drawings show (not themselves recipes of this run), in first-use order."""
     seen = {d['id'] for d in ds};result = []
     for d in ds:
+        # An assembly whose components are given inline (the Fusion F10 recipes) builds each component as its own part file.
+        if d['scripted'] and 'draft' not in d and d['ops'] and d['ops'][0]['type']=='assembly':
+            for o in d['ops']:
+                c=o.get('component')
+                if isinstance(c,dict) and c.get('ops'):
+                    part=d['id']+'-'+c['name']
+                    if part not in seen:
+                        seen.add(part)
+                        result.append(dict(id=part, ops=c['ops'], scripted=True, why_not='', expect={}))
         if 'draft' not in d or not d['scripted']:continue
         for model in d['draft']['models']:
             for part in model['parts']:
@@ -184,6 +199,16 @@ def reason(design):
                 extra=set(a)-{'edges','height','angle','direction','height_datum','bend_position','bend_relief','bend_relief_width','bend_relief_depth','width_type','from_corner','offset','width','offset1','offset2','bend_radius','corner_relief','corner_relief_size','corner_gap'}
                 if extra:return 'Sheet-metal flange option mapping is not implemented: '+', '.join(sorted(extra))
             continue
+        if t == 'app_specific' and o['op']=='joint':
+            q=o['params']
+            if q.get('type') not in ('rigid','revolute','slider') or q.get('axis')!='Z' or set(q)-{'type','a','b','axis','offset_z','angle'}:
+                return 'Joint '+str(q.get('type'))+' about '+str(q.get('axis'))+' is not mapped (rigid, revolute and slider about Z are)'
+            if q['a']!={'component':'pin','at':[0,0,0]} or q['b']!={'component':'block','at':[0,0,10]}:
+                return 'Joints are mapped for the pin bottom centre on the block top-face centre only'
+            if q.get('angle'):return _R_JOINT_ANGLE
+            continue
+        if t == 'app_specific' and o['op']=='drive_joint':
+            continue
         if t == 'app_specific':
             if o['op'] not in ('mirror', 'work_plane','appearance','model_state','view_representation','parameter','sketch3d','split','coil'):
                 return 'Solid Edge mapping not implemented for '+o['op']+'; preserve requested '+('expression history' if o['op']=='parameter' else 'application semantics')
@@ -247,7 +272,26 @@ def assembly_plan(design):
         model=call(fresh('componentmodel'),occurrence[1:]+'.OccurrenceDocument.Models','Item',1)
         entity=call(fresh('edge'),'helpers','CurvedEdgeAt',model,*[x/1000 for x in e['through']],*e['tangent'])
         return call(fresh('reference'),'doc','CreateReference',occurrence,entity)
+    fusion_relations=[0];joint_kind={}
     for o in design['ops']:
+        c=o.get('component')
+        if isinstance(c,dict):
+            # Inline component (Fusion F10): its part is built beside the assembly as <recipe>-<component>.par.
+            key=c['name'];filename=call(fresh('filename'),'helpers','ComponentFile','@doc',design['id']+'-'+key)
+            occurrence=call(fresh('occurrence'),'doc.Occurrences','AddByFilename',filename);occurrences[key]=occurrence
+            call('','helpers','ClearInitialRelations',occurrence)
+            call('',occurrence[1:],'PutTransform',0,0,0,0,0,0)
+            ground(key,c.get('grounded',False))
+            continue
+        if o.get('type')=='app_specific' and o['op']=='joint':
+            q=o['params'];joint_kind['last']=q['type']
+            call('','helpers','FusionJoint','@doc',occurrences[q['b']['component']],occurrences[q['a']['component']],q['type'],q.get('offset_z',0)/1000)
+            fusion_relations[0]+={'rigid':3,'revolute':2,'slider':2}[q['type']]
+            continue
+        if o.get('type')=='app_specific' and o['op']=='drive_joint':
+            q=o['params']
+            call('','helpers','DriveJoint',occurrences['pin'],joint_kind['last'],q.get('distance',0)/1000,q.get('angle',0))
+            continue
         if 'insert' in o:
             i=o['insert'];key=i.get('name',i['recipe']);filename=call(fresh('filename'),'helpers','Dependency',i['recipe'])
             occurrence=call(fresh('occurrence'),'doc.Occurrences','AddByFilename',filename);occurrences[key]=occurrence
@@ -298,7 +342,7 @@ def assembly_plan(design):
             joints.append((relation,{'mate':'planar','flush':'planar','angle':'angular','tangent':'tangent'}[c['type']],c.get('offset',0)/1000,math.radians(c.get('angle',0)),c['type']=='flush'))
     for relation,kind,offset,angle,aligned in joints:
         call('','helpers','CheckJoint',relation,kind,offset,angle,aligned)
-    call('','helpers','CheckAssembly','@doc',len(occurrences)-len(suppressed),len(grounds)+len(joints),len(joints))
+    call('','helpers','CheckAssembly','@doc',len(occurrences)-len(suppressed),len(grounds)+len(joints)+fusion_relations[0],len(joints)+fusion_relations[0])
     return commands
 
 
@@ -1974,6 +2018,108 @@ Public Module SolidEdgeFixtureBuilder
         If misses.Count>0 Then
             Dim ex As New Exception(String.Join("; ",misses.ToArray()))
             ex.Data("ExpectationMismatch")=True
+            Throw ex
+        End If
+    End Sub
+    ' Fusion joints of the F10 recipes: a pin (bottom centre at its origin) on the top-face centre of a block (z 0..10), axis Z.
+    ' Measured on z87 (2026-11-23, Solid Edge 2026): the block's own base coordinate system gives the axis the block has no
+    ' feature for (CoordinateSystems.Item(1).Axis(3) is an edge AddAxial accepts), so the parts stay as the recipe makes them.
+    '   rigid    = planar mate pin bottom / block top (offset) + pin YZ flush block YZ + pin XZ flush block XZ
+    '   revolute = axial pin Z axis / block Z axis with FixedRotate False (it defaults to True, which locks the turn) + the mate
+    '   slider   = the two flush plane pairs (Z stays free)
+    ' Occurrence.Move and Rotate raise E_FAIL on every occurrence, so the freedom is proved with PutTransform: a locked
+    ' coordinate snaps back to the solved pose, a free one keeps the new value.
+    Private Function ComponentFile(ByVal doc As Object, ByVal partId As String) As String
+        Dim keep As String = currentRecipe
+        Try
+            DBuildPart(doc.Application, partId)
+        Finally
+            currentRecipe = keep
+        End Try
+        Return Dependency(partId)
+    End Function
+    Private Function OccurrenceFaceZ(ByVal occurrence As Object, ByVal z As Double, ByVal halfWidth As Double) As Object
+        Dim faces As Object = occurrence.OccurrenceDocument.Models.Item(1).Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll"))
+        Dim found As New List(Of Object)()
+        For i As Integer = 1 To CInt(faces.Count)
+            Dim f As Object = faces.Item(i)
+            Dim lo(2), hi(2) As Double
+            f.GetRange(lo, hi)
+            If Math.Abs(hi(2) - lo(2)) < 0.0000001 AndAlso Math.Abs(lo(2) - z) < 0.000001 AndAlso (halfWidth = 0 OrElse Math.Abs(hi(0) - halfWidth) < 0.000001) Then found.Add(f)
+        Next
+        Return Unique(found, "planar face at z " & CStr(z * 1000) & " mm")
+    End Function
+    Private Function JointPlanar(ByVal doc As Object, ByVal a As Object, ByVal b As Object, ByVal aligned As Boolean, ByVal offset As Double, ByVal pa As Double(), ByVal pb As Double()) As Object
+        Dim relation As Object = doc.Relations3d.AddPlanar(a, b, aligned, pa, pb)
+        relation.FixedOffset = True
+        relation.Offset = offset
+        relation.NormalsAligned = aligned
+        Return relation
+    End Function
+    Private Function PoseOf(ByVal occurrence As Object) As Double()
+        Dim x, y, z, ax, ay, az As Double
+        occurrence.GetTransform(x, y, z, ax, ay, az)
+        Return New Double() {x, y, z, ax, ay, az}
+    End Function
+    Private Sub FusionJoint(ByVal doc As Object, ByVal block As Object, ByVal pin As Object, ByVal kind As String, ByVal offset As Double)
+        stepName = "joint " & kind
+        Dim z0 As Double = 0.01 + offset
+        ' Start the pin away from the joint so the solver has to pull it in (a slider keeps its height, so it starts at the joint height).
+        pin.PutTransform(0.03, 0.02, If(kind = "slider", z0, 0.05), 0, 0, 0)
+        Dim top As Object = doc.CreateReference(block, OccurrenceFaceZ(block, 0.01, 0))
+        Dim bottom As Object = doc.CreateReference(pin, OccurrenceFaceZ(pin, 0, 0.0025))
+        Dim mid As Double() = {0, 0, 0.005}
+        If kind = "revolute" Then
+            Dim axial As Object = doc.Relations3d.AddAxial(doc.CreateReference(pin, pin.OccurrenceDocument.CoordinateSystems.Item(1).Axis(3)), doc.CreateReference(block, block.OccurrenceDocument.CoordinateSystems.Item(1).Axis(3)), True)
+            axial.FixedRotate = False
+            CheckJoint(axial, "axial", 0, 0, False)
+        Else
+            For Each name As String In New String() {"YZ", "XZ"}
+                CheckJoint(JointPlanar(doc, doc.CreateReference(pin, BasePlane(pin.OccurrenceDocument, name)), doc.CreateReference(block, BasePlane(block.OccurrenceDocument, name)), True, 0, mid, mid), "planar", 0, 0, True)
+            Next
+        End If
+        If kind <> "slider" Then CheckJoint(JointPlanar(doc, bottom, top, False, offset, New Double() {0, 0, 0}, New Double() {0, 0, 0.01}), "planar", offset, 0, False)
+        Dim pose As Double() = PoseOf(pin)
+        Dim misses As New List(Of String)()
+        CompareNumber(misses, "joint pin x mm", pose(0) * 1000, 0, LengthTolerance)
+        CompareNumber(misses, "joint pin y mm", pose(1) * 1000, 0, LengthTolerance)
+        CompareNumber(misses, "joint pin z mm", pose(2) * 1000, z0 * 1000, LengthTolerance)
+        ' name, coordinate index, delta, free for this joint
+        Dim tests As Object()() = {New Object() {"z +7 mm", 2, 0.007, kind = "slider"}, New Object() {"x +3 mm", 0, 0.003, False}, New Object() {"y +3 mm", 1, 0.003, False},
+                                   New Object() {"turn about z +40", 5, 40 * Math.PI / 180, kind = "revolute"}, New Object() {"tilt about x +10", 3, 10 * Math.PI / 180, False}}
+        Dim freedom As New List(Of String)()
+        For Each t As Object() In tests
+            Dim k As Integer = CInt(t(1)), target As Double() = CType(pose.Clone(), Double())
+            target(k) += CDbl(t(2))
+            pin.PutTransform(target(0), target(1), target(2), target(3), target(4), target(5))
+            Dim got As Double() = PoseOf(pin)
+            Dim kept As Boolean = Math.Abs(got(k) - target(k)) < 0.000001
+            Dim back As Boolean = Math.Abs(got(k) - pose(k)) < 0.000001
+            freedom.Add(CStr(t(0)) & If(kept, " free", If(back, " locked", " moved elsewhere")))
+            If CBool(t(3)) AndAlso Not kept Then misses.Add("joint " & kind & ": " & CStr(t(0)) & " should stay free but went to " & CStr(got(k)))
+            If Not CBool(t(3)) AndAlso Not back Then misses.Add("joint " & kind & ": " & CStr(t(0)) & " should be locked but read " & CStr(got(k)))
+            pin.PutTransform(pose(0), pose(1), pose(2), pose(3), pose(4), pose(5))
+        Next
+        LogMessage("joint " & kind & ": " & String.Join(", ", freedom.ToArray()))
+        If misses.Count > 0 Then
+            Dim ex As New Exception(String.Join("; ", misses.ToArray()))
+            ex.Data("ExpectationMismatch") = True
+            Throw ex
+        End If
+    End Sub
+    ' Drive a slider (distance up from the joint) or a revolute (angle about Z) without capturing the position: the pin is
+    ' moved along its free direction and must stay there (measured on z87: the relations stay solved and the pose persists).
+    Private Sub DriveJoint(ByVal pin As Object, ByVal kind As String, ByVal distance As Double, ByVal angleDeg As Double)
+        stepName = "drive joint " & kind
+        Dim pose As Double() = PoseOf(pin)
+        Dim k As Integer = If(kind = "slider", 2, 5)
+        Dim target As Double = If(kind = "slider", 0.01 + distance, angleDeg * Math.PI / 180)
+        pose(k) = target
+        pin.PutTransform(pose(0), pose(1), pose(2), pose(3), pose(4), pose(5))
+        Dim got As Double() = PoseOf(pin)
+        If Math.Abs(got(k) - target) > 0.000001 Then
+            Dim ex As New Exception("driven " & kind & " did not stay: expected " & CStr(target) & ", read " & CStr(got(k)))
+            ex.Data("ExpectationMismatch") = True
             Throw ex
         End If
     End Sub

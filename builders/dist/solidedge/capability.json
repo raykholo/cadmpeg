@@ -264,36 +264,36 @@
   "why_not": ""
  },
  "F10a": {
-  "scripted": false,
-  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+  "scripted": true,
+  "why_not": ""
  },
  "F10b": {
-  "scripted": false,
-  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+  "scripted": true,
+  "why_not": ""
  },
  "F10c": {
-  "scripted": false,
-  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+  "scripted": true,
+  "why_not": ""
  },
  "F10d": {
-  "scripted": false,
-  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+  "scripted": true,
+  "why_not": ""
  },
  "F10e": {
-  "scripted": false,
-  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+  "scripted": true,
+  "why_not": ""
  },
  "F10f": {
-  "scripted": false,
-  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+  "scripted": true,
+  "why_not": ""
  },
  "F10g": {
-  "scripted": false,
-  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+  "scripted": true,
+  "why_not": ""
  },
  "F10h": {
   "scripted": false,
-  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+  "why_not": "A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on z87 (2026-11-23), Relations3d.AddAngular between the pin and block reference planes reports the angle (30) and solves, but the solver turns the pin to a multiple of 90 degrees (0 or 180, or 90 or -90 for crossed planes, over about 100 flag combinations); between the coordinate-system X axes it stays unsolved (missing geometry); an axial relation with FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint"
  },
  "P01a": {
   "scripted": true,

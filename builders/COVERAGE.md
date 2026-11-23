@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 158 | 9 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 347 | 282 | 65 |
-| Solid Edge | 198 | 182 | 16 |
+| Solid Edge | 198 | 189 | 9 |
 | Onshape | 106 | 16 | 90 |
 | Alibre Design | 97 | 46 | 51 |
 
@@ -219,14 +219,14 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F08g | — | — | scripted | — | — | — |
 | F08h | — | — | scripted | — | — | — |
 | F09a | — | — | scripted | — | — | — |
-| F10a | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
-| F10b | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
-| F10c | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
-| F10d | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
-| F10e | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
-| F10f | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
-| F10g | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
-| F10h | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
+| F10a | — | — | scripted | scripted | — | — |
+| F10b | — | — | scripted | scripted | — | — |
+| F10c | — | — | scripted | scripted | — | — |
+| F10d | — | — | scripted | scripted | — | — |
+| F10e | — | — | scripted | scripted | — | — |
+| F10f | — | — | scripted | scripted | — | — |
+| F10g | — | — | scripted | scripted | — | — |
+| F10h | — | — | scripted | not yet: A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on z87 (2026-11-23), Re… | — | — |
 | F11a | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
 | F11b | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
 | F12a | — | — | scripted | — | — | — |
