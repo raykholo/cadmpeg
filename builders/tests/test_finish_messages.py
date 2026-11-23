@@ -71,6 +71,16 @@ class FusionFinish(unittest.TestCase):
         self.assertEqual(shown, ['LOG ' + expected(len(rows), len(rows), 0, 0, 'FixtureBuilder.log', zip_path)])
         self.assertEqual(revealed, [])
 
+    def test_a_zip_under_the_home_folder_is_shown_home_relative(self):
+        ns = {'__name__': 'x'}
+        src = fusion_base.emitter.emit({'recipes': []}, common=False)['builders/dist/fusion/fixture_job.py']
+        exec(compile(src, 'job', 'exec'), ns)
+        home = Path.home()
+        zip_path = home / 'FixtureBuilder' / 'out' / 'FixtureBuilder-Fusion-1' / 'Fusion-1-2.zip'
+        text = ns['finish_message']([{'status': 'ok'}], zip_path)
+        self.assertTrue(text.endswith('\n~' + os.sep + os.sep.join(['FixtureBuilder', 'out', 'FixtureBuilder-Fusion-1', 'Fusion-1-2.zip'])))
+        self.assertNotIn(str(home), text)
+
     def test_counts_and_plural(self):
         ns = {'__name__': 'x'}
         src = fusion_base.emitter.emit({'recipes': []}, common=False)['builders/dist/fusion/fixture_job.py']

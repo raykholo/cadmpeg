@@ -2543,9 +2543,12 @@ def finish_message(results, zip_path):
     """The outcome and the next step, in plain words (shown to the person, logged by app.log)."""
     count = lambda status: sum(1 for r in results if r['status'] == status)
     total = len(results)
+    shown, home = str(zip_path), str(Path.home())
+    if shown.startswith(home + os.sep):
+        shown = '~' + shown[len(home):]  # home-relative: the box never shows the account's folder name
     return ('%d recipe%s: %d built, %d failed, %d not scripted (details in FixtureBuilder.log).\n'
             'Next: send this zip to Dutchy in a Discord direct message:\n%s'
-            % (total, '' if total == 1 else 's', count('ok'), count('failed'), count('not_scripted'), zip_path))
+            % (total, '' if total == 1 else 's', count('ok'), count('failed'), count('not_scripted'), shown))
 
 
 def unattended():
