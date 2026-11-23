@@ -5029,6 +5029,11 @@
             59.512,
             2,
             57.023
+          ],
+          "solidworks_size": [
+            57.023,
+            2,
+            59.512
           ]
         },
         "g": {
@@ -5049,6 +5054,11 @@
             28.612,
             21.995,
             28.173
+          ],
+          "solidworks_size": [
+            28.173,
+            21.995,
+            28.612
           ],
           "manual": "The volume is about 931.0 mm³ (a Ø2 tube, area π, along a tapered helix 296.35 mm long: radius 10 at the start growing by tan 10° for each mm climbed, to 13.53 at y 20, pitch 5 along the axis). It depends on how SolidWorks measures the taper, so we compare it by hand; between 925 and 936 is plausible."
         },

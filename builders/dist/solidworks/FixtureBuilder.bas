@@ -5526,15 +5526,15 @@ Private Sub VerifyDesign(ByVal index As Long)
 5526             ExpectVolume 1580.51#
 5527             ExpectBound 1, -1, -1.0#
 5528             ExpectBound 1, 1, 1.0#
-5529             ExpectSize 0, 59.512#
+5529             ExpectSize 0, 57.023#
 5530             ExpectSize 1, 2.0#
-5531             ExpectSize 2, 57.023#
+5531             ExpectSize 2, 59.512#
         Case 103
 5533             ExpectBound 1, -1, -0.997#
 5534             ExpectBound 1, 1, 20.998#
-5535             ExpectSize 0, 28.612#
+5535             ExpectSize 0, 28.173#
 5536             ExpectSize 1, 21.995#
-5537             ExpectSize 2, 28.173#
+5537             ExpectSize 2, 28.612#
         Case 104
 5539             ExpectBound 0, -1, -11.0#
 5540             ExpectBound 1, -1, -0.997#

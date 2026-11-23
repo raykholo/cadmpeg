@@ -1,5 +1,5 @@
 {
- "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. 'flat' = a sheet-metal flat pattern's extents (length, width), shown to the volunteer to check in the app. Assemblies have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'revisions' = each recipe's history after r1 (r1 = the recipe as of booklet v1.2, the oldest anyone made files from, or as first published), oldest first, matching the r-number on the recipe's row in recipes.html: 'wording' (files made before are still right), 'remake' (the recipe now asks for a different file; per file: 'redo' = what the volunteer is asked, 'also' = answers the older wording also allowed, 'unchecked_before' = the older wording left a value open), or 'added' (new twins; existing files unaffected). 'booklet' = the booklet version it shipped in.",
+ "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'solidworks_size' = the same for SolidWorks when its own start position turns the part (W01f/W01g: SolidWorks starts the helix and spiral at (0,0,10), booklet v1.74, so X and Z swap); SolidWorks checks it instead of 'size'. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. 'flat' = a sheet-metal flat pattern's extents (length, width), shown to the volunteer to check in the app. Assemblies have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'revisions' = each recipe's history after r1 (r1 = the recipe as of booklet v1.2, the oldest anyone made files from, or as first published), oldest first, matching the r-number on the recipe's row in recipes.html: 'wording' (files made before are still right), 'remake' (the recipe now asks for a different file; per file: 'redo' = what the volunteer is asked, 'also' = answers the older wording also allowed, 'unchecked_before' = the older wording left a value open), or 'added' (new twins; existing files unaffected). 'booklet' = the booklet version it shipped in.",
  "files": {
   "P01a": {
    "volume": 6000,
@@ -5423,6 +5423,11 @@
     59.512,
     2,
     57.023
+   ],
+   "solidworks_size": [
+    57.023,
+    2,
+    59.512
    ]
   },
   "W01g": {
@@ -5443,6 +5448,11 @@
     28.612,
     21.995,
     28.173
+   ],
+   "solidworks_size": [
+    28.173,
+    21.995,
+    28.612
    ],
    "manual": "The volume is about 931.0 mm³ (a Ø2 tube, area π, along a tapered helix 296.35 mm long: radius 10 at the start growing by tan 10° for each mm climbed, to 13.53 at y 20, pitch 5 along the axis). It depends on how SolidWorks measures the taper, so we compare it by hand; between 925 and 936 is plausible."
   },

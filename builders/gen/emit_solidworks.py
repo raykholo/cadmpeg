@@ -96,7 +96,11 @@ CHECKED_EXPECT_KEYS = ('volume', 'bbox', 'size', 'solidworks_sheet')
 
 
 def _checked_expect(expect):
-    return {k: v for k, v in (expect or {}).items() if k in CHECKED_EXPECT_KEYS and v is not None}
+    checked = {k: v for k, v in (expect or {}).items() if k in CHECKED_EXPECT_KEYS and v is not None}
+    # 'solidworks_size': SolidWorks' own start position turns the part (W01f/W01g), so it replaces 'size' here.
+    if (expect or {}).get('solidworks_size') is not None:
+        checked['size'] = expect['solidworks_size']
+    return checked
 
 
 def _designs(spec):
