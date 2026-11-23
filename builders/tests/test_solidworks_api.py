@@ -41,7 +41,7 @@ RECEIVERS = {
     'VariableFilletDocumented': ('IFeature',),
     # Round 5.
     'baseData': ('IBaseFlangeFeatureData',), 'cornerData': ('ICornerReliefFeatureData',),
-    'cornerItem': ('ISMCornerReliefData',), 'filletData': ('ISimpleFilletFeatureData2',),
+    'cornerItem': ('ISMCornerReliefData',), 'filletData': ('ISimpleFilletFeatureData2',), 'varFilletData': ('IVariableFilletFeatureData2',),
     # Round 6.
     'configManager': ('IConfigurationManager',), 'config': ('IConfiguration',), 'surface': ('ISurface',),
     'AssemblyDocument(model)': ('IAssemblyDoc',),
