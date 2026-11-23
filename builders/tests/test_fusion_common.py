@@ -169,6 +169,11 @@ class CommonTests(unittest.TestCase):
     def test_edge_selection_says_how_many_edges_matched(self):
         self.assertIn('straight edges parallel to', self.source)
 
+    def test_e01b_symmetric_extrude_distance_is_the_whole_distance(self):
+        # E01b: "distance 10" symmetric is z = -5 to 5 (volume 6000); Fusion's default each-side reading gave 12000.
+        log = self.feature_calls('E01b')
+        self.assertIn(('symmetric_extent', '10 mm', True, '0 deg'), log)
+
     def test_x08_sketch_fillet_on_the_dimensioned_corner(self):
         log = self.feature_calls('X08a')
         self.assertIn(('sketch_fillet', 0.3), log)

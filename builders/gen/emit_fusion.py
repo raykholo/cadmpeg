@@ -102,6 +102,10 @@ def _rows(spec, common=True):
         # An inserted part becomes a component built from that part's own recipe, placed at the origin (the
         # recipes' "off to the side" default placement is the origin too: the ring's own geometry is off to the side).
         for op in row['ops']:
+            if op.get('type') == 'extrude' and op.get('direction') == 'sym' and 'symmetric_measure' not in op:
+                # The shared spec's symmetric distance is the whole distance (E01b: 10 gives z = -5 to 5, volume
+                # 6000); Fusion's default measures each side, which made the block 20 thick (12000).
+                op['symmetric_measure'] = 'whole'
             insert = op.get('insert') if op.get('type') == 'assembly' else None
             if (insert and set(insert) == {'recipe', 'at', 'grounded', 'name'} and insert['recipe'] in ops_of
                     and insert['at'] in ([0, 0, 0], 'off_to_side_default')):
