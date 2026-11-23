@@ -125,6 +125,31 @@
     Private Function DDimValue(ByVal d As Object) As Double
         Return CDbl(d.Value)
     End Function
+    Private Sub DMakeHoleCenterline(ByVal sh As Object, ByVal view As Object)
+        ' The centerline of a hole seen in section: Centerlines.AddBetweenTwoParallelLines on the two wall edges (the two vertical edges closest to the view centre line).
+        Dim all As List(Of Double()) = DLines(view)
+        Dim first As Integer = 0, second As Integer = 0
+        For i As Integer = 0 To all.Count - 1
+            If Math.Abs(all(i)(2) - all(i)(0)) < 0.0000001 AndAlso Math.Abs(all(i)(3) - all(i)(1)) > 0.0000001 Then
+                If first = 0 OrElse Math.Abs(all(i)(0)) < Math.Abs(all(first - 1)(0)) - 0.0000001 Then
+                    second = first
+                    first = i + 1
+                ElseIf second = 0 OrElse Math.Abs(all(i)(0)) < Math.Abs(all(second - 1)(0)) - 0.0000001 Then
+                    second = i + 1
+                End If
+            End If
+        Next
+        If first = 0 OrElse second = 0 Then Throw New Exception("the section view shows no pair of hole wall edges for a centerline")
+        ' Measured on Solid Edge 2026: AddBetweenTwoParallelLines, AddBetweenTwoLines, AddByStart(End) and CenterMarks all raise the TabletPC
+        ' inking error and leave the document unsaveable; Add with two points saves and reads back. The line runs along the hole axis (the middle
+        ' of the two walls), 2 mm past the walls at both ends, in sheet coordinates (the edge lists are relative to the view origin).
+        Dim ox, oy As Double
+        view.GetOrigin(ox, oy)
+        Dim axisX As Double = (all(first - 1)(0) + all(second - 1)(0)) / 2
+        Dim lowY As Double = Math.Min(Math.Min(all(first - 1)(1), all(first - 1)(3)), Math.Min(all(second - 1)(1), all(second - 1)(3)))
+        Dim highY As Double = Math.Max(Math.Max(all(first - 1)(1), all(first - 1)(3)), Math.Max(all(second - 1)(1), all(second - 1)(3)))
+        sh.CenterLines.Add(ox + axisX, oy + lowY - 0.002, 0, ox + axisX, oy + highY + 0.002, 0)
+    End Sub
     Private Function DMakeDimension(ByVal sh As Object, ByVal views As List(Of Object), ByVal spec As Dictionary(Of String, Object), ByVal model As String) As Dictionary(Of String, Object)
         Dim kind As String = CStr(spec("type"))
         stepName = "dimension " & kind & If(DHas(spec, "across"), " across the hole", If(DHas(spec, "between"), " between points", ""))
@@ -142,14 +167,22 @@
             Next
             If verticals.Count < 2 Then Throw New Exception("the section view shows " & CStr(verticals.Count) & " hole wall edges, expected 2")
             Dim a As Object = view.DVLines2d.Item(verticals(0)), b As Object = view.DVLines2d.Item(verticals(1))
+            ' Measured on Solid Edge 2026: with keyPoint False the call reads the whole 10 mm height of the walls, not the gap between them;
+            ' with keyPoint True on the lower end point of each wall it reads the gap (5 mm).
             Dim xa, ya, xb, yb, xe, ye As Double
             a.GetStartPoint(xa, ya)
             a.GetEndPoint(xe, ye)
-            ya = (ya + ye) / 2
+            If ye < ya Then
+                xa = xe
+                ya = ye
+            End If
             b.GetStartPoint(xb, yb)
             b.GetEndPoint(xe, ye)
-            yb = (yb + ye) / 2
-            d = sh.Dimensions.AddDistanceBetweenObjects(a, xa, ya, 0, False, b, xb, yb, 0, False)
+            If ye < yb Then
+                xb = xe
+                yb = ye
+            End If
+            d = sh.Dimensions.AddDistanceBetweenObjects(a, xa, ya, 0, True, b, xb, yb, 0, True)
         ElseIf kind = "radius" Then
             For Each candidate As Object In views
                 If CInt(candidate.DVCircles2d.Count) > 0 Then view = candidate
@@ -188,7 +221,8 @@
                 For Each candidate As Object In views
                     If CInt(candidate.DVCircles2d.Count) > 0 Then view = candidate
                 Next
-                ' hole centre from the back face (x = 0): in the top view, the left edge to the circle centre
+                ' hole centre from the back face (x = 0): in the top view, the left edge to the circle centre. Measured on Solid Edge 2026: keyPoint True on both
+                ' objects reads the horizontal distance (25); keyPoint False on the edge reads 15 (the distance to the far edge).
                 Dim circles As Object = view.DVCircles2d
                 If CInt(circles.Count) < 1 Then Throw New Exception("the view shows no hole circle")
                 Dim cx, cy As Double
@@ -201,7 +235,7 @@
                 Dim le As Object = view.DVLines2d.Item(li)
                 Dim lx, ly As Double
                 le.GetStartPoint(lx, ly)
-                d = sh.Dimensions.AddDistanceBetweenObjects(le, lx, cy, 0, False, circles.Item(1), cx, cy, 0, True)
+                d = sh.Dimensions.AddDistanceBetweenObjects(le, lx, cy, 0, True, circles.Item(1), cx, cy, 0, True)
             Else
                 ' an edge of the model: pick the horizontal / vertical edge of that length, in the view that shows it
                 Dim horizontal As Boolean = (dx > dz)
@@ -402,6 +436,11 @@
                     End If
                     dimRecords.Add(DMakeDimension(sh, target, spec, modelName))
                 Next
+                For Each cc As Object In DList(sd("centerlines"))
+                    stepName = "sheet " & CStr(number) & " centerline"
+                    Dim cview As Object = viewObjs(viewObjs.Count - 1)
+                    DMakeHoleCenterline(sh, cview)
+                Next
                 If DHas(sd, "note") Then
                     stepName = "sheet " & CStr(number) & " note"
                     Dim note As Dictionary(Of String, Object) = DDict(sd("note"))
@@ -416,15 +455,12 @@
                     Dim tl As Object = baseView.DVLines2d.Item(topIdx)
                     Dim tx, ty As Double
                     tl.GetStartPoint(tx, ty)
-                    ' a callout: text with a leader to the top edge (Leaders.Add leaves the document unsaveable on this machine)
+                    ' The note: a rectangle balloon whose text is the note and whose leader ends on the top edge. Measured on Solid Edge 2026:
+                    ' Leaders.Add leaves the document unsaveable (TabletPC inking error), the rectangle balloon saves, exports to PDF and reads back.
                     Dim balloonTypes As Type = ApiType("DimBalloonTypeConstants")
-                    Dim calloutType As Object = Nothing
-                    For Each nm As String In [Enum].GetNames(balloonTypes)
-                        If nm.ToLowerInvariant().Contains("callout") AndAlso calloutType Is Nothing Then calloutType = [Enum].Parse(balloonTypes, nm)
-                    Next
-                    notes.Add("balloon types: " & String.Join(" ", [Enum].GetNames(balloonTypes)))
-                    If calloutType Is Nothing Then Throw New Exception("no callout balloon type")
-                    Dim bal As Object = sh.Balloons.AddByTerminator(tl, (x0 + x1) / 2, ty, 0, False)
+                    Dim calloutType As Object = [Enum].Parse(balloonTypes, "igDimBalloonRectangle")
+                    notes.Add("note drawn as a rectangle balloon with a leader to the top edge")
+                    Dim bal As Object = sh.Balloons.AddByTerminator(tl, (x0 + x1) / 2, ty, 0, True)
                     bal.BalloonType = CInt(calloutType)
                     bal.BalloonText = CStr(note("text"))
                     bal.SetFreeSpacePoint(x1 + 0.03, y1 + 0.02, 0)
@@ -511,9 +547,9 @@
             If dft IsNot Nothing Then dft.Close(False, System.Reflection.Missing.Value, False)
         End Try
         stepName = "draft readback"
-        Dim problems As List(Of String) = DReadback(app, id, dftPath, data, dimRecords, notes)
+        Dim problems As List(Of String) = DReadback(app, id, dftPath, data, dimRecords, notes, pdfPath)
         Dim pdfInfo As New FileInfo(pdfPath)
-        If Not pdfInfo.Exists OrElse pdfInfo.Length < 600 Then problems.Add("the exported PDF is empty")
+        If Not pdfInfo.Exists OrElse pdfInfo.Length < 600 Then problems.Add("the exported PDF is empty (" & CStr(If(pdfInfo.Exists, pdfInfo.Length, -1)) & " bytes)")
         row("measured") = New Dictionary(Of String, Object) From {{"sheets", sheetsData.Length}, {"views", viewCounts.ToArray()}, {"dimensions", dimRecords.ToArray()}, {"pdf_bytes", pdfInfo.Length}}
         row("observations") = notes.ToArray()
         If problems.Count > 0 Then
@@ -552,7 +588,7 @@
         Next
         Return made
     End Function
-    Private Function DReadback(ByVal app As Object, ByVal id As String, ByVal path As String, ByVal data As Dictionary(Of String, Object), ByVal dimRecords As List(Of Object), ByVal notes As List(Of String)) As List(Of String)
+    Private Function DReadback(ByVal app As Object, ByVal id As String, ByVal path As String, ByVal data As Dictionary(Of String, Object), ByVal dimRecords As List(Of Object), ByVal notes As List(Of String), ByVal pdfPath As String) As List(Of String)
         Dim problems As New List(Of String)()
         Dim doc As Object = Nothing
         Try
@@ -598,6 +634,8 @@
                         expectScales.Add(baseScale)
                     End If
                 Next
+                Dim expectCenterlines As Integer = DList(sd("centerlines")).Length
+                If expectCenterlines > 0 AndAlso CInt(sh.CenterLines.Count) <> expectCenterlines Then problems.Add("sheet " & CStr(i + 1) & " centerlines: read back " & CStr(sh.CenterLines.Count) & ", expected " & CStr(expectCenterlines))
                 Dim gotDims As Integer = CInt(sh.Dimensions.Count)
                 dimsTotal += gotDims
                 Dim expectDims As Integer = DList(sd("dimensions")).Length
@@ -644,6 +682,12 @@
                 If DHas(t2, "designer") AndAlso CStr(doc.SummaryInfo.Manager) <> CStr(t2("designer")) Then problems.Add("designer: read back " & CStr(doc.SummaryInfo.Manager) & ", expected " & CStr(t2("designer")))
             End If
             notes.Add("author/company read back: " & CStr(doc.SummaryInfo.Author) & " / " & CStr(doc.SummaryInfo.Company))
+            If DHas(data, "edit") Then
+                ' Measured on Solid Edge 2026: a PDF saved from the drawing in the session that updated it after a part edit is 16 bytes;
+                ' the same export from the reopened drawing is the full page.
+                doc.UpdateAll(True)
+                doc.SaveAs(pdfPath)
+            End If
         Finally
             If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
         End Try
