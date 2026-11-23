@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import struct
 import time
 import zipfile
 from pathlib import Path
@@ -223,6 +224,62 @@ def clean_fcstd(path):
                         raise RuntimeError('FCStd still carries an identity value in ' + name)
 
 
+def material_list_bytes(colours):
+    """FreeCAD's PropertyMaterialList file (version 3) for one RGB colour per face, as the GUI writes it."""
+    out = struct.pack('<I', len(colours))
+    for r, g, b in colours:
+        rgba = (int(round(r * 255)) << 24) | (int(round(g * 255)) << 16) | (int(round(b * 255)) << 8) | 0xff
+        out += struct.pack('<IIIIff', 0x555555ff, rgba, 0x888888ff, 0x000000ff, 0.9, 0.0)
+    return out + bytes(72)
+
+
+def read_material_list(data):
+    """The (r, g, b) per face of a material list file written by material_list_bytes or FreeCAD's GUI."""
+    count = struct.unpack('<I', data[:4])[0]
+    out = []
+    for i in range(count):
+        diffuse = struct.unpack('<IIIIff', data[4 + 24 * i:28 + 24 * i])[1]
+        out.append(tuple(round(((diffuse >> shift) & 0xff) / 255.0, 3) for shift in (24, 16, 8)))
+    return out
+
+
+def write_face_colours(path, views):
+    """Store per-face colours in the .FCStd's GuiDocument.xml. FreeCADCmd has no view objects, so the one property the GUI
+    would save (the view provider's ShapeAppearance, one material per face) is written the way the GUI writes it.
+    views: {object name: [(r, g, b) per face]}. Returns what reads back from the saved file."""
+    path = Path(path)
+    tmp = path.with_suffix('.tmp')
+    lines = ['<?xml version=\'1.0\' encoding=\'utf-8\'?>', '<Document SchemaVersion="1" HasExpansion="1">', '    <Expand />',
+             '    <ViewProviderData Count="%d">' % len(views)]
+    files = {}
+    for k, (name, colours) in enumerate(sorted(views.items())):
+        fname = 'ShapeAppearance%d' % (k + 1)
+        files[fname] = material_list_bytes(colours)
+        lines += ['        <ViewProvider name="%s" expanded="0" treeRank="-1">' % name,
+                  '            <Properties Count="1" TransientCount="0">',
+                  '                <Property name="ShapeAppearance" type="App::PropertyMaterialList" status="1">',
+                  '                    <MaterialList file="%s" version="3"/>' % fname,
+                  '                </Property>', '            </Properties>', '        </ViewProvider>']
+    lines += ['    </ViewProviderData>',
+              '    <Camera settings="OrthographicCamera {&#10;  viewportMapping ADJUST_CAMERA&#10;  position 0 0 1&#10;  orientation 0 0 1  0&#10;'
+              '  aspectRatio 1&#10;  focalDistance 5&#10;  height 4.1421356&#10;&#10;}&#10;"/>', '</Document>', '']
+    with zipfile.ZipFile(path) as src, zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as dst:
+        for info in src.infolist():
+            if info.filename == 'GuiDocument.xml' or info.filename in files:
+                continue
+            dst.writestr(zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0)), src.read(info.filename), zipfile.ZIP_DEFLATED)
+        dst.writestr(zipfile.ZipInfo('GuiDocument.xml', (1980, 1, 1, 0, 0, 0)), '\n'.join(lines).encode('utf-8'), zipfile.ZIP_DEFLATED)
+        for fname, data in files.items():
+            dst.writestr(zipfile.ZipInfo(fname, (1980, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
+    tmp.replace(path)
+    back = {}
+    with zipfile.ZipFile(path) as z:
+        text = z.read('GuiDocument.xml').decode('utf-8')
+        for m in re.finditer(r'<ViewProvider name="([^"]+)".*?<MaterialList file="([^"]+)"', text, re.S):
+            back[m.group(1)] = read_material_list(z.read(m.group(2)))
+    return back
+
+
 def new_output_folder(parent, base):
     parent.mkdir(parents=True, exist_ok=True)
     for number in range(1, 100000):
@@ -259,6 +316,9 @@ class Build:
         self.params = {}
         self.notes = []
         self.part_mode = False
+        self.face_colours = {}     # face index -> RGB: per-face colours, saved into GuiDocument.xml
+        self.part_colour = (0.8, 0.8, 0.8)
+        self.surfaces = []         # surface bodies made by Part extrusions (tools; never part of the finished solid)
         self.counter = 0
 
     # -- plumbing
@@ -532,9 +592,35 @@ class Build:
                 return AXIS[POSITIVE[name]]
         return frame.n
 
+    def do_surface(self, op, sk):
+        """A surface body: the Part workbench extrudes the sketch's open line into a face (PartDesign Pad makes solids only)."""
+        frame = self.frames[sk.Name]
+        saved, self.part_mode = self.part_mode, True
+        try:
+            flat = self.copy_sketch(sk)           # a sketch outside the body: Part features may not link into a PartDesign body
+        finally:
+            self.part_mode = saved
+        feat = self.doc.addObject('Part::Extrusion', op.get('name') or self.label('Surface'))
+        feat.Base = flat
+        feat.DirMode = 'Normal'
+        half = float(op['distance']) / 2.0 if op.get('direction') == 'sym' else float(op['distance'])
+        feat.LengthFwd = half
+        feat.LengthRev = half if op.get('direction') == 'sym' else 0.0
+        feat.Solid = False
+        feat.Visibility = False
+        flat.Visibility = False
+        self.recompute(feat, feat.Name)
+        if not feat.Shape.Faces or feat.Shape.Solids:
+            raise RuntimeError('the surface extrusion made no face')
+        self.named[op.get('name') or 'surface'] = feat
+        self.surfaces.append(feat)
+        return feat
+
     def do_extrude(self, op):
         sk = self.sketch_for(op.get('profile'))
         prof = op.get('profile')
+        if op.get('surface'):
+            return self.do_surface(op, sk)
         picks = None
         if isinstance(prof, dict) and prof.get('pick'):
             picks = [prof['pick']]
@@ -850,8 +936,84 @@ class Build:
             self.do_appearance(params)
         elif name == 'coil':
             self.do_coil(params)
+        elif name == 'split':
+            self.do_split(params)
         else:
             raise NotScripted('app specific operation ' + name)
+
+    def split_tool_plane(self, spec):
+        """A big Part plane on the work plane a Split names."""
+        frame = named_plane_frame({'base': spec['base'], 'offset': spec.get('offset', 0)})
+        pl = self.doc.addObject('Part::Plane', self.label('SplitPlane'))
+        pl.Length = pl.Width = 1000.0
+        pl.Placement = self.App.Placement(self.App.Matrix(*frame.matrix16())).multiply(
+            self.App.Placement(self.V(-500.0, -500.0, 0.0), self.App.Rotation()))
+        pl.Visibility = False
+        self.doc.recompute()
+        return pl, frame
+
+    def do_split(self, params):
+        """Split a body with a work plane or a surface body. PartDesign has no Split feature, so the Part workbench does it:
+        Slice (both pieces kept), a Cut by the half-space on the removed side (Trim), or a split of one face only."""
+        import BOPTools.SplitFeatures as split_features
+        method = params.get('method', 'solid')
+        tool = params['tool']
+        base = self.body
+        if base is None:
+            raise RuntimeError('split has no body')
+        if tool == 'surface' or isinstance(tool, str):
+            tool_obj = self.named[tool if tool != 'surface' else 'surface']
+            frame = None
+        else:
+            tool_obj, frame = self.split_tool_plane(tool)
+        if method == 'solid':
+            feat = split_features.makeSlice(name=self.label('Split'))
+            feat.Base = base
+            feat.Tools = [tool_obj]
+            feat.Mode = 'Split'
+            self.recompute(feat, feat.Name)
+            if len(feat.Shape.Solids) != 2:
+                raise RuntimeError('split made %d solids, expected 2' % len(feat.Shape.Solids))
+        elif method == 'trim':
+            n = AXIS[params['remove'][-1]]
+            sign = (-1.0 if params['remove'].startswith('-') else 1.0) * (1.0 if vdot(n, frame.n) > 0 else -1.0)
+            box = self.doc.addObject('Part::Box', self.label('RemoveSide'))
+            box.Length = box.Width = 1000.0
+            box.Height = 1000.0
+            lift = 0.0 if sign > 0 else -1000.0
+            box.Placement = self.App.Placement(self.App.Matrix(*frame.matrix16())).multiply(
+                self.App.Placement(self.V(-500.0, -500.0, lift), self.App.Rotation()))
+            box.Visibility = False
+            feat = self.doc.addObject('Part::Cut', self.label('Trim'))
+            feat.Base = base
+            feat.Tool = box
+            self.recompute(feat, feat.Name)
+        elif method == 'face':
+            feat = self.split_face(base, tool_obj, params['faces'][0])
+        else:
+            raise NotScripted('split method ' + str(method))
+        base.Visibility = False
+        tool_obj.Visibility = False
+        self.outputs = [o for o in self.outputs if o is not base] + [feat]
+        self.body = None
+        self.bodies = []
+        return feat
+
+    def split_face(self, base, tool_obj, sel):
+        """Split one face along the tool plane; the solid stays one solid with one more face."""
+        shape = base.Shape
+        fi, face = self.find_face(sel, shape)
+        line = face.section(tool_obj.Shape)
+        if not line.Edges:
+            raise RuntimeError('the tool does not cross the face')
+        fused, _ = shape.generalFuse([line])
+        solids = fused.Solids
+        if len(solids) != 1 or len(solids[0].Faces) != len(shape.Faces) + 1:
+            raise RuntimeError('split face made %d solids and %d faces' % (len(solids), len(solids[0].Faces) if solids else 0))
+        feat = self.doc.addObject('Part::Feature', self.label('SplitFace'))
+        feat.Shape = solids[0]
+        self.doc.recompute()
+        return feat
 
     def do_work_plane(self, params):
         frame = named_plane_frame({'base': params['plane'], 'offset': params.get('offset', 0)})
@@ -915,15 +1077,19 @@ class Build:
         target = params.get('target')
         if isinstance(target, dict) and target.get('component'):
             self.comp(target['component'])['body'].ShapeMaterial = mat
+        elif isinstance(target, dict) and target.get('face'):
+            fi, _ = self.find_face(target, self.body.Shape)
+            self.face_colours[fi] = color
         else:
             self.body.ShapeMaterial = mat
+            self.part_colour = color
 
     def do_coil(self, params):
         sk = self.sketches[-1]
         frame = self.frames[sk.Name]
         axis = params['axis']
         if params.get('size_type') == 'spiral':
-            raise NotScripted('flat spiral coil')
+            return self.do_flat_spiral(sk, frame, params)
         if self.body is None:
             self.new_body()
             if sk.getParentGeoFeatureGroup() is None:
@@ -945,6 +1111,37 @@ class Build:
         feat.LeftHanded = params.get('rotation') == 'opposite_default'
         feat.Reversed = params.get('direction') == '-'
         self.recompute(feat, feat.Name)
+
+    def do_flat_spiral(self, sk, frame, params):
+        """A flat spiral coil: the Part workbench's Spiral wire (growth = pitch per turn) swept with the profile circle."""
+        circle = [g for g in sk.Geometry if g.__class__.__name__ == 'Circle']
+        if len(circle) != 1:
+            raise NotScripted('flat spiral needs one circle profile')
+        axis = AXIS[params['axis']]
+        cx, cy = circle[0].Center.x, circle[0].Center.y
+        pt = frame.world(cx, cy)
+        along = vdot(pt, axis)
+        start = vlen(vsub(pt, tuple(c * along for c in axis)))
+        spiral = self.doc.addObject('Part::Spiral', self.label('Spiral'))
+        spiral.Growth = float(params['pitch'])
+        spiral.Rotations = float(params['revolutions'])
+        spiral.Radius = start
+        # Part::Spiral lies in XY starting on +X; lay it in the plane normal to the coil axis, start on the profile centre.
+        spiral.Placement = self.App.Placement(self.V(0, 0, 0), self.App.Rotation(self.V(0, 0, 1), self.V(*axis)))
+        spiral.Visibility = False
+        self.doc.recompute()
+        sweep = self.doc.addObject('Part::Sweep', self.label('Coil'))
+        sweep.Sections = [sk]
+        sweep.Spine = (spiral, ['Edge%d' % (i + 1) for i in range(len(spiral.Shape.Edges))])
+        sweep.Solid = True
+        sweep.Frenet = True
+        sk.Visibility = False
+        self.recompute(sweep, sweep.Name)
+        if not sweep.Shape.Solids:
+            raise RuntimeError('spiral sweep made no solid')
+        self.outputs.append(sweep)
+        self.notes.append('flat spiral: the Part workbench spiral (radius from the profile centre, growth %g per turn, %g turns) '
+                          'swept with the circle; its turning sense is the spiral\'s own' % (float(params['pitch']), float(params['revolutions'])))
 
     # -- assemblies
     OFF_TO_SIDE = (70.0, 0.0, 0.0)
@@ -982,7 +1179,11 @@ class Build:
             if 'grounded' in op:
                 self.ground(entry, bool(op['grounded']))
             if op.get('suppressed'):
-                raise NotScripted('component suppression')
+                link = entry['link']
+                link.addExtension('App::SuppressibleExtensionPython')
+                link.Suppressed = True
+                link.Visibility = False
+                entry['visible'] = False
         else:
             raise NotScripted('assembly operation ' + ','.join(op))
 
@@ -1140,7 +1341,7 @@ class Build:
 SHEETMETAL_COMMIT = '@@SHEETMETAL_COMMIT@@'
 SHEETMETAL_VERSION = '@@SHEETMETAL_VERSION@@'
 SHEETMETAL_MODULES = ('SheetMetalCmd', 'SheetMetalBaseCmd', 'SheetMetalHem', 'SheetMetalCornerReliefCmd',
-                      'SheetMetalUnfoldCmd')
+                      'SheetMetalUnfoldCmd', 'SheetMetalFoldCmd')
 SHEETMETAL_MISSING = ('the SheetMetal add-on is not installed for this FreeCAD: put its pinned release (commit %s, '
                       'version %s) in the FreeCAD user Mod folder, or point FIXTURE_SHEETMETAL at its folder (see the guide)'
                       % (SHEETMETAL_COMMIT[:10], SHEETMETAL_VERSION))
@@ -1343,6 +1544,10 @@ class SheetMetalBuild(Build):
                 raise RuntimeError('part-width flange did not land on x %g..%g' % (lo, hi))
         else:
             feat = self.make_wall(base, edges, props)
+        if len(edges) > 1 and a.get('corner_relief') == 'tear':
+            self.notes.append('tear corner relief: the add-on has no tear shape; with no corner relief feature it trims both walls back by the '
+                              'thickness plus its corner gap %g, so the corner is left open (a wider notch than a torn slit) and no relief shape is cut '
+                              'into the sheet' % float(a.get('corner_gap', 0.2)))
         if len(edges) > 1 and a.get('corner_relief') in ('round', 'square'):
             feat = self.corner_relief(feat, a, sm, a['edges'], base.Shape, up, sign)
             self.notes.append('corner relief %s size %g: the add-on %s relief on the corner; corner gap %g is its auto-miter minimum gap'
@@ -1401,6 +1606,8 @@ class SheetMetalBuild(Build):
         sel = a['edge']['edge'] if 'edge' in a['edge'] else a['edge']
         name, across = self.free_edge(base.Shape, sel)
         kind = a.get('hem_type', 'single')
+        if kind == 'double':
+            return self.double_hem(op, a, base, sel, name)
         if kind not in HEM_TYPES:
             raise NotScripted('hem type ' + str(kind))
         props = dict(HemType=HEM_TYPES[kind], kfactor=sm['k'])
@@ -1433,6 +1640,63 @@ class SheetMetalBuild(Build):
             self.notes.append('%s hem built with the add-on defaults for the sizes the recipe leaves as they come' % kind)
         self.sm_ops['hem'] = op
         return feat
+
+    def double_hem(self, op, a, base, sel, name):
+        """A double hem is two hems: the edge is folded back, then the new free edge is folded back again, same direction."""
+        sm = self.need_sm()
+        index, sign = axis_of(a['direction']) if a.get('direction') else (None, 1.0)
+        axis = 'XYZ'.index(sel['dir'])
+        lf = self.last_flange or dict(up=2, sign=1.0)
+        through = float(p3(sel['through'])[index if index is not None else 1])
+        cur, candidates = base, [name]
+        limit = None
+        for step in (1, 2):
+            before = cur.Shape
+            made = None
+            for edge_name in candidates:
+                for invert in (False, True):
+                    feat = self.sm_feature('Hem')
+                    self.sm_mods['SheetMetalHem'].SMHem(feat, cur, [edge_name])
+                    for k, v in dict(HemType='Flat', kfactor=sm['k'], invert=invert).items():
+                        setattr(feat, k, v)
+                    try:
+                        self.finish(feat, feat.Name)
+                        side = added_centre(feat.Shape.cut(before))
+                        bb = feat.Shape.BoundBox
+                        inside = limit is None or (bb.ZMin > -0.01 and bb.YMax <= limit.YMax + 0.01 and bb.YMin >= -0.01
+                                                   and bb.ZMax <= limit.ZMax + 0.01)
+                        good = inside and (index is None or (side[index] - through) * sign > 0)
+                        if good and step == 2 and index is not None:
+                            # the second fold must land beyond the first fold's free edge, not back across the strip
+                            good = (side[index] - point_part(before.Edges[int(edge_name[4:]) - 1].CenterOfMass, index)) * sign > sm['t'] / 2.0
+                    except Exception:
+                        good = False
+                    if good:
+                        made = feat
+                        break
+                    self.drop(feat)
+                if made is not None:
+                    break
+            if made is None:
+                raise RuntimeError('double hem fold %d did not go toward %s' % (step, a.get('direction')))
+            cur = made
+            if step == 1:
+                limit = cur.Shape.BoundBox
+                shape = cur.Shape
+                floor = sm['t'] * 2 + sm['r'] + 0.5     # above the plate and its bend, on the folded strip
+                low = [(point_part(e.CenterOfMass, lf['up']) * lf['sign'], i) for i, e in enumerate(shape.Edges)
+                       if len(e.Vertexes) == 2 and abs(abs(point_part(e.Vertexes[1].Point - e.Vertexes[0].Point, axis)) - e.Length) < 1e-6
+                       and e.Length > 5 and point_part(e.CenterOfMass, lf['up']) * lf['sign'] > floor
+                       and (index is None or (point_part(e.CenterOfMass, index) - through) * sign > 0)]
+                if not low:
+                    raise RuntimeError('no free edge on the first fold of the double hem')
+                low.sort()
+                lowest = low[0][0]
+                candidates = ['Edge%d' % (i + 1) for v, i in low if abs(v - lowest) < 1e-6]
+        self.notes.append('double hem: two hems built one after the other with the add-on defaults (flat fold, its own gap and width), '
+                          'the second on the first fold\'s free edge, the recipe leaving gap and length as they come')
+        self.sm_ops['hem'] = op
+        return cur
 
     # -- corner round, cut: PartDesign on the sheet's thickness edges and faces
     def sm_corner_round(self, op, a):
@@ -1522,11 +1786,75 @@ class SheetMetalBuild(Build):
         if self.unfolded is None:
             raise NotScripted('refold needs an unfolded part')
         feat, prev = self.unfolded
-        self.body.Tip = prev
-        feat.Visibility = False
         self.unfolded = None
-        self.doc.recompute()
-        return prev
+        if self.body.Tip is feat:
+            # nothing was done to the flat sheet: the folded state is simply the feature before the unfold
+            self.body.Tip = prev
+            feat.Visibility = False
+            self.doc.recompute()
+            return prev
+        return self.fold_flat(prev, feat)
+
+    def fold_flat(self, folded, unfold_feat):
+        """Refold a flat sheet that was edited while unfolded: the add-on's Fold (bend on a line) folds the cut flat sheet back
+        along the bend line, with the radius, K-factor and angle of the bend that was unfolded. The result must have the same
+        bounding box as the folded part it came from, so the bend line, direction and side are tried until it does."""
+        sm = self.need_sm()
+        lf = self.last_flange
+        if not lf:
+            raise NotScripted('refold needs a flange to fold')
+        flat = self.shape_owner()
+        sel = lf['edges'][0]['edge'] if 'edge' in lf['edges'][0] else lf['edges'][0]
+        axis = 'XYZ'.index(sel['dir'])
+        across = [i for i in range(3) if i not in (axis, lf['up'])][0]
+        through = list(p3(sel['through']))
+        centre = point_part(folded.Shape.BoundBox.Center, across)
+        inward = 1.0 if centre > through[across] else -1.0
+        # the sheet face on the side the bend line is drawn on (the side the flange rises from)
+        tops = [(f.Area, i) for i, f in enumerate(flat.Shape.Faces) if f.Surface.__class__.__name__ == 'Plane'
+                and point_part(f.normalAt(0, 0), lf['up']) * lf['sign'] > 0.999]
+        if not tops:
+            raise RuntimeError('no flat face to fold from')
+        face_index = max(tops)[1]
+        thick, radius = sm['t'], sm['r']
+        want = folded.Shape.BoundBox
+        zs = (flat.Shape.BoundBox.ZMin, flat.Shape.BoundBox.ZMax)
+        plane_z = zs[1] if sm['sign'] > 0 else zs[0]
+        starts = [through[across] + inward * (radius + thick), through[across]]
+        tried = []
+        for start in starts:
+            sk = self.make_sketch_object(Frame('+Z', (0.0, 0.0, plane_z)), self.label('BendLine'))
+            lo, hi = -10.0, 110.0
+            p0 = self.V(lo, start, 0) if axis == 0 else self.V(start, lo, 0)
+            p1 = self.V(hi, start, 0) if axis == 0 else self.V(start, hi, 0)
+            sk.addGeometry(self.Part.LineSegment(p0, p1), False)
+            self.doc.recompute()
+            for position in ('forward', 'backward', 'middle', 'intersection of planes'):
+                for invert in (False, True):
+                    for invertbend in (False, True):
+                        fold = self.sm_feature('Fold')
+                        self.sm_mods['SheetMetalFoldCmd'].SMFoldWall(fold, flat, ['Face%d' % (face_index + 1)], sk)
+                        fold.radius = radius
+                        fold.angle = 90.0
+                        fold.kfactor = sm['k']
+                        fold.Position = position
+                        fold.invert = invert
+                        fold.invertbend = invertbend
+                        try:
+                            self.finish(fold, fold.Name)
+                            bb = fold.Shape.BoundBox
+                            ok = all(abs(getattr(bb, n) - getattr(want, n)) < 0.06 for n in ('XMin', 'XMax', 'YMin', 'YMax', 'ZMin', 'ZMax'))
+                        except Exception:
+                            ok = False
+                        if ok:
+                            unfold_feat.Visibility = False
+                            self.body.Tip = fold
+                            self.doc.recompute()
+                            self.notes.append('refold: the add-on\'s Fold (bend on a line) folded the cut flat sheet along a line %g from the '
+                                              'bend, radius %g, K-factor %g, 90 degrees' % (abs(start - through[across]), radius, sm['k']))
+                            return fold
+                        self.drop(fold)
+        raise RuntimeError('the refold did not give back the folded bounding box')
 
     def sm_flat_pattern(self, op, a):
         base = self.shape_owner()
@@ -2964,6 +3292,18 @@ def build_design(app, recipe, out, fc, part, sketcher, importer):
         native, step = recipe['id'] + '.FCStd', recipe['id'] + '.step'
         set_neutral_properties(doc)
         doc.saveAs(str(out / native))
+        if b.face_colours:
+            faces = len(b.body.Shape.Faces)
+            colours = [b.face_colours.get(i, b.part_colour) for i in range(faces)]
+            views = {b.body.Name: colours}
+            if b.body.Tip is not None:
+                views[b.body.Tip.Name] = colours
+            back = write_face_colours(out / native, views)
+            if any(back.get(name) != [tuple(round(c, 3) for c in col) for col in colours] for name, colours in views.items()):
+                raise RuntimeError('the face colours did not read back from the saved file')
+            b.notes.append('face colour: FreeCADCmd has no view objects, so the per-face appearance is written into the '
+                           'FCStd GuiDocument.xml (one material per face, as the GUI saves it) and read back; the part colour '
+                           'is also set on the body')
         importer.export(objs, str(out / step))
         clean_fcstd(out / native)
         clean_step(out / step)
