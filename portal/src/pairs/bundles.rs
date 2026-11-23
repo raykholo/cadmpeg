@@ -7,7 +7,7 @@ use std::{
 };
 
 pub(crate) const MAX_BUNDLE_BYTES: usize = 1536 * 1024 * 1024;
-const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
+pub(super) const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5000;
 const LEASE_SECONDS: i64 = 10 * 60;
 #[cfg(not(test))]
@@ -931,11 +931,11 @@ pub(super) fn groups(entries: &[Entry]) -> Vec<Vec<usize>> {
     ready
 }
 pub(super) struct Set {
-    native: usize,
-    step: Option<usize>,
-    models: Vec<usize>,
-    sheets: Vec<usize>,
-    pdf: Option<usize>,
+    pub(super) native: usize,
+    pub(super) step: Option<usize>,
+    pub(super) models: Vec<usize>,
+    pub(super) sheets: Vec<usize>,
+    pub(super) pdf: Option<usize>,
 }
 pub(super) fn classify(entries: &[Entry], ids: &[usize]) -> Result<Set, &'static str> {
     let by = |pred: fn(&str) -> bool| {
@@ -1026,7 +1026,7 @@ pub(super) fn classify_final(entries: &[Entry], ids: &[usize]) -> Result<Set, &'
         _ => Err(e),
     })
 }
-fn verified(st: &AppState, f: &File) -> Result<(String, Option<String>), Error> {
+pub(super) fn verified(st: &AppState, f: &File) -> Result<(String, Option<String>), Error> {
     if !native_ext(&f.ext) && !drawing_ext(&f.ext) {
         return Ok(("unknown format".into(), None));
     }

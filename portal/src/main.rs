@@ -55,6 +55,14 @@ const USAGE: &str = "usage: fixture-portal <command>
                           each keeps its consent, and each refiled pair stops counting as a
                           submission (owner queue, checkers, leaderboard, progress); logged;
                           --dry-run says what it would do and changes nothing
+  expand-zip-pair PAIR... [--dry-run]
+                          split a zip pair that holds several CAD designs (a Discord or web
+                          upload that arrived as one .zip) into one pair per design, each with
+                          the same owner, consent, note and source and the STEP of the same name;
+                          the zip's own pair keeps the original and ends as 'unknown' with the
+                          reason (PAIR may be a range, 316-320); a zip with one design is left
+                          alone, one with none ends as 'unknown' with the reason;
+                          --dry-run says what it would do and changes nothing
   baseline [KIND [FILE...]]
                           the files every helper of an app makes first (fusion F01a F01b …);
                           after them each helper gets the files the fewest others have
@@ -746,6 +754,46 @@ async fn run() -> Result<(), String> {
             };
             for line in web::refile_pairs(&st, &ids, &refile).await? {
                 println!("{line}");
+            }
+            Ok(())
+        }
+        "expand-zip-pair" => {
+            let mut ids = Vec::new();
+            let mut dry_run = false;
+            for a in args.iter().skip(1) {
+                if a == "--dry-run" {
+                    dry_run = true;
+                } else if let Some((lo, hi)) = a.split_once('-') {
+                    let (lo, hi): (i64, i64) = (
+                        lo.parse().map_err(|_| format!("not a pair range: {a}"))?,
+                        hi.parse().map_err(|_| format!("not a pair range: {a}"))?,
+                    );
+                    if lo > hi || hi - lo > 500 {
+                        return Err(format!("not a pair range: {a}"));
+                    }
+                    ids.extend(lo..=hi);
+                } else {
+                    ids.push(a.parse().map_err(|_| format!("not a pair number: {a}"))?);
+                }
+            }
+            if ids.is_empty() {
+                return Err("expand-zip-pair needs a pair number".into());
+            }
+            ids.sort_unstable();
+            ids.dedup();
+            let admin = admin_token(&conn)?;
+            let st = app_state(conn, data, admin)?;
+            let work = std::sync::Arc::new(st);
+            for id in ids {
+                let st = work.clone();
+                let line =
+                    tokio::task::spawn_blocking(move || pairs::expand_existing(&st, id, dry_run))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                match line {
+                    Ok(line) => println!("{line}"),
+                    Err(e) => println!("pair #{id}: {e}"),
+                }
             }
             Ok(())
         }
