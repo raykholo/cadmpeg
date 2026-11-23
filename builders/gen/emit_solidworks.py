@@ -169,8 +169,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.3'
-LAST_PUBLISHED = '2026.11.23.3'
+BUILDER_VERSION = '2026.11.23.4'
+LAST_PUBLISHED = '2026.11.23.4'
 
 
 def next_version(last_published=None, today=None):
@@ -270,8 +270,18 @@ VARIABLE_HELIX_CANDIDATES = ['segments-only-height-pitch', 'first-pitch-before-i
 # mark 1, the newer FeatureFillet the same way, FeatureFillet3 with the vertices at mark 0, and the old IModelDoc2.FeatureFillet3 with the vertices at
 # mark 1. None calls ModifyDefinition, AccessSelections or CreateFeature. 'legacy-routes' (the rounds 3-8 routes, which end in AccessSelections) is
 # only the fallback of a run without probing.
-VARIABLE_FILLET_CANDIDATES = ['fillet3-edge-vertices-mark1', 'featurefillet-edge-vertices-mark1', 'fillet3-edge-vertices-mark0',
-                              'modeldoc-fillet3-edge-vertices-mark1']
+# Round 14 (field r1233, SolidWorks 2026): the round 13 candidates all failed too (edge plus both end vertices at mark 1 or 0, FeatureFillet3 /
+# FeatureFillet / IModelDoc2.FeatureFillet3 with options 193 gave no feature; the feature data held one EDGE item, not vertex items). Documented
+# facts used here (FeatureFillet3 help, swFeatureFilletOptions_e from the interop): the variable fillet needs Ftyp 1 and the VarRadiusType option
+# bit 4 (never set outside the straight transition so far: the calls ran with 193 = Propagate|AttachEdges|KeepFeatures); UniformRadius 2 must be
+# clear; edges are selected at mark 1 and the CONTROL POINT references of PointRadiusArray at mark 256; the constant fillets pass R1 and Nothing
+# arrays and work with 195. The new candidates: (1) the edge alone, options with bit 4, R2 = R1; (2) the edge alone with real one-element
+# placeholder arrays (Array(0)) instead of Nothing, the shape of a macro recording; (3) the edge at mark 1 and its end vertices as control point
+# references at mark 256 with PointRadiusArray = the two radii; (4) CreateDefinition + Initialize(VariableRadius) + Edges, SetRadius on the two
+# end VERTICES (ISimpleFilletFeatureData2.SetRadius takes any item), then IFeatureManager.CreateFeature (never tried; not ModifyDefinition, not
+# AccessSelections). Every call is guarded and every return is in the probe note.
+VARIABLE_FILLET_CANDIDATES = ['fillet3-edge-only-var-flag', 'fillet3-edge-zero-arrays', 'fillet3-control-points-mark256',
+                              'createfeature-vertex-radii']
 # Field run r119 (builder .9, SolidWorks 2026): constant-then-modify and constant-then-modify-access (a constant fillet edited into a variable one
 # with IFeature.ModifyDefinition) died with "the object invoked has disconnected from its clients" and then crashed SolidWorks. Removed.
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
@@ -2497,38 +2507,46 @@ class Builder:
         return feature
 
     def variable_fillet_candidate(self, name, edge, radii, op):
-        """Round 13 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES): the edge and its two end vertices selected, then one of four calls."""
-        # Everything learned goes into the probe note, which a failure keeps. None of the calls edits existing feature data, reads fillet
-        # selections or builds a feature from data (editing a re-initialised fillet crashed SolidWorks in the field).
+        """Round 14 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES). The first three are FeatureFillet3 calls that vary what rounds 11-13
+        never did (the VarRadiusType option bit, real placeholder arrays instead of Nothing, control-point marks); the fourth builds the feature
+        from feature data with CreateFeature (it never edits existing feature data or reads fillet selections). Every call is guarded and every return is noted."""
         global call_inputs
         import pythoncom
         from win32com.client import VARIANT
         doc, fm = self.doc, self.doc.FeatureManager
         values = tuple(float(v) for v in radii.value)
-        straight = 4 if op.get('transition') == 'straight' else 0
-        options = 1 | 64 | 128 | straight
-        vertex_mark = 0 if name == 'fillet3-edge-vertices-mark0' else 1
+        # Options: Propagate 1, VarRadiusType 4 (the documented flag of a variable fillet), AttachEdges 64, KeepFeatures 128. UniformRadius (2) stays
+        # clear: it must be unset when several radii are given.
+        options = 1 | 4 | 64 | 128
+        if name == 'fillet3-edge-zero-arrays':
+            options = 1 | 64 | 128 | (4 if op.get('transition') == 'straight' else 0)
         call_inputs = 'candidate=%s radii(m) start,end=%s options=%d' % (name, values, options)
         self.probe_note = ''
         vertices = (edge.GetStartVertex(), edge.GetEndVertex())
         self.probe_add('%s v0=%s v1=%s' % (name, vertex_text(vertices[0]), vertex_text(vertices[1])))
-        if name == VARIABLE_FILLET_CANDIDATES[0]:
-            self.probe_add(self.fillet_data_counts(edge))
-        select(doc, edge, False, 1)
-        self.probe_add('after edge ' + selection_detail(doc))
-        for vertex in vertices:
-            select(doc, vertex, True, vertex_mark)
-        self.probe_add('before call ' + selection_detail(doc))
         before = self.feature_name()
-        if name == 'fillet3-edge-vertices-mark1' or name == 'fillet3-edge-vertices-mark0':
-            returned = fm.FeatureFillet3(options, values[0], 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
-        elif name == 'featurefillet-edge-vertices-mark1':
-            returned = fm.FeatureFillet(options, values[0], 1, 0, radii, None, None)
-        elif name == 'modeldoc-fillet3-edge-vertices-mark1':
-            # IModelDoc2.FeatureFillet3(R1, Propagate, Ftyp, VarRadTyp, OverflowType, NRadii, Radii, UseHelpPoint, UseTangentHoldLine) -> Int32.
-            returned = doc.FeatureFillet3(values[0], True, 1, straight != 0, 0, 2, radii, False, False)
+        if name == 'createfeature-vertex-radii':
+            return self.variable_fillet_createfeature(edge, vertices, values)
+        doc.ClearSelection2(True)
+        select(doc, edge, False, 1)
+        if name == 'fillet3-control-points-mark256':
+            for vertex in vertices:
+                select(doc, vertex, True, 256)
+        self.probe_add('before call ' + selection_detail(doc))
+        zero = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, (0.0,))
+        if name == 'fillet3-edge-only-var-flag':
+            returned = fm.FeatureFillet3(options, values[0], values[0], 0, 1, 0, 0, radii, None, None, None, None, None, None)
+        elif name == 'fillet3-edge-zero-arrays':
+            returned = fm.FeatureFillet3(options, values[0], values[0], 0, 1, 0, 0, radii, zero, zero, zero, zero, zero, zero)
+        elif name == 'fillet3-control-points-mark256':
+            returned = fm.FeatureFillet3(options, values[0], values[0], 0, 1, 0, 0, radii, zero, zero, zero, radii, zero, zero)
         else:
             raise RuntimeError('unknown variable fillet candidate ' + name)
+        return self.fillet_probe_result(returned, before)
+
+    def fillet_probe_result(self, returned, before):
+        """The feature of a fillet call: its return, else the newest feature when that is a new fillet; the return is noted."""
+        doc = self.doc
         feature = returned if hasattr(returned, 'GetTypeName2') else None
         self.probe_add('ret=%s' % ('feature' if feature is not None else 'none' if returned is None else returned))
         if feature is None:
@@ -2538,6 +2556,48 @@ class Builder:
                 self.probe_add('newest=' + newest.Name)
                 feature = newest
         return feature
+
+    def variable_fillet_createfeature(self, edge, vertices, values):
+        """Candidate 4: CreateDefinition(swFmFillet), Initialize(VariableRadius), Edges, SetRadius on the two END VERTICES (ISimpleFilletFeatureData2.
+        SetRadius takes any fillet item, and IVariableFilletFeatureData2.SetRadius takes a vertex), then IFeatureManager.CreateFeature. Never fatal."""
+        import pythoncom
+        from win32com.client import VARIANT
+        doc, fm = self.doc, self.doc.FeatureManager
+        before = self.feature_name()
+        steps = []
+
+        def step(label, call):
+            try:
+                value = call()
+                steps.append('%s=%s' % (label, 'ok' if value is None else 'T' if value is True else 'F' if value is False else value))
+            except Exception as exc:
+                steps.append('%s=ERR(%s)' % (label, type(exc).__name__))
+
+        doc.ClearSelection2(True)
+        data = None
+        try:
+            data = fm.CreateDefinition(swFmFillet)
+        except Exception as exc:
+            steps.append('def=ERR(%s)' % type(exc).__name__)
+        if data is None:
+            self.probe_add(' '.join(steps) or 'def=none')
+            return None
+        step('init', lambda: data.Initialize(swFeatureFilletType_VariableRadius))
+        step('mr', lambda: setattr(data, 'IsMultipleRadius', True))
+        step('dr', lambda: setattr(data, 'DefaultRadius', values[0]))
+        step('edges', lambda: setattr(data, 'Edges', VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))))
+        step('n', lambda: data.FilletItemsCount)
+        step('r0', lambda: data.SetRadius(vertices[0], values[0]))
+        step('r1', lambda: data.SetRadius(vertices[1], values[1]))
+        step('rb', lambda: '%g/%g' % (data.GetRadius(vertices[0]) * 1000, data.GetRadius(vertices[1]) * 1000))
+        self.probe_add(' '.join(steps))
+        returned = None
+        try:
+            returned = fm.CreateFeature(data)
+        except Exception as exc:
+            self.probe_add('cf=ERR(%s)' % type(exc).__name__)
+            return None
+        return self.fillet_probe_result(returned, before)
 
     def fillet_data_counts(self, edge):
         """FilletItemsCount of throw-away variable-fillet feature data after each step (the data is never used to build anything)."""
@@ -7181,7 +7241,7 @@ End Function
 
 Private Function IsFilletCandidate(ByVal name As String) As Boolean
     ' The probe candidates of the variable fillet (VARIABLE_FILLET_CANDIDATES of the Python twin).
-    IsFilletCandidate = (name = "fillet3-edge-vertices-mark1" Or name = "featurefillet-edge-vertices-mark1" Or name = "fillet3-edge-vertices-mark0" Or name = "modeldoc-fillet3-edge-vertices-mark1")
+    IsFilletCandidate = (name = "fillet3-edge-only-var-flag" Or name = "fillet3-edge-zero-arrays" Or name = "fillet3-control-points-mark256" Or name = "createfeature-vertex-radii")
 End Function
 
 Private Sub NoteAdd(ByVal text As String)
@@ -7276,42 +7336,110 @@ Private Function FilletDataCounts(ByVal edge As Object) As String
     FilletDataCounts = "items " & text
 End Function
 
+Private Sub FilletStepNote(ByRef steps As String, ByVal label As String)
+    ' Append "label=ok" or "label=ERR" to steps from the current error state, then clear it; never fatal.
+    If Len(steps) > 0 Then steps = steps & " "
+    If Err.Number <> 0 Then
+        steps = steps & label & "=ERR"
+    Else
+        steps = steps & label & "=ok"
+    End If
+    Err.Clear
+End Sub
+
+Private Function FilletCreateFeatureRoute(ByVal edge As Object, ByVal vertex0 As Object, ByVal vertex1 As Object, ByVal startRadius As Double, ByVal endRadius As Double) As Object
+    ' Round 14 candidate createfeature-vertex-radii (the Python twin's variable_fillet_createfeature): CreateDefinition(swFmFillet), Initialize(VariableRadius),
+    ' Edges, SetRadius on the two end VERTICES, then IFeatureManager.CreateFeature. Never ModifyDefinition, never AccessSelections; never fatal.
+    Dim filletData As Object, edgeArray(0) As Object, edgeList As Variant, steps As String, count As Long, ok As Boolean
+    Dim radius0 As Double, radius1 As Double, created As Object
+    On Error Resume Next
+    doc.ClearSelection2 True
+    Err.Clear
+    Set filletData = doc.FeatureManager.CreateDefinition(swFmFillet)
+    If Err.Number <> 0 Or filletData Is Nothing Then
+        NoteAdd "def=none " & Left$(Err.Description, 40)
+        Err.Clear
+        Exit Function
+    End If
+    ok = filletData.Initialize(swFeatureFilletType_VariableRadius)
+    If Err.Number = 0 Then
+        steps = "init=" & IIf(ok, "T", "F")
+    Else
+        steps = "init=ERR"
+    End If
+    Err.Clear
+    filletData.IsMultipleRadius = True
+    FilletStepNote steps, "mr"
+    filletData.DefaultRadius = startRadius
+    FilletStepNote steps, "dr"
+    Set edgeArray(0) = edge
+    edgeList = edgeArray
+    filletData.Edges = edgeList
+    FilletStepNote steps, "edges"
+    count = -9
+    count = filletData.FilletItemsCount
+    steps = steps & " n=" & CStr(count)
+    Err.Clear
+    filletData.SetRadius vertex0, startRadius
+    FilletStepNote steps, "r0"
+    filletData.SetRadius vertex1, endRadius
+    FilletStepNote steps, "r1"
+    radius0 = filletData.GetRadius(vertex0) * 1000#
+    radius1 = filletData.GetRadius(vertex1) * 1000#
+    steps = steps & " rb=" & CStr(Round(radius0, 4)) & "/" & CStr(Round(radius1, 4))
+    Err.Clear
+    NoteAdd steps
+    Set created = doc.FeatureManager.CreateFeature(filletData)
+    If Err.Number <> 0 Then
+        NoteAdd "cf=ERR " & Left$(Err.Description, 40)
+        Err.Clear
+        Exit Function
+    End If
+    Set FilletCreateFeatureRoute = created
+End Function
+
 Private Function VariableFilletCandidate(ByVal edge As Object, ByVal radii As Variant, ByVal straight As Long) As Object
-    ' Round 13 probe candidates for P04d/e (the VARIABLE_FILLET_CANDIDATES of the Python twin): the edge and its two end vertices are selected, then
-    ' one of four calls. No call edits existing feature data or builds a feature from data. Everything learned goes into the probe note, which a failure keeps.
-    Dim feature As Object, newest As Object, vertices(1) As Object, options As Long, vertexMark As Long, i As Long
-    Dim startRadius As Double, endRadius As Double, chosen As String, beforeName As String, returnedCount As Variant, returnText As String
+    ' Round 14 probe candidates for P04d/e (the VARIABLE_FILLET_CANDIDATES of the Python twin): three FeatureFillet3 calls (edge alone with the
+    ' VarRadiusType bit, edge alone with placeholder arrays, edge plus its end vertices as control points at mark 256) and one CreateFeature route.
+    ' Nothing here edits existing feature data or reads fillet selections. Everything learned goes into the probe note, which a failure keeps.
+    Dim feature As Object, newest As Object, vertices(1) As Object, options As Long, i As Long
+    Dim startRadius As Double, endRadius As Double, chosen As String, beforeName As String, returnText As String
+    Dim zeroArray(0) As Double, zero As Variant
     chosen = probeCandidate
     startRadius = radii(LBound(radii)): endRadius = radii(LBound(radii) + 1)
-    options = 1 Or 64 Or 128 Or straight
-    vertexMark = 1
-    If chosen = "fillet3-edge-vertices-mark0" Then vertexMark = 0
+    options = 1 Or 4 Or 64 Or 128
+    If chosen = "fillet3-edge-zero-arrays" Then options = 1 Or 64 Or 128 Or straight
     callInputs = "candidate=" & chosen & " radii(m) start,end=" & NumberList(Array(startRadius, endRadius)) & " options=" & CStr(options)
     probeNote = ""
     Set vertices(0) = edge.GetStartVertex()
     Set vertices(1) = edge.GetEndVertex()
     NoteAdd chosen & " v0=" & VertexText(vertices(0)) & " v1=" & VertexText(vertices(1))
-    If chosen = "fillet3-edge-vertices-mark1" Then NoteAdd FilletDataCounts(edge)
-    Pick edge, False, 1
-    NoteAdd "after edge " & SelectionDetail()
-    For i = 0 To 1
-        Pick vertices(i), True, vertexMark
-    Next i
-    NoteAdd "before call " & SelectionDetail()
     beforeName = NewestName()
     returnText = "none"
-    Select Case chosen
-        Case "fillet3-edge-vertices-mark1", "fillet3-edge-vertices-mark0"
-            Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
-        Case "featurefillet-edge-vertices-mark1"
-            Set feature = doc.FeatureManager.FeatureFillet(options, startRadius, 1, 0, radii, Empty, Empty)
-        Case "modeldoc-fillet3-edge-vertices-mark1"
-            ' IModelDoc2.FeatureFillet3(R1, Propagate, Ftyp, VarRadTyp, OverflowType, NRadii, Radii, UseHelpPoint, UseTangentHoldLine) -> Long.
-            returnedCount = doc.FeatureFillet3(startRadius, True, 1, (straight <> 0), 0, 2, radii, False, False)
-            returnText = CStr(returnedCount)
-        Case Else
-            Err.Raise 5, , "Unknown variable fillet candidate " & chosen
-    End Select
+    If chosen = "createfeature-vertex-radii" Then
+        Set feature = FilletCreateFeatureRoute(edge, vertices(0), vertices(1), startRadius, endRadius)
+    Else
+        doc.ClearSelection2 True
+        Pick edge, False, 1
+        If chosen = "fillet3-control-points-mark256" Then
+            For i = 0 To 1
+                Pick vertices(i), True, 256
+            Next i
+        End If
+        NoteAdd "before call " & SelectionDetail()
+        zeroArray(0) = 0#
+        zero = zeroArray
+        Select Case chosen
+            Case "fillet3-edge-only-var-flag"
+                Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, startRadius, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
+            Case "fillet3-edge-zero-arrays"
+                Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, startRadius, 0#, 1, 0, 0, radii, zero, zero, zero, zero, zero, zero)
+            Case "fillet3-control-points-mark256"
+                Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, startRadius, 0#, 1, 0, 0, radii, zero, zero, zero, radii, zero, zero)
+            Case Else
+                Err.Raise 5, , "Unknown variable fillet candidate " & chosen
+        End Select
+    End If
     If Not feature Is Nothing Then returnText = "feature"
     NoteAdd "ret=" & returnText
     If feature Is Nothing Then
