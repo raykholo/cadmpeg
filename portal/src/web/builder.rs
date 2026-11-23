@@ -194,7 +194,10 @@ fn output_version(output: &str) -> Option<String> {
     output
         .rsplit(['-', '\\', '/'])
         .find(|t| t.split('.').count() >= 3)
-        .filter(|t| t.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
+        .filter(|t| {
+            t.split('.')
+                .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        })
         .and_then(plain)
 }
 
@@ -298,7 +301,10 @@ pub(crate) fn read_run(
         None => rows
             .iter()
             .find_map(|r| r.builder.as_deref().and_then(plain))
-            .or_else(|| rows.iter().find_map(|r| output_version(r.output.as_deref()?)))
+            .or_else(|| {
+                rows.iter()
+                    .find_map(|r| output_version(r.output.as_deref()?))
+            })
             .or_else(|| log_value(log, "builder="))
             .or_else(|| log_value(log, "Fixture Builder "))
             .unwrap_or_else(|| "unknown".into()),
