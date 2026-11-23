@@ -92,84 +92,84 @@
   "why_not": ""
  },
  "D01a": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D01b": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D01c": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D01d": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D01e": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D01f": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D01g": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D01h": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D02a": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D03a": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D03b": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D03c": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D04a": {
   "scripted": true,
   "why_not": ""
  },
  "D05a": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D06a": {
   "scripted": true,
   "why_not": ""
  },
  "D07a": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D08a": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D08b": {
-  "scripted": false,
-  "why_not": "TechDraw drawing sheets are not scripted yet: the builder makes no page layout (views, dimensions, title block)"
+  "scripted": true,
+  "why_not": ""
  },
  "D09a": {
-  "scripted": false,
-  "why_not": "app specific operation external_design is not in the capability table"
+  "scripted": true,
+  "why_not": ""
  },
  "D09b": {
-  "scripted": false,
-  "why_not": "app specific operation external_design is not in the capability table"
+  "scripted": true,
+  "why_not": ""
  },
  "E01a": {
   "scripted": true,
