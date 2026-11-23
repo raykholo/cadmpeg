@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 158 | 9 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 347 | 282 | 65 |
-| Solid Edge | 198 | 189 | 9 |
+| Solid Edge | 198 | 190 | 8 |
 | Onshape | 106 | 16 | 90 |
 | Alibre Design | 97 | 46 | 51 |
 
@@ -107,7 +107,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | E03b | scripted | — | scripted | scripted | — | — |
 | E03c | scripted | — | scripted | scripted | — | — |
 | E03d | scripted | — | scripted | scripted | — | — |
-| E03e | scripted | — | scripted | not yet: Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) spl… | — | — |
+| E03e | scripted | — | scripted | scripted | — | — |
 | S01a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
 | S01b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
 | S02a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |

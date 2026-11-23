@@ -77,11 +77,13 @@
  },
  "A09a": {
   "scripted": true,
-  "why_not": ""
+  "visible_only": true,
+  "why_not": "View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves every occurrence visible (measured on Solid Edge 2026), so the hidden view cannot be applied and read back; a run with Solid Edge visible builds it, a hidden run reports it as not scripted"
  },
  "A09b": {
   "scripted": true,
-  "why_not": ""
+  "visible_only": true,
+  "why_not": "View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves every occurrence visible (measured on Solid Edge 2026), so the hidden view cannot be applied and read back; a run with Solid Edge visible builds it, a hidden run reports it as not scripted"
  },
  "A10a": {
   "scripted": true,
@@ -232,8 +234,8 @@
   "why_not": ""
  },
  "E03e": {
-  "scripted": false,
-  "why_not": "Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) splits the block into the same two bodies as the plane tool of E03a (volume 60000, bounds 0 to 100, 12 faces, same vertices), so the recipe check that this twin must differ from E03a cannot pass"
+  "scripted": true,
+  "why_not": ""
  },
  "F01a": {
   "scripted": true,
