@@ -167,8 +167,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.1'
-LAST_PUBLISHED = '2026.11.23.1'
+BUILDER_VERSION = '2026.11.23.2'
+LAST_PUBLISHED = '2026.11.23.2'
 
 
 def next_version(last_published=None, today=None):
@@ -196,6 +196,7 @@ TOL = 1e-7  # contract's 1e-4 mm, in SolidWorks' metres
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
+LAST_ZIP = []
 BUILDER_VERSION = '@@BUILDER_VERSION@@'
 sw_major = 26
 api_inputs = ''
@@ -849,6 +850,36 @@ def log_line(folder, label, text):
                  step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': text})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
+
+
+def finish_message(rows, zip_path):
+    """The outcome and the next step, in plain words."""
+    def count(status):
+        return sum(1 for row in rows if row['status'] == status)
+    earlier = count('skipped_built')
+    return ('%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).\n'
+            'Next: send this zip to Dutchy in a Discord direct message:\n%s'
+            % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'),
+               ', %d already built in an earlier run' % earlier if earlier else '', zip_path))
+
+
+def unattended():
+    """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
+    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
+        return True
+    try:
+        return not sys.stdout.isatty()
+    except Exception:
+        return True
+
+
+def reveal_file(path):
+    """Select the file in Explorer. Never raises, never waits."""
+    try:
+        import subprocess
+        subprocess.Popen(['explorer', '/select,' + str(path)])
+    except Exception:
+        pass
 
 
 def operation(op):
@@ -3870,6 +3901,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
         current_identity = 'setup'
         log_line(folder, 'summary', 'summary: ' + ' '.join('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built')))
         archive = folder.parent / (folder.name + '.zip')
+        LAST_ZIP[:] = [archive]
+        log_line(folder, 'summary', finish_message(results, archive))
         # The VBA builder records this path in the registry (SaveSetting LastZip) for the launcher; nothing to do in Python.
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             # Only this run's successful files; stale or failed partial files never enter the zip.
@@ -3890,7 +3923,12 @@ if __name__ == '__main__':
     import win32com.client
     application = win32com.client.Dispatch('SldWorks.Application')
     application.Visible = True
-    run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
+    outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
+    if LAST_ZIP:
+        message = finish_message(outcome, LAST_ZIP[0])
+        print(message)
+        if not unattended():
+            reveal_file(LAST_ZIP[0])
 '''
 
 
@@ -3979,9 +4017,12 @@ Public Sub main()
     Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
     Dim finalMessage As String, fatalDescription As String, fatalStep As String
     Dim fatalNumber As Long, fatalLine As Long
+    Dim finishText As String, launched As Boolean
     On Error GoTo Fatal
     currentIdentity = "setup"
     Set app = Application.SldWorks
+    ' The launcher sets LaunchedBy first and shows the finish text itself, so the builder stays quiet then.
+    launched = (GetSetting("DutchmanFixtures", "SolidWorksBuilder", "LaunchedBy", "") = "launcher")
     ' Ask once (a launcher macro normally sets RunMode first); the answer is remembered.
     If Len(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "")) = 0 Then
         If MsgBox("Build only the recipes that haven't built yet on this SolidWorks version? (No = build everything)", vbYesNo + vbQuestion + vbDefaultButton1) = vbYes Then
@@ -4061,7 +4102,10 @@ Public Sub main()
         "' -DestinationPath '" & Replace(folder & ".zip", "'", "''") & "' -Force" & Chr$(34)
     If shell.Run(command, 0, True) <> 0 Then Err.Raise 5, , "Zip creation failed"
     SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
-    finalMessage = "Created " & root & ".zip. See results.json and FixtureBuilder.log in " & folder
+    finishText = FinishMessage(CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted") + CountStatus("skipped_built"), _
+        CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped_built"), folder & ".zip")
+    AppendLog folder, "setup", "finish", 0, 0, finishText
+    SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastFinish", finishText
     GoTo Cleanup
 Fatal:
     fatalLine = Erl: fatalNumber = Err.Number: fatalDescription = Err.Description: fatalStep = step
@@ -4086,8 +4130,31 @@ Cleanup:
     Err.Clear
     If inputSaved Then app.SetUserPreferenceToggle swInputDimValOnCreate, oldInput
     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
-    If Len(finalMessage) > 0 Then MsgBox finalMessage
+    SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LaunchedBy", ""
+    Err.Clear
+    ' FIXTURE_UNATTENDED=1: no Explorer window and no message box, only the log line written above.
+    If Len(finalMessage) > 0 Then
+        If Not IsUnattended() Then MsgBox finalMessage
+    ElseIf Len(finishText) > 0 And Not launched And Not IsUnattended() Then
+        ' A person is at the screen: show the zip in Explorer (never waits, errors ignored), then the message.
+        CreateObject("WScript.Shell").Run "explorer.exe /select,""" & folder & ".zip""", 1, False
+        Err.Clear
+        MsgBox finishText, vbInformation, "SolidWorks fixtures"
+    End If
 End Sub
+
+Private Function IsUnattended() As Boolean
+    IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
+End Function
+
+Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal alreadyBuilt As Long, ByVal zipPath As String) As String
+    Dim noun As String, earlier As String
+    noun = "recipes"
+    If total = 1 Then noun = "recipe"
+    If alreadyBuilt > 0 Then earlier = ", " & CStr(alreadyBuilt) & " already built in an earlier run"
+    FinishMessage = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
+        " not scripted" & earlier & " (details in FixtureBuilder.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
+End Function
 
 Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long)
     Dim identity As String, status As String, message As String, files As String

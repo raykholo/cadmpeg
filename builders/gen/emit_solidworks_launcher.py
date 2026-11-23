@@ -54,7 +54,11 @@ Public Sub main()
     If Len(basPath) = 0 Then Exit Sub
     runPath = PatchOutputRoot(basPath)
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LastZip", ""
+    SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LastFinish", ""
+    SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LaunchedBy", "launcher"
     outcome = RunBuilder(runPath, basPath)
+    ' The builder clears this itself; clear it here too in case it never ran (manual route, import refused).
+    SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LaunchedBy", ""
     If outcome <> 0 Then Exit Sub
     FinishRun
     Exit Sub
@@ -96,7 +100,7 @@ Public Sub upload()
     End If
     If Len(LoadLink()) = 0 Then
         MsgBox "Automatic upload is off, so no private link is saved. To turn it on, run settings and answer Yes to the upload question." & vbCrLf & _
-            "Posting the zip in the thread as usual is fine. Your zip: " & zipPath, vbInformation, "Dutchman Fixtures"
+            "Sending the zip to Dutchy in a Discord direct message is fine. Your zip: " & zipPath, vbInformation, "Dutchman Fixtures"
         Exit Sub
     End If
     UploadZip zipPath
@@ -114,7 +118,7 @@ Private Sub ChooseUpload()
     If GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no") = "yes" Then state = "on"
     reply = MsgBox("Upload the finished zip automatically after each run? It is currently " & state & "." & vbCrLf & _
         "Yes: you paste your private portal link, which stays on this computer, and only the zip the builder made is sent." & vbCrLf & _
-        "No: upload is turned off and any saved link is cleared. Posting the zip in the thread by hand is the normal route.", _
+        "No: upload is turned off and any saved link is cleared. Sending the zip to Dutchy in a Discord direct message is the normal route.", _
         vbYesNo + vbQuestion, "Dutchman Fixtures")
     If reply <> vbYes Then
         SaveSetting SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no"
@@ -495,7 +499,7 @@ Private Function RunBuilder(ByVal runPath As String, ByVal basPath As String) As
     On Error GoTo 0
     MsgBox "The builder is imported into the VBA project but the launcher cannot start it by itself." & vbCrLf & _
         "Open the VBA editor, click inside main in the FixtureBuilder module, and press Run (F5)." & vbCrLf & _
-        "When it finishes, post the zip in the thread as usual (or run upload if you turned automatic upload on in settings).", vbInformation, "Dutchman Fixtures"
+        "When it finishes, send the zip to Dutchy in a Discord direct message (or run upload if you turned automatic upload on in settings).", vbInformation, "Dutchman Fixtures"
 End Function
 
 ' Route b: the user imports and runs the builder by hand.
@@ -504,27 +508,37 @@ Private Sub ManualFallback(ByVal basPath As String, ByVal why As String)
     MsgBox why & vbCrLf & vbCrLf & "Do this by hand:" & vbCrLf & _
         "1. In the VBA editor choose File > Import File and pick:" & vbCrLf & basPath & vbCrLf & _
         "2. Run FixtureBuilder.main." & vbCrLf & _
-        "3. When it finishes, post the zip in the thread as usual (or run upload in the launcher if you turned automatic upload on in settings).", vbInformation, "Dutchman Fixtures"
+        "3. When it finishes, send the zip to Dutchy in a Discord direct message (or run upload in the launcher if you turned automatic upload on in settings).", vbInformation, "Dutchman Fixtures"
 End Sub
 
 ' ---------------------------------------------------------------- step 4: zip and upload
 
 Private Sub FinishRun()
-    Dim zipPath As String, fs As Object
+    Dim zipPath As String, fs As Object, finishText As String
     Set fs = CreateObject("Scripting.FileSystemObject")
     zipPath = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastZip", "")
     If Len(zipPath) = 0 Or Not fs.FileExists(zipPath) Then
         LogLine "builder finished but wrote no LastZip"
-        MsgBox "The builder finished but no zip was recorded. Look in the output folder it names, and post the zip in the thread.", vbExclamation, "Dutchman Fixtures"
+        MsgBox "The builder finished but no zip was recorded. Look in the output folder it names, and send the zip to Dutchy in a Discord direct message.", vbExclamation, "Dutchman Fixtures"
         Exit Sub
     End If
     LogLine "zip: " & zipPath
     If GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no") = "yes" And Len(LoadLink()) > 0 Then
         UploadZip zipPath
     Else
-        LogLine "upload is off: zip left for posting by hand"
-        MsgBox "All done. Your zip is here:" & vbCrLf & zipPath & vbCrLf & vbCrLf & "Post it in the thread as usual.", vbInformation, "Dutchman Fixtures"
+        LogLine "upload is off: zip left for sending by hand"
+        finishText = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastFinish", "")
+        If Len(finishText) = 0 Then finishText = "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
+        ' A person is at the screen: show the zip in Explorer, then the same text the builder logged.
+        RevealZip zipPath
+        MsgBox finishText, vbInformation, "Dutchman Fixtures"
     End If
+End Sub
+
+Private Sub RevealZip(ByVal zipPath As String)
+    ' Never waits; if Explorer will not start, carry on.
+    On Error Resume Next
+    CreateObject("WScript.Shell").Run "explorer.exe /select,""" & zipPath & """", 1, False
 End Sub
 
 Private Sub UploadZip(ByVal zipPath As String)
@@ -549,7 +563,7 @@ Private Sub UploadZip(ByVal zipPath As String)
         MsgBox "Uploaded. Receipt:" & vbCrLf & Left$(Scrub(receipt), 600) & vbCrLf & vbCrLf & "Zip kept at: " & zipPath, vbInformation, "Dutchman Fixtures"
     Else
         MsgBox "The upload did not work (" & Left$(Scrub(receipt), 300) & ")." & vbCrLf & _
-            "Post this zip in the thread as before:" & vbCrLf & zipPath & vbCrLf & "You can also run upload to try again.", vbExclamation, "Dutchman Fixtures"
+            "Send this zip to Dutchy in a Discord direct message:" & vbCrLf & zipPath & vbCrLf & "You can also run upload to try again.", vbExclamation, "Dutchman Fixtures"
     End If
 End Sub
 '''
