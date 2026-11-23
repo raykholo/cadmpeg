@@ -622,11 +622,52 @@ def solid_bodies(doc):
     if not bodies:
         raise RuntimeError('no solid body to check')
     return bodies
+LAST_VOLUME = {}
+
+def accurate_volume(doc):
+    """mm3, or 0.0 when the route gave nothing. Round 15: IModelDocExtension.CreateMassProperty2() -> IMassProperty2 with AccuracyLevel
+    set to the maximum (swMassPropertyAccuracyLevel_Higher = 2; Lower 0, Medium 1) and UseSystemUnits True (Volume in m3). Never fatal.
+    https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IMassProperty2.html"""
+    try:
+        set_step('CreateMassProperty2')
+        properties = doc.Extension.CreateMassProperty2()
+        if properties is None:
+            return 0.0
+        set_step('UseSystemUnits')
+        properties.UseSystemUnits = True
+        set_step('AccuracyLevel')
+        properties.AccuracyLevel = 2
+        try:
+            set_step('IncludeHiddenBodiesOrComponents')
+            properties.IncludeHiddenBodiesOrComponents = True
+        except Exception:
+            pass
+        set_step('Recalculate')
+        properties.Recalculate()
+        set_step('Volume')
+        volume = float(properties.Volume) * 1000000000.0
+        return volume if volume > 0 else 0.0
+    except Exception as exc:
+        LAST_VOLUME['failure'] = safe_error(exc)
+        return 0.0
 
 def measured_volume(doc):
-    """mm3. IBody2.GetMassProperties: index 3 is the volume (m3) of a solid body."""
+    """mm3. The most accurate route first: IMassProperty2 at the highest accuracy level; failing that, IBody2.GetMassProperties
+    (index 3 is the volume, m3, of a solid body) summed over the solid bodies. The route and both values go to LAST_VOLUME."""
     set_step('GetMassProperties')
-    return sum((float(body.GetMassProperties(1.0)[3]) for body in solid_bodies(doc))) * 1000000000.0
+    body_sum = sum((float(body.GetMassProperties(1.0)[3]) for body in solid_bodies(doc))) * 1000000000.0
+    LAST_VOLUME.clear()
+    accurate = accurate_volume(doc)
+    route = 'IMassProperty2.AccuracyLevel=2' if accurate > 0 else 'body-sum'
+    LAST_VOLUME.update(route=route, value=accurate if accurate > 0 else body_sum, body_sum=body_sum)
+    return LAST_VOLUME['value']
+
+def volume_log_text():
+    """The run-log line of the last volume measurement."""
+    if not LAST_VOLUME:
+        return None
+    text = 'volume route=%s value=%.6f body-sum=%.6f' % (LAST_VOLUME['route'], LAST_VOLUME['value'], LAST_VOLUME['body_sum'])
+    return text + (' (accurate route failed: %s)' % LAST_VOLUME['failure'] if LAST_VOLUME.get('failure') else '')
 
 def measured_center(doc):
     """mm. Volume-weighted centre of mass (x, y, z) of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the centre (m), 3 the volume."""
@@ -4064,7 +4105,12 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         builder.verify_equations()
                         if not is_assembly and (not is_drawing) and design.get('expect'):
                             set_step('expect check')
-                            log_line(folder, 'expect check', verify_expect(doc, design['expect']))
+                            try:
+                                report = verify_expect(doc, design['expect'])
+                            finally:
+                                if volume_log_text():
+                                    log_line(folder, 'volume', volume_log_text())
+                            log_line(folder, 'expect check', report)
                         if not probing or row['probe_kept'] is None:
                             native = design['id'] + ('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt')
                             step_file = design['id'] + ('.dxf' if is_drawing else '.step')
