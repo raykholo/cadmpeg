@@ -2,6 +2,10 @@
 
 Everything needed to build the Creo fixtures, by script or by hand, in one folder:
 <https://github.com/dutchman-cad/fixtures/tree/main/builders/creo>
+(the generated files are also served as downloads:
+[build_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/build_creo.html),
+[creo_fixtures.json](https://fixtures.dutchmancad.xyz/builders/creo/creo_fixtures.json),
+[pack_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/pack_creo.ps1)).
 
 | File | What it is | Yours to edit? |
 |---|---|---|
