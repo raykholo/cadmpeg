@@ -503,6 +503,9 @@ class Settings:
             validate_enum("CornerReliefShapeEnum", value)
         if name == "BendReliefShape":
             validate_enum("BendReliefShapeEnum", value)
+        if name == "BendReliefWidth" and getattr(self.app, "narrow_relief", False) and getattr(self, "BendReliefDepth", 0.1) < 0.2:
+            self.app.calls.append((self.name+"."+name,value))
+            raise RuntimeError("E_INVALIDARG: a relief this wide needs a deeper one")  # Inventor 2016, round relief
         if name == "BendTransition":
             validate_enum("BendTransitionEnum", value)
             if value == 28164 and getattr(self.app, "reject_arc_transition", False):
@@ -642,7 +645,11 @@ class Document:
     def Update2(self, accept_errors):
         self.app.calls.append(("Document.Update2", accept_errors))
         self.app.geometry_dirty = False
-        return True
+        left = getattr(self.app, "update2_false", 0)  # Inventor 2016 answers False while a profile sketch waits: that many answers
+        self.app.update2_false = max(0, left - 1)
+        return left <= 0
+    def Update(self):
+        self.app.calls.append(("Document.Update",))
     def SaveAs(self, path, copy):
         assert all(p.Value == "" for ps in self.PropertySets.values for p in ps.values)
         self.app.calls.append(("Document.SaveAs", Path(path).name, copy))

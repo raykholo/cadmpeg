@@ -514,6 +514,38 @@ class InventorContractTests(unittest.TestCase):
         app, _ = self.execute(module, design, configure=lambda a: setattr(a, 'reject_arc_transition', True))
         self.assertEqual([c[1] for c in app.calls if c[0] == 'BendOptions.BendTransition'], [28164, 28163])
 
+    def test_round_relief_width_deepens_the_relief_when_inventor_2016_refuses_it(self):
+        module, design = self.real_design('S06a')
+        app, _ = self.execute(module, design, configure=lambda a: setattr(a, 'narrow_relief', True))
+        sets = [c for c in app.calls if c[0] in ('BendOptions.BendReliefWidth', 'BendOptions.BendReliefDepth')]
+        self.assertEqual(sets, [('BendOptions.BendReliefWidth', 0.3), ('BendOptions.BendReliefDepth', 0.2), ('BendOptions.BendReliefWidth', 0.3)])
+        # A depth the recipe names is never overridden: the refusal stands.
+        design = copy.deepcopy(design)
+        for op in design['ops']:
+            if op.get('action') == 'flange':
+                op['app']['bend_relief_depth'] = 1
+        app, row = self.execute(module, design, configure=lambda a: setattr(a, 'narrow_relief', True), status='failed')
+        self.assertIn('E_INVALIDARG', row['error'])
+
+    def test_hem_finds_the_free_edge_one_thickness_below_the_booklet_point(self):
+        module, design = self.real_design('S04a')
+        def lowered(app):
+            app.edges = [e for e in app.edges if e.location != [50, 60, 22]]
+            edge = mock.Entity('edge', {'through': [50, 60, 20], 'dir': 'X'})
+            edge.component = None
+            app.edges.append(edge)
+        app, _ = self.execute(module, design, configure=lowered)
+        self.assertEqual(len([c for c in app.calls if c[0] == 'HemFeatures.Add']), 1)
+
+    def test_selection_survives_inventor_2016_update2_answering_false(self):
+        module, design = self.real_design('S09a')
+        design = copy.deepcopy(design)
+        for op in design['ops']:
+            if op['type'] == 'sheetmetal' and op['action'] == 'contour_flange':
+                op['app']['edge']['edge']['ends'] = [[0, 0, 2], [100, 0, 2]]
+        app, _ = self.execute(module, design, major=20, configure=lambda a: setattr(a, 'update2_false', 1))
+        self.assertIn(('Document.Update',), app.calls)
+
     def test_flange_width_extents_need_2025_and_bend_position_stays_not_scripted(self):
         module, design = self.real_design('S02f')
         app, _ = self.execute(module, design, major=30)
