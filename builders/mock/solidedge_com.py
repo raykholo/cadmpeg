@@ -763,7 +763,11 @@ class Node:
                 raise RuntimeError('modal alerts enabled')
             if self.values.get('progid')!='SolidEdge.AssemblyDocument' and self.values.get('ModelingMode') != 2:
                 raise RuntimeError('not Ordered')
-            Path(args[0]).write_text('recording fixture')
+            if str(args[0]).lower().endswith('.step') and self.values.get('progid')!='SolidEdge.AssemblyDocument':
+                bodies=max(1,len(self.values.get('models',[])))
+                Path(args[0]).write_text(step_text(1 if self.app.step_writes_one_body else bodies))
+            else:
+                Path(args[0]).write_text('recording fixture')
         if name == 'Close':
             self.app.closed.append(self)
         if name == 'End':
@@ -792,6 +796,7 @@ class Application(Node):
         self.joint_status=1
         self.joint_detailed_status=1
         self.joint_references=True
+        self.step_writes_one_body=False   # Solid Edge 2026 on z87: the STEP of a split part holds only one of its bodies
 
     def record(self, member, *args):
         self.calls.append((member, *args))
@@ -908,6 +913,60 @@ def compare_twin(ident,measured,expected,accepted):
 BUILDER_VERSION=_re.search(r"^BUILDER_VERSION = '([^']+)'",(Path(__file__).resolve().parents[1]/'gen'/'emit_solidedge.py').read_text(),_re.M).group(1)
 
 
+def step_text(solids,first=10):
+    """A minimal STEP file shaped like Solid Edge's: one shape representation listing its MANIFOLD_SOLID_BREP solids."""
+    lines,ids=[],[]
+    n=first+2
+    for k in range(solids):
+        brep,shell,face,pt=n,n+1,n+2,n+3;n+=4
+        ids.append(brep)
+        lines+=[f"#{brep}=MANIFOLD_SOLID_BREP('',#{shell});",f"#{shell}=CLOSED_SHELL('',(#{face}));",f"#{face}=ADVANCED_FACE('',(),#{pt},.T.);",f"#{pt}=CARTESIAN_POINT('',({k}.,0.,0.));"]
+    head=[f"#{first}=ADVANCED_BREP_SHAPE_REPRESENTATION('',({','.join('#'+str(i) for i in ids)}),#{first+1});",f"#{first+1}=(GEOMETRIC_REPRESENTATION_CONTEXT(3)\nREPRESENTATION_CONTEXT('',''));"]
+    return 'ISO-10303-21;\nHEADER;\nFILE_SCHEMA((\'AUTOMOTIVE_DESIGN\'));\nENDSEC;\nDATA;\n'+'\n'.join(head+lines)+'\nENDSEC;\nEND-ISO-10303-21;\n'
+
+
+def step_solid_count(text):
+    return len(re.findall(r'=\s*MANIFOLD_SOLID_BREP\s*\(',text))
+
+
+def merge_step_solids(texts):
+    """Python twin of the emitted MergeStepSolids: renumber every entity reachable from each further solid past the first
+    file's numbers, append them, and list the solids in the first file's ADVANCED_BREP_SHAPE_REPRESENTATION."""
+    entity=re.compile(r'#(\d+)\s*=\s*(.*?);\s*(?=#\d+\s*=|ENDSEC\s*;)',re.S);ref=re.compile(r'#(\d+)')
+    base=texts[0];max_id=max(int(m.group(1)) for m in entity.finditer(base));added=[];solids=[]
+    for text in texts[1:]:
+        ents={int(m.group(1)):m.group(2) for m in entity.finditer(text)}
+        todo=[k for k,v in ents.items() if re.match(r'MANIFOLD_SOLID_BREP\s*\(',v)]
+        if not todo:raise RuntimeError("a body's STEP holds no MANIFOLD_SOLID_BREP")
+        offset=max_id;solids+=['#'+str(k+offset) for k in todo];keep=set()
+        while todo:
+            n=todo.pop()
+            if n in keep:continue
+            if n not in ents:raise RuntimeError(f"a body's STEP refers to #{n}, which it does not define")
+            keep.add(n);todo+=[int(r.group(1)) for r in ref.finditer(ents[n])]
+        for n in sorted(keep):added.append('#'+str(n+offset)+'='+ref.sub(lambda r:'#'+str(int(r.group(1))+offset),ents[n])+';\n')
+        max_id=max(max_id,offset+max(ents))
+    shape=re.compile(r"(=\s*ADVANCED_BREP_SHAPE_REPRESENTATION\s*\(\s*'[^']*'\s*,\s*\()([^)]*)(\))")
+    if len(shape.findall(base))!=1:raise RuntimeError('expected one ADVANCED_BREP_SHAPE_REPRESENTATION')
+    merged=shape.sub(lambda m:m.group(1)+m.group(2)+','+','.join(solids)+m.group(3),base)
+    end=merged.rindex('ENDSEC;')
+    return merged[:end]+''.join(added)+merged[end:]
+
+
+def complete_step_bodies(app,d,row,folder,doc):
+    """Recording oracle for the emitted CompleteStepBodies."""
+    bodies=row['measured'].get('bodies',1);path=folder/(d['id']+'.step')
+    written=step_solid_count(path.read_text())
+    if bodies<=1 or written>=bodies:return
+    pieces=[]
+    for i in range(1,bodies+1):
+        app.record('Model.SaveBody',i);app.record('Documents.OpenWithTemplate',str(folder/f"{d['id']}-body{i}.x_t"));app.record('SaveAs',str(folder/f"{d['id']}-body{i}.step"))
+        pieces.append(step_text(1,first=10))
+    path.write_text(merge_step_solids(pieces))
+    if step_solid_count(path.read_text())!=bodies:raise RuntimeError('the joined STEP holds the wrong number of solids')
+    row['step_note']=f"Solid Edge's STEP export wrote {written} of the {bodies} bodies; the STEP joins each body's own Solid Edge STEP"
+
+
 def readback(app,d,row,folder,doc):
     """Recording oracle for the emitted Readback: reopen the saved native file, then the STEP through a metric template."""
     suffix=d.get('suffix','.par');report={}
@@ -922,6 +981,11 @@ def readback(app,d,row,folder,doc):
             if got['components']<measured['components']:misses.append(f"{d['id']} {kind} components: measured {got['components']}, expected at least {measured['components']}")
             if s!='.step' and got['relationships']!=measured['relationships']:misses.append(f"{d['id']} native relationships: measured {got['relationships']}, expected {measured['relationships']}")
             report[kind]={'components':got['components']}
+        elif s=='.step' and measured.get('bodies',1)>1:
+            solids=step_solid_count(Path(path).read_text())
+            if solids!=measured['bodies']:misses.append(f"{d['id']} STEP solids: {solids} in the file, expected {measured['bodies']}")
+            if got['volume']<=0 or got['volume']>measured['volume']*1.0001:misses.append(f"{d['id']} STEP volume: measured {got['volume']}, expected a solid of at most {measured['volume']}")
+            report[kind]={'volume':got['volume'],'bbox':got['bbox'],'faces':got['faces'],'solids':solids}
         else:
             if abs(got['volume']-measured['volume'])>abs(measured['volume'])*1e-4:misses.append(f"{d['id']} {kind} volume: measured {got['volume']}, expected {measured['volume']}")
             for i in range(2):
@@ -951,8 +1015,11 @@ def draft_run(d, app, folder, row):
             path=folder/(part['id']+'.par')
             if not path.exists():
                 app.record('Documents.Add','SolidEdge.PartDocument');path.write_bytes(b'par '+part['id'].encode());app.record('SaveAs',str(path))
+                path.with_suffix('.step').write_bytes(b'ISO-10303-21;');app.record('SaveAs',str(path.with_suffix('.step')))
         if model['kind']=='assembly':
-            app.record('Documents.Add','SolidEdge.AssemblyDocument');(folder/model['file']).write_bytes(b'asm');app.record('SaveAs',str(folder/model['file']))
+            asm=folder/model['file']
+            app.record('Documents.Add','SolidEdge.AssemblyDocument');asm.write_bytes(b'asm');app.record('SaveAs',str(asm))
+            asm.with_suffix('.step').write_bytes(b'ISO-10303-21;');app.record('SaveAs',str(asm.with_suffix('.step')))
     app.record('Documents.Add','SolidEdge.DraftDocument')
     for n,sheet in enumerate(data['sheets'],1):
         app.record('Sheets.Add' if n>1 else 'Sheets.ActiveSheet',n)
@@ -965,7 +1032,8 @@ def draft_run(d, app, folder, row):
     tb=data['title_block']
     app.record('SummaryInfo','Fixture Builder','Fixture Builder',tb if isinstance(tb,dict) else None)
     if data.get('edit'):
-        app.record('ExtrudedProtrusion.Depth',data['edit']['distance']);app.record('DraftDocument.UpdateAll',True)
+        part=folder/data['models'][0]['file']
+        app.record('ExtrudedProtrusion.Depth',data['edit']['distance']);app.record('SaveAs',str(part.with_suffix('.step')));app.record('DraftDocument.UpdateAll',True)
     (folder/(d['id']+'.dft')).write_bytes(b'dft '+json.dumps(data['sheets']).encode());files.append(d['id']+'.dft')
     (folder/(d['id']+'.pdf')).write_bytes(b'%PDF-1.4 '+b'x'*700);files.append(d['id']+'.pdf')
     app.record('SaveAs',str(folder/(d['id']+'.pdf')))
@@ -989,8 +1057,12 @@ def draft_run(d, app, folder, row):
         row['status']='fail';row['mismatches']=problems
         raise RuntimeError('; '.join(problems))
     for model in data['models']:
-        files.extend(p['id']+'.par' for p in model['parts'])
-        if model['kind']=='assembly':files.append(model['file'])
+        for p in model['parts']:
+            files.append(p['id']+'.par')
+            if (folder/(p['id']+'.step')).exists():files.append(p['id']+'.step')
+        if model['kind']=='assembly':
+            files.append(model['file'])
+            if (folder/model['file']).with_suffix('.step').exists():files.append(str(Path(model['file']).with_suffix('.step')))
     row['files']=files
 
 
@@ -1042,6 +1114,9 @@ def run(designs, app, output):
                         blank_properties(doc)
                         trace[:] = ['SaveAs/'+suffix, 4]
                         doc.call('SaveAs', str(folder/(d['id']+suffix)))
+                    if d.get('suffix','.par')!='.asm':
+                        trace[:]=['STEP/each body',5]
+                        complete_step_bodies(app,d,row,folder,doc)
                     row.update(status='ok', error='', files=[d['id']+d.get('suffix','.par'), d['id']+'.step'])
                     if 'measured' in row:accepted[d['id']]=row['measured']
             except Exception as ex:
