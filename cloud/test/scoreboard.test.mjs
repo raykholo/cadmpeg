@@ -45,7 +45,7 @@ test("scoreboard preserves an unpublished origin's 404 and keeps adjacent routes
 import { designPictures } from '../src/scoreboard.js';
 import { renderDetail as detailPage, galleryCards as cardsOf } from '../src/render.js';
 import { renderHome, renderShowcase, renderFixtures, showcaseItems } from '../src/pages.js';
-import { demoEntries, recipeCards } from '../src/showcase.js';
+import { demoEntries, demoLink, recipeCards } from '../src/showcase.js';
 import { project as projectSnapshot } from '../test-support/fixtures.mjs';
 const designIndex = {
   projects: { railcore: { credit: 'RailCore® II 300ZL by J. Steve White and Tony Akens (RailCore Labs), CC BY-SA 4.0, github.com/railcore/parts', credit_url: 'https://github.com/railcore/parts',
@@ -115,7 +115,7 @@ test('fixture recipe cards use our own render, else a public thumbnail then rend
   assert.match(renderShowcase([], '', {}), /No pictures yet/);
 });
 test('only the title, View progress, Open in browser and Download are links on a card; no anchor wraps a picture', () => {
-  const demo = demoEntries([{ id: 'sample', title: 'Sample part', thumb: 'demo/thumbs/sample.png', design: 'sample.sc', source_app: 'Fusion', stats: 'Parts placed: 3', download: { url: 'https://example.com/sample.zip' }, credit: { author: 'A. Author', licence: 'CC0', link: 'https://example.com/a' } }]);
+  const demo = demoEntries([{ id: 'sample', card: { title: 'C' }, title: 'Sample part', thumb: 'demo/thumbs/sample.png', design: 'sample.sc', source_app: 'Fusion', stats: 'Parts placed: 3', download: { url: 'https://example.com/sample.zip' }, credit: { author: 'A. Author', licence: 'CC0', link: 'https://example.com/a' } }]);
   const cards = [{ reg: { kind: 'project', key: 'railcore', title: 'RailCore' }, history: [projectSnapshot()] },
     { reg: { kind: 'pair', key: 'p1', public: 1, public_title: 'Shared plate', file_name: 'x.ipt' }, history: [] }];
   const pages = [renderHome(cards, '', { rows: [{ recipe: 'A01a', program: 'Fusion', status: 'full', thumb: 'img/thumb/a.png' }] }, designIndex, demo),
@@ -134,7 +134,7 @@ test('only the title, View progress, Open in browser and Download are links on a
   assert.match(pages[0], /<h3>Sample part<\/h3>/);
 });
 test('demoEntries drops bad entries and fields; the demo railcore entry merges into the RailCore 300ZL card', () => {
-  const good = { id: 'railcore', title: 'RailCore 300ZL', thumb: 'demo/thumbs/railcore.png', design: 'railcore.sc', source_app: 'Fusion', stats: 'a · b' };
+  const good = { id: 'railcore', card: { title: 'C' }, title: 'RailCore 300ZL', thumb: 'demo/thumbs/railcore.png', design: 'railcore.sc', source_app: 'Fusion', stats: 'a · b' };
   const list = demoEntries([good,
     { ...good, id: 'Bad ID' }, { ...good, id: 'x'.repeat(61) }, { ...good, id: 'no-title', title: '' }, null, 'text',
     { ...good, id: 'bad-thumb', thumb: 'http://evil.example/x.png' },
@@ -213,4 +213,12 @@ test('round 2: RailCore models without a render show the labelled 300ZL picture,
   const [p1, p2] = recipeCards(score, designs);
   assert.equal(p1.picture, '/scoreboard/designs/recipes/P01a.png');
   assert.equal(p2.picture, null);
+});
+
+test('demo links follow the gallery rule: a card means /demo/d/<id>/, otherwise the viewer', () => {
+  const base = { title: 'T', design: 'designs/x.sc', thumb: 'demo/thumbs/x.png' };
+  const [withCard, plain] = demoEntries([{ ...base, id: 'railcore', card: { title: 'C' } }, { ...base, id: 'robot-arm' }]);
+  assert.equal(withCard.browser, 'https://dutchman-cad.github.io/demo/d/railcore/');
+  assert.equal(plain.browser, 'https://dutchmancad.xyz/demo/view.html?d=robot-arm');
+  assert.equal(demoLink('a', null), 'https://dutchmancad.xyz/demo/view.html?d=a');
 });
