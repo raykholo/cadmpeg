@@ -27,7 +27,13 @@ NEXT = 'Next: send this zip to Dutchy in a Discord direct message:'
 MIXED = [{'status': 'ok'}] * 9 + [{'status': 'failed'}] + []
 
 
-def expected(total, built, failed, skipped, log, zip_path, noun='zip'):
+def home_relative(path):
+    home = str(Path.home())
+    return '~' + str(path)[len(home):] if str(path).startswith(home + os.sep) else str(path)
+
+
+def expected(total, built, failed, skipped, log, zip_path, noun='zip', tilde=False):
+    zip_path = home_relative(zip_path) if tilde else zip_path
     return ('%d recipe%s: %d built, %d failed, %d not scripted (details in %s).\n'
             'Next: send this %s to Dutchy in a Discord direct message:\n%s'
             % (total, '' if total == 1 else 's', built, failed, skipped, log, noun, zip_path))
@@ -54,7 +60,7 @@ class FusionFinish(unittest.TestCase):
 
     def test_dialog_says_outcome_next_step_and_path_and_reveals_the_zip(self):
         rows, shown, revealed, zip_path = self.run_main(dialog=True)
-        text = expected(len(rows), len(rows), 0, 0, 'FixtureBuilder.log', zip_path)
+        text = expected(len(rows), len(rows), 0, 0, 'FixtureBuilder.log', zip_path, tilde=True)
         self.assertIn(text, shown)
         self.assertIn('LOG ' + text, shown)
         self.assertEqual(len(revealed), 1 if sys.platform in ('darwin',) or sys.platform.startswith('win') else 0)
@@ -63,21 +69,39 @@ class FusionFinish(unittest.TestCase):
 
     def test_unattended_run_logs_only_and_never_reveals_or_shows_a_box(self):
         rows, shown, revealed, zip_path = self.run_main(dialog=False)
-        self.assertEqual(shown, ['LOG ' + expected(len(rows), len(rows), 0, 0, 'FixtureBuilder.log', zip_path)])
+        self.assertEqual(shown, ['LOG ' + expected(len(rows), len(rows), 0, 0, 'FixtureBuilder.log', zip_path, tilde=True)])
         self.assertEqual(revealed, [])
 
     def test_fixture_unattended_beats_the_dialog(self):
         rows, shown, revealed, zip_path = self.run_main(dialog=True, env={'FIXTURE_UNATTENDED': '1'})
-        self.assertEqual(shown, ['LOG ' + expected(len(rows), len(rows), 0, 0, 'FixtureBuilder.log', zip_path)])
+        self.assertEqual(shown, ['LOG ' + expected(len(rows), len(rows), 0, 0, 'FixtureBuilder.log', zip_path, tilde=True)])
         self.assertEqual(revealed, [])
+
+    def test_a_zip_under_the_home_folder_is_shown_home_relative(self):
+        ns = {'__name__': 'x'}
+        src = fusion_base.emitter.emit({'recipes': []}, common=False)['builders/dist/fusion/fixture_job.py']
+        exec(compile(src, 'job', 'exec'), ns)
+        home = Path.home()
+        zip_path = home / 'FixtureBuilder' / 'out' / 'FixtureBuilder-Fusion-1' / 'Fusion-1-2.zip'
+        text = ns['finish_message']([{'status': 'ok'}], zip_path)
+        self.assertTrue(text.endswith('\n~' + os.sep + os.sep.join(['FixtureBuilder', 'out', 'FixtureBuilder-Fusion-1', 'Fusion-1-2.zip'])))
+        self.assertNotIn(str(home), text)
+
+    def test_zip_under_home_is_shown_home_relative(self):
+        ns = {'__name__': 'x'}
+        src = fusion_base.emitter.emit({'recipes': []}, common=False)['builders/dist/fusion/fixture_job.py']
+        exec(compile(src, 'job', 'exec'), ns)
+        home = str(Path.home())
+        self.assertTrue(ns['finish_message']([], Path(home) / 'FixtureBuilder/out/F/a.zip').endswith('\n~/FixtureBuilder/out/F/a.zip'))
+        self.assertTrue(ns['finish_message']([], '/elsewhere/a.zip').endswith('\n/elsewhere/a.zip'))
 
     def test_counts_and_plural(self):
         ns = {'__name__': 'x'}
         src = fusion_base.emitter.emit({'recipes': []}, common=False)['builders/dist/fusion/fixture_job.py']
         exec(compile(src, 'job', 'exec'), ns)
         rows = MIXED + [{'status': 'not_scripted'}] * 0
-        self.assertEqual(ns['finish_message'](rows, '/z/a.zip'), expected(10, 9, 1, 0, 'FixtureBuilder.log', '/z/a.zip'))
-        self.assertEqual(ns['finish_message']([{'status': 'ok'}], '/z/a.zip'), expected(1, 1, 0, 0, 'FixtureBuilder.log', '/z/a.zip'))
+        self.assertEqual(ns['finish_message'](rows, '/z/a.zip'), expected(10, 9, 1, 0, 'FixtureBuilder.log', '/z/a.zip', tilde=True))
+        self.assertEqual(ns['finish_message']([{'status': 'ok'}], '/z/a.zip'), expected(1, 1, 0, 0, 'FixtureBuilder.log', '/z/a.zip', tilde=True))
 
 
 class InventorFinish(unittest.TestCase):

@@ -10,6 +10,8 @@ Use Windows PowerShell 5.1, .NET Framework 4.x, and a running Solid Edge 2026 in
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\build_solidedge.ps1 -OutputFolder C:\Users\Public\FixtureOut
 ```
 
+The run takes about 10 minutes. A Solid Edge window may open while it runs, and that is normal. If Solid Edge is already open with your own work, the builder uses that window, so save your work first or close Solid Edge before you start. When it finishes, the script prints how many recipes were built and the zip to send to Dutchy.
+
 Every run writes to a new folder `build_solidedge-SolidEdge-<builder version>` inside the parent folder you pass as `-OutputFolder` (do not create the run folder yourself; the builder picks it); if that name (or its `.zip`) exists it takes the first free `-2`, `-3`, and so on. Nothing existing is deleted, emptied or overwritten. The full chosen path is the first line of `FixtureBuilder.log`, the `output` field of every `results.json` row, and the line `Output folder:` printed at the end next to the zip path. Only documents it creates are closed; Solid Edge stays running, and DisplayAlerts is restored. Run one builder/probe at a time.
 
 The zip holds your native files, their STEP copies, `results.json` and `FixtureBuilder.log`. Send that zip to **Dutchy**: in Discord, send Dutchy a direct message with the zip attached, or upload it on your private contributor page (`/v/<your link>/builder`). Files are private by default; say so if you choose to share them as CC0. Say you used the Solid Edge Fixture Builder and give your Solid Edge build. Do not post the zip in a public channel.
