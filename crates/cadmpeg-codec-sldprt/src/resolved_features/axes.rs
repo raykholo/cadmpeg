@@ -876,6 +876,100 @@ pub(super) fn temporary_axis_reference(
         .then_some(first)
 }
 
+/// Placed datum axes by native object id, as the `Origin` and `Direction`
+/// literals the datum axis feature carries.
+fn datum_axis_properties(
+    histories: &[crate::records::FeatureHistory],
+) -> HashMap<u32, (String, String)> {
+    let mut axes = HashMap::<u32, Option<(String, String)>>::new();
+    for feature in histories.iter().flat_map(|history| &history.features) {
+        if feature.input_class.as_deref() != Some("moRefAxis_c") {
+            continue;
+        }
+        let Some(source) = feature.source_value() else {
+            continue;
+        };
+        let placed = feature
+            .properties
+            .get("Origin")
+            .zip(feature.properties.get("Direction"))
+            .map(|(origin, direction)| (origin.clone(), direction.clone()));
+        axes.entry(source)
+            .and_modify(|axis| *axis = None)
+            .or_insert(placed);
+    }
+    axes.into_iter()
+        .filter_map(|(source, axis)| Some((source, axis?)))
+        .collect()
+}
+
+/// Bytes after a revolution's `moCompRefAxis_c` declaration before its axis
+/// reference cell may start, and the last offset one may start at.
+const DATUM_AXIS_CELL_WINDOW: std::ops::Range<usize> = 64..160;
+/// A reference cell is the object id, a four-byte type signature, then this word.
+const DATUM_AXIS_CELL_TAIL: [u8; 4] = [0, 0, 1, 0];
+
+/// The datum axis a revolution's `moCompRefAxis_c` record names.
+///
+/// The record holds one cell of the referenced object's id, a type signature,
+/// and the tail word. Exactly one cell naming a placed datum axis must be
+/// present, in exactly one such record of the object.
+fn datum_axis_reference(
+    lane: &FeatureInputLane,
+    object_start: usize,
+    object_end: usize,
+    axes: &HashMap<u32, (String, String)>,
+) -> Option<(String, String)> {
+    let payload = &lane.native_payload;
+    let mut records = lane.classes.iter().filter(|class| {
+        class.name == "moCompRefAxis_c"
+            && index_from_u64(class.offset)
+                .is_some_and(|offset| (object_start..object_end).contains(&offset))
+    });
+    let record = index_from_u64(records.next()?.offset)?;
+    if records.next().is_some() {
+        return None;
+    }
+    let end = object_end.min(payload.len());
+    let mut found = None;
+    for cell in record.checked_add(DATUM_AXIS_CELL_WINDOW.start)?
+        ..record.checked_add(DATUM_AXIS_CELL_WINDOW.end)?.min(end)
+    {
+        if payload.get(cell + 8..cell + 12) != Some(DATUM_AXIS_CELL_TAIL.as_slice()) {
+            continue;
+        }
+        let Some(axis) = View::u32_le_at(payload, cell).and_then(|id| axes.get(&id)) else {
+            continue;
+        };
+        if found.is_some() {
+            return None;
+        }
+        found = Some(axis.clone());
+    }
+    found
+}
+
+/// The profile feature a revolution takes when no profile record names one:
+/// the nearest profile object stored before it, passing only datum objects.
+fn profile_before_datum_objects(
+    earlier: &[(u64, &crate::records::Feature)],
+    names: &FeatureObjectNames<'_>,
+) -> Option<u32> {
+    use crate::classification::{native_object_class, NativeClassKind};
+    for (_, feature) in earlier.iter().rev() {
+        if is_profile_feature_object(feature) {
+            return names.of(feature)?.object_id?.value();
+        }
+        if !matches!(
+            native_object_class(feature.input_class.as_deref().unwrap_or_default()),
+            NativeClassKind::ReferenceAxis | NativeClassKind::ReferencePlane
+        ) {
+            return None;
+        }
+    }
+    None
+}
+
 /// Add profile ownership and placed axes carried by revolution reference records.
 pub(crate) fn enrich_history_revolution_inputs(
     histories: &mut [crate::records::FeatureHistory],
@@ -931,6 +1025,8 @@ pub(crate) fn enrich_history_revolution_inputs(
             profile_source_owner.insert(feature.id.clone(), history_index);
         }
     }
+    let datum_axes = datum_axis_properties(histories);
+    let mut datum_inputs = HashMap::<String, Vec<Option<(String, String)>>>::new();
     let mut profiles = HashMap::<String, Vec<Option<u32>>>::new();
     let mut inputs = HashMap::<
         String,
@@ -980,10 +1076,25 @@ pub(crate) fn enrich_history_revolution_inputs(
                 let placed_axis = line_reference
                     .map(|(_, origin, direction)| (origin, direction))
                     .or_else(|| temporary_axis_reference(&lane.native_payload, start, end));
+                let datum_axis = if placed_axis.is_none() {
+                    datum_axis_reference(lane, start, end, &datum_axes)
+                } else {
+                    None
+                };
+                let profile = immediate_profile
+                    .or_else(|| line_reference.map(|input| input.0))
+                    .or_else(|| {
+                        datum_axis.as_ref()?;
+                        profile_before_datum_objects(&objects[..index], names)
+                    });
                 profiles
                     .entry(feature.id.clone())
                     .or_default()
-                    .push(immediate_profile.or_else(|| line_reference.map(|input| input.0)));
+                    .push(profile);
+                datum_inputs
+                    .entry(feature.id.clone())
+                    .or_default()
+                    .push(datum_axis);
                 inputs
                     .entry(feature.id.clone())
                     .or_default()
@@ -1007,6 +1118,26 @@ pub(crate) fn enrich_history_revolution_inputs(
                                 first.to_string(),
                             );
                         }
+                    }
+                }
+            }
+            if let Some(votes) = datum_inputs.get(&feature.id) {
+                if let Some(Some(first)) = votes.first() {
+                    if votes.iter().all(|vote| vote.as_ref() == Some(first))
+                        && !feature.properties.contains_key("AxisOrigin")
+                        && !feature.properties.contains_key("AxisDirection")
+                        && !inputs
+                            .get(&feature.id)
+                            .is_some_and(|placed| placed.iter().any(Option::is_some))
+                    {
+                        feature.properties.insert(
+                            cadmpeg_core::nonblank_literal!("AxisOrigin"),
+                            first.0.clone(),
+                        );
+                        feature.properties.insert(
+                            cadmpeg_core::nonblank_literal!("AxisDirection"),
+                            first.1.clone(),
+                        );
                     }
                 }
             }

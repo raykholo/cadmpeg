@@ -28,3 +28,6 @@ corpus/nist-pmi/**/*.md diff merge text eol=lf
 
 # ISO 10303 short-name list, kept byte for byte as ISO publishes it.
 crates/cadmpeg-codec-step/src/parse/short_names/short-names.txt -text
+
+# CC0 recipe files are SHA-256 pinned in corpus/manifest.toml.
+corpus/sldprt/** binary

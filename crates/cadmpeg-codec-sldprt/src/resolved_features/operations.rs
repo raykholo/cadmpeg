@@ -123,6 +123,46 @@ fn revolution_operation(class: Option<&str>, code: u32) -> Option<BooleanOp> {
     }
 }
 
+/// A revolution whose form word is zero and that no earlier operation precedes
+/// has nothing to join, so it starts the first body.
+fn revolution_first_body_operation(
+    class: Option<&str>,
+    code: u32,
+    first_body_operation: bool,
+) -> Option<BooleanOp> {
+    (class == Some("moRevolution_c") && code == 0 && first_body_operation)
+        .then_some(BooleanOp::NewBody)
+}
+
+/// Whether no history object stored before `offset` can have produced a body.
+///
+/// Folders, datum planes and axes, origin and sketch profile objects, and
+/// references never produce a body; any other earlier object might.
+fn precedes_no_body_operation(
+    history_features: &crate::records::HistoryFeatures<'_>,
+    names: &FeatureObjectNames<'_>,
+    offset: u64,
+) -> bool {
+    use crate::classification::{native_object_class, NativeClassKind};
+    history_features.iter().all(|feature| {
+        let Some(earlier) = names.of(feature) else {
+            return true;
+        };
+        earlier.offset >= offset
+            || matches!(
+                native_object_class(feature.input_class.as_deref().unwrap_or_default()),
+                NativeClassKind::TreeNode(_)
+                    | NativeClassKind::Sketch
+                    | NativeClassKind::ProfileFeature
+                    | NativeClassKind::OriginProfileFeature
+                    | NativeClassKind::ReferencePlane
+                    | NativeClassKind::ReferenceAxis
+                    | NativeClassKind::Reference
+                    | NativeClassKind::Auxiliary
+            )
+    })
+}
+
 fn extrusion_operation(class: Option<&str>, code: u32) -> Option<BooleanOp> {
     match (class, code) {
         (Some("moExtrusion_c"), 1 | 4 | 82) | (Some("moICE_c"), 6 | 21 | 0x3ee4_f8b5) | (_, 3) => {
@@ -172,15 +212,19 @@ pub(crate) fn bind_revolution_operations(
             };
             let mut operations = lane_names.iter().filter_map(|(lane, names)| {
                 let name = names.of(history)?;
-                revolution_operation(
+                let code = feature_operation_code(
+                    lane,
+                    name,
                     history.input_class.as_deref(),
-                    feature_operation_code(
-                        lane,
-                        name,
+                    form_padding,
+                )?;
+                revolution_operation(history.input_class.as_deref(), code).or_else(|| {
+                    revolution_first_body_operation(
                         history.input_class.as_deref(),
-                        form_padding,
-                    )?,
-                )
+                        code,
+                        precedes_no_body_operation(&history_features, names, name.offset),
+                    )
+                })
             });
             let Some(first) = operations.next() else {
                 break 'feature_edit;
